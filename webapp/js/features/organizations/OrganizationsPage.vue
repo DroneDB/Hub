@@ -896,7 +896,7 @@ export default {
     .org-name-block {
         display: flex;
         align-items: center;
-        gap: var(--ddb-spacing-md);
+        gap: var(--ddb-spacing-lg);
     }
 
     .org-name-text {

@@ -24,7 +24,7 @@
                                          :path="entry.path" :readonly="isReadonly" :resolve-url="resolveUrl" />
                     <div v-else ref="editorContainer" class="editor-container" />
 
-                    <PrimeMessage v-if="!isReadonly && isModified" severity="info" :closable="false" icon="fa-solid fa-circle-info">
+                    <PrimeMessage v-if="!isReadonly && isModified" severity="info" :closable="false" icon="fa-solid fa-circle-info" class="mt-3">
                         You have unsaved changes
                     </PrimeMessage>
 
@@ -311,8 +311,7 @@ export default {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
-    border-top: var(--ddb-border-width) solid var(--ddb-border);
+    margin-top: var(--ddb-spacing-lg);
     flex-shrink: 0;
 }
 
