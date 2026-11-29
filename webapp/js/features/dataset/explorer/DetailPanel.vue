@@ -84,16 +84,21 @@
             </div>
 
             <!-- Saved views that show this file -->
-            <div v-if="usedInViews.length" class="views-section">
-                <h4>Used in views</h4>
-                <ul>
+            <section v-if="usedInViews.length" class="views-section">
+                <h4>
+                    <i :class="VIEWS_ICON" aria-hidden="true" />
+                    <span>Used in views</span>
+                </h4>
+                <ul class="views-list">
                     <li v-for="v in usedInViews" :key="v.uid">
-                        <a :href="viewUrl(v)" target="_blank" rel="noopener">
-                            <i class="fa-regular fa-map" aria-hidden="true" /> {{ v.name }}
+                        <a class="view-link" :href="viewUrl(v)" target="_blank" rel="noopener" :title="`Open the view in a new tab: ${v.name}`">
+                            <i class="view-icon" :class="SAVED_VIEW_ICON" aria-hidden="true" />
+                            <span class="view-name">{{ v.name }}</span>
+                            <i class="view-new-tab fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
                         </a>
                     </li>
                 </ul>
-            </div>
+            </section>
         </div>
     </div>
     <div v-else class="detail-panel-empty">
@@ -124,7 +129,8 @@ import { usePreference } from '@/composables/usePreference';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { savedViewUrl, fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
 import { viewsUsing } from '@/libs/views/viewStore';
-import { COMPARE_ICON } from '@/libs/glyphs';
+import { COMPARE_ICON, VIEWS_ICON } from '@/libs/glyphs';
+import { SAVED_VIEW_ICON } from '@/libs/datasetGroupInfo';
 import { isSameDataset } from '@/libs/build/datasetIdentity';
 
 // The preview box is as wide as the panel, and as high as 18.75rem at most (css); a box that is not measured
@@ -164,7 +170,7 @@ export default {
     emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems'],
     setup() {
         // Lengths, speeds and areas follow the measurement units preference as it changes
-        return { COMPARE_ICON, measureUnit: usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]) };
+        return { COMPARE_ICON, VIEWS_ICON, SAVED_VIEW_ICON, measureUnit: usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]) };
     },
     data: function () {
         return {
@@ -632,24 +638,80 @@ export default {
     min-width: fit-content;
 }
 
+/* The saved views that show the file: a small heading and one row per view, each row a link to the view (a new
+   tab, which the arrow at its right says). Rows have the border and radius of the action buttons above */
 .views-section {
-    margin-bottom: 1rem;
+    margin: 1.5rem 0 1rem;
 
     h4 {
-        font-size: var(--ddb-font-size-base);
-        margin: 0 0 0.35rem;
+        display: flex;
+        align-items: center;
+        gap: var(--ddb-spacing-sm);
+        margin: 0 0 var(--ddb-spacing-sm);
+        color: var(--ddb-text-secondary);
+        font-size: var(--ddb-font-size-sm);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+    }
+}
+
+.views-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: var(--ddb-border-width) solid var(--ddb-border-separator);
+    border-radius: var(--ddb-radius-md);
+    overflow: hidden;
+
+    li + li {
+        border-top: var(--ddb-border-width) solid var(--ddb-border-separator);
+    }
+}
+
+.view-link {
+    display: flex;
+    align-items: center;
+    gap: var(--ddb-spacing-md);
+    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
+    min-height: 2.5rem;
+    color: var(--ddb-text);
+    text-decoration: none;
+
+    &:hover {
+        background: var(--ddb-bg-hover);
+        color: var(--ddb-text);
     }
 
-    ul {
-        list-style: none;
-        margin: 0;
-        padding: 0;
+    &:focus-visible {
+        outline: var(--ddb-focus-ring-width) solid var(--ddb-focus-ring-color);
+        outline-offset: calc(-1 * var(--ddb-focus-ring-width));
     }
+}
 
-    li {
-        padding: 0.15rem 0;
-        overflow-wrap: anywhere;
-    }
+.view-icon {
+    flex: none;
+    color: var(--ddb-primary);
+}
+
+/* A long name wraps; the glyphs stay centred beside it */
+.view-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.view-new-tab {
+    flex: none;
+    color: var(--ddb-text-muted);
+    font-size: var(--ddb-font-size-sm);
+    opacity: 0.7;
+}
+
+.view-link:hover .view-new-tab,
+.view-link:focus-visible .view-new-tab {
+    color: var(--ddb-primary);
+    opacity: 1;
 }
 
 .selection-summary {

@@ -22,6 +22,12 @@ export const GROUP_ACTION_ICONS = Object.freeze({
 });
 
 /**
+ * The icon of one saved view, the map it opens: its row under the Views heading and its link under "Used in views" of
+ * the details panel. Not the bookmark of the group (VIEWS_ICON) above it.
+ */
+export const SAVED_VIEW_ICON = 'fa-regular fa-map';
+
+/**
  * The icons of the buttons of the map viewer and the report page that the dialogs name; the components that draw
  * those buttons are checked against them (datasetGroupInfo.spec).
  */

@@ -6,6 +6,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
+import { VIEWS_ICON } from '@/libs/glyphs';
+import { SAVED_VIEW_ICON } from '@/libs/datasetGroupInfo';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -50,6 +52,17 @@ describe('the details panel and saved views', () => {
         const links = w.findAll('.views-section a');
         expect(links.map(a => a.attributes('href'))).toEqual(['/r/org/ds/views/v_aaaaaaaa', '/r/org/ds/views/v_bbbbbbbb']);
         expect(links.every(a => a.attributes('target') === '_blank' && a.attributes('rel') === 'noopener')).toBe(true);
+    });
+
+    it('heads the list with the bookmark of the Views group; each row shows the map of a view, its name and that it opens in a new tab', async () => {
+        const w = mountPanel({ file: ortho, views });
+        await flushPromises();
+        expect(w.find('.views-section h4 i').classes()).toEqual(expect.arrayContaining(VIEWS_ICON.split(' ')));
+        const row = w.findAll('.views-section a')[0];
+        expect(row.find('.view-icon').classes()).toEqual(expect.arrayContaining(SAVED_VIEW_ICON.split(' ')));
+        expect(row.find('.view-name').text()).toBe('Spring');
+        expect(row.find('.view-new-tab').exists()).toBe(true);
+        expect(row.attributes('title')).toBe('Open the view in a new tab: Spring');
     });
 
     it('shows the name of a view as text', async () => {

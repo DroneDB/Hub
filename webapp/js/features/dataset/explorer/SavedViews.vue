@@ -1,7 +1,7 @@
 <template>
     <SidebarGroup v-model:current="current" class="saved-views" label="Views" aria-label="Saved views" :icon="VIEWS_ICON" :items="views" :menu="menu" :info="SAVED_VIEWS_INFO"
                   :empty-text="canWrite ? EMPTY_TEXT : ''"
-                  :item-icon="() => 'fa-regular fa-map'" :item-title="v => `${v.name} (double-click to open)`" @open="open" />
+                  :item-icon="() => SAVED_VIEW_ICON" :item-title="v => `${v.name} (double-click to open)`" @open="open" />
 </template>
 
 <script setup>
@@ -13,7 +13,7 @@
  */
 import { ref } from 'vue';
 import { VIEWS_ICON } from '@/libs/glyphs';
-import { SAVED_VIEWS_INFO, GROUP_ACTION_ICONS as ICONS } from '@/libs/datasetGroupInfo';
+import { SAVED_VIEWS_INFO, SAVED_VIEW_ICON, GROUP_ACTION_ICONS as ICONS } from '@/libs/datasetGroupInfo';
 import SidebarGroup from './SidebarGroup.vue';
 import { savedViewUrl, absoluteUrl, openInNewTab } from '@/libs/views/viewLinks';
 import { copyLinkWithNotice } from '@/composables/useCopyText';
