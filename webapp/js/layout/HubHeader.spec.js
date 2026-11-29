@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import { reactive } from 'vue';
 import ddb from 'ddb';
+import { readSource } from '@/specs/cssSource';
 
 const h = vi.hoisted(() => ({
     reg: null,
@@ -358,6 +359,47 @@ describe('HubHeader: a link to the Preferences window', () => {
         await land({});
         expect(wrapper.vm.preferencesOpen).toBe(false);
         expect(replace).not.toHaveBeenCalled();
+    });
+});
+
+describe('HubHeader banner', () => {
+    const banners = () => wrapper.findAll('.logo > img').map(img => ({ src: img.attributes('src'), alt: img.attributes('alt'), classes: img.classes() }));
+    // The rule that shows one image per scheme, as the stylesheet writes it
+    const appScss = readSource(__dirname, '../../css/app.scss');
+
+    it('has the shipped banner twice, the light drawing for the light scheme and the dark one for the dark scheme', async () => {
+        await render();
+        expect(banners()).toEqual([
+            { src: '/images/logo-banner.svg', alt: 'Home', classes: ['scheme-light'] },
+            { src: '/images/logo-banner-dark.svg', alt: 'Home', classes: ['scheme-dark'] }
+        ]);
+    });
+
+    it('shows each of the two under its own scheme only', () => {
+        expect(appScss).toMatch(/:root\.app-dark \.scheme-light,\s*:root:not\(\.app-dark\) \.scheme-dark \{\s*display: none !important;/);
+    });
+
+    it('has one image, shown on both schemes, for a logo of the instance without a dark one', async () => {
+        globalThis.HubOptions = { appLogo: '/branding/acme.svg', appName: 'Acme Maps' };
+        await render();
+        expect(banners()).toEqual([{ src: '/branding/acme.svg', alt: 'Acme Maps', classes: [] }]);
+    });
+
+    it('has the dark logo of the instance for the dark scheme', async () => {
+        globalThis.HubOptions = { appLogo: '/branding/acme.svg', appLogoDark: '/branding/acme-dark.svg' };
+        await render();
+        expect(banners().map(b => [b.src, ...b.classes])).toEqual([
+            ['/branding/acme.svg', 'scheme-light'],
+            ['/branding/acme-dark.svg', 'scheme-dark']
+        ]);
+    });
+
+    it('shows the icon and the name, and no banner, when the logo is empty', async () => {
+        globalThis.HubOptions = { appLogo: '', appLogoDark: '/branding/acme-dark.svg', appName: 'Acme Maps' };
+        await render();
+        expect(banners()).toEqual([]);
+        expect(wrapper.find('.logo .app-name').text()).toBe('Acme Maps');
+        expect(wrapper.find('.logo .app-icon').exists()).toBe(true);
     });
 });
 

@@ -90,6 +90,30 @@ function applyFavicon(favicon) {
     }
 }
 
+/** The banner the application ships, and the one it shows on the dark scheme (the same drawing with a light wordmark). */
+export const STOCK_LOGO = '/images/logo-banner.svg';
+export const STOCK_LOGO_DARK = '/images/logo-banner-dark.svg';
+
+/** @param {unknown} value @returns {string | null} the URL, or null for anything that is not one */
+const url = value => (typeof value === 'string' && value ? value : null);
+
+/**
+ * The banner of the header for each colour scheme, or null when the header shows the icon and the name instead.
+ *
+ * The light one is HubOptions.appLogo ('' asks for the icon and the name), or the shipped banner on an instance that
+ * configures no logo, icon or name. The dark one is HubOptions.appLogoDark; without it the shipped banner has its own
+ * dark drawing, and a logo of the instance is shown as it is on both schemes.
+ * @param {{ appLogo?: unknown, appLogoDark?: unknown, appIcon?: unknown, appName?: unknown } | undefined} [hubOptions]
+ * @returns {{ light: string, dark: string } | null}
+ */
+export function headerLogos(hubOptions = /** @type {any} */ (globalThis).HubOptions) {
+    const options = hubOptions ?? {};
+    const unbranded = options.appLogo === undefined && options.appIcon === undefined && options.appName === undefined;
+    const light = unbranded ? STOCK_LOGO : url(options.appLogo);
+    if (!light) return null;
+    return { light, dark: url(options.appLogoDark) ?? (light === STOCK_LOGO ? STOCK_LOGO_DARK : light) };
+}
+
 /**
  * The logo the instance configures (HubOptions.appLogo), or null when it configures none: the banner the header shows
  * when nothing is configured is the application's own, not the instance's.
@@ -97,8 +121,7 @@ function applyFavicon(favicon) {
  * @returns {string | null}
  */
 export function instanceLogoUrl(hubOptions = /** @type {any} */ (globalThis).HubOptions) {
-    const logo = hubOptions?.appLogo;
-    return typeof logo === 'string' && logo ? logo : null;
+    return url(hubOptions?.appLogo);
 }
 
 /**

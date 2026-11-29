@@ -2,7 +2,11 @@
     <header id="header">
         <!-- Home without a reload: the same place as after sign-in -->
         <RouterLink :to="homeTarget" class="logo">
-            <img v-if="appLogo" :src="appLogo" :alt="appName || 'Home'">
+            <!-- One banner per colour scheme when they differ: the stylesheet shows the one of the scheme (css/app.scss) -->
+            <template v-if="logos">
+                <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="appName || 'Home'">
+                <img v-if="logos.dark !== logos.light" class="scheme-dark" :src="logos.dark" :alt="appName || 'Home'">
+            </template>
             <template v-else>
                 <img v-if="appIconUrl" class="app-icon-img" :src="appIconUrl" alt="">
                 <i v-else class="app-icon" :class="appIcon" />
@@ -152,6 +156,7 @@ import { downloadFromDataset, notifyDownloadError, needsConfirm, confirmMessage 
 import { describeSelection, selectionSize } from '@/libs/dataset/selection';
 import { resolveAction } from '@/libs/dataset/explorerActions';
 import { userMenuItems, primaryNavItems } from '@/libs/userMenuItems';
+import { headerLogos } from '@/libs/hubBranding';
 
 // The dataset actions of the header, in the registry (libs/dataset/explorerActions.js)
 const HEADER_ACTIONS = Object.freeze(['download', 'share-embed', 'settings']);
@@ -295,17 +300,9 @@ export default {
             return !HubOptions.disableDatasetCreation;
         },
 
-        appLogo: function () {
-            // Honour an explicit AppLogo when configured.
-            if (HubOptions.appLogo !== undefined) return HubOptions.appLogo;
-
-            // Otherwise, fall back to the bundled logo-banner ONLY when no
-            // other branding is configured. If the operator has set AppIcon
-            // and/or AppName, render those via the v-else template instead.
-            if (HubOptions.appIcon === undefined && HubOptions.appName === undefined) {
-                return "/images/logo-banner.svg";
-            }
-            return null;
+        // The banner for the light and the dark scheme, or null: the icon and the name instead
+        logos: function () {
+            return headerLogos(HubOptions);
         },
         appIcon: function () {
             return (HubOptions.appIcon === "dronedb" || HubOptions.appIcon === undefined) ?

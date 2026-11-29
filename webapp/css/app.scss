@@ -157,6 +157,14 @@ h4, h5, h6 { font-size: var(--ddb-font-size-base); }
     display: none !important;
 }
 
+// An element that only one colour scheme shows, such as an image with a drawing per scheme:
+// both are in the page and the scheme's class on <html> (libs/colorScheme.js) picks one,
+// so the right one is there from the first paint and a change of scheme loads nothing.
+:root.app-dark .scheme-light,
+:root:not(.app-dark) .scheme-dark {
+    display: none !important;
+}
+
 // A <button> that looks like the element it replaces: clickable text, icons
 // and headers get keyboard focus and Enter/Space for free.
 .btn-reset {
