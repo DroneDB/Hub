@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { EditorView } from '@codemirror/view';
 
 const source = vi.hoisted(() => ({ text: '', path: 'readme.md', canWrite: false, writeObj: null, refused: '', readError: null }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
@@ -65,7 +66,7 @@ async function render(text) {
         global: { plugins: [PrimeVue], stubs: { ViewerShell: { template: '<div><slot /></div>' } } }
     });
     await flushPromises();
-    return wrapper.find('.content');
+    return wrapper.find('.md-content');
 }
 afterEach(() => {
     wrapper?.unmount();
@@ -77,9 +78,27 @@ afterEach(() => {
 async function editAndType(text, typed) {
     source.canWrite = true;
     await render(text);
+    await clickEdit();
+    if (typed !== undefined) await typeInEditor(typed);
+}
+/** Edit, and the editor (loaded on demand) is there */
+async function clickEdit() {
     await wrapper.find('button[aria-label="Edit"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.find('.md-source .cm-editor').exists()).toBe(true));
     await flushPromises();
-    if (typed !== undefined) await wrapper.find('textarea').setValue(typed);
+}
+/** The source editor (CodeMirror) of the Markdown editor, null when the editor is closed */
+const editorView = () => {
+    const el = wrapper.find('.md-source .cm-editor');
+    return el.exists() ? EditorView.findFromDOM(el.element) : null;
+};
+const editorOpen = () => editorView() !== null;
+const editorText = () => editorView()?.state.doc.toString() ?? null;
+/** Replaces the text of the source editor, as typing does */
+async function typeInEditor(text) {
+    const view = editorView();
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    await flushPromises();
 }
 const question = () => document.body.querySelector('#confirmDialog');
 async function answer(label) {
@@ -118,9 +137,12 @@ describe('MarkdownViewer', () => {
 
     it('shows the editor and its Cancel and Save toolbar across the whole width', async () => {
         await editAndType('# Old');
-        isFullWidth(wrapper.find('textarea'));
-        isFullWidth(wrapper.find('.edit-toolbar'));
-        expect(wrapper.find('.content').exists()).toBe(false);
+        isFullWidth(wrapper.find('.md-split-editor'));
+        isFullWidth(wrapper.find('.md-split-toolbar'));
+        expect(wrapper.find('.md-split-toolbar button[aria-label="Save"]').exists()).toBe(true);
+        // The reading view is replaced by the editor (whose result side is its own)
+        expect(wrapper.find('.md-container > .md-content').exists()).toBe(false);
+        expect(wrapper.find('.view-toolbar').exists()).toBe(false);
     });
 
     it('renders the file as sanitised HTML', async () => {
@@ -144,17 +166,15 @@ describe('MarkdownViewer', () => {
         expect(wrapper.vm.rawContent).toBe('');
         // The editor cannot be opened either
         await wrapper.vm.edit?.();
-        expect(wrapper.find('textarea').exists()).toBe(false);
+        expect(editorOpen()).toBe(false);
         expect(source.writeObj).not.toHaveBeenCalled();
     });
 
     it('labels Edit and Save with visible text, not only an icon', async () => {
         source.canWrite = true;
         await render('# Old');
-        const edit = wrapper.find('button[aria-label="Edit"]');
-        expect(edit.text()).toBe('Edit');
-        await edit.trigger('click');
-        await flushPromises();
+        expect(wrapper.find('button[aria-label="Edit"]').text()).toBe('Edit');
+        await clickEdit();
         expect(wrapper.find('button[aria-label="Save"]').text()).toBe('Save');
     });
 
@@ -162,17 +182,15 @@ describe('MarkdownViewer', () => {
         source.canWrite = true;
         await render('# Old');
 
-        await wrapper.find('button[aria-label="Edit"]').trigger('click');
-        await flushPromises();
-        const editor = wrapper.find('textarea');
-        expect(editor.element.value).toBe('# Old');
-        await editor.setValue('# New\n\n**bold** <script>alert(1)</script>');
+        await clickEdit();
+        expect(editorText()).toBe('# Old');
+        await typeInEditor('# New\n\n**bold** <script>alert(1)</script>');
         await wrapper.find('button[aria-label="Save"]').trigger('click');
         await flushPromises();
 
         expect(source.writeObj).toHaveBeenCalledWith('readme.md', '# New\n\n**bold** <script>alert(1)</script>', { overwrite: true });
-        expect(wrapper.find('textarea').exists()).toBe(false);
-        const content = wrapper.find('.content');
+        expect(editorOpen()).toBe(false);
+        const content = wrapper.find('.md-content');
         expect(content.find('h1').text()).toBe('New');
         expect(content.find('strong').text()).toBe('bold');
         expect(content.find('script').exists()).toBe(false);
@@ -250,7 +268,7 @@ describe('MarkdownViewer', () => {
             expect(wrapper.find('button[aria-label="Save"]').element.disabled).toBe(true);
             expect(wrapper.text()).not.toContain('Unsaved changes');
 
-            await wrapper.find('textarea').setValue('# New');
+            await typeInEditor('# New');
             expect(wrapper.text()).toContain('Unsaved changes');
             expect(wrapper.find('button[aria-label="Save"]').element.disabled).toBe(false);
         });
@@ -263,8 +281,8 @@ describe('MarkdownViewer', () => {
 
             await answer('Discard');
             expect(question()).toBeNull();
-            expect(wrapper.find('textarea').exists()).toBe(false);
-            expect(wrapper.find('.content h1').text()).toBe('Old');
+            expect(editorOpen()).toBe(false);
+            expect(wrapper.find('.md-content h1').text()).toBe('Old');
             expect(source.writeObj).not.toHaveBeenCalled();
         });
 
@@ -274,14 +292,14 @@ describe('MarkdownViewer', () => {
             await flushPromises();
             await answer('Cancel');
             expect(question()).toBeNull();
-            expect(wrapper.find('textarea').element.value).toBe('# New');
+            expect(editorText()).toBe('# New');
         });
 
         it('Esc on text with no change leaves the editor without asking', async () => {
             await editAndType('# Old');
             await key('Escape');
             expect(question()).toBeNull();
-            expect(wrapper.find('textarea').exists()).toBe(false);
+            expect(editorOpen()).toBe(false);
         });
 
         it('Ctrl+S (or Cmd+S) saves the text and confirms with a toast', async () => {
@@ -289,11 +307,10 @@ describe('MarkdownViewer', () => {
             await key('s', { ctrlKey: true });
             expect(source.writeObj).toHaveBeenCalledWith('readme.md', '# New', { overwrite: true });
             expect(notify.success).toHaveBeenCalledWith('Saved "readme.md"', { summary: 'File saved' });
-            expect(wrapper.find('textarea').exists()).toBe(false);
+            expect(editorOpen()).toBe(false);
 
-            await wrapper.find('button[aria-label="Edit"]').trigger('click');
-            await flushPromises();
-            await wrapper.find('textarea').setValue('# Newer');
+            await clickEdit();
+            await typeInEditor('# Newer');
             await key('s', { metaKey: true });
             expect(source.writeObj).toHaveBeenLastCalledWith('readme.md', '# Newer', { overwrite: true });
         });
@@ -310,7 +327,7 @@ describe('MarkdownViewer', () => {
             await key('s', { ctrlKey: true });
             expect(question()).toBeNull();
             expect(source.writeObj).not.toHaveBeenCalled();
-            expect(wrapper.find('textarea').element.value).toBe('# New');
+            expect(editorText()).toBe('# New');
 
             other.remove();
             await key('Escape');
@@ -322,7 +339,7 @@ describe('MarkdownViewer', () => {
             await editAndType('# Old', '# New');
             await key('s', { ctrlKey: true });
             expect(notify.success).not.toHaveBeenCalled();
-            expect(wrapper.find('textarea').element.value).toBe('# New');
+            expect(editorText()).toBe('# New');
             expect(wrapper.text()).toContain('Unsaved changes');
         });
     });
@@ -340,7 +357,7 @@ describe('MarkdownViewer', () => {
             await answer('Cancel');
             expect(await first).toBe(false);
             expect(await second).toBe(false);
-            expect(wrapper.find('textarea').element.value).toBe('# New');
+            expect(editorText()).toBe('# New');
         });
 
         it('Save in the question writes the file, then leaves', async () => {

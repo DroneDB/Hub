@@ -499,10 +499,17 @@ describe('the text editor', () => {
         }
     });
 
-    it('uses the editor theme of the tokens', () => {
+    it('uses the editor theme of the tokens, in every editor', () => {
+        const editor = readSource(path.resolve(__dirname, '../libs'), 'codeEditor.js');
+        expect(editor).toMatch(/syntaxHighlighting\(codeHighlightStyle\)/);
+        expect(editor).toMatch(/codeEditorTheme,/);
+        expect(editor).not.toMatch(/defaultHighlightStyle/);
+        // The editors make their CodeMirror there: none has a setup of its own
         const dialog = readSource(path.resolve(__dirname, '../features/dataset/dialogs'), 'TextEditorDialog.vue');
-        expect(dialog).toMatch(/syntaxHighlighting\(codeHighlightStyle\)/);
-        expect(dialog).toMatch(/codeEditorTheme,/);
-        expect(dialog).not.toMatch(/defaultHighlightStyle/);
+        const markdown = readSource(path.resolve(__dirname, '../features/viewers/markdown'), 'MarkdownSplitEditor.vue');
+        for (const source of [dialog, markdown]) {
+            expect(source).toMatch(/createCodeEditor\(/);
+            expect(source).not.toMatch(/new EditorView\(|syntaxHighlighting\(/);
+        }
     });
 });

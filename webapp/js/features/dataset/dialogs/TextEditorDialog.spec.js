@@ -73,4 +73,28 @@ describe('TextEditorDialog', () => {
         expect(w.emitted('saved')).toEqual([['shapes.geojson']]);
         w.unmount();
     });
+
+    it('edits a Markdown file in the Markdown editor (source and result side by side), its images from its folder', async () => {
+        const { w, dataset } = await mountEditor('# Title\n\n![chart](chart.png)', 'docs/notes.md');
+        dataset.downloadUrl.mockImplementation(path => `/download/${path}`);
+        await vi.waitFor(() => expect(w.find('.md-split-editor').exists()).toBe(true));
+        await flushPromises();
+        const editor = w.findComponent({ name: 'MarkdownSplitEditor' });
+        expect(editor.props('path')).toBe('docs/notes.md');
+        expect(editor.props('resolveUrl')('chart.png', 'image')).toBe('/download/docs/chart.png');
+
+        editor.vm.$emit('update:modelValue', '# Changed');
+        await flushPromises();
+        expect(w.vm.isModified).toBe(true);
+        expect(w.findAll('button').map(b => b.text())).toContain('Save');
+        w.unmount();
+    });
+
+    it('edits other text in the plain editor', async () => {
+        const { w } = await mountEditor('{"a":1}');
+        await flushPromises();
+        expect(w.find('.md-split-editor').exists()).toBe(false);
+        expect(w.find('.editor-container').exists()).toBe(true);
+        w.unmount();
+    });
 });

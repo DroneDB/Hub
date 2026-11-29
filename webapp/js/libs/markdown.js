@@ -10,6 +10,9 @@ import pathutils from '@/libs/ddb/pathutils';
 
 const withImages = new MarkdownIt();
 
+/** The attribute of a rendered block that names the line of the source it starts on (renderMarkdown sourceLines) */
+export const SOURCE_LINE_ATTR = 'data-source-line';
+
 // The address of an image or a link, through the resolveUrl of the render (env): null leaves
 // the image as its description and the link as its text
 const defaultImage = withImages.renderer.rules.image;
@@ -21,6 +24,15 @@ withImages.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     resolveAttr(tokens[idx], 'href', env);
     return self.renderToken(tokens, idx, options);
 };
+
+// With env.sourceLines (the result beside its source in the editor), each block of the text carries
+// the line of the source it starts on (0-based), `data-source-line`: the two sides scroll together
+withImages.core.ruler.push('source_lines', state => {
+    if (!state.env?.sourceLines) return;
+    for (const token of state.tokens) {
+        if (token.map && token.block && token.nesting !== -1) token.attrSet(SOURCE_LINE_ATTR, String(token.map[0]));
+    }
+});
 
 /** Rewrites the attribute with env.resolveUrl; false when the address is refused (and removed). */
 function resolveAttr(token, name, env) {
@@ -53,15 +65,16 @@ withoutImages.renderer.rules.link_open = (tokens, idx, options, env, self) => {
 
 /**
  * @param {string|null|undefined} text Markdown source
- * @param {{ allowImages?: boolean, resolveUrl?: (url: string, kind: 'image' | 'link') => string | null }} [options]
+ * @param {{ allowImages?: boolean, resolveUrl?: (url: string, kind: 'image' | 'link') => string | null, sourceLines?: boolean }} [options]
  *   allowImages: false (a text from outside) renders an image as its alt text, and only http(s)
  *   links, opened in a new tab. resolveUrl: the address an image or a link of the text loads
- *   (null for none), see datasetFileUrls
+ *   (null for none), see datasetFileUrls. sourceLines: each block names the line of the source it
+ *   starts on (SOURCE_LINE_ATTR), with images allowed only
  * @returns {string} sanitised HTML ('' for no text)
  */
-export function renderMarkdown(text, { allowImages = true, resolveUrl } = {}) {
+export function renderMarkdown(text, { allowImages = true, resolveUrl, sourceLines = false } = {}) {
     if (!text) return '';
-    return sanitizeHtml((allowImages ? withImages : withoutImages).render(text, { resolveUrl }));
+    return sanitizeHtml((allowImages ? withImages : withoutImages).render(text, { resolveUrl, sourceLines }));
 }
 
 // An address with a scheme (https:, mailto:, data:), from the root of the site (/...) or of a

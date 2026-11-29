@@ -43,6 +43,7 @@ export const PREF = Object.freeze({
     STOCKPILE_MATERIALS: 'stockpileMaterials', // { overrides, custom }: the user's stockpile materials (libs/stockpileMaterials.js)
     PANEL_SIZES: 'panelSizes', // { '<storageKey>.<desktop|tablet>': first pane % } of HubPanel
     README_OPEN: 'datasetReadmeOpen', // false once the user folded the README panel of the dataset page, true when they opened it again; device only, for every dataset (as its height)
+    MARKDOWN_EDITOR_MODE: 'markdownEditorMode', // 'source' | 'split' | 'preview': what the Markdown editor shows (the source, both side by side, the result); device only (a split follows the screen)
     // 'system' | 'light' | 'dark': the colour scheme (libs/colorScheme.js); device only. The
     // inline script of public/index.html reads it too, before the app mounts
     APPEARANCE: 'ddb.appearance',

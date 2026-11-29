@@ -20,7 +20,9 @@
                         This file is not text: it opens read-only.
                     </PrimeMessage>
 
-                    <div ref="editorContainer" class="editor-container" />
+                    <MarkdownSplitEditor v-if="isMarkdown" v-model="currentContent" class="editor-container"
+                                         :path="entry.path" :readonly="isReadonly" :resolve-url="resolveUrl" />
+                    <div v-else ref="editorContainer" class="editor-container" />
 
                     <PrimeMessage v-if="!isReadonly && isModified" severity="info" :closable="false" icon="fa-solid fa-circle-info">
                         You have unsaved changes
@@ -57,6 +59,7 @@
 </template>
 
 <script>
+import { defineAsyncComponent } from 'vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Window from '@/components/HubWindow.vue';
 import Message from '@/components/HubMessage.vue';
@@ -67,15 +70,11 @@ import { useListenerBag } from '@/composables/useEventListener';
 import { getLanguageMode, MAX_TEXT_FILE_SIZE, canFormat, formatContent, looksBinary } from '@/libs/textFileUtils';
 import { bytesToSize } from '@/libs/utils';
 
-// CodeMirror imports
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { json } from '@codemirror/lang-json';
-import { markdown } from '@codemirror/lang-markdown';
-import { xml } from '@codemirror/lang-xml';
-import { syntaxHighlighting, bracketMatching } from '@codemirror/language';
-import { codeEditorTheme, codeHighlightStyle } from '@/libs/codeEditorTheme';
+import { createCodeEditor, setEditorText } from '@/libs/codeEditor';
+import { datasetFileUrls } from '@/libs/markdown';
+
+// The Markdown editor (source, result, or both side by side): loaded when a .md file is opened
+const MarkdownSplitEditor = defineAsyncComponent(() => import(/* webpackChunkName: "markdown-editor" */ '@/features/viewers/markdown/MarkdownSplitEditor.vue'));
 
 export default {
     components: {
@@ -84,7 +83,8 @@ export default {
         Message,
         ConfirmDialog,
         Button,
-        PrimeMessage
+        PrimeMessage,
+        MarkdownSplitEditor
     },
 
     props: {
@@ -151,6 +151,15 @@ export default {
 
         canFormatFile() {
             return canFormat(this.entry?.path);
+        },
+
+        isMarkdown() {
+            return getLanguageMode(this.entry?.path) === 'markdown';
+        },
+
+        // The images and links of a Markdown file are files of the dataset next to it
+        resolveUrl() {
+            return datasetFileUrls(/** @type {{ downloadUrl: (path: string, options?: { inline?: boolean }) => string }} */ (this.dataset), this.entry.path);
         }
     },
 
@@ -201,72 +210,14 @@ export default {
         },
 
         initEditor() {
+            // A Markdown file is in the Markdown editor, which has its own
             if (!this.$refs.editorContainer) return;
-
-            const languageMode = getLanguageMode(this.entry.path);
-            const extensions = [
-                // The editing area is a contenteditable div: its name for assistive technology
-                EditorView.contentAttributes.of({ 'aria-label': 'File contents' }),
-                lineNumbers(),
-                highlightActiveLine(),
-                highlightActiveLineGutter(),
-                history(),
-                bracketMatching(),
-                // The colours are the Hub's tokens: the editor reads in both themes
-                syntaxHighlighting(codeHighlightStyle),
-                codeEditorTheme,
-                keymap.of([...defaultKeymap, ...historyKeymap]),
-                EditorView.updateListener.of((update) => {
-                    if (update.docChanged) {
-                        this.currentContent = update.state.doc.toString();
-                    }
-                }),
-                EditorView.theme({
-                    "&": {
-                        height: "100%",
-                        fontSize: "1rem"
-                    },
-                    ".cm-scroller": {
-                        overflow: "auto",
-                        fontFamily: "Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace"
-                    },
-                    ".cm-content": {
-                        caretColor: "var(--ddb-text)"
-                    },
-                    "&.cm-focused .cm-cursor": {
-                        borderLeftColor: "var(--ddb-text)"
-                    },
-                    ".cm-gutters": {
-                        backgroundColor: "var(--ddb-bg-subtle)",
-                        borderRight: "var(--ddb-border-width) solid var(--ddb-border)"
-                    }
-                })
-            ];
-
-            // Add language-specific extensions
-            switch (languageMode) {
-                case 'json':
-                    extensions.push(json());
-                    break;
-                case 'markdown':
-                    extensions.push(markdown());
-                    break;
-                case 'xml':
-                    extensions.push(xml());
-                    break;
-            }
-
-            // Make readonly if needed
-            if (this.isReadonly) {
-                extensions.push(EditorState.readOnly.of(true));
-            }
-
-            this.editor = new EditorView({
-                state: EditorState.create({
-                    doc: this.originalContent,
-                    extensions
-                }),
-                parent: this.$refs.editorContainer
+            this.editor = createCodeEditor({
+                parent: /** @type {Element} */ (this.$refs.editorContainer),
+                doc: this.originalContent,
+                path: this.entry.path,
+                readonly: this.isReadonly,
+                onChange: text => { this.currentContent = text; }
             });
         },
 
@@ -338,14 +289,7 @@ export default {
             const result = formatContent(this.currentContent, mode);
 
             if (result.success) {
-                // Update editor content
-                this.editor.dispatch({
-                    changes: {
-                        from: 0,
-                        to: this.editor.state.doc.length,
-                        insert: result.content
-                    }
-                });
+                setEditorText(this.editor, result.content);
                 this.currentContent = result.content;
             } else {
                 this.error = `Format failed: ${result.error}`;

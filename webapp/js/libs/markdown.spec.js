@@ -1,11 +1,35 @@
 import { describe, it, expect } from 'vitest';
-import { renderMarkdown, datasetFileUrls } from './markdown';
+import { renderMarkdown, datasetFileUrls, SOURCE_LINE_ATTR } from './markdown';
 import pathutils from '@/libs/ddb/pathutils';
 
 describe('renderMarkdown', () => {
     it('renders Markdown to HTML', () => {
         expect(renderMarkdown('**b**')).toContain('<strong>b</strong>');
         expect(renderMarkdown('# Title')).toContain('<h1>Title</h1>');
+    });
+
+    describe('sourceLines', () => {
+        const text = '# Title\n\nA paragraph\non two lines.\n\n- one\n- two\n\n```\ncode\n```\n\n---\n\n| a |\n|---|\n| 1 |\n';
+        const lines = html => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll(`[${SOURCE_LINE_ATTR}]`)]
+            .map(e => [e.tagName.toLowerCase(), Number(e.getAttribute(SOURCE_LINE_ATTR))]);
+
+        it('names the source line each block starts on, through the sanitiser', () => {
+            expect(lines(renderMarkdown(text, { sourceLines: true }))).toEqual([
+                ['h1', 0], ['p', 2], ['ul', 5], ['li', 5], ['li', 6], ['code', 8], ['hr', 12],
+                ['table', 14], ['thead', 14], ['tr', 14], ['tbody', 16], ['tr', 16]
+            ]);
+        });
+
+        it('is off by default: the README, release notes and reports render as before', () => {
+            expect(renderMarkdown(text)).not.toContain(SOURCE_LINE_ATTR);
+            expect(renderMarkdown(text, { allowImages: false, sourceLines: true })).not.toContain(SOURCE_LINE_ATTR);
+        });
+
+        it('leaves an attribute written in the source as text', () => {
+            const html = renderMarkdown('<p data-source-line="9" onclick="x()">hi</p>', { sourceLines: true });
+            expect(html).not.toMatch(/<p data-source-line="9"/);
+            expect(html).toContain('&lt;p');
+        });
     });
 
     it('returns an empty string for no text', () => {

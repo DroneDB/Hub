@@ -1,7 +1,7 @@
 <template>
     <!-- Below `sm` with mobileCollapsed the first pane and the handle are hidden, not removed: the second
          pane stays the same element whatever the width, so a phone that rotates keeps what it shows (its tabs, the map) -->
-    <Splitter ref="splitter" :layout="layout" class="panel-splitter" :class="{ 'panel-collapsed': collapsed }" :pt="splitterPt"
+    <Splitter ref="splitter" :layout="layout" class="panel-splitter" :class="{ 'panel-collapsed': collapsed, 'panel-only-first': onlyFirst }" :pt="splitterPt"
               @resizeend="onResizeEnd">
         <SplitterPanel :size="size0" :min-size="2">
             <slot v-if="firstShown" name="first" />
@@ -49,6 +49,9 @@ const OTHER_PANE_MIN = '20rem';
  *                  what is around it changes. The first pane's content is rendered once the pane is shown (a
  *                  phone in portrait does not load it). The page gives that content another place below `sm`
  *                  (the dataset page: its Browser tab).
+ *   show         - 'both' (default), 'first' or 'second': the panes shown. The other pane and the handle are hidden,
+ *                  not removed, so what a pane holds (an editor and its undo history) is kept while it is hidden;
+ *                  its size comes back when both are shown again. 'first' gives way to mobileCollapsed below `sm`.
  */
 export default {
     name: 'HubPanel',
@@ -91,6 +94,11 @@ export default {
         mobileCollapsed: {
             type: Boolean,
             default: false
+        },
+        show: {
+            type: String,
+            default: 'both',
+            validator: v => ['both', 'first', 'second'].includes(v)
         }
     },
     setup() {
@@ -102,13 +110,21 @@ export default {
             size0: size,
             size1: 100 - size,
             // The first pane's content, rendered from the first time the pane is shown
-            firstShown: !(this.mobileCollapsed && this.phoneWidth),
+            firstShown: !(this.mobileCollapsed && this.phoneWidth) && this.show !== 'second',
             registeredChildren: []
         };
     },
     computed: {
+        // Only the second pane: below `sm` with mobileCollapsed, or asked for
         collapsed: function () {
-            return this.mobileCollapsed && this.phoneWidth;
+            return (this.mobileCollapsed && this.phoneWidth) || this.show === 'second';
+        },
+        onlyFirst: function () {
+            return this.show === 'first' && !this.collapsed;
+        },
+        /** The pane that is hidden: 'first', 'second' or none */
+        hiddenPane: function () {
+            return this.collapsed ? 'first' : this.onlyFirst ? 'second' : '';
         },
         layout: function () {
             return this.split === "horizontal" ? "vertical" : "horizontal";
@@ -131,7 +147,9 @@ export default {
     watch: {
         collapsed: function (collapsed) {
             if (!collapsed) this.firstShown = true;
-            // The second pane changed size
+        },
+        // The shown pane changed size
+        hiddenPane: function () {
             this.$nextTick(() => this.onPanelResized());
         }
     },
@@ -300,7 +318,7 @@ export default {
     background: var(--ddb-border-separator) !important;
 }
 
-/* Collapsed (mobileCollapsed below sm): no first pane and no handle, the second pane takes the whole width (over the
+/* Collapsed (mobileCollapsed below sm, or show="second"): no first pane and no handle, the second pane takes the whole width (over the
    flex-basis the Splitter sets inline) */
 .panel-splitter.panel-collapsed > :deep(.p-splitterpanel:first-child),
 .panel-splitter.panel-collapsed > :deep(.panel-gutter) {
@@ -308,6 +326,16 @@ export default {
 }
 
 .panel-splitter.panel-collapsed > :deep(.p-splitterpanel:last-child) {
+    flex-basis: 100% !important;
+}
+
+/* The first pane alone (show="first"): the same, the other way */
+.panel-splitter.panel-only-first > :deep(.p-splitterpanel:last-child),
+.panel-splitter.panel-only-first > :deep(.panel-gutter) {
+    display: none;
+}
+
+.panel-splitter.panel-only-first > :deep(.p-splitterpanel:first-child) {
     flex-basis: 100% !important;
 }
 </style>

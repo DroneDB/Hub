@@ -2,15 +2,16 @@
     <ViewerShell v-model:error="error" class="markdown" :loading="loading" :load-error="loadError">
         <!-- No entry when it did not load (a file of another type): ViewerShell shows the error -->
         <div v-if="!loading && entry" class="md-container">
-            <div v-if="editing" class="edit-container">
-                <div class="edit-toolbar" role="toolbar" aria-label="Markdown editor">
-                    <span v-if="dirty" class="unsaved me-auto" role="status">Unsaved changes</span>
+            <!-- The source, the result or both side by side; Cancel and Save at the right of its toolbar -->
+            <MarkdownSplitEditor v-if="editing" v-model="rawContent" :path="entry.path" :resolve-url="resolveUrl"
+                                 :readonly="saving" focus-source>
+                <template #actions>
+                    <span v-if="dirty" class="unsaved" role="status">Unsaved changes</span>
                     <Button severity="secondary" label="Cancel" title="Cancel (Esc)" :disabled="saving" @click="cancel" />
                     <Button icon="fa-solid fa-floppy-disk" :label="saving ? 'Saving...' : 'Save'" title="Save (Ctrl+S)"
                             :disabled="saving || !dirty" @click="save" />
-                </div>
-                <textarea ref="editor" v-model="rawContent" aria-label="Markdown source" :readonly="saving" />
-            </div>
+                </template>
+            </MarkdownSplitEditor>
             <template v-else>
                 <!-- Edit is in a toolbar row above the text, at its right edge, and stays in view -->
                 <div v-if="canWrite && textRead" class="view-toolbar">
@@ -18,7 +19,7 @@
                             @click="edit" />
                 </div>
                 <!-- eslint-disable-next-line vue/no-v-html -- sanitised by renderMarkdown -->
-                <div class="content" v-html="content" />
+                <div class="md-content" v-html="content" />
             </template>
         </div>
         <DialogHost :dialogs="dialogs" />
@@ -31,10 +32,10 @@
  * (on ViewerShell and useViewerEntry; the edit button shows to writers only). A relative image
  * or link (`![](langley.png)`) is a file of the dataset next to the Markdown file.
  *
- * The editor has Cancel and Save (Esc and Ctrl/Cmd+S) and says when the text differs from the
+ * The editor (MarkdownSplitEditor) shows the source, the result or both side by side. It has Cancel and Save (Esc and Ctrl/Cmd+S) and says when the text differs from the
  * file; Cancel, Esc, a route change and a page unload ask before they drop unsaved text.
  */
-import { ref, computed, nextTick, onMounted } from 'vue';
+import { ref, computed, onMounted, defineAsyncComponent } from 'vue';
 import Button from 'primevue/button';
 import ddb from 'ddb';
 import ViewerShell from '@/components/ViewerShell.vue';
@@ -46,6 +47,9 @@ import { useLeaveGuard } from '@/composables/useLeaveGuard';
 import { useEventListener } from '@/composables/useEventListener';
 import { useNotify } from '@/composables/useNotify';
 import { renderMarkdown, datasetFileUrls } from '@/libs/markdown';
+
+// The editor and CodeMirror load when a writer edits: a reader does not download them
+const MarkdownSplitEditor = defineAsyncComponent(() => import(/* webpackChunkName: "markdown-editor" */ './MarkdownSplitEditor.vue'));
 
 defineOptions({ name: 'MarkdownViewer' });
 
@@ -63,12 +67,10 @@ const textRead = ref(false);
 const original = ref('');
 const editing = ref(false);
 const saving = ref(false);
-const editor = ref(null);
 // Images and links of the file name files of the dataset from the file's folder (nothing to
 // render when the entry did not load)
-const content = computed(() => entry.value
-    ? renderMarkdown(rawContent.value, { resolveUrl: datasetFileUrls(dataset.value, entry.value.path) })
-    : '');
+const resolveUrl = computed(() => entry.value ? datasetFileUrls(dataset.value, entry.value.path) : undefined);
+const content = computed(() => entry.value ? renderMarkdown(rawContent.value, { resolveUrl: resolveUrl.value }) : '');
 const dirty = computed(() => editing.value && rawContent.value !== original.value);
 
 useLeaveGuard({ isDirty: dirty, save, dialogs });
@@ -86,13 +88,10 @@ onMounted(async () => {
     }
 });
 
-async function edit() {
+function edit() {
     if (!textRead.value) return;
     original.value = rawContent.value;
     editing.value = true;
-    await nextTick();
-    editor.value.focus();
-    editor.value.scrollTo(0, 0);
 }
 
 /** Leaves the editor, back to the file's text; unsaved text is dropped only once the user agrees. */
@@ -151,22 +150,6 @@ useEventListener(document, 'keydown', e => {
     overflow: auto;
 }
 
-.edit-container {
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-}
-
-.edit-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--ddb-spacing-xs);
-    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
-    border-bottom: 1px solid var(--ddb-border);
-}
-
 .unsaved {
     color: var(--ddb-warning-text);
     font-size: var(--ddb-font-size-sm);
@@ -181,125 +164,5 @@ useEventListener(document, 'keydown', e => {
     justify-content: flex-end;
     padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
     background: var(--ddb-bg);
-}
-
-textarea {
-    padding: var(--ddb-spacing-md);
-    width: 100%;
-    flex-grow: 1;
-    border: none;
-    resize: none;
-    font-family: monospace;
-    outline: none;
-}
-
-.content {
-    padding: var(--ddb-spacing-md);
-    color: var(--ddb-text);
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-}
-
-.content :deep(img) {
-    max-width: 100%;
-}
-
-/* GitHub-like rendering of what renderMarkdown produces */
-.content :deep(h1),
-.content :deep(h2),
-.content :deep(h3),
-.content :deep(h4),
-.content :deep(h5),
-.content :deep(h6) {
-    margin: var(--ddb-spacing-lg) 0 var(--ddb-spacing-md);
-    font-weight: 600;
-    line-height: 1.25;
-}
-
-.content :deep(h1),
-.content :deep(h2) {
-    padding-bottom: var(--ddb-spacing-xs);
-    border-bottom: 1px solid var(--ddb-border-light);
-}
-
-.content :deep(h1) { font-size: var(--ddb-font-size-title); }
-.content :deep(h2) { font-size: var(--ddb-font-size-xl); }
-.content :deep(h3) { font-size: var(--ddb-font-size-lg); }
-.content :deep(h4),
-.content :deep(h5),
-.content :deep(h6) { font-size: var(--ddb-font-size-base); }
-
-.content :deep(p),
-.content :deep(ul),
-.content :deep(ol) {
-    margin: 0 0 var(--ddb-spacing-md);
-}
-
-.content :deep(ul),
-.content :deep(ol) {
-    padding-left: var(--ddb-spacing-xl);
-}
-
-.content :deep(table) {
-    display: block;
-    max-width: 100%;
-    overflow: auto;
-    margin: 0 0 var(--ddb-spacing-md);
-    border-collapse: collapse;
-    border-spacing: 0;
-}
-
-.content :deep(th),
-.content :deep(td) {
-    padding: var(--ddb-spacing-xs) var(--ddb-spacing-md);
-    border: 1px solid var(--ddb-border);
-}
-
-.content :deep(th) {
-    font-weight: 600;
-    background: var(--ddb-bg-light);
-}
-
-.content :deep(tbody tr:nth-child(even)) {
-    background: var(--ddb-bg-subtle);
-}
-
-.content :deep(code) {
-    padding: 0.15em 0.4em;
-    font-family: monospace;
-    font-size: 85%;
-    background: var(--ddb-bg-subtle);
-    border-radius: var(--ddb-radius-sm);
-}
-
-.content :deep(pre) {
-    margin: 0 0 var(--ddb-spacing-md);
-    padding: var(--ddb-spacing-md);
-    overflow: auto;
-    line-height: 1.45;
-    background: var(--ddb-bg-subtle);
-    border: 1px solid var(--ddb-border-light);
-    border-radius: var(--ddb-radius-md);
-}
-
-.content :deep(pre code) {
-    padding: 0;
-    font-size: 100%;
-    background: transparent;
-    border-radius: 0;
-}
-
-.content :deep(blockquote) {
-    margin: 0 0 var(--ddb-spacing-md);
-    padding: 0 var(--ddb-spacing-md);
-    color: var(--ddb-text-secondary);
-    border-left: 0.25em solid var(--ddb-border-medium);
-}
-
-.content :deep(hr) {
-    height: 0;
-    margin: var(--ddb-spacing-lg) 0;
-    border: 0;
-    border-top: 1px solid var(--ddb-border-medium);
 }
 </style>

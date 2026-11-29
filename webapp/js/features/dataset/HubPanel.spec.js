@@ -236,3 +236,48 @@ describe('HubPanel firstSize: the first pane has a width in px', () => {
         expect(resizeObservers).toHaveLength(0);
     });
 });
+
+describe('HubPanel show: one pane alone', () => {
+    const panes = w => w.findAll('.p-splitterpanel');
+    const classes = w => w.find('.panel-splitter').classes();
+
+    it('hides the other pane and the handle, keeps both panes and what they hold, and keeps the size', async () => {
+        const w = mountPanel({ amount: '40%', show: 'first' });
+        expect(classes(w)).toContain('panel-only-first');
+        expect(classes(w)).not.toContain('panel-collapsed');
+        expect(panes(w)).toHaveLength(2);
+        const first = w.find('p').element;
+
+        await w.setProps({ show: 'second' });
+        expect(classes(w)).toContain('panel-collapsed');
+        expect(classes(w)).not.toContain('panel-only-first');
+        // The first pane's content is the same element: hidden, not rendered again
+        expect(w.find('p').element).toBe(first);
+
+        await w.setProps({ show: 'both' });
+        expect(classes(w)).not.toContain('panel-collapsed');
+        expect(classes(w)).not.toContain('panel-only-first');
+        expect(w.vm.size0).toBeCloseTo(40);
+        w.unmount();
+    });
+
+    it('does not render the first pane content until it is shown', async () => {
+        const w = mountPanel({ show: 'second' });
+        expect(w.text()).not.toContain('first');
+        await w.setProps({ show: 'both' });
+        expect(w.text()).toContain('first');
+        w.unmount();
+    });
+
+    it('tells the registered children that the panes changed', async () => {
+        const w = mountPanel();
+        const child = { onPanelResized: vi.fn() };
+        w.vm.registerChild(child);
+        await w.setProps({ show: 'first' });
+        await w.vm.$nextTick();
+        await w.setProps({ show: 'second' });
+        await w.vm.$nextTick();
+        expect(child.onPanelResized).toHaveBeenCalledTimes(2);
+        w.unmount();
+    });
+});
