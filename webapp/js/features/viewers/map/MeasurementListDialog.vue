@@ -1,5 +1,5 @@
 <template>
-    <Window id="measurement-list" title="Measurements" modal fixed-size size-class="dialog-lg" @close="$emit('close')">
+    <Window id="measurement-list" title="Measurements" modal fixed-size size-class="dialog-xl" @close="$emit('close')">
         <div class="measurement-list-content">
             <div v-if="measurements.length === 0" class="no-measurements">
                 No measurements on the map.
