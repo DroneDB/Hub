@@ -716,9 +716,7 @@ export default {
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    margin-top: 0.75rem;
-    padding-top: 0.75rem;
-    border-top: var(--ddb-border-width) solid var(--ddb-border);
+    padding-top: var(--window-pad);
 }
 
 /* Drawn off screen (it is in the body, see the template): the browser takes a picture of it as the drag image of several rows */

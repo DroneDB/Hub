@@ -589,7 +589,7 @@ $window-margin-wide: 2rem; // and on a tablet or a desktop
         bottom: calc(-1 * var(--window-pad));
         z-index: 1;
         margin-bottom: calc(-1 * var(--window-pad));
-        padding-top: var(--ddb-spacing-md);
+        padding-top: var(--window-pad);
         padding-bottom: var(--window-pad);
         background: var(--p-dialog-background);
     }
