@@ -11,7 +11,10 @@
             <i :class="icon" class="type-icon" aria-hidden="true" />
             <span class="measurement-name" :title="name">{{ name }}</span>
             <AnnotationChips :item="item" />
-            <span class="measurement-value">{{ item.value || '' }}</span>
+            <!-- A point's coordinates are long and say little at a glance: a globe whose tooltip has them in full -->
+            <i v-if="coordinatesTitle" class="fa-solid fa-globe measurement-coords" role="img" :title="coordinatesTitle"
+               :aria-label="`Coordinates: ${coordinatesTitle}`" data-testid="measurement-coords" />
+            <span v-else class="measurement-value">{{ item.value || '' }}</span>
             <div class="measurement-actions">
                 <button v-if="canWorkOn" class="btn-icon btn-stockpile" title="Work on this pile in Stockpile Volume"
                         aria-label="Work on this pile in Stockpile Volume" data-testid="measurement-work-on-stockpile"
@@ -31,12 +34,14 @@
 
 <script>
 /**
- * One measurement of the measurement list: a check box that selects it, its kind, name, annotation tags and value, and
+ * One measurement of the measurement list: a check box that selects it, its kind, name, annotation tags and value (a
+ * point's coordinates are a globe with the coordinates in decimal degrees and in degrees, minutes, seconds as tooltip), and
  * its actions (shown on hover or focus, always on touch). A click on the row selects it as a file is selected (Ctrl or
  * Cmd toggles, Shift selects a range); the row can be dragged onto a group.
  */
 import AnnotationChips from '@/components/measurements/AnnotationChips.vue';
 import { measurementName, measurementTypeIcon } from '@/libs/map/measurementTypes';
+import { latLonText, latLonDmsText } from '@/libs/format';
 import { STOCKPILE_ICON } from '@/libs/glyphs';
 
 // A click on one of these is the control's, not a selection of the row
@@ -64,6 +69,12 @@ export default {
         },
         icon() {
             return measurementTypeIcon(this.item.type);
+        },
+        // Both notations of a point, one per line; empty for any other kind
+        coordinatesTitle() {
+            const { lat, lon } = this.item;
+            if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
+            return `${latLonText(lat, lon)}\n${latLonDmsText(lat, lon)}`;
         }
     },
     methods: {
@@ -134,6 +145,13 @@ export default {
     max-width: 8rem;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.measurement-coords {
+    flex-shrink: 0;
+    font-size: 0.85rem;
+    color: var(--ddb-text-muted);
+    cursor: help;
 }
 
 .measurement-actions {

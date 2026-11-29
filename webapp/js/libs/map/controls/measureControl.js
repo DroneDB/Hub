@@ -630,7 +630,7 @@ class MeasureControls extends Control {
 
     /**
      * Get a list of all measurements with their details
-     * @returns {Array} Array of { name, type, value, feature, groupId, ref, category, severity, status } (and the name of each choice: categoryLabel, ...)
+     * @returns {Array} Array of { name, type, value, feature, groupId, ref, category, severity, status } (and the name of each choice: categoryLabel, ...; lat and lon of a point)
      */
     getMeasurementsList() {
         return this.source.getFeatures()
@@ -641,14 +641,15 @@ class MeasureControls extends Control {
     /**
      * A measurement as the measurement list shows it (and as the question before its delete names it)
      * @param {ol.Feature} f
-     * @returns {{ name: string, type: string, value: string, feature: ol.Feature, groupId: string, ref: string, category: string, categoryLabel: string, severity: string, severityLabel: string, status: string, statusLabel: string }}
+     * @returns {{ name: string, type: string, value: string, lat?: number, lon?: number, feature: ol.Feature, groupId: string, ref: string, category: string, categoryLabel: string, severity: string, severityLabel: string, status: string, statusLabel: string }}
      */
     measurementListItem(f) {
         const type = f.get('measurementType');
         const name = f.get('name') || f.get('title') || '';
         let value;
+        let lat, lon;
         if (type === 'point') {
-            const [lon, lat] = toLonLat(f.getGeometry().getCoordinates());
+            [lon, lat] = toLonLat(f.getGeometry().getCoordinates());
             value = latLonText(lat, lon);
         } else {
             // A stockpile with its volume: built from the stored metric properties, in the units of the map now
@@ -657,7 +658,7 @@ class MeasureControls extends Control {
             value = label ?? (f.get('tooltipText') || '').replace(/<[^>]*>/g, '');
         }
         return {
-            name, type, value, feature: f, groupId: f.get('groupId') || '',
+            name, type, value, ...(type === 'point' ? { lat, lon } : {}), feature: f, groupId: f.get('groupId') || '',
             ref: f.get('ref') ? String(f.get('ref')) : '',
             category: f.get('category') || '',
             categoryLabel: choiceLabel(this.annotationSchema.categories, f.get('category')),
