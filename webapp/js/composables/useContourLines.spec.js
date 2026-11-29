@@ -6,7 +6,9 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { effectScope, ref, shallowRef } from 'vue';
+import MeasureControls from '@/libs/map/controls/measureControl';
 import { useContourLines } from './useContourLines';
+import { useMapMeasurements } from './useMapMeasurements';
 
 // The live entries of the task, as useHeavyTask keeps them
 const heavyTasks = ref({});
@@ -247,5 +249,65 @@ describe('useContourLines as a task', () => {
         const plain = setup();
         await plain.contours.generateContourLines({ count: 10 });
         expect(runHeavyTask.mock.calls[1][2].params).not.toHaveProperty('formula');
+    });
+});
+
+describe('useContourLines: the lines go in the Contours group of the measurements', () => {
+    beforeEach(() => {
+        heavyTasks.value = {};
+        runHeavyTask.mockReset();
+        runHeavyTask.mockImplementation(async (dataset, toolId, options) => {
+            options.onSubmitted({ taskId: 't1' });
+            return { taskId: 't1', state: 'Succeeded' };
+        });
+    });
+
+    // The map's measurements, as useMapFeatures wires them to the contours
+    function onMap() {
+        const controls = new MeasureControls({});
+        const dataset = { submitTask: vi.fn(), taskResult: vi.fn(async () => blobOf(resultOf())) };
+        const scope = effectScope();
+        const measurements = scope.run(() => useMapMeasurements({
+            measureControls: shallowRef(controls), files: () => [], dataset: () => dataset,
+            canWrite: () => true, canDelete: () => true, currentUnitPref: ref('metric'),
+            showAlert: () => () => {}, showFlash: () => () => {}, choose: () => async () => 'cancel'
+        }));
+        const contours = scope.run(() => useContourLines({
+            dataset: () => dataset, measureControls: () => controls, rasterFilePath: ref(PATH), vizParamsByPath: shallowRef({}),
+            shownGroupNamed: () => measurements.shownGroupNamed, showAlert: () => vi.fn(), showFlash: () => vi.fn()
+        }));
+        const contourRows = () => controls.getMeasurementsList().filter(m => m.feature.get('measurementType') === 'contour');
+        return { controls, measurements, contours, contourRows };
+    }
+
+    it('makes the group with the first run, and a second run puts its lines in the same group', async () => {
+        const { controls, measurements, contours, contourRows } = onMap();
+
+        await contours.generateContourLines({ interval: 10 });
+
+        const groups = measurements.measurementGroups.value;
+        expect(groups.map(g => [g.name, g.visible])).toEqual([['Contours', true]]);
+        expect(contourRows().map(m => m.groupId)).toEqual([groups[0].id, groups[0].id]);
+
+        await contours.generateContourLines({ interval: 10 });
+
+        expect(measurements.measurementGroups.value).toHaveLength(1);
+        expect(contourRows().map(m => m.groupId)).toEqual([groups[0].id, groups[0].id]);
+        // A save writes the lines in the group, and the group
+        const file = controls.exportToGeoJSON('', measurements.measurementGroups.value);
+        expect(file.features.map(f => f.properties.groupId)).toEqual([groups[0].id, groups[0].id]);
+        expect(file.metadata.views.map.groups.map(g => g.name)).toEqual(['Contours']);
+    });
+
+    it('uses a group of that name the file has, whatever its case, and shows it when it is hidden', async () => {
+        const { measurements, contours, contourRows } = onMap();
+        const id = measurements.createGroup({ name: ' contours ' });
+        measurements.toggleGroupVisibility(id);
+
+        await contours.generateContourLines({ interval: 10 });
+
+        expect(measurements.measurementGroups.value.map(g => [g.id, g.visible])).toEqual([[id, true]]);
+        // A hidden measurement has an empty style; a shown one has none of its own
+        expect(contourRows().map(m => [m.groupId, m.feature.getStyle() ?? null])).toEqual([[id, null], [id, null]]);
     });
 });

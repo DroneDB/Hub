@@ -14,12 +14,14 @@
  *    the NoData value and the thermal formula of the layer, so their levels and labels are in the unit it shows
  *  - this.measureControls (the OL measurements controller, same one used by
  *    useStockpileVolume) for importFromGeoJSON and source access.
+ *  - this.shownGroupNamed (optional; useMapMeasurements): the id of the measurement group of a name, made when there is
+ *    none. The lines go in the group CONTOUR_GROUP_NAME, so the measurement list does not show them ungrouped
  *
  * Regeneration policy: only contour features still flagged `unsaved: true`
  * are wiped before adding the new batch. Contours that have already been
  * persisted via the toolbar Save button (which clears the flag) are kept.
  */
-import { buildContourFeature, colorForElevation } from '@/libs/map/contourStorage';
+import { CONTOUR_GROUP_NAME, buildContourFeature, colorForElevation } from '@/libs/map/contourStorage';
 import { CONTOUR_TOOL_ID, contourTaskParams, contourTruncation } from '@/libs/map/contourTask';
 import { isElevationRaster, layerValueOptions, rasterUnitSymbol } from '@/libs/map/rasterUnit';
 import { createFeatureScope } from '@/composables/featureScope';
@@ -240,7 +242,7 @@ const definition = {
 
             // The unit of the levels: the one ddb answered in (a thermal formula's), else the one the panel shows
             const unit = rasterUnitSymbol(fc.unit || this.contourUnit);
-            const features = [];
+            const lines = [];
             for (const raw of fc.features) {
                 if (!raw || !raw.geometry) continue;
                 const elev = raw.properties && typeof raw.properties.elev === 'number'
@@ -256,19 +258,19 @@ const definition = {
                 const stroke = colorForElevation(elev, rangeMin, rangeMax);
 
                 if (raw.geometry.type === 'LineString') {
-                    features.push(buildContourFeature(raw.geometry, elev, {
-                        interval, isMajor, unit, stroke
-                    }));
+                    lines.push({ geometry: raw.geometry, elev, extra: { interval, isMajor, unit, stroke } });
                 } else if (raw.geometry.type === 'MultiLineString') {
                     for (const coords of raw.geometry.coordinates) {
-                        features.push(buildContourFeature(
-                            { type: 'LineString', coordinates: coords },
-                            elev,
-                            { interval, isMajor, unit, stroke }));
+                        lines.push({ geometry: { type: 'LineString', coordinates: coords }, elev, extra: { interval, isMajor, unit, stroke } });
                     }
                 }
             }
-            if (features.length === 0) return;
+            if (lines.length === 0) return;
+
+            // Every run goes in the one Contours group (made by the first), not among the ungrouped measurements
+            const groupId = typeof this.shownGroupNamed === 'function' ? this.shownGroupNamed(CONTOUR_GROUP_NAME) : null;
+            const features = lines.map(({ geometry, elev, extra }) =>
+                buildContourFeature(geometry, elev, groupId ? { ...extra, groupId } : extra));
 
             const measurementsFc = {
                 type: 'FeatureCollection',

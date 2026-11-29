@@ -19,6 +19,9 @@ import { formatRasterValue } from '@/libs/map/rasterUnit';
  */
 export const CONTOUR_PROPERTIES = Object.freeze(['elev', 'unit', 'interval', 'isMajor']);
 
+/** The measurement group the Contours tool puts its lines in (found by name, made by the first run). */
+export const CONTOUR_GROUP_NAME = 'Contours';
+
 /** The flag of a contour that is not saved yet: generating the contours again replaces those. */
 export const UNSAVED_FLAG = 'unsaved';
 

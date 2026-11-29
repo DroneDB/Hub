@@ -558,6 +558,21 @@ const definition = {
         },
 
         /**
+         * The id of the group of that name (the first one, case and spaces at the ends aside), made when there is none.
+         * A tool that adds measurements of its own kind (the contour lines) puts them there, so they are not ungrouped
+         * and a new run goes in the same group. A hidden group is shown: the user asked for what goes in it.
+         * @param {string} name
+         * @returns {string} the id of the group
+         */
+        shownGroupNamed(name) {
+            const key = name.trim().toLowerCase();
+            const group = this.measurementGroups.find(g => typeof g.name === 'string' && g.name.trim().toLowerCase() === key);
+            if (!group) return this.createGroup({ name });
+            if (group.visible === false) this.toggleGroupVisibility(group.id);
+            return group.id;
+        },
+
+        /**
          * Rename an existing group
          * @param {{ id: string }} group
          * @param {{ name: string, color: string }} groupData
