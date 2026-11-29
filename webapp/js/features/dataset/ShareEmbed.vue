@@ -7,9 +7,21 @@
                 <div class="share-type">
                     <label for="share-mode" class="me-2 fw-semibold">Share: </label>
                     <Select id="share-mode" v-model="shareMode" :options="shareModeGroups"
-                            option-label="label" option-value="value"
+                            option-label="label" option-value="value" option-disabled="disabled"
                             option-group-label="label" option-group-children="items"
-                            style="min-width: 9rem;" />
+                            style="min-width: 9rem;">
+                        <!-- A method this item cannot use is greyed out, with the reason under it (once under the group when all of it is out for one reason) -->
+                        <template #optiongroup="{ option }">
+                            <div>{{ option.label }}</div>
+                            <div v-if="option.reason" class="share-mode-reason" data-testid="share-mode-group-reason">{{ option.reason }}</div>
+                        </template>
+                        <template #option="{ option }">
+                            <div>
+                                <div>{{ option.label }}</div>
+                                <div v-if="option.reason" class="share-mode-reason" data-testid="share-mode-reason">{{ option.reason }}</div>
+                            </div>
+                        </template>
+                    </Select>
                     <Button v-if="hintsService" severity="secondary" text icon="fa-solid fa-circle-question"
                             title="How to use this service" aria-label="How to use this service" class="ms-1" @click="hintsOpen = true" />
                 </div>
@@ -44,35 +56,27 @@
                         </div>
                         <UrlRow :value="qgisUrl" label="QGIS URL" :copy-icon="copyIcon" @copy="copyToClipboard(qgisUrl)" />
                     </template>
-                    <PrimeMessage v-else severity="info" :closable="false">
-                        <strong>Not supported</strong> - This file cannot be streamed directly into QGIS (download it instead).
-                    </PrimeMessage>
                 </div>
 
                 <!-- Link / Embed / TMS (legacy single-entry modes) -->
                 <div v-else-if="shareMode === 'link' || shareMode === 'tms' || shareMode === 'embed'" class="mt-3">
                     <MakeUnlistedPrompt v-if="needsAuth" @make-unlisted="makeUnlisted" />
-                    <template v-else>
-                        <PrimeMessage v-if="!legacyUrl" severity="info" :closable="false">
-                            <strong>Not supported</strong> - This file does not support this type of sharing.
-                        </PrimeMessage>
+                    <template v-else-if="legacyUrl">
+                        <div v-if="shareMode === 'embed'" class="share-embed-row">
+                            <Textarea readonly :model-value="legacyUrl" aria-label="Embed code"
+                                      class="share-textarea" @click="copyToClipboard(legacyUrl)" />
+                            <Button title="Copy to clipboard" aria-label="Copy to clipboard" :icon="copyIcon"
+                                    text @click="copyToClipboard(legacyUrl)" />
+                        </div>
                         <template v-else>
-                            <div v-if="shareMode === 'embed'" class="share-embed-row">
-                                <Textarea readonly :model-value="legacyUrl" aria-label="Embed code"
-                                          class="share-textarea" @click="copyToClipboard(legacyUrl)" />
-                                <Button title="Copy to clipboard" aria-label="Copy to clipboard" :icon="copyIcon"
-                                        text @click="copyToClipboard(legacyUrl)" />
+                            <UrlRow :value="legacyUrl" label="Share link" :copy-icon="copyIcon" @copy="copyToClipboard(legacyUrl)" />
+                            <div v-if="canViewerOnly" class="viewer-only-option">
+                                <label class="viewer-only-label">
+                                    <input v-model="viewerOnly" type="checkbox" data-testid="share-viewer-only">
+                                    <span>Viewer only</span>
+                                </label>
+                                <div class="viewer-only-help" data-testid="share-viewer-only-help">{{ VIEWER_ONLY_HELP }}</div>
                             </div>
-                            <template v-else>
-                                <UrlRow :value="legacyUrl" label="Share link" :copy-icon="copyIcon" @copy="copyToClipboard(legacyUrl)" />
-                                <div v-if="canViewerOnly" class="viewer-only-option">
-                                    <label class="viewer-only-label">
-                                        <input v-model="viewerOnly" type="checkbox" data-testid="share-viewer-only">
-                                        <span>Viewer only</span>
-                                    </label>
-                                    <div class="viewer-only-help" data-testid="share-viewer-only-help">{{ VIEWER_ONLY_HELP }}</div>
-                                </div>
-                            </template>
                         </template>
                     </template>
                 </div>
@@ -81,17 +85,10 @@
                 <div v-else-if="currentOgcService" class="mt-3">
                     <MakeUnlistedPrompt v-if="needsAuth" @make-unlisted="makeUnlisted" />
                     <template v-else>
-                        <PrimeMessage v-if="!ogcDescriptor || !ogcDescriptor.supported" severity="info"
-                                      :closable="false">
-                            <strong>Not supported</strong>
-                            <template v-if="ogcDescriptor && ogcDescriptor.reason"> - {{ ogcDescriptor.reason }}</template>
-                        </PrimeMessage>
-                        <template v-else>
-                            <div v-for="row in ogcRows" :key="row.label">
-                                <div class="ogc-row-label">{{ row.label }}</div>
-                                <UrlRow :value="row.url" :label="row.label" :copy-icon="copyIcon" @copy="copyToClipboard(row.url)" />
-                            </div>
-                        </template>
+                        <div v-for="row in ogcRows" :key="row.label">
+                            <div class="ogc-row-label">{{ row.label }}</div>
+                            <UrlRow :value="row.url" :label="row.label" :copy-icon="copyIcon" @copy="copyToClipboard(row.url)" />
+                        </div>
                     </template>
                 </div>
             </template>
@@ -115,7 +112,6 @@ import Window from '@/components/HubWindow';
 import Message from '@/components/HubMessage';
 import Button from 'primevue/button';
 import Select from 'primevue/select';
-import PrimeMessage from 'primevue/message';
 import Textarea from 'primevue/textarea';
 import ddb from 'ddb';
 
@@ -140,9 +136,33 @@ const LEGACY_MODES = [
     { value: 'qgis',  label: 'QGIS' }
 ];
 
+// Why a Standard method cannot share this file: it is greyed out in the list with this under it
+const LEGACY_REASONS = {
+    embed: 'Only a file that opens in a viewer can be embedded.',
+    tms: 'TMS is only available for GeoRaster, Point Cloud and GeoImage entries.',
+    qgisNotStreamable: 'This file cannot be streamed directly into QGIS: download it instead.',
+    qgisNotBuilt: 'Available once the file is built.'
+};
+
+// The types whose tiles the TMS address serves
+const TMS_TYPES = [ddb.entry.type.GEORASTER, ddb.entry.type.POINTCLOUD, ddb.entry.type.GEOIMAGE];
+
+/**
+ * A group of the Share list. When every method of it is out for the same reason, the reason is said once,
+ * under the group name, instead of under each method.
+ */
+function shareModeGroup(label, items) {
+    const reasons = new Set(items.map(i => i.disabled ? i.reason : null));
+    if (items.length > 1 && reasons.size === 1 && !reasons.has(null)) {
+        const [reason] = reasons;
+        return { label, reason, items: items.map(i => ({ ...i, reason: '' })) };
+    }
+    return { label, reason: '', items };
+}
+
 export default {
     components: { LoadingSpinner,
-        Window, Message, Button, Select, PrimeMessage, Textarea, OgcUsageHints, UrlRow, MakeUnlistedPrompt, DialogHost
+        Window, Message, Button, Select, Textarea, OgcUsageHints, UrlRow, MakeUnlistedPrompt, DialogHost
     },
     props: {
         // The file or folder to share, { path, entry }: a folder shares its OGC services
@@ -204,20 +224,23 @@ export default {
                 maxWcsCoverageSizePixels: reg.features.value(Features.MAX_WCS_COVERAGE_SIZE_PIXELS) ?? undefined
             });
         },
+        // Every method is listed; the ones this file or folder cannot use are greyed out with the reason
         shareModeGroups() {
             const groups = [];
             // Legacy modes only make sense on a single entry.
             if (this.scope === 'entry') {
-                groups.push({ label: 'Standard', items: LEGACY_MODES });
+                groups.push(shareModeGroup('Standard', LEGACY_MODES.map(m => {
+                    const reason = this.legacyUnsupportedReason(m.value);
+                    return { ...m, disabled: !!reason, reason };
+                })));
             }
             const ogcItems = OGC_SHARE_MODES
-                .filter(m => this.ogcUrls && this.ogcUrls[m.service]
-                    && (this.ogcUrls[m.service].supported || this.scope === 'entry'))
-                .map(m => ({
-                    value: m.value,
-                    label: this.ogcUrls[m.service].supported ? m.label : `${m.label} (n/a)`
-                }));
-            if (ogcItems.length) groups.push({ label: 'OGC services', items: ogcItems });
+                .filter(m => this.ogcUrls && this.ogcUrls[m.service])
+                .map(m => {
+                    const d = this.ogcUrls[m.service];
+                    return { value: m.value, label: m.label, disabled: !d.supported, reason: d.supported ? '' : d.reason };
+                });
+            if (ogcItems.length) groups.push(shareModeGroup('OGC services', ogcItems));
             return groups;
         },
         currentOgcService() {
@@ -257,35 +280,7 @@ export default {
             return this.shareMode === 'link' && !!this.defaultView;
         },
         legacyUrl() {
-            if (this.scope !== 'entry' || !this.entry) return '';
-            const baseUrl = this.baseUrl;
-            if (this.shareMode === 'link' || this.shareMode === 'embed') {
-                const view = this.defaultView;
-                if (view) {
-                    const embed = this.shareMode === 'embed';
-                    const url = viewerUrl({
-                        baseUrl, org: this.org, ds: this.ds, path: this.entry.path, view,
-                        // The frame is always the viewer alone
-                        viewerOnly: embed || this.viewerOnly
-                    });
-                    if (embed) {
-                        return `<iframe frameborder="0" width="600" height="400" allowfullscreen mozallowfullscreen="true" webkitallowfullscreen="true" allow="fullscreen" src="${url}"></iframe>`;
-                    }
-                    return url;
-                }
-                if (this.shareMode === 'link') {
-                    return baseUrl + this.dataset.downloadUrl(this.entry.path, { inline: true });
-                }
-                return '';
-            }
-            if (this.shareMode === 'tms') {
-                if ([ddb.entry.type.GEORASTER, ddb.entry.type.POINTCLOUD, ddb.entry.type.GEOIMAGE]
-                    .indexOf(this.entry.type) !== -1) {
-                    // Handed to other software (QGIS, Leaflet, ...): PNG, which every client reads
-                    return baseUrl + this.dataset.tileUrl(this.entry.path, "{z}", "{x}", "{y}", { format: "png" });
-                }
-            }
-            return '';
+            return this.legacyUrlOf(this.shareMode);
         },
         // Types with their own QGIS steps in the template; any other gets the generic hint
         hasQgisSteps() {
@@ -319,9 +314,50 @@ export default {
     methods: {
         pickDefaultMode() {
             if (this.scope === 'entry') return 'link';
-            const groups = this.shareModeGroups;
-            if (groups.length && groups[0].items.length) return groups[0].items[0].value;
-            return null;
+            const first = this.shareModeGroups.flatMap(g => g.items).find(i => !i.disabled);
+            return first ? first.value : null;
+        },
+        // The address a Standard method gives for this file, '' when the method cannot share it
+        legacyUrlOf(mode) {
+            if (this.scope !== 'entry' || !this.entry) return '';
+            const baseUrl = this.baseUrl;
+            if (mode === 'link' || mode === 'embed') {
+                const view = this.defaultView;
+                if (view) {
+                    const embed = mode === 'embed';
+                    const url = viewerUrl({
+                        baseUrl, org: this.org, ds: this.ds, path: this.entry.path, view,
+                        // The frame is always the viewer alone
+                        viewerOnly: embed || this.viewerOnly
+                    });
+                    if (embed) {
+                        return `<iframe frameborder="0" width="600" height="400" allowfullscreen mozallowfullscreen="true" webkitallowfullscreen="true" allow="fullscreen" src="${url}"></iframe>`;
+                    }
+                    return url;
+                }
+                if (mode === 'link') {
+                    return baseUrl + this.dataset.downloadUrl(this.entry.path, { inline: true });
+                }
+                return '';
+            }
+            if (mode === 'tms') {
+                if (TMS_TYPES.includes(this.entry.type)) {
+                    // Handed to other software (QGIS, Leaflet, ...): PNG, which every client reads
+                    return baseUrl + this.dataset.tileUrl(this.entry.path, "{z}", "{x}", "{y}", { format: "png" });
+                }
+            }
+            return '';
+        },
+        // Why a Standard method cannot share this file, '' when it can (Link always can)
+        legacyUnsupportedReason(mode) {
+            if (mode === 'qgis') {
+                if (this.buildUrl) return '';
+                return this.entry && streamableArtifactRole(this.entry.type)
+                    ? LEGACY_REASONS.qgisNotBuilt : LEGACY_REASONS.qgisNotStreamable;
+            }
+            if (mode === 'embed') return this.defaultView ? '' : LEGACY_REASONS.embed;
+            if (mode === 'tms') return this.entry && TMS_TYPES.includes(this.entry.type) ? '' : LEGACY_REASONS.tms;
+            return '';
         },
         copyToClipboard(value) {
             if (value) this.copy(value);
@@ -359,6 +395,14 @@ label { font-weight: bold; }
 .viewer-only-option { margin-top: 0.5rem; }
 .viewer-only-label { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; cursor: pointer; }
 .viewer-only-help { margin-top: 0.15rem; font-size: var(--ddb-font-size-sm); color: var(--ddb-text-secondary); }
+/* Under a greyed-out method (or its group): why this file or folder cannot use it */
+.share-mode-reason {
+    max-width: 24rem;
+    white-space: normal;
+    font-size: var(--ddb-font-size-sm);
+    font-weight: normal;
+    color: var(--ddb-text-secondary);
+}
 .ogc-row-label {
     margin-top: 0.75rem;
     font-size: var(--ddb-font-size-sm);

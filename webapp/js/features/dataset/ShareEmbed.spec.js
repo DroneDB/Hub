@@ -235,4 +235,62 @@ describe('ShareEmbed', () => {
             expect(viewerOnlyBox()).toBeNull();
         });
     });
+
+    describe('Methods this item cannot use', () => {
+        // The list as the user sees it once opened: each option, greyed out or not, and the reason under it
+        async function openList() {
+            wrapper.findComponent(Select).vm.show();
+            await flushPromises();
+            return [...document.body.querySelectorAll('li.p-select-option')].map(li => ({
+                label: li.getAttribute('aria-label'),
+                disabled: li.getAttribute('aria-disabled') === 'true',
+                reason: li.querySelector('[data-testid="share-mode-reason"]')?.textContent.trim() ?? ''
+            }));
+        }
+        const groupReasons = () => [...document.body.querySelectorAll('[data-testid="share-mode-group-reason"]')]
+            .map(e => e.textContent.trim());
+        const byLabel = (options, label) => options.find(o => o.label === label);
+
+        beforeEach(() => {
+            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.UNLISTED));
+        });
+
+        it('greys out what a photo cannot use: Embed, QGIS and every OGC service, said once for the group', async () => {
+            await open(photo);
+            const options = await openList();
+            expect(options.filter(o => !o.disabled).map(o => o.label)).toEqual(['Link', 'TMS (Tile Map Service)']);
+            expect(byLabel(options, 'Embed').reason).toBe('Only a file that opens in a viewer can be embedded.');
+            expect(byLabel(options, 'QGIS').reason).toBe('This file cannot be streamed directly into QGIS: download it instead.');
+            const ogc = options.slice(4);
+            expect(ogc).toHaveLength(6);
+            expect(ogc.every(o => o.disabled && o.reason === '')).toBe(true);
+            expect(groupReasons()).toEqual(['Only GeoRaster and Vector entries can be shared via OGC services.']);
+            expect(options.some(o => o.label.includes('(n/a)'))).toBe(false);
+        });
+
+        it('greys out only the vector services of a built orthophoto, each with its reason', async () => {
+            h.dataset.Entry = e => ({ ...e, findArtifact: () => `/artifacts/${e.path}` });
+            await open(ortho);
+            const options = await openList();
+            expect(options.filter(o => o.disabled).map(o => [o.label, o.reason])).toEqual([
+                ['WFS (Web Feature Service)', 'WFS is only available for Vector entries.'],
+                ['OGC API Features', 'OGC API Features is only available for Vector entries.']
+            ]);
+            expect(groupReasons()).toEqual([]);
+        });
+
+        it('says that QGIS waits for the build of a file that is not built yet', async () => {
+            await open(ortho);
+            const options = await openList();
+            expect(byLabel(options, 'QGIS')).toEqual({ label: 'QGIS', disabled: true, reason: 'Available once the file is built.' });
+        });
+
+        it('lists the OGC API services of a folder greyed out, and opens on the first method it can use', async () => {
+            await open(folder);
+            const options = await openList();
+            expect(options.filter(o => o.disabled).map(o => o.label)).toEqual(['OGC API Features', 'OGC API Tiles']);
+            expect(options[0]).toMatchObject({ label: 'WMS (Web Map Service)', disabled: false });
+            expect(wrapper.findComponent(Select).props('modelValue')).toBe('wms');
+        });
+    });
 });
