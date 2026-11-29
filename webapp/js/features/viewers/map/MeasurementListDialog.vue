@@ -128,8 +128,12 @@
             <Button label="Close" severity="secondary" @click="$emit('close')" />
         </div>
 
-        <!-- What a drag of several rows shows under the pointer -->
-        <div ref="dragBadge" class="drag-badge" aria-hidden="true" />
+        <!-- What a drag of several rows shows under the pointer. It lives in the body: a PrimeVue dialog always has a
+             transform (scale(1)), which makes the window the box of a fixed element, so inside it the badge showed as
+             a small empty pill above the window's top left corner instead of off screen -->
+        <Teleport to="body">
+            <div ref="dragBadge" class="drag-badge" aria-hidden="true" data-testid="measurement-drag-badge" />
+        </Teleport>
 
         <!-- Confirm delete measurements -->
         <ConfirmDialog v-if="pendingDeleteItems.length"
@@ -717,7 +721,7 @@ export default {
     border-top: var(--ddb-border-width) solid var(--ddb-border);
 }
 
-/* Drawn off screen: the browser takes a picture of it as the drag image of several rows */
+/* Drawn off screen (it is in the body, see the template): the browser takes a picture of it as the drag image of several rows */
 .drag-badge {
     position: fixed;
     top: -100px;

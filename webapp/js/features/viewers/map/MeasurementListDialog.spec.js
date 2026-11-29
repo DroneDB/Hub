@@ -458,6 +458,25 @@ describe('MeasurementListDialog selection', () => {
             w.unmount();
         });
 
+        it('a drag of several rows shows the count badge, which is in the body and not in the window', async () => {
+            const w = mountList();
+            await rowOf(w, 'A').trigger('click');
+            await rowOf(w, 'C').trigger('click', { ctrlKey: true });
+            const dataTransfer = transfer();
+            const images = [];
+            dataTransfer.setDragImage = el => images.push(el);
+            await rowOf(w, 'A').trigger('dragstart', { dataTransfer });
+            expect(images).toHaveLength(1);
+            const [badge] = images;
+            expect(badge.dataset.testid).toBe('measurement-drag-badge');
+            expect(badge.textContent).toBe('2 measurements');
+            // Inside the window (a dialog with a transform) a fixed element is placed from the window's corner
+            expect(badge.parentElement).toBe(document.body);
+            expect(w.element.contains(badge)).toBe(false);
+            w.unmount();
+            expect(badge.isConnected).toBe(false);
+        });
+
         it('rows cannot be dragged while there is no group to drop them on', () => {
             const w = mountList({ groups: [], measurements: ITEMS.map(m => ({ ...m, groupId: '' })) });
             expect(w.findAll('[data-testid="measurement-row"]').every(r => r.attributes('draggable') === 'false')).toBe(true);
