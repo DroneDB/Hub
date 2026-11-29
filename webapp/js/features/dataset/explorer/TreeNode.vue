@@ -28,7 +28,6 @@
 </template>
 
 <script>
-import { defineAsyncComponent } from 'vue';
 import Keyboard from '@/libs/keyboard';
 import Mouse from '@/libs/mouse';
 import { startInternalDrag, isInternalDrag } from '@/libs/dragDropUtils';
@@ -37,7 +36,9 @@ import { useItemDragDrop } from '@/composables/useDragDrop';
 const { pathutils } = ddb;
 
 export default {
-    components: { TreeNode: defineAsyncComponent(() => import('./TreeNode.vue')) },
+    // The node names itself in its template for its children: they render in the same pass as the list that holds them,
+    // so a walk that waits one render has the children it goes down to (an async component would resolve later)
+    name: 'TreeNode',
     inject: { treeRegistry: { default: null } },
     props: {
         node: {
@@ -80,8 +81,10 @@ export default {
         }
     },
     mounted: async function () {
+        // The root opens itself when the tree loads: that is the load's report, not a folder the user opened
         if (this.node.expanded) {
-            await this.handleOpenDblClick(new CustomEvent('click'));
+            await this.expand();
+            this.$emit('opened', this, 'mount');
         }
 
         this.treeRegistry?.add(this);
@@ -198,14 +201,20 @@ export default {
             });
         },
 
-        loadChildren: async function () {
-
-            this.loading = true;
-
-            this.children = await this.getChildren(this.node.path);
-            this.loadedChildren = true;
-
-            this.loading = false;
+        // One listing at a time: a node that is asked for its children again while they are read (the root opens itself
+        // when it mounts, and the walk expands it) waits for that listing instead of listing the folder twice
+        loadChildren: function () {
+            this._reading ??= (async () => {
+                this.loading = true;
+                try {
+                    this.children = await this.getChildren(this.node.path);
+                    this.loadedChildren = true;
+                } finally {
+                    this.loading = false;
+                    this._reading = null;
+                }
+            })();
+            return this._reading;
         },
 
         expand: async function () {

@@ -5,6 +5,7 @@ import { b64encode, b64urlEncode } from '@/libs/base64';
 import { defaultState, buildEntryState, newLayer, MAX_VIEWS } from '@/libs/views/viewState';
 import { removeLayer, addLayer } from '@/libs/views/layerRules';
 import { permissionsOf } from '@/libs/datasetPermissions';
+import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 
 const ctx = vi.hoisted(() => ({ route: null, dataset: null }));
 const notify = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn(), success: vi.fn() }));
@@ -99,11 +100,11 @@ let dialogs;
 
 /**
  * Opens the viewer on an address. `history` is what the browser history entry holds for it
- * (a reload); `ready` waits for the load.
+ * (a reload), `entryState` its other keys; `ready` waits for the load.
  */
-async function open(url, { dataset = fakeDataset(), history = null, embed = false, hashOf = null, measurements = undefined } = {}) {
+async function open(url, { dataset = fakeDataset(), history = null, entryState = {}, embed = false, hashOf = null, measurements = undefined } = {}) {
     ctx.dataset = dataset;
-    window.history.replaceState({ current: url, ...(history ? { [HISTORY_KEY]: history } : {}) }, '', url);
+    window.history.replaceState({ current: url, ...entryState, ...(history ? { [HISTORY_KEY]: history } : {}) }, '', url);
     route = reactive({ params: {}, query: {}, fullPath: '' });
     setRoute(route, url);
     ctx.route = route;
@@ -1235,5 +1236,83 @@ describe('useSavedView leaving with unsaved measurements on the map', () => {
         const clean = new Event('beforeunload', { cancelable: true });
         window.dispatchEvent(clean);
         expect(clean.defaultPrevented).toBe(false);
+    });
+});
+
+describe('useSavedView return folder', () => {
+    const item = () => savedItem('v_1', 'Ortho over DSM', twoLayers());
+    const openSavedFrom = (search, options = {}) => open(viewUrl('v_1', search), { dataset: fakeDataset({ items: [item()] }), ...options });
+
+    it('takes the folder the saved view was opened from out of the address, without a new history entry, and keeps it in the entry', async () => {
+        const entries = window.history.length;
+        await openSavedFrom('?from=images%2F2024');
+        expect(window.location.search).toBe('');
+        expect(window.location.pathname).toBe('/r/o/d/views/v_1');
+        expect(window.history.length).toBe(entries);
+        expect(window.history.state.returnFolder).toBe('images/2024');
+        expect(returnFolderOf(route)).toBe('images/2024');
+    });
+
+    it('keeps the other keys of the address, and the working state, when it takes the folder', async () => {
+        const { view } = await openSavedFrom('?from=images&item=a1');
+        expect(window.location.search).toBe('');
+        expect(window.history.state.returnFolder).toBe('images');
+        expect(held().identity).toBe('view:v_1');
+        expect(view.itemOnLoad.value).toBe('a1');
+    });
+
+    it('a reload keeps the folder: the address has no folder any more, and the entry still has it', async () => {
+        await openSavedFrom('?from=images');
+        const { returnFolder } = window.history.state;
+        scope.stop();
+        await openSavedFrom('', { entryState: { returnFolder } });
+        expect(window.history.state.returnFolder).toBe('images');
+        expect(returnFolderOf(route)).toBe('images');
+    });
+
+    it('ignores a folder that goes up the tree, and one that is empty', async () => {
+        await openSavedFrom('?from=..%2Fx');
+        expect(window.location.search).toBe('');
+        expect(window.history.state.returnFolder).toBeUndefined();
+        expect(returnFolderOf(route)).toBe('');
+        scope.stop();
+        await openSavedFrom('?from=');
+        expect(window.history.state.returnFolder).toBeUndefined();
+    });
+
+    it('a saved view opened without a folder has none', async () => {
+        await openSavedFrom('');
+        expect(window.history.state.returnFolder).toBeUndefined();
+        expect(returnFolderOf(route)).toBe('');
+    });
+
+    it('a file view saved as a view keeps the way back of the file: its folder', async () => {
+        const { view } = await open(fileUrl('images/ortho.tif'));
+        dialogs.open.mockResolvedValue('My view');
+        await view.save();
+        const location = router.replace.mock.calls[0][0];
+        expect(location.path).toBe(`/r/o/d/views/${view.saved.value.uid}`);
+        expect(location.state.returnFolder).toBe('images');
+        expect(window.history.state.returnFolder).toBe('images');
+        expect(returnFolderOf(route)).toBe('images');
+    });
+
+    it('a file at the root saved as a view goes back to the root', async () => {
+        const { view } = await open(fileUrl('ortho.tif'));
+        dialogs.open.mockResolvedValue('My view');
+        await view.save();
+        expect(router.replace.mock.calls[0][0].state).not.toHaveProperty('returnFolder');
+        expect(returnFolderOf(route)).toBe('');
+    });
+
+    it('a saved view saved as a new view keeps the folder it was opened from', async () => {
+        const { view } = await openSavedFrom('?from=images');
+        view.setState({ ...view.state.value, view: { center: [3, 4], zoom: 6, rotation: 0 } });
+        dialogs.open.mockResolvedValue('My copy');
+        await view.saveAsNew();
+        const location = router.replace.mock.calls[0][0];
+        expect(location.path).toBe(`/r/o/d/views/${view.saved.value.uid}`);
+        expect(location.state.returnFolder).toBe('images');
+        expect(returnFolderOf(route)).toBe('images');
     });
 });

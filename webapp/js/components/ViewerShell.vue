@@ -22,9 +22,9 @@
             <!-- A viewer that cannot open is an error, not a warning -->
             <Message v-model="error" severity="error" no-dismiss />
             <!-- Any other failure to load: the message above, and the way back -->
-            <div v-if="loadError && datasetLocation" class="viewer-failed">
+            <div v-if="loadError && returnLocation" class="viewer-failed">
                 <!-- Embedded: the dataset opens in a new tab, not in the frame (ResourceState does the same) -->
-                <RouterLink :to="datasetLocation" :target="embed ? '_blank' : undefined" :rel="embed ? 'noopener' : undefined">
+                <RouterLink :to="returnLocation" :target="embed ? '_blank' : undefined" :rel="embed ? 'noopener' : undefined">
                     <i class="fa-solid fa-arrow-left" /> Back to the dataset
                 </RouterLink>
             </div>
@@ -148,7 +148,7 @@ import Message from '@/components/HubMessage.vue';
 import Button from 'primevue/button';
 import ResourceState from '@/components/ResourceState.vue';
 import { useOverlay } from '@/composables/useOverlay';
-import { b64decode } from '@/libs/base64';
+import { filePathOfRoute, returnLocationOf } from '@/libs/dataset/datasetLinks';
 import { LoadErrorKind, loadErrorKind, datasetBusyOf } from '@/libs/ddb/apiError';
 import keyboard from '@/libs/keyboard';
 import { supportsFullScreen } from '@/libs/utils';
@@ -207,21 +207,16 @@ const embed = inject('embed', false);
 const route = useRoute();
 const uid = useId();
 
-const datasetLocation = computed(() => {
+// The dataset and the dataset page this page goes back to (its folder, with the file to select; for a saved view or a
+// report the folder it was opened from), from one place: the map's Back button and the page states use the same
+const returnLocation = computed(() => returnLocationOf(route));
+const datasetRef = computed(() => {
     const { org, ds } = route?.params ?? {};
-    return org && ds ? { name: 'ViewDataset', params: { org: String(org), ds: String(ds) } } : null;
+    return org && ds ? { org: String(org), ds: String(ds) } : null;
 });
 
 // The dataset path the address names, or '' (a saved view names none; a cut link cannot be read)
-const routePath = computed(() => {
-    const encoded = route?.params?.encodedPath;
-    if (!encoded) return '';
-    try {
-        return b64decode(String(encoded));
-    } catch {
-        return '';
-    }
-});
+const routePath = computed(() => filePathOfRoute(route));
 const shownName = computed(() => props.name ?? (routePath.value ? ddb.pathutils.basename(routePath.value) : ''));
 
 const shellEl = ref(null);
@@ -323,15 +318,14 @@ const stateName = computed(() => (loadKind.value === LoadErrorKind.NOT_FOUND
 // (the viewer reads its file again from there), or, for an import that did not succeed, the list
 const router = useRouter();
 const busyDialogs = useDialogs();
-const datasetsList = computed(() => (datasetLocation.value ? { name: 'Datasets', params: { org: datasetLocation.value.params.org } } : null));
-const datasetApi = computed(() => (datasetLocation.value
-    ? reg.Organization(datasetLocation.value.params.org).Dataset(datasetLocation.value.params.ds) : null));
+const datasetsList = computed(() => (datasetRef.value ? { name: 'Datasets', params: { org: datasetRef.value.org } } : null));
+const datasetApi = computed(() => (datasetRef.value ? reg.Organization(datasetRef.value.org).Dataset(datasetRef.value.ds) : null));
 const datasetBusy = useDatasetBusy({
     dataset: () => datasetApi.value,
     dialogs: busyDialogs,
     enterFromStore: () => false,
     onEnded: ({ rolledBack }) => {
-        const to = rolledBack ? datasetsList.value : datasetLocation.value;
+        const to = rolledBack ? datasetsList.value : returnLocation.value;
         if (to) void router?.replace(to);
     }
 });
@@ -339,7 +333,7 @@ watch(() => props.loadError, e => {
     const busy = datasetBusyOf(e);
     if (busy && datasetApi.value) datasetBusy.enter(busy);
 }, { immediate: true });
-const backLocation = computed(() => (loadKind.value === LoadErrorKind.BUSY ? datasetsList.value : datasetLocation.value));
+const backLocation = computed(() => (loadKind.value === LoadErrorKind.BUSY ? datasetsList.value : returnLocation.value));
 const backLabel = computed(() => (loadKind.value === LoadErrorKind.BUSY ? 'Back to datasets' : 'Back to the dataset'));
 const stateMessage = computed(() => (loadKind.value === LoadErrorKind.INVALID_LINK
     ? 'The file path in the address cannot be read. Check that the link was copied whole.'

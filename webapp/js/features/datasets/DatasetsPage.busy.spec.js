@@ -122,7 +122,7 @@ describe('DatasetsPage rows of busy datasets', () => {
         expect(push).not.toHaveBeenCalled();
 
         await rowOf('plain').find('td').trigger('click');
-        expect(push).toHaveBeenCalledWith({ name: 'ViewDataset', params: { org: 'org', ds: 'plain' } });
+        expect(push).toHaveBeenCalledWith({ path: '/r/org/plain' });
     });
 
     it('offers only Delete in the row menu of a busy dataset: Open and Edit are off and say why', async () => {

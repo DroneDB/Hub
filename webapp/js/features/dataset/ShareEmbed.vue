@@ -58,7 +58,7 @@
                     </template>
                 </div>
 
-                <!-- Link / Embed / TMS (legacy single-entry modes) -->
+                <!-- Link / Embed / TMS (Standard methods: a folder has Link only) -->
                 <div v-else-if="shareMode === 'link' || shareMode === 'tms' || shareMode === 'embed'" class="mt-3">
                     <MakeUnlistedPrompt v-if="needsAuth" @make-unlisted="makeUnlisted" />
                     <template v-else-if="legacyUrl">
@@ -117,6 +117,7 @@ import ddb from 'ddb';
 
 import { defaultViewFor } from '@/libs/openItemDefaults';
 import { viewerUrl, VIEWER_ONLY_HELP } from '@/libs/views/viewLinks';
+import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
 import { buildOgcShareUrls, OGC_SHARE_MODES, streamableArtifactRole } from '@/libs/ogcShareUrls';
@@ -135,6 +136,9 @@ const LEGACY_MODES = [
     { value: 'tms',   label: 'TMS (Tile Map Service)' },
     { value: 'qgis',  label: 'QGIS' }
 ];
+
+// The one Standard method a folder has: its address
+const FOLDER_MODE = 'link';
 
 // Why a Standard method cannot share this file: it is greyed out in the list with this under it
 const LEGACY_REASONS = {
@@ -211,6 +215,10 @@ export default {
         folderPath() {
             return this.scope === 'folder' && this.file.entry ? this.file.entry.path : null;
         },
+        // The canonical address of the folder; the dataset's own address for the root
+        folderUrl() {
+            return datasetUrl({ org: this.org, ds: this.ds }, { folder: this.folderPath || '', baseUrl: this.baseUrl });
+        },
         ogcUrls() {
             if (!this.dataset) return null;
             return buildOgcShareUrls({
@@ -227,13 +235,12 @@ export default {
         // Every method is listed; the ones this file or folder cannot use are greyed out with the reason
         shareModeGroups() {
             const groups = [];
-            // Legacy modes only make sense on a single entry.
-            if (this.scope === 'entry') {
-                groups.push(shareModeGroup('Standard', LEGACY_MODES.map(m => {
-                    const reason = this.legacyUnsupportedReason(m.value);
-                    return { ...m, disabled: !!reason, reason };
-                })));
-            }
+            // A file has every Standard method; a folder only a Link to itself (it has no viewer, tiles or stream)
+            const standard = this.scope === 'entry' ? LEGACY_MODES : LEGACY_MODES.filter(m => m.value === FOLDER_MODE);
+            groups.push(shareModeGroup('Standard', standard.map(m => {
+                const reason = this.legacyUnsupportedReason(m.value);
+                return { ...m, disabled: !!reason, reason };
+            })));
             const ogcItems = OGC_SHARE_MODES
                 .filter(m => this.ogcUrls && this.ogcUrls[m.service])
                 .map(m => {
@@ -275,9 +282,9 @@ export default {
         defaultView() {
             return this.entry ? defaultViewFor(this.entry) : null;
         },
-        // The option is for the link of a file that opens in a viewer; the download address has no Hub to hide
+        // The option is for the link of a file that opens in a viewer; the download address and a folder's address have no Hub to hide
         canViewerOnly() {
-            return this.shareMode === 'link' && !!this.defaultView;
+            return this.scope === 'entry' && this.shareMode === 'link' && !!this.defaultView;
         },
         legacyUrl() {
             return this.legacyUrlOf(this.shareMode);
@@ -313,13 +320,14 @@ export default {
     },
     methods: {
         pickDefaultMode() {
-            if (this.scope === 'entry') return 'link';
+            // Link is the first method of the list, for a file and for a folder
             const first = this.shareModeGroups.flatMap(g => g.items).find(i => !i.disabled);
             return first ? first.value : null;
         },
         // The address a Standard method gives for this file, '' when the method cannot share it
         legacyUrlOf(mode) {
-            if (this.scope !== 'entry' || !this.entry) return '';
+            if (this.scope === 'folder') return mode === FOLDER_MODE ? this.folderUrl : '';
+            if (!this.entry) return '';
             const baseUrl = this.baseUrl;
             if (mode === 'link' || mode === 'embed') {
                 const view = this.defaultView;

@@ -49,7 +49,7 @@ describe('UnlocatedDatasetsButton', () => {
 
         await openWindow();
         expect(names()).toEqual(['No place', 'zero']);
-        expect(JSON.parse(wrapper.find('.rl').attributes('data-to'))).toEqual({ name: 'ViewDataset', params: { org: 'acme', ds: 'none' } });
+        expect(JSON.parse(wrapper.find('.rl').attributes('data-to'))).toEqual({ path: '/r/acme/none' });
     });
 
     it('shows the slug when the name is not it, and the organization only when asked', async () => {

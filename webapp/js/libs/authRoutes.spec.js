@@ -6,11 +6,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRouter, createWebHistory } from 'vue-router';
 import {
-    deniedLocation, guard, handleNotice, handleUnauthorized, homeLocation, loginLocation,
+    deniedLocation, guard, handleNotice, handleUnauthorized, homeLocation, isAppPath, loginLocation,
     markSessionExpired, markStaleSession, NOTICE_QUERY, Notice, parseNotice, withoutNotice
 } from './authRoutes';
 import { notify } from './notify';
 import { currentPath } from './routeQuery';
+import { datasetUrl } from '@/libs/dataset/datasetLinks';
 
 const Page = { render: () => null };
 
@@ -191,5 +192,50 @@ describe('handleNotice: the one place of the one-shot notices', () => {
         expect(currentPath()).toBe('/r?q=1');
         expect(warn).not.toHaveBeenCalled();
         expect(info).not.toHaveBeenCalled();
+    });
+});
+
+describe('the address of a folder through the sign-in', () => {
+    // A folder name can hold the characters that end a path (`#`, `?`) or start an escape (`%`): the address carried
+    // in the `redirect` query must come back as it went
+    const FOLDERS = ['a#b/c?d', '100%', 'images/2024 flight', 'a+b', 'già/фото'];
+
+    it.each(FOLDERS)('brings a visitor back to the same address of the folder "%s"', async folder => {
+        const address = `${datasetUrl({ org: 'acme', ds: 'site' }, { folder })}?tab=tasks#path=a%2Fb`;
+        window.history.replaceState({}, '', address);
+
+        const location = loginLocation(currentPath());
+        expect(location).toEqual({ name: 'Login', query: { redirect: address } });
+
+        // Sent to Login, and then the page of Login read again from its address bar (a reload)
+        const router = appRouter({ isLoggedIn: false, isAdmin: false });
+        await router.push(location);
+        expect(router.currentRoute.value.query.redirect).toBe(address);
+        const reloaded = appRouter({ isLoggedIn: false, isAdmin: false }).resolve(currentPath());
+        expect(reloaded.query.redirect).toBe(address);
+
+        // What Login does after the sign-in
+        const redirect = reloaded.query.redirect;
+        expect(isAppPath(redirect)).toBe(true);
+        expect(withoutNotice(String(redirect))).toBe(address);
+    });
+
+    it.each(FOLDERS)('keeps the folder "%s" when an expired session sends the user to Login', folder => {
+        const address = datasetUrl({ org: 'acme', ds: 'site' }, { folder });
+        window.history.replaceState({}, '', address);
+        const router = { currentRoute: { value: { name: 'DatasetFolder' } }, push: vi.fn(() => Promise.resolve()) };
+
+        handleUnauthorized(/** @type {any} */ (router), { isLoggedIn: true, logout: vi.fn() });
+
+        const { query } = router.push.mock.calls[0][0];
+        expect(query).toEqual({ redirect: address, notice: 'expired' });
+        expect(withoutNotice(query.redirect)).toBe(address);
+    });
+
+    it('keeps the folder in the address of a session that is gone when the page loads', () => {
+        const address = datasetUrl({ org: 'acme', ds: 'site' }, { folder: 'a#b/c?d' });
+        window.history.replaceState({}, '', address);
+        expect(markStaleSession({ hadSession: true, isLoggedIn: false, embed: false })).toBe(true);
+        expect(currentPath()).toBe(`${address}?notice=expired`);
     });
 });

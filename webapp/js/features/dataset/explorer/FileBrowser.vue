@@ -55,6 +55,7 @@ import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { usePreference } from '@/composables/usePreference';
 import { isUnauthorized } from '@/libs/ddb/apiError';
 import { countOf } from '@/libs/format';
+import { CAUSE, ORIGIN } from '@/composables/useFolderAddress';
 
 const { pathutils } = ddb;
 
@@ -93,11 +94,19 @@ export default {
         unreadableReports: {
             type: Array,
             default: () => []
+        },
+        // Where the tree walks when it loads and nobody names a folder (it mounts, a search is cleared, the sort changes):
+        // () => ({ folder, cause }), the page's walk under way or the folder of its address. Without it, the root
+        walkTarget: {
+            type: Function,
+            default: null
         }
     },
-    emits: ['upload', 'refresh', 'renameView', 'deleteView', 'newReport', 'editReport', 'duplicateReport', 'deleteReport', 'openItem', 'openAsText', 'selectionChanged', 'openProperties', 'downloadItems', 'moveSelectedItems', 'transferSelectedItems', 'setAsCover', 'deleteSelecteditems', 'error', 'currentUriChanged', 'createFolder', 'selectAll', 'shareEmbed', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadSplat', 'exportSplatTrainingData'],
+    emits: ['upload', 'refresh', 'renameView', 'deleteView', 'newReport', 'editReport', 'duplicateReport', 'deleteReport', 'openItem', 'openAsText', 'selectionChanged', 'openProperties', 'downloadItems', 'moveSelectedItems', 'transferSelectedItems', 'setAsCover', 'deleteSelecteditems', 'error', 'currentUriChanged', 'treeLoadStarted', 'walkEnded', 'createFolder', 'selectAll', 'shareEmbed', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadSplat', 'exportSplatTrainingData'],
     setup() {
-        return { countOf, latestRefresh: useLatestOnly(), latestSelection: useLatestOnly(), requestSignal: useRequestScope().signal, sortDescending: usePreference(PREF.SORT_DESCENDING, PREF_DEFAULTS[PREF.SORT_DESCENDING]) };
+        // The folders (their URIs) whose last listing failed: not reactive, the walk reads it right after a listing
+        const unreadFolders = new Set();
+        return { countOf, unreadFolders, latestRefresh: useLatestOnly(), latestSelection: useLatestOnly(), requestSignal: useRequestScope().signal, sortDescending: usePreference(PREF.SORT_DESCENDING, PREF_DEFAULTS[PREF.SORT_DESCENDING]) };
     },
     data: function () {
         // Adapter: expose the tree selection to the shared context menu factory
@@ -144,7 +153,8 @@ export default {
             if (this.searchStaticPaths != null) {
                 this.search(this.filter);
             } else {
-                this.refreshNodes();
+                // The tree is read again: the walk goes back to the folder on show, as Refresh does
+                this.walkToTarget();
             }
         }
     },
@@ -157,10 +167,13 @@ export default {
         };
         emitter.on('deleteEntries', this._onDeleteEntries);
 
-        await this.refreshNodes();
+        await this.walkToTarget();
     },
     beforeUnmount: function () {
         emitter.off('deleteEntries', this._onDeleteEntries);
+        // What is still on its way (a walk, a tree load) ends here: a browser that is gone reports nothing
+        this.latestSelection();
+        this.latestRefresh();
     },
     methods: {
 
@@ -202,12 +215,36 @@ export default {
             // Watcher handles the refresh
         },
 
-        clearSearch: async function () {
+        // Forgets the search: the tree is the dataset again
+        resetSearch: function () {
             this.filter = null;
             this.searchStaticPaths = null;
             this.filterRaw = null;
             this.noResults = false;
-            await this.refreshNodes();
+        },
+
+        // Whether the last listing of the folder of this tree node failed (an error the user was told of): what the node
+        // holds is not known, which is not the same as a folder with nothing in it
+        listingFailed: function (treeNode) {
+            return this.unreadFolders.has(treeNode.node.path);
+        },
+
+        // The folder a walk goes to when nobody names one, and why (the page's walk under way, or the folder of its address)
+        targetOfWalk: function () {
+            return this.walkTarget?.() ?? { folder: '', cause: CAUSE.RELOAD };
+        },
+
+        // The walk that reads the tree again and goes back to the folder the page is at: a search cleared, a sort changed,
+        // the tree mounted
+        walkToTarget: function () {
+            const { folder, cause } = this.targetOfWalk();
+            return this.refreshAndNavigate(folder, { cause });
+        },
+
+        clearSearch: async function () {
+            // A search that is cleared is a reload, whatever the page was walking to
+            this.resetSearch();
+            await this.refreshAndNavigate(this.targetOfWalk().folder, { cause: CAUSE.RELOAD });
         },
 
         // Searches the tree for query (a blank one clears the search)
@@ -218,6 +255,10 @@ export default {
                 return;
             };
 
+            // The results are what the tree and the list show now: a walk that is still on its way stops. A newer request
+            // that comes before the results (a walk for Back or Forward, a folder the user opens) stops this search the
+            // same way: its results are not shown over it
+            const current = this.latestSelection();
             this.filter = query;
 
             try {
@@ -228,6 +269,7 @@ export default {
                     query = "*" + query + "*";
 
                 const entries = await ddb.searchEntries(rootPath, query);
+                if (!current()) return;
 
                 const res = this.nodesOf(entries, entry => pathutils.join(rootPath, entry.path));
 
@@ -236,9 +278,11 @@ export default {
 
                 this.noResults = res.length === 0;
 
-                await this.refreshNodes();
+                await this.refreshNodes(CAUSE.SEARCH);
 
             } catch (e) {
+                // The tree of a newer request is not this search's to empty
+                if (!current()) return;
                 console.error("Exception", clone(e));
 
                 this.reportLoadError(e);
@@ -280,6 +324,7 @@ export default {
                     signal: this.requestSignal
                 });
 
+                this.unreadFolders.delete(path);
                 return this.nodesOf(entries, entry => pathutils.join(path, pathutils.basename(entry.path)));
             } catch (e) {
                 // The browser is gone: nobody waits for this listing
@@ -287,18 +332,27 @@ export default {
                 console.error("Exception", clone(e));
 
                 this.reportLoadError(e);
+                // The node shows no children; a walk must not take this for an empty folder (see listingFailed)
+                this.unreadFolders.add(path);
                 return [];
             }
 
         },
 
-        refreshNodes: async function () {
+        /**
+         * Reads the roots of the tree again and builds its nodes (the tree's root opens itself when it mounts, which is
+         * its root report). Tells the page that a tree load starts, and why: a search shows its results, any other load
+         * is a walk to `folder` (a path of the dataset, '' for the root).
+         * @returns {Promise<boolean>} whether this load gave the tree: a newer one replaced it when not
+         */
+        refreshNodes: async function (cause = CAUSE.RELOAD, folder = '') {
             // Two refreshes in a row (a rename and an upload end together) each read the roots: the newest one gives
             // the tree, built apart and set once, so the roots are never listed twice
             const current = this.latestRefresh();
 
             this.nodes = [];
             this.loading = true;
+            this.$emit('treeLoadStarted', { cause, folder });
 
             const rootNodes = await this.rootNodes();
             const nodes = [];
@@ -326,9 +380,10 @@ export default {
                 }
             }
 
-            if (!current()) return;
+            if (!current()) return false;
             this.nodes = nodes;
             this.loading = false;
+            return true;
         },
 
         /**
@@ -341,20 +396,31 @@ export default {
         },
 
         /**
-         * Refresh the tree and then navigate back to targetPath (the path
-         * relative to the dataset root, e.g. "folderA/folderB"). Expands the
-         * tree level by level; if a folder along the way no longer exists, it
-         * stops at the closest existing parent. When targetPath is null/empty
-         * it navigates to the dataset root.
+         * The one walk of the tree, for the page load, Refresh, a search that is cleared, a change of the sort, the Show
+         * action and a new address: reads the tree again and expands it level by level to `targetPath` (a path of the
+         * dataset, e.g. "folderA/folderB"; empty is the root). The walk goes through the real tree: a search is cleared
+         * first. Only the names that the tree lists are compared with the segments of the path (the path itself is never
+         * sent anywhere), and only folders are entered. It stops at the closest folder that exists; when what stops it is
+         * a file that the last segment names, the file is reported with the folder. The page is told when the tree
+         * load starts (treeLoadStarted) and when the walk ends (walkEnded: the folder it reached, the file, whether that
+         * is the target). A walk that cannot start (the dataset cannot be read: busy, not found, no permission), that
+         * cannot list a folder on its way, or that a newer request replaced reports nothing.
          *
-         * It is a selection that ends late: a folder the user clicks meanwhile, or a newer refresh, takes over, and this
-         * one stops at its next step instead of putting its target over the newer choice.
+         * It is a selection that ends late: a folder the user clicks meanwhile, a search, or a newer walk takes over, and
+         * this one stops at its next step instead of putting its target over the newer choice.
+         *
+         * @param {string | null} targetPath
+         * @param {{ cause?: 'navigation' | 'reload' | 'user' }} [options]  why the walk starts (the page decides what its end means)
          */
-        refreshAndNavigate: async function (targetPath) {
+        refreshAndNavigate: async function (targetPath, { cause = CAUSE.RELOAD } = {}) {
             const current = this.latestSelection();
-            await this.refreshNodes();
+            // An active search, or one whose results are still on their way (the request above stopped it)
+            if (this.searchStaticPaths != null || this.filter != null) this.resetSearch();
+            const segments = targetPath ? targetPath.split('/').filter(Boolean) : [];
+
+            const refreshed = await this.refreshNodes(cause, segments.join('/'));
             await this.$nextTick();
-            if (!current()) return;
+            if (!refreshed || !current()) return;
 
             const rootTreeNodes = this.$refs.treeView?.$refs?.treeNodes;
             if (!rootTreeNodes || !rootTreeNodes.length) return;
@@ -362,15 +428,17 @@ export default {
             // The single root node represents the dataset root directory.
             let currentNode = rootTreeNodes[0];
 
-            // Ensure the root is expanded and its children are mounted.
+            // Ensure the root is expanded and its children are mounted. A folder that could not be listed ends the walk
+            // with no end to report, as a dataset that cannot be read does: the page keeps its address and its target
+            // (getChildren told the user of the error), and does not take the folder for one that is not there
             if (currentNode.isExpandable) {
                 await currentNode.expand();
                 await this.$nextTick();
-                if (!current()) return;
+                if (!current() || this.listingFailed(currentNode)) return;
             }
 
-            const segments = targetPath ? targetPath.split('/').filter(Boolean) : [];
-
+            let entered = 0;
+            let file = null;
             for (const segment of segments) {
                 const children = (currentNode.$refs && currentNode.$refs.nodes) || [];
                 const next = children.find(
@@ -380,17 +448,27 @@ export default {
                 // Folder no longer exists: stop at the closest existing parent.
                 if (!next) break;
 
-                if (next.isExpandable) {
-                    await next.expand();
-                    await this.$nextTick();
-                    if (!current()) return;
+                // A file: the walk enters folders only. As the last segment it is the file to show; before the end it is
+                // a folder that is not there
+                if (!next.isExpandable) {
+                    if (entered === segments.length - 1) file = segment;
+                    break;
                 }
+
+                await next.expand();
+                await this.$nextTick();
+                if (!current() || this.listingFailed(next)) return;
                 currentNode = next;
+                entered++;
             }
 
-            await this.handleSelectionChanged([currentNode]);
+            this.$refs.treeView?.markSelected?.(currentNode);
+            this.lastSelectedNode = currentNode;
+            if (!await this.showSelection([currentNode], current, ORIGIN.WALK)) return;
+            this.$emit('walkEnded', { folder: currentNode.node.root ? '' : (currentNode.node.entry.path || ''), file, reached: entered === segments.length });
         },
 
+        // What the user selects in the tree
         handleSelectionChanged: async function (selectedNodes) {
             // Folders load their children before the list follows: a later click that answers first wins, an earlier
             // answer coming after it must not put its folder over the one clicked last
@@ -399,6 +477,15 @@ export default {
             // Keep track of nodes for "Open Item Location"
             this.lastSelectedNode = selectedNodes.length > 0 ? selectedNodes[selectedNodes.length - 1] : null;
 
+            await this.showSelection(selectedNodes, current, ORIGIN.USER);
+        },
+
+        /**
+         * Tells the page what the tree selected: a folder (one node, expandable) is shown by what it holds, anything else
+         * is listed as the selection. `folderOrigin` says who chose the folder (the user, a walk). Returns false when a
+         * newer request came while the folder loaded.
+         */
+        showSelection: async function (selectedNodes, current, folderOrigin) {
             // If a folder is expanded and we select it,
             // we select it's children instead.
             if (selectedNodes.length === 1) {
@@ -410,25 +497,26 @@ export default {
                     // (or the arrow keys) expands a node in the tree.
                     if (!n.loadedChildren) {
                         await n.loadChildren();
-                        if (!current()) return;
+                        if (!current()) return false;
                     }
 
-                    this.$emit('currentUriChanged', n.node.path);
-                    this.$emit('selectionChanged', n.children);
-                    return;
+                    this.$emit('currentUriChanged', n.node.path, { origin: folderOrigin });
+                    this.$emit('selectionChanged', n.children, { origin: folderOrigin });
+                    return true;
                 }
             }
 
             if (selectedNodes.length > 0) {
-                this.$emit('currentUriChanged', pathutils.getParentFolder(selectedNodes[0].node.path));
+                this.$emit('currentUriChanged', pathutils.getParentFolder(selectedNodes[0].node.path), { origin: ORIGIN.SELECT });
             } else {
-                this.$emit('currentUriChanged', null);
+                this.$emit('currentUriChanged', null, { origin: ORIGIN.SELECT });
             }
             // The items picked in the tree (a file, several nodes) are listed on their own, as the selection of the
             // list: the actions of the page (its header, the toolbar, the keys) act on them
-            this.$emit('selectionChanged', selectedNodes.map(n => n.node), { selected: true });
-
+            this.$emit('selectionChanged', selectedNodes.map(n => n.node), { selected: true, origin: ORIGIN.SELECT });
+            return true;
         },
+
         handleOpen: function (component, sender) {
 
             const node = component.node;
@@ -436,12 +524,20 @@ export default {
             // Open file in default program
             if (!ddb.entry.isDirectory(node.entry)) {
                 this.$emit("openItem", node);
-            } else {
+                return;
+            }
+            if (!component.children) return;
+
+            if (sender === 'mount') {
+                // The root the tree opens after it loaded: the load's report, which the page follows only for a search
+                this.$emit('currentUriChanged', node.path, { origin: ORIGIN.TREE });
+                this.$emit('selectionChanged', component.children, { origin: ORIGIN.TREE });
+            } else if (sender === "dblclick" || sender === "explorer") {
+                // A folder opened by the user (the tree, the list, the breadcrumb) is a newer request than a walk on its way
+                this.latestSelection();
                 // Select children of item
-                if (component.children && (sender === "dblclick" || sender === "explorer")) {
-                    this.$emit('currentUriChanged', node.path);
-                    this.$emit('selectionChanged', component.children);
-                }
+                this.$emit('currentUriChanged', node.path, { origin: ORIGIN.USER });
+                this.$emit('selectionChanged', component.children, { origin: ORIGIN.USER });
             }
         }
     }

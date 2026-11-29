@@ -13,10 +13,12 @@
  * read is listed as unreadable, and a writer can delete it. Names are shown as text, whatever they contain. The (i) button of the heading explains reports.
  */
 import { computed, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { REPORT_ICON, REPORTS_ICON } from '@/libs/glyphs';
 import { REPORTS_INFO, GROUP_ACTION_ICONS as ICONS } from '@/libs/datasetGroupInfo';
 import SidebarGroup from './SidebarGroup.vue';
 import { reportUrl, absoluteUrl, openInNewTab } from '@/libs/views/viewLinks';
+import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 import { copyLinkWithNotice } from '@/composables/useCopyText';
 import { useNotify } from '@/composables/useNotify';
 
@@ -30,6 +32,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['new', 'edit', 'duplicate', 'delete']);
 const notify = useNotify();
+const route = useRoute();
 
 // The rows: the reports, then the unreadable ones (each named by what is known of it)
 const rows = computed(() => [
@@ -40,7 +43,8 @@ const rows = computed(() => [
 // The report the menu acts on
 const current = ref(null);
 
-const open = r => { if (!r.unreadable) openInNewTab(reportUrl(props.dataset, r.uid)); };
+// A report opens with the folder on show as its way back (the new tab has no previous page); the link to copy has none
+const open = r => { if (!r.unreadable) openInNewTab(reportUrl(props.dataset, r.uid, { from: returnFolderOf(route) })); };
 const has = () => !!current.value && !current.value.unreadable;
 const writable = () => !!current.value && props.canWrite;
 // A report of a later version is not edited or copied here: what this version does not know of it would be lost

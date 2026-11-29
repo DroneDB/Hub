@@ -11,10 +11,12 @@
  * confirmation shows it in its title, never in the message (which a ConfirmDialog renders as
  * sanitised HTML).
  */
+import { useRoute } from 'vue-router';
 import { pathutils } from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
 import { updateView, deleteView, saveNewView, listViews } from '@/libs/views/viewStore';
 import { openInNewTab, savedViewUrl } from '@/libs/views/viewLinks';
+import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 import { uniqueName } from '@/libs/metaList/metaListStore';
 import { MAX_NAME_LENGTH } from '@/libs/views/viewState';
 import { useConfirm } from '@/composables/useConfirm';
@@ -32,9 +34,10 @@ export function askViewName(dialogs, { title, initialValue = '', confirmLabel = 
 }
 
 /**
- * @param {{ dataset: any, dialogs: { open: Function }, onChanged?: () => void }} ctx
+ * @param {{ dataset: any, dialogs: { open: Function }, route?: any, onChanged?: () => void }} ctx  `route`: the route of the
+ *   page the actions are used on (the current one by default): the page a view that opens goes back to
  */
-export function useViewActions({ dataset, dialogs, onChanged = () => {} }) {
+export function useViewActions({ dataset, dialogs, route = useRoute(), onChanged = () => {} }) {
     const confirm = useConfirm(dialogs);
     const notify = useNotify();
 
@@ -72,8 +75,9 @@ export function useViewActions({ dataset, dialogs, onChanged = () => {} }) {
             created = await saveNewView(dataset, state, { name, user: reg.getUsername() || '' });
         });
         if (saved && created) {
-            const url = savedViewUrl(dataset, created.uid);
-            notify.success(`View "${created.name}" saved`, { action: { label: 'Open', run: () => openInNewTab(url) } });
+            // Opened from this page: the view goes back to the folder this page goes back to
+            const open = () => openInNewTab(savedViewUrl(dataset, created.uid, { from: returnFolderOf(route) }));
+            notify.success(`View "${created.name}" saved`, { action: { label: 'Open', run: open } });
         }
         return saved;
     }

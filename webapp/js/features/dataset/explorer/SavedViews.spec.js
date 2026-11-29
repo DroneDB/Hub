@@ -5,7 +5,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { h } from 'vue';
+import { h, reactive } from 'vue';
+import { routeLocationKey } from 'vue-router';
 import { DOCS } from '@/libs/docsLinks';
 
 const m = vi.hoisted(() => ({ copyText: vi.fn(() => Promise.resolve()), success: vi.fn(), error: vi.fn() }));
@@ -25,10 +26,15 @@ const views = [
 // The menu is the page's own ContextMenu; the stub keeps its items to run them
 const ContextMenuStub = { props: ['items'], render: () => h('div', { class: 'menu-stub' }) };
 
-function mountViews(props = {}) {
+// The page the list is on: the root of the dataset, or the folder given
+const pageAt = (...folder) => reactive(folder.length
+    ? { name: 'DatasetFolder', params: { org: 'org', ds: 'ds', folder } }
+    : { name: 'ViewDataset', params: { org: 'org', ds: 'ds' } });
+
+function mountViews(props = {}, route = pageAt()) {
     return mount(SavedViews, {
         props: { views, dataset, canWrite: false, ...props },
-        global: { stubs: { ContextMenu: ContextMenuStub } }
+        global: { stubs: { ContextMenu: ContextMenuStub }, provide: { [routeLocationKey]: route } }
     });
 }
 
@@ -111,11 +117,31 @@ describe('SavedViews', () => {
         expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/views/v_aaaaaaaa', '_blank', 'noopener');
     });
 
+    it('opens the view with the folder on show as the folder to go back to, read when it opens', async () => {
+        const route = pageAt('images', '2024');
+        const w = mountViews({}, route);
+        await rows(w)[1].trigger('dblclick');
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/views/v_bbbbbbbb?from=images%2F2024', '_blank', 'noopener');
+        await rows(w)[0].trigger('contextmenu');
+        item(w, 'Open').click();
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/views/v_aaaaaaaa?from=images%2F2024', '_blank', 'noopener');
+        route.params.folder = ['flights'];
+        await rows(w)[1].trigger('keydown', { key: 'Enter' });
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/views/v_bbbbbbbb?from=flights', '_blank', 'noopener');
+    });
+
     it('opens the view the menu was opened on', async () => {
         const w = mountViews();
         await rows(w)[0].trigger('contextmenu');
         item(w, 'Open').click();
         expect(window.open).toHaveBeenCalledWith('/r/org/ds/views/v_aaaaaaaa', '_blank', 'noopener');
+    });
+
+    it('copies a link with no folder to go back to, from whatever folder the page is on', async () => {
+        const w = mountViews({}, pageAt('images'));
+        await rows(w)[1].trigger('contextmenu');
+        await item(w, 'Copy Link').click();
+        expect(m.copyText).toHaveBeenCalledWith(`${window.location.origin}/r/org/ds/views/v_bbbbbbbb`);
     });
 
     it('copies the absolute link and says so, naming the view as text', async () => {
@@ -159,7 +185,7 @@ describe('SavedViews', () => {
         for (const canWrite of [false, true]) {
             const w = mount(SavedViews, {
                 props: { views, dataset, canWrite },
-                global: { stubs: { ContextMenu: ContextMenuStub, InfoDialog: InfoDialogStub } }
+                global: { stubs: { ContextMenu: ContextMenuStub, InfoDialog: InfoDialogStub }, provide: { [routeLocationKey]: pageAt() } }
             });
             const button = w.find('.group-header [data-testid="group-info"]');
             expect(button.attributes('aria-label')).toBe('About views');

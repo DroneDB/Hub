@@ -385,6 +385,25 @@ export default {
             await nextTick();
             document.getElementById(this.nav.idOf(index))?.scrollIntoView?.({ block: 'nearest' });
         },
+        /**
+         * Shows the file of a dataset path to the user: it is the only selected row, the active one (the arrow keys go on
+         * from it) and in view. The rows are `sortedFiles` (the table does not page or render only some rows: every row is
+         * in the document, so the row scrolls into view). Returns false when the folder does not hold it. The page is told
+         * as for a click (selectionChanged), so its detail panel follows the selection by its own rules.
+         * @param {string} path  the dataset path of the file
+         */
+        revealFile: function (path) {
+            const index = this.sortedFiles.findIndex(f => f.entry?.path === path);
+            if (index < 0) return false;
+            const file = this.sortedFiles[index];
+            this.selection.clear();
+            this.selection.toggle(index);
+            this.applySelection();
+            this.nav.setActive(index);
+            this.$emit('selectionChanged', file);
+            this.reveal(index);
+            return true;
+        },
         // The row clicked is the active one, and the table has the focus (not the row)
         activate: function (file) {
             this.nav.setActive(this.sortedFiles.indexOf(file));

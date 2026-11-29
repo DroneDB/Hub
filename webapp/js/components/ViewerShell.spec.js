@@ -6,6 +6,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
+import { ref } from 'vue';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import PrimeVue from 'primevue/config';
 import { b64encode } from '@/libs/base64';
@@ -13,16 +14,30 @@ import { ApiError, InvalidLinkError } from '@/libs/ddb/apiError';
 import { readSource, ruleOf } from '@/specs/cssSource';
 import ViewerShell from './ViewerShell.vue';
 
+// The busy state of the dataset is its own composable's business (ViewerShell.busy.spec.js): here it is a stand-in that
+// keeps the options the shell gave it, to end the busy state
+const busyOptions = vi.hoisted(() => ({ current: null }));
+vi.mock('@/composables/useDatasetBusy', () => ({
+    useDatasetBusy: options => {
+        busyOptions.current = options;
+        return { busy: ref(null), actions: ref([]), enter: vi.fn() };
+    }
+}));
+
 const Page = { render: () => null };
 let wrapper;
+let router;
 
 async function render(props = {}, { path = `/r/acme/site/view/${encodeURIComponent(b64encode('odm/report/README.md'))}/markdown`, embed = false, slots } = {}) {
     globalThis.HubOptions = {};
-    const router = createRouter({
+    router = createRouter({
         history: createMemoryHistory(),
         routes: [
             { path: '/r', name: 'Organizations', component: Page },
+            { path: '/r/:org', name: 'Datasets', component: Page },
             { path: '/r/:org/:ds', name: 'ViewDataset', component: Page },
+            { path: '/r/:org/:ds/files/:folder(.*)*', name: 'DatasetFolder', component: Page },
+            { path: '/r/:org/:ds/reports/:uid', name: 'Report', component: Page },
             { path: '/r/:org/:ds/view/:encodedPath/markdown', name: 'Markdown', component: Page },
             { path: '/r/:org/:ds/views/:uid', name: 'SavedView', component: Page },
             { path: '/login', name: 'Login', component: Page }
@@ -42,6 +57,7 @@ const backHref = () => bar().find('a.viewer-back').attributes('href');
 afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    window.history.replaceState(null, '', '/');
     delete HTMLElement.prototype.requestFullScreen;
     delete document.exitFullscreen;
     delete document.fullscreenElement;
@@ -53,7 +69,7 @@ describe('ViewerShell view bar', () => {
         await render();
         expect(bar().find('.viewer-name').text()).toBe('README.md');
         expect(bar().find('a.viewer-back').attributes('aria-label')).toBe('Back to the dataset');
-        expect(backHref()).toBe('/r/acme/site');
+        expect(backHref()).toBe('/r/acme/site/files/odm/report');
     });
 
     it('shows the name it is given, and the viewer content of its bar slot', async () => {
@@ -63,12 +79,98 @@ describe('ViewerShell view bar', () => {
         await render({}, { slots: { bar: '<span class="own">Mine</span>' } });
         expect(bar().find('.own').text()).toBe('Mine');
         expect(bar().find('.viewer-name').exists()).toBe(false);
-        expect(backHref()).toBe('/r/acme/site');
+        expect(backHref()).toBe('/r/acme/site/files/odm/report');
     });
 
     it('has no bar when embedded', async () => {
         await render({}, { embed: true });
         expect(bar().exists()).toBe(false);
+    });
+});
+
+const viewerPath = file => `/r/acme/site/view/${encodeURIComponent(b64encode(file))}/markdown`;
+
+describe('ViewerShell return location', () => {
+    it('goes back to the folder of the file, and says which file to select', async () => {
+        await render({}, { path: viewerPath('survey/2024/images/DJI_0001.JPG') });
+        expect(backHref()).toBe('/r/acme/site/files/survey/2024/images');
+        const push = vi.spyOn(router, 'push');
+        await bar().find('a.viewer-back').trigger('click');
+        await flushPromises();
+        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site/files/survey/2024/images', state: { reveal: 'survey/2024/images/DJI_0001.JPG' } });
+        expect(router.currentRoute.value.fullPath).toBe('/r/acme/site/files/survey/2024/images');
+    });
+
+    it('goes back to the root address for a file at the root, with the file to select, and puts no file in the address', async () => {
+        await render({}, { path: viewerPath('ortho.tif') });
+        expect(backHref()).toBe('/r/acme/site');
+        const push = vi.spyOn(router, 'push');
+        await bar().find('a.viewer-back').trigger('click');
+        await flushPromises();
+        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site', state: { reveal: 'ortho.tif' } });
+        expect(router.currentRoute.value.fullPath).toBe('/r/acme/site');
+    });
+
+    it('encodes a folder name the way every address of the dataset is encoded', async () => {
+        await render({}, { path: viewerPath('a#b/100%/x.tif') });
+        expect(backHref()).toBe('/r/acme/site/files/a%23b/100%25');
+    });
+
+    it('gives the bar and the link of every page state the same target', async () => {
+        await render({ loadError: new ApiError('Cannot find: x.', 404) }, { path: viewerPath('images/x.tif') });
+        const target = '/r/acme/site/files/images';
+        expect(backHref()).toBe(target);
+        expect(wrapper.find('.resource-state a').attributes('href')).toBe(target);
+        wrapper.unmount();
+        await render({ loadError: new Error('Broken'), error: 'Broken' }, { path: viewerPath('images/x.tif') });
+        expect(backHref()).toBe(target);
+        expect(wrapper.find('.viewer-failed a').attributes('href')).toBe(target);
+    });
+
+    it('goes back to the root when the file path of the address cannot be read', async () => {
+        await render({}, { path: '/r/acme/site/view/%25%25%25garbage/markdown' });
+        expect(backHref()).toBe('/r/acme/site');
+        const push = vi.spyOn(router, 'push');
+        await bar().find('a.viewer-back').trigger('click');
+        await flushPromises();
+        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site' });
+    });
+
+    it('a page that names no file goes back to the folder it was opened from, else to the root', async () => {
+        await render({}, { path: '/r/acme/site/views/v_1' });
+        expect(backHref()).toBe('/r/acme/site');
+        wrapper.unmount();
+        window.history.replaceState({ returnFolder: 'images/2024' }, '');
+        await render({}, { path: '/r/acme/site/views/v_1' });
+        expect(backHref()).toBe('/r/acme/site/files/images/2024');
+        const push = vi.spyOn(router, 'push');
+        await bar().find('a.viewer-back').trigger('click');
+        await flushPromises();
+        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site/files/images/2024' });
+    });
+
+    it('does not follow a return folder that goes up the tree', async () => {
+        window.history.replaceState({ returnFolder: '../x' }, '');
+        await render({}, { path: '/r/acme/site/views/v_1' });
+        expect(backHref()).toBe('/r/acme/site');
+    });
+
+    it('while the dataset is busy the way back is the datasets list', async () => {
+        await render({ loadError: new ApiError('busy', 409, { datasetBusy: 'importing', taskId: 't', noRetry: true }) }, { path: viewerPath('images/x.tif') });
+        expect(backHref()).toBe('/r/acme');
+        expect(wrapper.find('.resource-state a').attributes('href')).toBe('/r/acme');
+    });
+
+    it('opens the folder of the file, which is selected, when the busy state ends, and the list for a task that did not succeed', async () => {
+        await render({}, { path: viewerPath('images/x.tif') });
+        const replace = vi.spyOn(router, 'replace');
+        busyOptions.current.onEnded({ rolledBack: false });
+        await flushPromises();
+        expect(replace).toHaveBeenCalledWith({ path: '/r/acme/site/files/images', state: { reveal: 'images/x.tif' } });
+        expect(router.currentRoute.value.fullPath).toBe('/r/acme/site/files/images');
+        busyOptions.current.onEnded({ rolledBack: true });
+        await flushPromises();
+        expect(router.currentRoute.value).toMatchObject({ name: 'Datasets', params: { org: 'acme' } });
     });
 });
 
@@ -79,7 +181,7 @@ describe('ViewerShell page states', () => {
         expect(wrapper.text()).toContain('"site" is private.');
         const first = wrapper.find('.resource-state a');
         expect(first.text()).toBe('Back to the dataset');
-        expect(first.attributes('href')).toBe('/r/acme/site');
+        expect(first.attributes('href')).toBe('/r/acme/site/files/odm/report');
         expect(wrapper.find('.viewer-content').exists()).toBe(false);
         expect(wrapper.find('.viewer-loading').exists()).toBe(false);
         expect(wrapper.text()).not.toContain('Forbidden');
@@ -89,7 +191,7 @@ describe('ViewerShell page states', () => {
         await render({ loadError: new ApiError('Forbidden', 403) }, { embed: true });
         expect(bar().exists()).toBe(false);
         const back = wrapper.find('.resource-state a');
-        expect(back.attributes('href')).toBe('/r/acme/site');
+        expect(back.attributes('href')).toBe('/r/acme/site/files/odm/report');
         expect(back.attributes('target')).toBe('_blank');
         wrapper.unmount();
         await render({ loadError: new Error('Broken'), error: 'Broken' }, { embed: true });
@@ -116,7 +218,7 @@ describe('ViewerShell page states', () => {
         expect(wrapper.text()).toContain('cog.tif cannot be opened as markdown');
         const back = wrapper.find('.viewer-failed a');
         expect(back.text()).toContain('Back to the dataset');
-        expect(back.attributes('href')).toBe('/r/acme/site');
+        expect(back.attributes('href')).toBe('/r/acme/site/files/odm/report');
     });
 
     it('an error of a viewer that loaded shows the message only', async () => {

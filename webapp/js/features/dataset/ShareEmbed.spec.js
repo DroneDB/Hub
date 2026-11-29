@@ -285,12 +285,83 @@ describe('ShareEmbed', () => {
             expect(byLabel(options, 'QGIS')).toEqual({ label: 'QGIS', disabled: true, reason: 'Available once the file is built.' });
         });
 
-        it('lists the OGC API services of a folder greyed out, and opens on the first method it can use', async () => {
+        it('lists the OGC API services of a folder greyed out, after its Link', async () => {
             await open(folder);
             const options = await openList();
             expect(options.filter(o => o.disabled).map(o => o.label)).toEqual(['OGC API Features', 'OGC API Tiles']);
-            expect(options[0]).toMatchObject({ label: 'WMS (Web Map Service)', disabled: false });
-            expect(wrapper.findComponent(Select).props('modelValue')).toBe('wms');
+            expect(options[0]).toMatchObject({ label: 'Link', disabled: false });
+            expect(options[1]).toMatchObject({ label: 'WMS (Web Map Service)', disabled: false });
+        });
+    });
+
+    describe('Share a folder', () => {
+        const folderAt = path => ({ path: `ddb://h/org/ds/${path}`, entry: { path, type: ddb.entry.type.DIRECTORY } });
+        const mode = () => wrapper.findComponent(Select).props('modelValue');
+        const labels = group => group.items.map(i => i.label);
+        const groups = () => wrapper.findComponent(Select).props('options');
+        const ogcLabels = ['WMS (Web Map Service)', 'WMTS (Web Map Tile Service)', 'WFS (Web Feature Service)', 'WCS (Web Coverage Service)',
+            'OGC API Features', 'OGC API Tiles'];
+
+        beforeEach(() => {
+            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.UNLISTED));
+        });
+
+        it('opens on Link, whose value is the address of the folder', async () => {
+            await open(folderAt('survey/2024'));
+            expect(mode()).toBe('link');
+            expect(linkInput().value).toBe(`${origin()}/r/org/ds/files/survey/2024`);
+        });
+
+        it('has a Standard group with Link alone, before the OGC services that stay as they were', async () => {
+            await open(folderAt('survey/2024'));
+            const [standard, ogc] = groups();
+            expect(standard.label).toBe('Standard');
+            expect(labels(standard)).toEqual(['Link']);
+            expect(ogc.label).toBe('OGC services');
+            expect(labels(ogc)).toEqual(ogcLabels);
+            expect(ogc.items.filter(i => !i.disabled).map(i => i.value)).toEqual(['wms', 'wmts', 'wfs', 'wcs']);
+            expect(groups().flatMap(labels).filter(l => ['Embed', 'QGIS'].includes(l) || l.startsWith('TMS'))).toEqual([]);
+        });
+
+        it('still gives the OGC addresses of the folder', async () => {
+            await open(folderAt('survey/2024'));
+            await chooseMode('wms');
+            const urls = [...document.body.querySelectorAll('input[aria-label="GetCapabilities URL"]')].map(i => i.value);
+            expect(urls).toHaveLength(1);
+            expect(urls[0]).toContain(`${origin()}/orgs/org/ds/`);
+            expect(urls[0]).toContain('survey');
+        });
+
+        it('encodes each segment of a folder name with characters of an address', async () => {
+            await open(folderAt('a#b/c?d'));
+            expect(linkInput().value).toBe(`${origin()}/r/org/ds/files/a%23b/c%3Fd`);
+            expect(new URL(linkInput().value).search).toBe('');
+            expect(new URL(linkInput().value).hash).toBe('');
+        });
+
+        it('gives the address of the dataset for the root folder', async () => {
+            await open({ path: 'ddb://h/org/ds', entry: { path: '', type: ddb.entry.type.DIRECTORY } });
+            expect(mode()).toBe('link');
+            expect(linkInput().value).toBe(`${origin()}/r/org/ds`);
+        });
+
+        it('offers no Viewer only, whose option is for a file in a viewer', async () => {
+            await open(folderAt('survey/2024'));
+            expect(viewerOnlyBox()).toBeNull();
+            expect(document.body.textContent).not.toContain(VIEWER_ONLY_HELP);
+        });
+
+        it('shows the prompt to make a Private dataset Unlisted with Link, and the address once it is', async () => {
+            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.PRIVATE));
+            await open(folderAt('survey/2024'));
+            expect(mode()).toBe('link');
+            expect(document.body.textContent).toContain('This dataset is Private');
+            expect(linkInput()).toBeNull();
+            button('Make the dataset Unlisted...').click();
+            await flushPromises();
+            button('Make Unlisted').click();
+            await flushPromises();
+            expect(linkInput().value).toBe(`${origin()}/r/org/ds/files/survey/2024`);
         });
     });
 });

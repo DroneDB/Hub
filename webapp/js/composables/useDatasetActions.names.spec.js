@@ -121,6 +121,42 @@ describe('Rename', () => {
 describe('Rename of the dataset root', () => {
     const root = { label: 'My survey', path: 'ddb://h/o/d/', entry: { path: '', type: T.DRONEDB, size: 0 } };
 
+    // The page loads again at the new slug, in the folder that was on show
+    it('opens the dataset under its new slug at the folder that is on show', async () => {
+        const location = { href: '' };
+        vi.stubGlobal('location', location);
+        registryUtils.renameDataset.mockReset().mockResolvedValue({ slug: 'my-survey' });
+        const busy = ref(false);
+        actions = useDatasetActions({
+            dataset, listing, dialogs, busy, canWrite: ref(true), route: { org: 'o', ds: 'd' }, openItem: vi.fn(), refresh: vi.fn()
+        });
+        actions.rename(root);
+
+        await dialogProps().renameDataset('My survey');
+
+        expect(location.href).toBe('/r/o/my-survey/files/photos');
+        expect(busy.value).toBe(true);
+        vi.unstubAllGlobals();
+    });
+
+    // A search lists its results as the root: the folder the list shows is not the folder the page is at
+    it('opens the dataset at the folder of the address, not at the folder the list shows', async () => {
+        const location = { href: '' };
+        vi.stubGlobal('location', location);
+        registryUtils.renameDataset.mockReset().mockResolvedValue({ slug: 'my-survey' });
+        listing.currentPath.value = '';
+        actions = useDatasetActions({
+            dataset, listing, dialogs, busy: ref(false), canWrite: ref(true), route: { org: 'o', ds: 'd' }, openItem: vi.fn(), refresh: vi.fn(),
+            addressFolder: () => 'survey/2024'
+        });
+        actions.rename(root);
+
+        await dialogProps().renameDataset('My survey');
+
+        expect(location.href).toBe('/r/o/my-survey/files/survey/2024');
+        vi.unstubAllGlobals();
+    });
+
     // The slug made of the name is taken: the dialog shows it at its field and keeps the typed name (no Alert, page not busy)
     it('hands the dialog a callback that throws a refusal of the Registry, with no Alert', async () => {
         const taken = new ApiError("Dataset 'survey-b' already exists", 400, { errors: { slug: ["Dataset 'survey-b' already exists"] } });

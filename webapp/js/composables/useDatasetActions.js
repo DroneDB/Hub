@@ -17,6 +17,7 @@ import taskMonitor, { BUSY_TOOLS, RESCAN_TOOL_ID, RESCAN_ENTRIES_TOOL_ID } from 
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { applyCoverChange, coverFiles } from '@/libs/datasetCover';
 import { itemFor } from '@/libs/dataset/explorerItems';
+import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import { CONFIRM_RESCAN, CONFIRM_REBUILD, confirmRescanEntries, deleteFilesConfirmation } from '@/libs/dataset/confirmations';
 import { describeSelection, selectionSize } from '@/libs/dataset/selection';
 import { transferModeFor } from '@/libs/dataset/transferMode';
@@ -63,11 +64,13 @@ const { pathutils } = ddb;
  * @param {import('vue').Ref<boolean>} ctx.canWrite
  * @param {{ org: string, ds: string }} ctx.route
  * @param {(item: any) => void} ctx.openItem   opens an item as a double click does
+ * @param {() => string} [ctx.addressFolder]  the folder of the address of the page ('' is the root): where a renamed dataset loads
+ *   (the folder on show is the root of the results during a search, and not the folder the page is at)
  * @param {() => void} ctx.refresh            re-reads the folder on show (tree and list)
  * @param {(path: string) => void} [ctx.showFolder]  the tree refreshes and opens a folder ('' is the root)
  * @param {() => void} [ctx.rootChanged]    the dataset's own entry changed (its name, tagline, visibility, README): the page reads it again
  */
-export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, route, openItem, refresh, showFolder, rootChanged }) {
+export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, route, openItem, addressFolder, refresh, showFolder, rootChanged }) {
     const notify = useNotify();
     const confirm = useConfirm(dialogs);
     const confirmReplace = useConfirmReplace(dialogs);
@@ -287,6 +290,15 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
     }
 
     /**
+     * Loads the dataset under its new slug, at the folder of the address: the page does not go on under the old address.
+     * @param {string} slug
+     */
+    function openRenamed(slug) {
+        const folder = addressFolder ? addressFolder() : listing.currentPath.value;
+        window.location.href = datasetUrl({ org: route.org, ds: slug }, { folder: folder || '' });
+    }
+
+    /**
      * Renames this dataset: its name and the slug made of it. A failure is thrown for the dialog to show at its field; a
      * renamed dataset is opened at its new URL (the page stays busy until it goes).
      */
@@ -294,7 +306,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
         busy.value = true;
         try {
             const ds = await renameDataset(route.org, route.ds, name);
-            window.location.href = `/r/${route.org}/${ds?.slug || route.ds}`;
+            openRenamed(ds?.slug || route.ds);
         } catch (e) {
             busy.value = false;
             throw e;
@@ -364,7 +376,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
             onFilesRemoved: paths => showCoverFiles(null, paths),
             onSlugRenamed: slug => {
                 busy.value = true;
-                window.location.href = `/r/${route.org}/${slug}`;
+                openRenamed(slug);
             },
             onAddMarkdown: (document, entry) => {
                 listing.uploaded([entry]);
@@ -390,7 +402,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
             .reduce((sum, u) => sum + u.left, 0);
         return confirm({
             title: 'Change URL',
-            message: `<p>The dataset moves from <code>/r/${dataset.org}/${from}</code> to <code>/r/${dataset.org}/${to}</code>.</p>`
+            message: `<p>The dataset moves from <code>${datasetUrl({ org: dataset.org, ds: from })}</code> to <code>${datasetUrl({ org: dataset.org, ds: to })}</code>.</p>`
                 + '<p>Links to the old address will stop working.</p>',
             ...(left ? {
                 warningTitle: `${countOf(left, 'file')} of this dataset ${left === 1 ? 'is' : 'are'} still uploading`,

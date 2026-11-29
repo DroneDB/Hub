@@ -6,6 +6,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import PrimeVue from 'primevue/config';
+import { datasetUrl } from '@/libs/dataset/datasetLinks';
 
 vi.mock('@/libs/api/sharedRegistry', () => ({
     default: { ensureLoggedIn: () => false, isLoggedIn: () => false, getUsername: () => null, isAdmin: () => false, addEventListener() { } }
@@ -55,6 +56,21 @@ describe('LoginPage after sign-in', () => {
         await render({ redirect: '/account?notice=expired&tab=2', notice: 'expired' });
         wrapper.vm.redirectAfterLogin();
         expect(replace).toHaveBeenCalledWith('/account?tab=2');
+    });
+
+    it.each(['a#b/c?d', '100%', 'già/фото', 'a+b'])('returns to the address of the folder "%s" as it was opened', async folder => {
+        globalThis.HubOptions = {};
+        const address = `${datasetUrl({ org: 'acme', ds: 'site' }, { folder })}?tab=tasks#path=a%2Fb`;
+        await render({ redirect: address });
+        wrapper.vm.redirectAfterLogin();
+        expect(replace).toHaveBeenCalledWith(address);
+        wrapper.unmount();
+
+        // With the notice of an expired session in front of the hash, the folder is still the same
+        const withNotice = `${datasetUrl({ org: 'acme', ds: 'site' }, { folder })}?notice=expired`;
+        await render({ redirect: withNotice, notice: 'expired' });
+        wrapper.vm.redirectAfterLogin();
+        expect(replace).toHaveBeenCalledWith(datasetUrl({ org: 'acme', ds: 'site' }, { folder }));
     });
 
     it('goes home otherwise', async () => {

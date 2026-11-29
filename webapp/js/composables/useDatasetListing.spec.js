@@ -2,7 +2,7 @@
  * useDatasetListing keeps the build fields of its items current: an entry is the snapshot of the
  * listing that gave it, and a build that ends afterwards (artifacts, build status) is not in it.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { effectScope } from 'vue';
 
 const handlers = vi.hoisted(() => ({ buildStateChanged: [] }));
@@ -21,10 +21,10 @@ const { itemFor } = await import('@/libs/dataset/explorerItems');
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif' };
 const entry = { path: 'ortho.tif', hash: 'h', type: 4, buildStatus: 'queued' };
 
-function setup(listed) {
+function setup(listed, options) {
     const dataset = { org: 'o', ds: 'd', remoteUri: p => `ddb://x/o/d/${p}`, listOne: vi.fn(async () => listed) };
     const scope = effectScope();
-    const listing = scope.run(() => useDatasetListing(dataset));
+    const listing = scope.run(() => useDatasetListing(dataset, options));
     listing.put([itemFor(dataset, { ...entry })]);
     return { dataset, listing, scope };
 }
@@ -217,6 +217,36 @@ describe('the folder on show leaves the dataset path it had (deleted, renamed or
         const { emitter, listing } = await showing('a/b');
         listing.removed(['a/b']);
         expect(emitter.emit.mock.calls).toEqual([['deleteEntries', { dataset: { org: 'o', ds: 'd' }, paths: ['a/b'] }], ['folderOpened', ['a']]]);
+    });
+
+    it('tells the page which folder opens in its place, before it opens: an address that is replaced, not added to', async () => {
+        const emitter = (await import('@/libs/eventBus')).default;
+        const order = [];
+        const onFolderLeft = vi.fn(folder => order.push(['left', folder]));
+        emitter.emit.mockImplementation(name => { if (name === 'folderOpened') order.push(['opened']); });
+        onTestFinished(() => emitter.emit.mockReset());
+        const { listing } = setup(entry, { onFolderLeft });
+        listing.currentPath.value = 'a/b/c';
+
+        listing.removed(['a/b/c', 'a/b']);
+
+        expect(order).toEqual([['left', 'a'], ['opened']]);
+    });
+
+    it('tells the page the root when a folder of the root left', async () => {
+        const onFolderLeft = vi.fn();
+        const { listing } = setup(entry, { onFolderLeft });
+        listing.currentPath.value = 'out';
+        listing.removed(['out']);
+        expect(onFolderLeft).toHaveBeenCalledExactlyOnceWith('');
+    });
+
+    it('does not tell the page when the folder on show stays (a file of it, or a folder next to it, left)', async () => {
+        const onFolderLeft = vi.fn();
+        const { listing } = setup(entry, { onFolderLeft });
+        listing.currentPath.value = 'a/b';
+        listing.removed(['a/b/photo.jpg', 'a/c']);
+        expect(onFolderLeft).not.toHaveBeenCalled();
     });
 
     it('opens the root for a folder of the root, as the root crumb of the path does', async () => {

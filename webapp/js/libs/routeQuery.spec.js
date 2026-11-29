@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createRouter, createWebHistory } from 'vue-router';
 import {
-    replaceQueryKeys, replaceHash, applyQueryUpdates, currentLocation, currentPath, readHistoryState, writeHistoryState
+    replaceQueryKeys, replaceHash, replacePath, applyQueryUpdates, currentLocation, currentPath, readHistoryState, writeHistoryState
 } from './routeQuery';
 
 const go = url => window.history.replaceState({ current: url, back: '/before', position: 3 }, '', url);
@@ -192,5 +192,25 @@ describe('a router navigation after a write without one', () => {
         await router.push('/other');
         router.back();
         await expect.poll(address).toBe('/r/o/d/view/abc/map?t=1&add=a#path=f.tif');
+    });
+});
+
+describe('replacePath', () => {
+    it('writes another spelling of the path, keeping the query, the hash and the router state, with no new entry', () => {
+        go('/r/o/d/files/a+b?tab=map#ph=1');
+        const length = window.history.length;
+
+        replacePath('/r/o/d/files/a%2Bb');
+
+        expect(address()).toBe('/r/o/d/files/a%2Bb?tab=map#ph=1');
+        expect(window.history.state).toEqual({ current: '/r/o/d/files/a%2Bb?tab=map#ph=1', back: '/before', position: 3 });
+        expect(window.history.length).toBe(length);
+    });
+
+    it('does nothing when the path is the one the address has', () => {
+        go('/r/o/d/files/images#h');
+        const before = window.history.state;
+        replacePath('/r/o/d/files/images');
+        expect(window.history.state).toBe(before);
     });
 });

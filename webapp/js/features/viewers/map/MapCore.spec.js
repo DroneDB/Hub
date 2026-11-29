@@ -40,6 +40,7 @@ const Toolbar = defineComponent({
     emits: ['back', 'copy-link', 'report', 'save-view', 'analysis', 'toggle-split', 'compare-to'],
     setup(props, { emit }) {
         return () => h('div', { 'data-stub': 'toolbar' }, [
+            h('button', { 'data-back': '', onClick: () => emit('back') }),
             h('button', { 'data-copy': '', onClick: () => emit('copy-link') }),
             props.report ? h('button', { 'data-report': '', onClick: () => emit('report') }) : null,
             props.saveView ? h('button', { 'data-save-view': '', onClick: () => emit('save-view') }) : null,
@@ -1327,5 +1328,40 @@ describe('the item a link asks for (focusItem)', () => {
         await mountView([MAIN]);
         expect(warn).not.toHaveBeenCalled();
         expect(wrapper.vm.measureControls._hoveredFeature ?? null).toBeNull();
+    });
+});
+
+describe('the Back button of the toolbar', () => {
+    const mountAt = async route => {
+        const push = vi.fn();
+        wrapper = mount(MapCore, {
+            props: { files: [file(MAIN)], dataset, standalone: true, view: viewOf(MAIN, [MAIN]) },
+            global: { stubs, mocks: { $router: { push }, $route: route } },
+            attachTo: document.body
+        });
+        await settle();
+        await toolbar().find('[data-back]').trigger('click');
+        return push;
+    };
+    const fileRoute = path => ({ name: 'MapViewer', params: { org: 'acme', ds: 'site', encodedPath: b64encode(path) }, query: {} });
+
+    it('goes to the folder of the file, which is selected, as the back arrow of the view bar does', async () => {
+        const push = await mountAt(fileRoute('flights/2024/dsm.tif'));
+        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site/files/flights/2024', state: { reveal: 'flights/2024/dsm.tif' } });
+    });
+
+    it('goes to the root address for a file at the root', async () => {
+        const push = await mountAt(fileRoute('dsm.tif'));
+        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site', state: { reveal: 'dsm.tif' } });
+    });
+
+    it('goes to the root address when the file path of the address cannot be read', async () => {
+        const push = await mountAt({ name: 'MapViewer', params: { org: 'acme', ds: 'site', encodedPath: '%%%' }, query: {} });
+        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site' });
+    });
+
+    it('takes the dataset from the address, not from the dataset it shows', async () => {
+        const push = await mountAt(fileRoute('flights/dsm.tif'));
+        expect(push.mock.calls[0][0].path).toBe('/r/acme/site/files/flights');
     });
 });

@@ -9,9 +9,9 @@
         </template>
 
         <ResourceState v-if="missing" kind="not-found" resource="report" message="This report was deleted or the link is wrong."
-                       :back-to="datasetLocation" back-label="Back to the dataset" />
+                       :back-to="returnLocation" back-label="Back to the dataset" />
         <ResourceState v-else-if="unreadable" kind="not-found" resource="report" :message="unreadable"
-                       :back-to="datasetLocation" back-label="Back to the dataset" />
+                       :back-to="returnLocation" back-label="Back to the dataset" />
 
         <div v-else-if="model" class="report-page">
             <article class="report-document" :aria-label="`Report ${model.name}`" :style="templateColours">
@@ -49,6 +49,7 @@ import { useReportActions } from '@/features/reports/useReportActions';
 import { setTitle } from '@/libs/utils';
 import { loadErrorKind } from '@/libs/ddb/apiError';
 import { itemOfAnchor, reportUrl } from '@/libs/views/viewLinks';
+import { returnFolderOf, returnLocationOf, takeReturnFolderFromAddress } from '@/libs/dataset/datasetLinks';
 import { photoEntries } from '@/libs/reports/photoFiles';
 import { textOn } from '@/libs/reports/reportStyling';
 import ReportBar from './ReportBar.vue';
@@ -63,13 +64,16 @@ const route = useRoute();
 const router = useRouter();
 const dialogs = useDialogs();
 const { org, ds, uid } = route.params;
+// The folder the report was opened from (`from`) leaves the address, and stays in the history entry: a reload keeps it
+takeReturnFolderFromAddress(route);
+// The dataset page the way back goes to: that folder, else the root
+const returnLocation = computed(() => returnLocationOf(route));
 
 const report = useReport({ org: String(org), ds: String(ds), uid: String(uid) });
 const { loading, loadError, missing, unreadable, canWrite, model, dataset } = report;
 const error = ref('');
 // A failure that is no page state (a network error, a 500): the shell shows its message and the way back
 watch(loadError, e => { if (e && !loadErrorKind(e)) error.value = report.errorMessage.value; });
-const datasetLocation = { name: 'ViewDataset', params: { org: String(org), ds: String(ds) } };
 
 // The photos of the report: their entries give the thumbnails their hash and size, and tell a deleted one
 const photos = ref(null);
@@ -79,16 +83,16 @@ watch(model, async current => {
     photos.value = paths.size ? await photoEntries(dataset, paths) : null;
 }, { immediate: true });
 
-// The actions on the report: Edit saves through the editor and the page shows the new values; Delete goes back to the dataset
+// The actions on the report: Edit saves through the editor and the page shows the new values; Delete goes back to the folder it was opened from
 const actions = useReportActions({ dataset, org: String(org), ds: String(ds), dialogs, router, onChanged: () => report.reload() });
 const edit = async () => {
     const saved = await actions.edit(report.entry.value);
     // "Save as new" after another session's change stores a second report and leaves this one as it was: the page moves
-    // to the one that was saved (a save of this report shows it again, through onChanged)
-    if (saved && saved.uid !== String(uid)) await router.push(reportUrl({ org: String(org), ds: String(ds) }, saved.uid));
+    // to the one that was saved (a save of this report shows it again, through onChanged), and keeps the way back of this one
+    if (saved && saved.uid !== String(uid)) await router.push(reportUrl({ org: String(org), ds: String(ds) }, saved.uid, { from: returnFolderOf(route) }));
 };
 const remove = async () => {
-    if (await actions.remove(report.entry.value)) await router.push(datasetLocation);
+    if (await actions.remove(report.entry.value) && returnLocation.value) await router.push(returnLocation.value);
 };
 
 // ---- The item the address names -----------------------------------------------------------

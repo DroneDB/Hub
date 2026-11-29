@@ -20,11 +20,14 @@ vi.mock('@/libs/reports/reportStore', async importOriginal => ({
 
 const { useReportActions, copyName } = await import('./useReportActions');
 const { NEWER_REPORT_TEXT } = await import('@/libs/reports/reportStore');
+const { b64encode } = await import('@/libs/base64');
 
 const entry = { id: '1', uid: 'r_aaaaaaaa', name: 'Alpha "quoted"', data: { version: 1, uid: 'r_aaaaaaaa', name: 'Alpha "quoted"', sources: [] }, error: null };
 
 let dialogs;
 let router;
+// The page the actions are used on: the folder `images` of the dataset
+let route;
 let answers;
 let onChanged;
 let actions;
@@ -39,8 +42,9 @@ beforeEach(() => {
         open: vi.fn(async (component, props) => (props.message ? answers.confirm : answers.editor))
     };
     router = { push: vi.fn(async () => {}) };
+    route = { name: 'DatasetFolder', params: { org: 'org', ds: 'ds', folder: ['images'] } };
     onChanged = vi.fn();
-    actions = useReportActions({ dataset: { name: 'dataset' }, org: 'org', ds: 'ds', dialogs, router, onChanged });
+    actions = useReportActions({ dataset: { name: 'dataset' }, org: 'org', ds: 'ds', dialogs, router, route, onChanged });
 });
 
 describe('copyName', () => {
@@ -52,13 +56,23 @@ describe('copyName', () => {
 });
 
 describe('open and copy the link', () => {
-    it('opens the live page in a new tab', () => {
+    it('opens the live page in a new tab, with the folder on show as the folder to go back to', () => {
         actions.open(entry);
-        expect(window.open).toHaveBeenCalledWith('/r/org/ds/reports/r_aaaaaaaa', '_blank', 'noopener');
+        expect(window.open).toHaveBeenCalledWith('/r/org/ds/reports/r_aaaaaaaa?from=images', '_blank', 'noopener');
+    });
+
+    it('opens it without a folder from the root, and with the folder of the file from a viewer', () => {
+        Object.assign(route, { name: 'ViewDataset', params: { org: 'org', ds: 'ds' } });
+        actions.open(entry);
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/reports/r_aaaaaaaa', '_blank', 'noopener');
+        Object.assign(route, { name: 'MapViewer', params: { org: 'org', ds: 'ds', encodedPath: b64encode('survey/2024/ortho.tif') } });
+        actions.open(entry);
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/reports/r_aaaaaaaa?from=survey%2F2024', '_blank', 'noopener');
     });
 
     it('copies the absolute link and names the report as text', async () => {
         await actions.copyLink(entry);
+        // The link to give has no folder to go back to, from whatever page it is copied
         expect(m.copyText).toHaveBeenCalledWith(`${window.location.origin}/r/org/ds/reports/r_aaaaaaaa`);
         expect(m.success).toHaveBeenCalledWith('Link copied to the clipboard', { summary: 'Alpha "quoted"' });
     });
@@ -73,7 +87,8 @@ describe('the editor', () => {
         const [, props] = dialogs.open.mock.calls[0];
         expect(props).toMatchObject({ entry: null, initial, user: 'jdoe' });
         expect(typeof props.choose).toBe('function');
-        expect(router.push).toHaveBeenCalledWith('/r/org/ds/reports/r_newnewne');
+        // In this tab: the report goes back to the folder the page was on
+        expect(router.push).toHaveBeenCalledWith('/r/org/ds/reports/r_newnewne?from=images');
         expect(onChanged).toHaveBeenCalled();
     });
 

@@ -101,15 +101,37 @@ describe('the README of the dataset from the Settings window', () => {
         expect(rootChanged).toHaveBeenCalledTimes(1);
     });
 
-    it('a new slug takes the page to the new address', () => {
+    it('a new slug takes the page to the new address, at the folder that is on show', () => {
         const location = { href: '' };
         vi.stubGlobal('location', location);
         const { props } = setup();
 
         props.onSlugRenamed('new-site');
 
-        expect(location.href).toBe('/r/acme/new-site');
+        expect(location.href).toBe('/r/acme/new-site/files/sub');
         expect(busy.value).toBe(true);
+    });
+
+    it('a new slug takes the page to the root of the new address when the root is on show', () => {
+        const location = { href: '' };
+        vi.stubGlobal('location', location);
+        const { props } = setup();
+        listing.currentPath.value = '';
+
+        props.onSlugRenamed('new-site');
+
+        expect(location.href).toBe('/r/acme/new-site');
+    });
+
+    it('a new slug keeps a folder whose name needs encoding', () => {
+        const location = { href: '' };
+        vi.stubGlobal('location', location);
+        const { props } = setup();
+        listing.currentPath.value = 'a#b/c?d/100%';
+
+        props.onSlugRenamed('new-site');
+
+        expect(location.href).toBe('/r/acme/new-site/files/a%23b/c%3Fd/100%25');
     });
 });
 

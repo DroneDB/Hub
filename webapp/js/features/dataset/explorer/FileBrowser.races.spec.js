@@ -114,13 +114,20 @@ describe('FileBrowser refreshAndNavigate', () => {
         global: { plugins: [PrimeVue], stubs: { TreeView, SavedViews: true, ContextMenu: true, LoadingSpinner: true } }
     });
     const file = path => ({ isExpandable: false, expanded: false, node: { path } });
-    const selections = w => (w.emitted('selectionChanged') ?? []).map(args => args[0].map(n => n.path));
+    // What the tree selected since it mounted (it walks to the root when it does, and that walk selects too)
+    const selections = w => (w.emitted('selectionChanged') ?? []).slice(mounted.get(w)).map(args => args[0].map(n => n.path));
+    const mounted = new WeakMap();
+    const mountedTree = async rootNodes => {
+        const w = mountWithTree(rootNodes);
+        await flushPromises();
+        mounted.set(w, (w.emitted('selectionChanged') ?? []).length);
+        return w;
+    };
 
     it('leaves the folder that the user clicked while it read the tree', async () => {
         const reading = deferred();
         const rootNodes = vi.fn().mockResolvedValueOnce(root).mockReturnValueOnce(reading.promise);
-        const w = mountWithTree(rootNodes);
-        await flushPromises();
+        const w = await mountedTree(rootNodes);
 
         const navigation = w.vm.refreshAndNavigate('target');
         await w.vm.handleSelectionChanged([file(`${ROOT}/clicked.jpg`)]);
@@ -135,8 +142,7 @@ describe('FileBrowser refreshAndNavigate', () => {
         const older = deferred();
         const newer = deferred();
         const rootNodes = vi.fn().mockResolvedValueOnce(root).mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise);
-        const w = mountWithTree(rootNodes);
-        await flushPromises();
+        const w = await mountedTree(rootNodes);
 
         const a = w.vm.refreshAndNavigate('target');
         const b = w.vm.refreshAndNavigate('target');

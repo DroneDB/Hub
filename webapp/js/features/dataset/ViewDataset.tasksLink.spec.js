@@ -1,18 +1,22 @@
 /**
  * The link of the task notification e-mail is `/r/{org}/{ds}?tab=tasks`: the dataset page opens on its Tasks
  * tab for it, and on its first tab for any other query. The page follows the query afterwards (back/forward, a link to
- * the same dataset) and drops it, with router.replace, once the user switches to another tab.
+ * the same dataset) and drops it, with router.replace, once the user switches to another tab: the address it writes is
+ * the canonical address of the folder, with the rest of the query and the hash of the address bar.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
-import { ref, reactive } from 'vue';
+import { ref, reactive, defineComponent } from 'vue';
 import { createPinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 
-const h_ = vi.hoisted(() => ({ dataset: null, route: null, replace: null }));
+const h_ = vi.hoisted(() => ({ dataset: null, route: null, replace: null, walkTarget: null }));
 
-vi.mock('vue-router', () => ({ useRoute: () => h_.route, useRouter: () => ({ replace: h_.replace }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }));
+vi.mock('vue-router', async importOriginal => ({
+    ...(await importOriginal()),
+    useRoute: () => h_.route, useRouter: () => ({ replace: h_.replace }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn()
+}));
 vi.mock('@/libs/api/sharedRegistry', () => ({
     default: {
         Organization: () => ({ Dataset: () => h_.dataset }),
@@ -51,14 +55,26 @@ const { default: ViewDataset } = await import('./ViewDataset.vue');
 const T = ddb.entry.type;
 const ROOT = { path: 'ddb://h/acme/site', type: T.DRONEDB, size: 1, properties: { entries: 1, permissions: { canRead: true, canWrite: true } } };
 const nothing = { inheritAttrs: false, props: ['dataset', 'dialogs'], render: () => null };
+// The tree keeps where the page asks it to walk
+const FileBrowser = defineComponent({
+    inheritAttrs: false,
+    props: { walkTarget: { type: Function, default: null } },
+    setup(props) {
+        h_.walkTarget = props.walkTarget;
+        return () => null;
+    }
+});
 const stubs = {
-    FileBrowser: nothing, Message: nothing, Loader: nothing, RouterLink: RouterLinkStub, DialogHost: nothing,
+    FileBrowser, Message: nothing, Loader: nothing, RouterLink: RouterLinkStub, DialogHost: nothing,
     ClipboardPanel: nothing, DatasetLightbox: nothing, Explorer: nothing, TableView: nothing, DetailPanel: nothing
 };
 
 let wrapper;
 async function open(query, extra = {}) {
     h_.route = reactive({ params: { org: 'acme', ds: 'site' }, query, hash: '', ...extra });
+    // The address bar shows the address of the route
+    const search = new URLSearchParams(query).toString();
+    window.history.replaceState(null, '', `${extra.path ?? '/r/acme/site'}${search ? `?${search}` : ''}${extra.hash ?? ''}`);
     // As the router does: the address (and so the reactive route) takes the new query
     h_.replace = vi.fn(async to => { h_.route.query = to.query; h_.route.hash = to.hash ?? ''; });
     h_.dataset = { baseApi: 'acme/site', info: vi.fn(() => Promise.resolve([ROOT])), metaGet: vi.fn(() => Promise.resolve([])) };
@@ -81,6 +97,13 @@ describe('ViewDataset ?tab=tasks', () => {
     it('opens on the Tasks tab, and mounts its list, for the link of the task e-mail', async () => {
         await open({ tab: 'tasks' });
         expect(activeTab()).toBe('Tasks');
+        expect(wrapper.find('.tasks-stub').exists()).toBe(true);
+    });
+
+    it('opens on the Tasks tab and at the folder of the address, together', async () => {
+        await open({ tab: 'tasks' }, { name: 'DatasetFolder', path: '/r/acme/site/files/images', params: { org: 'acme', ds: 'site', folder: ['images'] } });
+        expect(activeTab()).toBe('Tasks');
+        expect(h_.walkTarget()).toEqual({ folder: 'images', cause: 'navigation' });
         expect(wrapper.find('.tasks-stub').exists()).toBe(true);
     });
 
@@ -117,7 +140,7 @@ describe('ViewDataset ?tab=tasks', () => {
 
         expect(activeTab()).toBe('Files');
         expect(h_.replace).toHaveBeenCalledTimes(1);
-        expect(h_.replace).toHaveBeenCalledWith({ query: { other: '1' }, hash: '#x' });
+        expect(h_.replace).toHaveBeenCalledWith({ path: '/r/acme/site', query: { other: '1' }, hash: '#x' });
         expect(h_.route.query).toEqual({ other: '1' });
 
         // Back on Tasks by hand: the address has no query to drop any more
@@ -125,6 +148,17 @@ describe('ViewDataset ?tab=tasks', () => {
         await flushPromises();
         expect(activeTab()).toBe('Tasks');
         expect(h_.replace).toHaveBeenCalledTimes(1);
+    });
+
+    it('writes the canonical address of the folder when it drops the query, not the spelling of the router (A&B, a+b)', async () => {
+        await open({ tab: 'tasks' }, {
+            name: 'DatasetFolder', path: '/r/acme/site/files/A&B/a+b', params: { org: 'acme', ds: 'site', folder: ['A&B', 'a+b'] }
+        });
+
+        await wrapper.findAll('[role="tab"]').find(t => t.text() === 'Files').trigger('click');
+        await flushPromises();
+
+        expect(h_.replace).toHaveBeenCalledExactlyOnceWith({ path: '/r/acme/site/files/A%26B/a%2Bb', query: {}, hash: '' });
     });
 
     it('does not rewrite the address of a page that opened without the query', async () => {

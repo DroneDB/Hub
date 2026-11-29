@@ -33,8 +33,13 @@ const views = [
     view('v_cccccccc', 'Other', 'flights/dsm.tif')
 ];
 
-function mountPanel(props) {
-    return mount(DetailPanel, { props: { dataset, ...props }, global: { plugins: [PrimeVue] } });
+// The page the panel is on: the root of the dataset, or the folder given
+const pageAt = (...folder) => (folder.length
+    ? { name: 'DatasetFolder', params: { org: 'org', ds: 'ds', folder } }
+    : { name: 'ViewDataset', params: { org: 'org', ds: 'ds' } });
+
+function mountPanel(props, route = pageAt()) {
+    return mount(DetailPanel, { props: { dataset, ...props }, global: { plugins: [PrimeVue], mocks: { $route: route } } });
 }
 const buttonByLabel = (w, label) => w.findAll('button').find(b => b.text() === label);
 
@@ -52,6 +57,13 @@ describe('the details panel and saved views', () => {
         const links = w.findAll('.views-section a');
         expect(links.map(a => a.attributes('href'))).toEqual(['/r/org/ds/views/v_aaaaaaaa', '/r/org/ds/views/v_bbbbbbbb']);
         expect(links.every(a => a.attributes('target') === '_blank' && a.attributes('rel') === 'noopener')).toBe(true);
+    });
+
+    it('links to the views with the folder on show as the folder to go back to, none at the root', async () => {
+        const w = mountPanel({ file: ortho, views }, pageAt('flights', '2024'));
+        await flushPromises();
+        expect(w.findAll('.views-section a').map(a => a.attributes('href')))
+            .toEqual(['/r/org/ds/views/v_aaaaaaaa?from=flights%2F2024', '/r/org/ds/views/v_bbbbbbbb?from=flights%2F2024']);
     });
 
     it('heads the list with the bookmark of the Views group; each row shows the map of a view, its name and that it opens in a new tab', async () => {

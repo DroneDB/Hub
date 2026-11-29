@@ -21,6 +21,10 @@
  *   not a leave, and an embedded view never asks. The measurements on the map are part of the same
  *   question (the page has one guard): `measurements` says whether they have unsaved changes and
  *   saves them, and they are asked about for a new view too, which has no changes of its own.
+ * - A saved view names no file: the folder it was opened from (the query key `from`) is its way back to the dataset. It is
+ *   taken off the address at once, without a history entry, and kept in the history entry, which a reload keeps. The page that
+ *   a move of the view makes (a file view saved as a view, a saved view saved as a new one) keeps the way back of the one it
+ *   leaves: for a file, the folder that holds it.
  * - Names are only ever given to dialogs and toasts as text (a ConfirmDialog renders its message
  *   as HTML, so no name goes into one; its title is text).
  *
@@ -30,9 +34,10 @@
 import { ref, shallowRef, computed, watch, unref } from 'vue';
 import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
-import { b64decode, b64urlDecode } from '@/libs/base64';
+import { b64urlDecode } from '@/libs/base64';
 import { isGeoraster, canOpenInMap } from '@/libs/entryTypes';
 import { readHistoryState, writeHistoryState, replaceQueryKeys, currentLocation } from '@/libs/routeQuery';
+import { filePathOfRoute, returnFolderOf, takeReturnFolderFromAddress, RETURN_FOLDER_STATE } from '@/libs/dataset/datasetLinks';
 import { validateState, workingState, defaultState, buildEntryState, sameView, MAX_NAME_LENGTH } from '@/libs/views/viewState';
 import { listViews, saveNewView, updateView, viewChange } from '@/libs/views/viewStore';
 import { fileViewUrl, savedViewUrl } from '@/libs/views/viewLinks';
@@ -64,14 +69,9 @@ const asList = value => (Array.isArray(value) ? value : value == null ? [] : [va
  * @param {{ params: Record<string, any> }} route
  */
 export function routeIdentity(route) {
-    const { uid, encodedPath } = route.params;
-    if (uid) return `view:${uid}`;
-    if (!encodedPath) return '';
-    try {
-        return `file:${b64decode(String(encodedPath))}`;
-    } catch {
-        return '';
-    }
+    if (route.params.uid) return `view:${route.params.uid}`;
+    const path = filePathOfRoute(route);
+    return path ? `file:${path}` : '';
 }
 
 /**
@@ -121,6 +121,9 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
     const { org, ds, uid: routeUid } = route.params;
     const uid = routeUid ? String(routeUid) : null;
     const dataset = reg.Organization(String(org)).Dataset(String(ds));
+    // A saved view names no file: the folder it was opened from (`from`) is its way back. It is taken at once, with the
+    // first thing the page shows, and kept in the history entry, which a reload keeps
+    if (uid) takeReturnFolderFromAddress(route);
 
     const loading = ref(true);
     const error = ref('');
@@ -226,7 +229,10 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
         identity.value = newIdentity;
         persist();
         const { query, hash } = currentLocation({ add: null, pick: null });
-        return router.replace({ path, query, hash, state: { [HISTORY_KEY]: held() } })
+        // The page that comes keeps the way back of this one (the folder of a file, the folder a view was opened from)
+        const returnFolder = returnFolderOf(route);
+        const keptFolder = returnFolder ? { [RETURN_FOLDER_STATE]: returnFolder } : {};
+        return router.replace({ path, query, hash, state: { [HISTORY_KEY]: held(), ...keptFolder } })
             .catch(e => console.error('Cannot update the address:', e));
     }
 

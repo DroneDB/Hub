@@ -343,6 +343,25 @@ export default {
             el()?.scrollIntoView?.({ block: 'nearest' });
         },
 
+        /**
+         * Shows the file of a dataset path to the user: it is the only selected item, the active one (the arrow keys
+         * go on from it) and in view, also in the virtual grid. Returns false when the folder does not hold it. The
+         * page is told as for a click (selectionChanged), so its detail panel follows the selection by its own rules.
+         * @param {string} path  the dataset path of the file
+         */
+        revealFile: function (path) {
+            const index = this.files.findIndex(f => f.entry?.path === path);
+            if (index < 0) return false;
+            const file = this.files[index];
+            this.selection.clear();
+            this.selection.toggle(index);
+            this.applySelection();
+            this.nav.setActive(index);
+            this.$emit('selectionChanged', file);
+            this.reveal(index);
+            return true;
+        },
+
         handleSelection: function (thumb, mouseBtn) {
             if (!thumb) return;
             const file = thumb.file;

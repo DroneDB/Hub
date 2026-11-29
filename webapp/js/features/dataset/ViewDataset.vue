@@ -10,7 +10,7 @@
         <Panel v-else split="vertical" class="main" amount="23.6%" first-size="var(--ddb-panel-tree-width)" tablet-amount="30%" storage-key="dataset" :mobile-collapsed="phoneLayout">
             <template #first>
                 <div class="sidebar">
-                    <FileBrowser ref="fileBrowser" v-bind="treeProps" v-on="treeEvents" />
+                    <FileBrowser ref="fileBrowser" v-bind="treeProps" v-on="sidebarTreeEvents" />
                 </div>
             </template>
             <template #second>
@@ -20,7 +20,7 @@
                 <TabSwitcher ref="tabs" :tabs="mainTabs" :selected-tab="initialTab ?? mainTabs[0].key" position="top"
                              :hide-single="false" bottom-nav-phone @tab-change="onTabChange">
                     <template v-if="phoneLayout" #filebrowser>
-                        <FileBrowser ref="mobileFileBrowser" v-bind="treeProps" v-on="treeEvents" />
+                        <FileBrowser ref="mobileFileBrowser" v-bind="treeProps" v-on="phoneTreeEvents" />
                     </template>
                     <template #map>
                         <Map v-if="openedTabs.map" ref="mapViewer" lazyload :files="listing.files.value" :dataset="dataset"
@@ -82,6 +82,7 @@ import { setTitle } from '@/libs/utils';
 import { lazyComponent } from '@/libs/lazyComponent';
 import { Features } from '@/libs/features';
 import { PREF } from '@/libs/preferences';
+import { sameDatasetPage } from '@/libs/dataset/datasetLinks';
 import { permissionsOf } from '@/libs/datasetPermissions';
 import { isDroneDB } from '@/libs/entryTypes';
 import { loadErrorKind, datasetBusyOf, LoadErrorKind } from '@/libs/ddb/apiError';
@@ -107,6 +108,7 @@ import { useNotify } from '@/composables/useNotify';
 import { useTimerGroup } from '@/composables/useTimers';
 import { useDialogs } from '@/composables/useDialogs';
 import { useLeaveGuard } from '@/composables/useLeaveGuard';
+import { useFolderAddress, CAUSE, ORIGIN } from '@/composables/useFolderAddress';
 import { useDatasetListing } from '@/composables/useDatasetListing';
 import { useDatasetActions } from '@/composables/useDatasetActions';
 import { useDatasetClipboard } from '@/composables/useDatasetClipboard';
@@ -226,7 +228,8 @@ const lightbox = ref(null);
 const detailSide = ref(null);
 const detailReopen = ref(null);
 
-const listing = useDatasetListing(dataset);
+// The folder on show that leaves the dataset (deleted, renamed, moved by the user) is replaced in the address, not added to it
+const listing = useDatasetListing(dataset, { onFolderLeft: folder => address.folderLeft(folder) });
 // What the panel shows: that file as the list holds it now. A file that left the list (deleted, moved, the archive
 // that an extraction deleted) is not shown any more: the panel shows the first item that is still selected, else it
 // closes; a file the list replaces by a newer item keeps its panel.
@@ -248,21 +251,46 @@ useLeaveGuard({
     isDirty: () => canWrite.value && !!mapViewer.value?.hasUnsavedMeasurements?.(),
     save: () => mapViewer.value.saveMeasurements(),
     dialogs,
+    // A change of folder, of the query or of the hash keeps this page (and its map): only another dataset or page is a leave
+    ignore: sameDatasetPage,
     title: 'Unsaved measurements',
     message: 'The measurements on the map are not saved. Save them before you leave?'
 });
 // The tree that is on the page: the sidebar's, or on a phone the Browser tab's
 const activeTree = () => (phoneLayout.value ? mobileFileBrowser.value : fileBrowser.value) || fileBrowser.value || mobileFileBrowser.value;
-const refresh = () => {
-    const tree = activeTree();
-    if (tree) tree.refreshAndNavigate(listing.currentPath.value);
-};
-// The Map tab's "Photos are in images - Show": the tree opens that subfolder, and the map shows what it holds
-const showFolder = path => { activeTree()?.refreshAndNavigate(path); };
+// The file to select once the list shows its folder (the viewer's back arrow, an address that ends in a file)
+const pendingReveal = ref(null);
+// The address and the folder on show follow each other (composables/useFolderAddress): it asks the tree that is on the page
+// to walk, and every push or replace of the address for a folder is its
+const address = useFolderAddress({
+    route, router, dataset: params, notify,
+    walk: (folder, cause) => activeTree()?.refreshAndNavigate(folder, { cause }),
+    reveal: path => { pendingReveal.value = path; }
+});
+const refresh = () => address.reload();
+// The layout changes while a walk is under way: the tree of the phone layout goes with the layout (its walk with it), the
+// sidebar's stays. A tree that is already there walks on for the page (one that mounts walks from its walkTarget); the
+// refs are read before the render that mounts or unmounts a tree
+watch(phoneLayout, phone => {
+    if (phone ? mobileFileBrowser.value : fileBrowser.value) address.treeChanged();
+});
+// The Map tab's "Photos are in images - Show", and the folder an extracted archive went to: the tree opens that folder,
+// and the map shows what it holds
+const showFolder = path => address.show(path);
 const actions = useDatasetActions({
-    dataset, listing, dialogs, busy, canWrite, route: params, refresh, showFolder, rootChanged: reloadRoot, openItem: node => openItem(node)
+    dataset, listing, dialogs, busy, canWrite, route: params, addressFolder: address.folder, refresh, showFolder, rootChanged: reloadRoot, openItem: node => openItem(node)
 });
 const clipboard = useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite, showError: actions.showError });
+
+// The file the page arrived to select (pendingReveal): selected alone, active for the keys, in view. The list has to show
+// it, so this runs once the list is on screen with its folder (after the render, when the folder was read and the list
+// component has the files); a file that is not in the folder is let go, with no notice
+watch([pendingReveal, () => listing.files.value, explorer], () => {
+    const path = pendingReveal.value;
+    if (!path || listing.isLoading.value || !explorer.value) return;
+    pendingReveal.value = null;
+    if (listing.files.value.some(f => f.entry?.path === path)) explorer.value.revealFile?.(path);
+}, { flush: 'post' });
 
 // ---- Map tab ---------------------------------------------------------------------------
 
@@ -289,12 +317,12 @@ function onMapFileWritten(path) {
     listing.addEntry(path).catch(e => console.warn(`Could not show ${path} in the file list:`, e));
 }
 
-// The user left the tab that `?tab=` names: the address stops saying so (replace: no history entry for a tab switch)
+// The user left the tab that `?tab=` names: the address stops saying so (replace: no history entry for a tab switch). The
+// location is the address as the page writes it (the canonical path of its folder, the hash of the address bar): one
+// without a path would have the router build the path from the route, in its own spelling of a folder name
 function dropTabQuery(key) {
     if (route.query?.tab !== TASKS_TAB_QUERY || key === TASKS_TAB_QUERY) return;
-    const query = { ...route.query };
-    delete query.tab;
-    void router.replace({ query, hash: route.hash });
+    void router.replace(address.addressLocation({ tab: null }));
 }
 
 // `?tab=tasks` arriving while the page is open (back/forward, a link to the same dataset) shows the Tasks tab
@@ -455,7 +483,9 @@ function onOpenItem(node, view, options) {
 
 // The tree shows another folder (what it holds, nothing selected) or the items picked in it (a file, several nodes):
 // those are listed as the selection, so the header's Download and Share/Embed, the toolbar and the keys act on them
-function onTreeSelection(files, { selected = false } = {}) {
+function onTreeSelection(files, { selected = false, origin = ORIGIN.SELECT } = {}) {
+    // What the tree reports while it loads (its root) is not a folder the page shows
+    if (!address.accepts(origin)) return;
     listing.files.value.forEach(f => { f.selected = false; });
     files.forEach(f => { f.selected = selected; });
     listing.files.value = files;
@@ -463,8 +493,19 @@ function onTreeSelection(files, { selected = false } = {}) {
     detailFile.value = files.length === 1 && files[0].entry && !ddb.entry.isDirectory(files[0].entry) ? files[0] : null;
 }
 
-function onCurrentUriChanged(uri) {
-    listing.currentPath.value = uri != null ? ddb.utils.pathFromUri(uri).replace(/^\//, '') : null;
+function onCurrentUriChanged(uri, { origin = ORIGIN.SELECT } = {}) {
+    const folder = uri != null ? ddb.utils.pathFromUri(uri).replace(/^\//, '') : null;
+    if (!address.folderReported(folder, origin)) return;
+    listing.currentPath.value = folder;
+    listing.isLoading.value = true;
+}
+
+// A tree load starts (mount, Refresh, a new address, the sort): until its walk ends the list is loading, with nothing of
+// the root or of a folder on the way. The load of a search shows its results as they come.
+function onTreeLoadStarted(load) {
+    address.treeLoadStarted(load);
+    if (load.cause === CAUSE.SEARCH) return;
+    listing.files.value = [];
     listing.isLoading.value = true;
 }
 
@@ -673,8 +714,6 @@ const commonEvents = items => ({
 // it holds)
 const treeEvents = {
     ...commonEvents(() => activeTree()?.getTreeSelectionEntries() ?? []),
-    selectionChanged: onTreeSelection,
-    currentUriChanged: onCurrentUriChanged,
     selectAll: () => selectAll(true),
     error: e => actions.showError(e, 'Error'),
     renameView: viewActions.rename,
@@ -684,6 +723,15 @@ const treeEvents = {
     duplicateReport: reportActions.duplicate,
     deleteReport: reportActions.remove
 };
+// Only the tree that is on the page drives the folder (the sidebar's, or on a phone the Browser tab's): what the other
+// one reports is not heard
+const folderEvents = { selectionChanged: onTreeSelection, currentUriChanged: onCurrentUriChanged, treeLoadStarted: onTreeLoadStarted, walkEnded: address.walkEnded };
+const eventsOfTree = phone => ({
+    ...treeEvents,
+    ...Object.fromEntries(Object.entries(folderEvents).map(([name, handler]) => [name, (...args) => (phoneLayout.value === phone ? handler(...args) : undefined)]))
+});
+const sidebarTreeEvents = eventsOfTree(false);
+const phoneTreeEvents = eventsOfTree(true);
 const fileEvents = { ...commonEvents(() => listing.selected.value), selectionChanged: onSelectionChanged };
 const detailEvents = {
     close: closeDetail, open: file => onOpenItem(file), share: actions.share,
@@ -692,7 +740,7 @@ const detailEvents = {
     buildStarted: handleBuildStarted, buildError: handleBuildError
 };
 
-const treeProps = computed(() => ({ rootNodes, canWrite: canWrite.value, dataset, views: views.value, reports: reports.value, unreadableReports: unreadableReports.value }));
+const treeProps = computed(() => ({ rootNodes, walkTarget: address.walkTarget, canWrite: canWrite.value, dataset, views: views.value, reports: reports.value, unreadableReports: unreadableReports.value }));
 // The toolbar runs the actions of the registry with the handlers of the file list
 const toolbarEvents = {
     ...fileEvents,

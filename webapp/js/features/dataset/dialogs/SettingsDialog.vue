@@ -157,6 +157,7 @@ import { applyCoverChange } from '@/libs/datasetCover';
 import { slugProblem, slugDescription } from '@/libs/slug';
 import { displayNameLimits, displayNameLengthProblem } from '@/libs/nameRules';
 import { RESCAN_ICON } from '@/libs/glyphs';
+import { datasetUrl } from '@/libs/dataset/datasetLinks';
 
 /**
  * The settings Save writes, in this order: the slug is last because a new slug takes the page to the new address.
@@ -267,7 +268,7 @@ export default {
             return slugDescription();
         },
         slugChangeWarning: function () {
-            return `Links to /r/${this.dataset.org}/${this.dataset.ds} will stop working`;
+            return `Links to ${datasetUrl({ org: this.dataset.org, ds: this.dataset.ds })} will stop working`;
         },
         licenseInfo: function () {
             return this.Licenses[this.license] ?? { name: this.license, url: null };

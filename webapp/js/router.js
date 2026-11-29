@@ -4,6 +4,7 @@ import { useAuthStore } from '@/stores/auth';
 import { guard, handleNotice } from '@/libs/authRoutes';
 import { navigationTitle } from '@/libs/routeTitle';
 import { notify } from '@/libs/notify';
+import { DATASET_ROOT_ROUTE, DATASET_FOLDER_ROUTE } from '@/libs/dataset/datasetLinks';
 
 // Lazy-loaded route components
 const ViewDataset = () => import(/* webpackChunkName: "dataset" */ '@/features/dataset/ViewDataset.vue');
@@ -109,6 +110,9 @@ const memoryStorage = {
     removeItem: key => { memory.delete(key); }
 };
 
+// The root and the folders of a dataset are one page
+const datasetMeta = () => ({ title: 'View Dataset' });
+
 export function createAppRouter(embed = false) {
     // Build the named-views map. In embed mode we OMIT the `header` key
     // entirely instead of setting it to null: vue-router 4.6+ treats any
@@ -118,7 +122,12 @@ export function createAppRouter(embed = false) {
     const viewsFor = (content) => embed ? { content } : { content, header: Header };
 
     const routes = [
-        { path: '/r/:org/:ds', name: 'ViewDataset', components: viewsFor(ViewDataset), meta: { title: 'View Dataset' } },
+        { path: '/r/:org/:ds', name: DATASET_ROOT_ROUTE, components: viewsFor(ViewDataset), meta: datasetMeta() },
+        // A folder of the dataset: the same page as the root, so the same lazy component (the app keeps the instance
+        // from one folder to the next). `:folder(.*)*` takes every segment, empty ones and none included (`/files`,
+        // a `/` at the end), which the page replaces with the canonical address; the default repeat would not match
+        // an empty segment. Not embeddable, as the root is not.
+        { path: '/r/:org/:ds/files/:folder(.*)*', name: DATASET_FOLDER_ROUTE, components: viewsFor(ViewDataset), meta: datasetMeta() },
         // The map viewer: a new view of a file, and a saved view
         // The live page of a report: the sections of its model, drawn from the measurement files as they are now
         { path: '/r/:org/:ds/reports/:uid', name: 'Report', components: viewsFor(Report), meta: { title: 'Report', viewer: true, pageParam: 'uid' } },

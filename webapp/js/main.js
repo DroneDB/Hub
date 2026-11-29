@@ -30,6 +30,7 @@ import { isUnauthorized } from '@/libs/ddb/apiError';
 import { createAppRouter } from './router';
 import { handleUnauthorized, markStaleSession } from '@/libs/authRoutes';
 import { startImportNotices } from '@/libs/tasks/importNotices';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
 import { createPinia } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
@@ -133,7 +134,7 @@ window.addEventListener('load', function () {
         // A sign-out in another tab: this one says so and offers Sign in
         useAuthStore(pinia).bindRouter(router);
         // An import that runs in the background says when it ends, on any page
-        startImportNotices(dataset => router.push({ name: 'ViewDataset', params: { org: dataset.org, ds: dataset.ds } }));
+        startImportNotices(dataset => router.push(datasetLocation(dataset)));
         app.use(ToastService);
 
         // The one toast host (root template) and the notifier every component uses

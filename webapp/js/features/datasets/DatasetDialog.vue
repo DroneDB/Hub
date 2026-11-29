@@ -102,6 +102,7 @@ import { VISIBILITY_OPTIONS, DEFAULT_VISIBILITY } from '@/libs/visibility';
 import { TAGLINE_MAX_LENGTH } from '@/libs/constants';
 import { slugProblem, slugDescription, suggestSlug } from '@/libs/slug';
 import { latinNameProblem, displayNameLimits, displayNameLengthProblem } from '@/libs/nameRules';
+import { datasetUrl } from '@/libs/dataset/datasetLinks';
 
 const SLUG_TAKEN = 'A dataset with this slug already exists in this organization.';
 
@@ -235,7 +236,9 @@ export default {
                 : { name: this.model?.name ?? '', slug: this.model?.slug ?? '', tagline: this.model?.tagline || '' };
         },
         slugChangeWarning() {
-            return `Links to /r/${this.orgSlug || '<organization>'}/${this.model?.slug} will stop working`;
+            return this.orgSlug
+                ? `Links to ${datasetUrl({ org: this.orgSlug, ds: this.model?.slug })} will stop working`
+                : 'Links to the old address will stop working';
         },
         slugRuleText() {
             return slugDescription();

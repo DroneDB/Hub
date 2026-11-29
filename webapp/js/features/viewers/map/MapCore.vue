@@ -175,6 +175,7 @@ import { useChoice } from '@/composables/useConfirm';
 import { useRouter } from 'vue-router';
 import { usePreference } from '@/composables/usePreference';
 import { fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
+import { returnLocationOf } from '@/libs/dataset/datasetLinks';
 
 import DialogHost from '@/components/DialogHost.vue';
 import MapToolbar from './MapToolbar.vue';
@@ -926,8 +927,10 @@ export default {
             this.linkPanelOpen = !this.linkPanelOpen;
         },
 
+        // The same dataset page as the back arrow of the view bar (ViewerShell): the folder of the file, with the file selected
         goBack: function () {
-            this.$router.push({ name: 'ViewDataset', params: { org: this.dataset.org, ds: this.dataset.ds } });
+            const location = returnLocationOf(this.$route);
+            if (location) this.$router.push(location);
         },
 
         // The compare button of the dataset map with one georaster opens a view of it, with the

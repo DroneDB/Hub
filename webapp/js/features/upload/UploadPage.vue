@@ -103,6 +103,7 @@ import {
     DATASET_NAME_MAX_LENGTH, writableOrganizations, defaultOrganization, defaultDatasetName, fieldErrorOf
 } from '@/libs/upload/uploadForm';
 import { markRaw } from 'vue';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
 
 // The share endpoint takes one file per request and keeps no receipts (it lists the files of the batch instead)
 const ONE_FILE_PER_REQUEST = { bundleMaxFiles: 1, chunkedFileBytes: Number.POSITIVE_INFINITY };
@@ -407,7 +408,7 @@ export default {
             if (tag?.organizationSlug && tag?.datasetSlug) {
                 notify.success(`${this.uploadedFiles} ${this.uploadedFiles === 1 ? 'file' : 'files'} uploaded to ${this.datasetName.trim()}`,
                     { summary: 'Upload complete' });
-                this.$router.push({ name: 'ViewDataset', params: { org: tag.organizationSlug, ds: tag.datasetSlug } });
+                this.$router.push(datasetLocation({ org: tag.organizationSlug, ds: tag.datasetSlug }));
             } else if (result?.url) {
                 notify.success('Upload complete');
                 this.$router.push(result.url);

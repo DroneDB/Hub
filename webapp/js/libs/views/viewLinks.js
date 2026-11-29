@@ -10,11 +10,14 @@
  *
  * The map and the point cloud viewer take `item=<id>` (`item`): the viewer frames and selects that annotation.
  *
- * A link opens in a new tab, like the other viewers, so the dataset page stays where it was.
+ * A link opens in a new tab, like the other viewers, so the dataset page stays where it was. A link to a report page or
+ * a saved view that the Hub opens (not one that is copied, shared or embedded) can carry the folder the page goes back
+ * to (`from`, see libs/dataset/datasetLinks): the new tab has no earlier address to go back to.
  * Every link can ask for Viewer only (`embed=1`), always as the last query key.
  */
 import ddb from 'ddb';
 import { b64encode, b64urlEncode } from '@/libs/base64';
+import { datasetUrl, returnFolderQuery } from '@/libs/dataset/datasetLinks';
 
 // Shown next to the "viewer only" option, wherever it is offered
 export const VIEWER_ONLY_HELP = 'Hides the Hub header, the back button and the buttons that add or remove layers. Anyone with the link can still open the rest of the dataset.';
@@ -35,9 +38,6 @@ const embedQuery = viewerOnly => (viewerOnly ? ['embed=1'] : []);
  */
 const encodedPathSegment = path => encodeURIComponent(b64encode(path));
 
-/** @param {{ org: string, ds: string }} dataset */
-const datasetRoot = ({ org, ds }) => `/r/${encodeURIComponent(org)}/${encodeURIComponent(ds)}`;
-
 /**
  * The map on a file. The path segment is the route's own encoding (base64, percent-encoded); the `add` values are
  * base64url, so they sit in a query as they are.
@@ -57,25 +57,28 @@ export function fileViewUrl(dataset, path, { add = [], pick = false, item, viewe
         ...itemQuery(item),
         ...embedQuery(viewerOnly)
     ];
-    return withQuery(`${baseUrl}${datasetRoot(dataset)}/view/${encodedPathSegment(path)}/map`, query);
+    return withQuery(`${baseUrl}${datasetUrl(dataset)}/view/${encodedPathSegment(path)}/map`, query);
 }
 
 /**
  * A saved view.
  * @param {{ org: string, ds: string }} dataset @param {string} uid
- * @param {{ item?: string, viewerOnly?: boolean, baseUrl?: string }} [options]  see fileViewUrl
+ * @param {{ item?: string, viewerOnly?: boolean, baseUrl?: string, from?: string }} [options]  see fileViewUrl;
+ *   from: the folder the page goes back to, for a link the Hub opens
  */
-export function savedViewUrl(dataset, uid, { item, viewerOnly = false, baseUrl = '' } = {}) {
-    return withQuery(`${baseUrl}${datasetRoot(dataset)}/views/${encodeURIComponent(uid)}`, [...itemQuery(item), ...embedQuery(viewerOnly)]);
+export function savedViewUrl(dataset, uid, { item, viewerOnly = false, baseUrl = '', from } = {}) {
+    return withQuery(`${baseUrl}${datasetUrl(dataset)}/views/${encodeURIComponent(uid)}`,
+        [...itemQuery(item), ...returnFolderQuery(from), ...embedQuery(viewerOnly)]);
 }
 
 /**
  * The live page of a report.
  * @param {{ org: string, ds: string }} dataset @param {string} uid
- * @param {{ baseUrl?: string }} [options]  baseUrl: origin of the Hub, no trailing slash; empty for a path
+ * @param {{ baseUrl?: string, from?: string }} [options]  baseUrl: origin of the Hub, no trailing slash; empty for a
+ *   path; from: the folder the page goes back to, for a link the Hub opens
  */
-export function reportUrl(dataset, uid, { baseUrl = '' } = {}) {
-    return `${baseUrl}${datasetRoot(dataset)}/reports/${encodeURIComponent(uid)}`;
+export function reportUrl(dataset, uid, { baseUrl = '', from } = {}) {
+    return withQuery(`${baseUrl}${datasetUrl(dataset)}/reports/${encodeURIComponent(uid)}`, returnFolderQuery(from));
 }
 
 /** The anchor of an item on the live page of a report, with its `#`. @param {string} id */
@@ -104,7 +107,7 @@ export function itemOfAnchor(hash) {
  * @param {boolean} [p.viewerOnly]  open without the Hub header and back button
  */
 export function viewerUrl({ baseUrl, org, ds, path, view, item, viewerOnly = false }) {
-    return withQuery(`${baseUrl}${datasetRoot({ org, ds })}/view/${encodedPathSegment(path)}/${view}`, [...itemQuery(item), ...embedQuery(viewerOnly)]);
+    return withQuery(`${baseUrl}${datasetUrl({ org, ds })}/view/${encodedPathSegment(path)}/${view}`, [...itemQuery(item), ...embedQuery(viewerOnly)]);
 }
 
 /**

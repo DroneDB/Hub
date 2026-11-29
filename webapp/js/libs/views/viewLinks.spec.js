@@ -183,6 +183,34 @@ describe('reportUrl', () => {
     });
 });
 
+describe('the return folder of a link the Hub opens', () => {
+    const fromOf = url => new URL(url, 'http://hub').searchParams.get('from');
+
+    it('is the query key from, with the folder, on a report page and on a saved view', () => {
+        expect(reportUrl(ds, 'r_1', { from: 'images/2024' })).toBe('/r/acme/site/reports/r_1?from=images%2F2024');
+        expect(savedViewUrl(ds, 'v_1', { from: 'images' })).toBe('/r/acme/site/views/v_1?from=images');
+        expect(fromOf(reportUrl(ds, 'r_1', { from: 'a#b/c?d/100%' }))).toBe('a#b/c?d/100%');
+        expect(fromOf(savedViewUrl(ds, 'v_1', { from: 'già/фото' }))).toBe('già/фото');
+    });
+
+    it('keeps the viewer-only key last, after the item', () => {
+        expect(savedViewUrl(ds, 'v_1', { item: 'x', from: 'images', viewerOnly: true })).toBe('/r/acme/site/views/v_1?item=x&from=images&embed=1');
+    });
+
+    it('is left out for the root, for no folder and for a folder that is not valid', () => {
+        for (const from of [undefined, '', '/', '../x', 'a/./b']) {
+            expect(reportUrl(ds, 'r_1', { from })).toBe('/r/acme/site/reports/r_1');
+            expect(savedViewUrl(ds, 'v_1', { from })).toBe('/r/acme/site/views/v_1');
+        }
+    });
+
+    it('is not in any other link: the viewers and the copied links have no way to ask for it', () => {
+        expect(fileViewUrl(ds, 'a/b.tif')).not.toContain('from=');
+        expect(viewerUrl({ baseUrl: '', ...ds, path: 'a/b.tif', view: 'model' })).not.toContain('from=');
+        expect(reportUrl(ds, 'r_1', { baseUrl: 'https://hub.example.com' })).not.toContain('from=');
+    });
+});
+
 describe('the anchor of an item', () => {
     it('is #item-<id>, and the id comes back from the hash of an address', () => {
         expect(itemAnchor('a1b2')).toBe('#item-a1b2');

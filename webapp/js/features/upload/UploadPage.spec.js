@@ -438,7 +438,7 @@ describe('UploadPage commit', () => {
         await flushPromises();
 
         expect(mocks.reg.share.commit).toHaveBeenCalledWith('tok-1');
-        expect(router.push).toHaveBeenCalledWith({ name: 'ViewDataset', params: { org: 'alice', ds: 'brighton' } });
+        expect(router.push).toHaveBeenCalledWith({ path: '/r/alice/brighton' });
         expect(mocks.notify.success).toHaveBeenCalledTimes(1);
         expect(mocks.notify.success.mock.calls[0][1]).toEqual({ summary: 'Upload complete' });
         expect(location.href).toBe(hrefBefore);
@@ -500,7 +500,7 @@ describe('UploadPage with a file the Registry refuses for good (blocked extensio
         expect(mocks.reg.share.commit).toHaveBeenCalledTimes(1);
         expect(mocks.reg.share.commit).toHaveBeenCalledWith('tok-1');
         expect(mocks.reg.share.rollback).not.toHaveBeenCalled();
-        expect(router.push).toHaveBeenCalledWith({ name: 'ViewDataset', params: { org: 'alice', ds: 'brighton' } });
+        expect(router.push).toHaveBeenCalledWith({ path: '/r/alice/brighton' });
         // The notice counts what the dataset got, not what was dropped
         expect(mocks.notify.success.mock.calls[0][0]).toContain('2 files uploaded');
     });
@@ -550,7 +550,7 @@ describe('UploadPage when the commit fails', () => {
 
         expect(mocks.reg.share.commit).toHaveBeenCalledTimes(2);
         expect(mocks.reg.share.commit).toHaveBeenLastCalledWith('tok-1');
-        expect(router.push).toHaveBeenCalledWith({ name: 'ViewDataset', params: { org: 'alice', ds: 'brighton' } });
+        expect(router.push).toHaveBeenCalledWith({ path: '/r/alice/brighton' });
         expect(mocks.reg.share.rollback).not.toHaveBeenCalled();
     });
 
@@ -619,6 +619,6 @@ describe('UploadPage when the commit fails', () => {
         await flushPromises();
 
         expect(mocks.reg.share.commit).toHaveBeenCalledTimes(2);
-        expect(router.push).toHaveBeenCalledWith({ name: 'ViewDataset', params: { org: 'alice', ds: 'brighton' } });
+        expect(router.push).toHaveBeenCalledWith({ path: '/r/alice/brighton' });
     });
 });

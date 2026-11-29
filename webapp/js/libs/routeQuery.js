@@ -89,6 +89,17 @@ export function replaceHash(hash) {
 }
 
 /**
+ * Replaces the path of the current address, keeping its query and hash. For an address the router would call the same
+ * one (`a+b` and `a%2Bb`, `100%` and `100%25` give the same route params, so `router.replace` to the other spelling is a
+ * duplicate navigation that does nothing): it is written the way replaceQueryKeys writes, with the router's state kept.
+ * @param {string} path  the new path, already encoded
+ */
+export function replacePath(path) {
+    const { search, hash } = window.location;
+    replaceAddress(`${path}${search}${hash}`);
+}
+
+/**
  * What a page keeps in the browser's history entry under `key` (it survives a reload of the tab
  * and a step back to the entry), or undefined.
  * @param {string} key

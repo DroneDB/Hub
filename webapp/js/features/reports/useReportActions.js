@@ -8,11 +8,13 @@
  *   const actions = useReportActions({ dataset, org, ds, dialogs, router, onChanged: reloadReports });
  *   await actions.create({ sources: ['survey/measurements.geojson'], view: { uid: 'v_k3x9q2m7' } });
  */
+import { useRoute } from 'vue-router';
 import reg from '@/libs/api/sharedRegistry';
 import { useConfirm, useChoice } from '@/composables/useConfirm';
 import { useNotify } from '@/composables/useNotify';
 import { copyLinkWithNotice } from '@/composables/useCopyText';
 import { absoluteUrl, openInNewTab, reportUrl } from '@/libs/views/viewLinks';
+import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 import { deleteReport, deleteUnreadableReport, saveNewReport, MAX_REPORT_NAME_LENGTH, NEWER_REPORT_TEXT } from '@/libs/reports/reportStore';
 import { lazyComponent } from '@/libs/lazyComponent';
 
@@ -31,13 +33,18 @@ export function copyName(name) {
  * @param {string} ctx.org @param {string} ctx.ds
  * @param {{ open: Function }} ctx.dialogs
  * @param {{ push: (location: any) => Promise<any> }} ctx.router
+ * @param {any} [ctx.route]  the route of the page the actions are used on (the current one by default): the page a report
+ *   that opens goes back to
  * @param {() => void} [ctx.onChanged]
  */
-export function useReportActions({ dataset, org, ds, dialogs, router, onChanged = () => {} }) {
+export function useReportActions({ dataset, org, ds, dialogs, router, route = useRoute(), onChanged = () => {} }) {
     const confirm = useConfirm(dialogs);
     const choose = useChoice(dialogs);
     const notify = useNotify();
+    // The link to give (copy): the report alone. The address to open, in this tab or another, also says the folder to go back
+    // to from the report: the one the current page goes back to
     const urlOf = (/** @type {string} */ uid) => reportUrl({ org, ds }, uid);
+    const openedUrlOf = (/** @type {string} */ uid) => reportUrl({ org, ds }, uid, { from: returnFolderOf(route) });
 
     /** @param {string} summary @param {() => Promise<any>} action */
     async function attempt(summary, action) {
@@ -53,7 +60,7 @@ export function useReportActions({ dataset, org, ds, dialogs, router, onChanged 
     }
 
     /** Opens a report's live page in a new tab. @param {{ uid: string }} report */
-    const open = report => openInNewTab(urlOf(report.uid));
+    const open = report => openInNewTab(openedUrlOf(report.uid));
 
     /** @param {{ uid: string, name: string }} report */
     const copyLink = report => copyLinkWithNotice(absoluteUrl(urlOf(report.uid)), notify, report.name);
@@ -82,7 +89,7 @@ export function useReportActions({ dataset, org, ds, dialogs, router, onChanged 
      */
     async function create(initial) {
         const saved = await openEditor(null, initial);
-        if (saved) await router.push(urlOf(saved.uid));
+        if (saved) await router.push(openedUrlOf(saved.uid));
         return saved;
     }
 

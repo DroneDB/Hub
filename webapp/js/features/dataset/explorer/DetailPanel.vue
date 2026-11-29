@@ -128,6 +128,7 @@ import { buildAllProperties, buildCopyableValues, buildRowNotes, isDirectory, ge
 import { usePreference } from '@/composables/usePreference';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { savedViewUrl, fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
+import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 import { viewsUsing } from '@/libs/views/viewStore';
 import { COMPARE_ICON, VIEWS_ICON } from '@/libs/glyphs';
 import { SAVED_VIEW_ICON } from '@/libs/datasetGroupInfo';
@@ -465,8 +466,9 @@ export default {
         handleCompareTo() {
             openInNewTab(fileViewUrl(this.dataset, this.file.entry.path, { pick: true }));
         },
+        // The link opens in a new tab: the view goes back to the folder on show
         viewUrl(view) {
-            return savedViewUrl(this.dataset, view.uid);
+            return savedViewUrl(this.dataset, view.uid, { from: returnFolderOf(this.$route) });
         },
         handleShare() {
             this.$emit('share', this.file);

@@ -28,7 +28,7 @@ import { onBeforeUnmount, ref, shallowRef, unref } from 'vue';
 import { useRoute } from 'vue-router';
 import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
-import { b64decode } from '@/libs/base64';
+import { filePathOfRoute } from '@/libs/dataset/datasetLinks';
 import { setTitle } from '@/libs/utils';
 import { ApiError, InvalidLinkError, isNotFound } from '@/libs/ddb/apiError';
 import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
@@ -70,14 +70,10 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
     /** The dataset path of the file, or null when the caller has none to load. */
     async function filePath() {
         if (pathOption === undefined) {
-            const { encodedPath } = route.params;
-            try {
-                if (!encodedPath) throw new Error('no path');
-                return b64decode(String(encodedPath));
-            } catch {
-                // A link cut short or edited by hand
-                throw new InvalidLinkError('This link is not valid: the file path in the address cannot be read.');
-            }
+            const path = filePathOfRoute(route);
+            // A link cut short or edited by hand
+            if (!path) throw new InvalidLinkError('This link is not valid: the file path in the address cannot be read.');
+            return path;
         }
         return (await (typeof pathOption === 'function' ? pathOption() : unref(pathOption))) || null;
     }

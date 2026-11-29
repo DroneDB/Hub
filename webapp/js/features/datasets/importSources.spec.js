@@ -14,6 +14,27 @@ describe('splitRegistryLink', () => {
         });
     });
 
+    it('splits the link of a folder of a dataset, whatever the folder is called', () => {
+        const expected = { url: 'https://hub.dronedb.app', organization: 'odm', dataset: 'brighton-beach' };
+        expect(splitRegistryLink('https://hub.dronedb.app/r/odm/brighton-beach/files/images/2024')).toEqual(expected);
+        expect(splitRegistryLink('https://hub.dronedb.app/r/odm/brighton-beach/files/r/aa/bb')).toEqual(expected);
+        expect(splitRegistryLink('https://hub.dronedb.app/r/odm/brighton-beach/files/gi%C3%A0/%D1%84?tab=tasks#x')).toEqual(expected);
+        expect(splitRegistryLink('https://hub.dronedb.app/r/odm/brighton-beach/files')).toEqual(expected);
+    });
+
+    it('reads a folder link whose folder holds a % that is not an escape', () => {
+        const expected = { url: 'https://hub.dronedb.app', organization: 'odm', dataset: 'brighton-beach' };
+        expect(splitRegistryLink('https://hub.dronedb.app/r/odm/brighton-beach/files/100%/%zz')).toEqual(expected);
+        expect(splitRegistryLink('https://hub.dronedb.app/orgs/odm/ds/brighton-beach/files/100%')).toEqual(expected);
+    });
+
+    it('does not read a link whose registry path, organization or dataset is not valid percent-encoding', () => {
+        expect(splitRegistryLink('https://hub.dronedb.app/%zz/r/odm/brighton-beach')).toBeNull();
+        expect(splitRegistryLink('https://hub.dronedb.app/r/o%zz/brighton-beach/files/a')).toBeNull();
+        expect(splitRegistryLink('https://hub.dronedb.app/r/odm/b%zz/files/a')).toBeNull();
+        expect(splitRegistryLink('https://hub.dronedb.app/o%zz/brighton-beach')).toBeNull();
+    });
+
     it('keeps the path of a registry served below a prefix', () => {
         expect(splitRegistryLink('http://example.org:5000/registry/r/acme/site')).toEqual({
             url: 'http://example.org:5000/registry', organization: 'acme', dataset: 'site'

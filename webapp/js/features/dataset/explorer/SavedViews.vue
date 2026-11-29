@@ -12,10 +12,12 @@
  * `delete` events). Names are shown as text, whatever they contain. The (i) button of the heading explains views.
  */
 import { ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { VIEWS_ICON } from '@/libs/glyphs';
 import { SAVED_VIEWS_INFO, SAVED_VIEW_ICON, GROUP_ACTION_ICONS as ICONS } from '@/libs/datasetGroupInfo';
 import SidebarGroup from './SidebarGroup.vue';
 import { savedViewUrl, absoluteUrl, openInNewTab } from '@/libs/views/viewLinks';
+import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 import { copyLinkWithNotice } from '@/composables/useCopyText';
 import { useNotify } from '@/composables/useNotify';
 
@@ -30,11 +32,13 @@ const emit = defineEmits(['rename', 'delete']);
 // How a view is made, for a writer of a dataset that has none
 const EMPTY_TEXT = 'No saved views yet. Open a file on the map and use Save view, or use Save as view on the Map tab. A new report can save one too.';
 const notify = useNotify();
+const route = useRoute();
 
 // The view the menu acts on
 const current = ref(null);
 
-const open = v => openInNewTab(savedViewUrl(props.dataset, v.uid));
+// A view opens with the folder on show as its way back (the new tab has no previous page); the link to copy has none
+const open = v => openInNewTab(savedViewUrl(props.dataset, v.uid, { from: returnFolderOf(route) }));
 const has = () => !!current.value;
 
 const copyLink = v => copyLinkWithNotice(absoluteUrl(savedViewUrl(props.dataset, v.uid)), notify, v.name);

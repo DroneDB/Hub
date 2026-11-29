@@ -18,8 +18,14 @@ import { isSameDataset } from '@/libs/build/datasetIdentity';
 import { useLatestOnly } from '@/composables/useLatestOnly';
 import { deletedEntriesEvent } from '@/libs/dataset/deletedEntries';
 
-/** @param {any} dataset */
-export function useDatasetListing(dataset) {
+/**
+ * @param {any} dataset
+ * @param {object} [options]
+ * @param {(folder: string) => void} [options.onFolderLeft]  the folder on show left the dataset (deleted, renamed, moved):
+ *   called with the folder that opens in its place, before it opens, so the page can replace its address instead of
+ *   adding one for a folder the user did not choose
+ */
+export function useDatasetListing(dataset, { onFolderLeft } = {}) {
     const files = ref([]);
     // Folder on show, null at the root
     const currentPath = ref(null);
@@ -67,7 +73,8 @@ export function useDatasetListing(dataset) {
      * Entries that left the dataset paths they had (deleted, renamed, moved): the list drops them and the tree hears of
      * it. The list never shows a folder that is not there, nor an empty list for a folder that has files:
      *  - the folder on show left with them (the tree acts on a folder while the list shows what it holds): the folder
-     *    that held the outermost of them opens instead (the tree opens the nearest folder it has);
+     *    that held the outermost of them opens instead (the tree opens the nearest folder it has), and onFolderLeft hears
+     *    of it first;
      *  - the list showed only what left (items picked in the tree are listed on their own, without the rest of their
      *    folder): the folder on show opens.
      */
@@ -77,8 +84,11 @@ export function useDatasetListing(dataset) {
         if (!paths.length) return;
         emitter.emit('deleteEntries', deletedEntriesEvent(dataset, paths));
         const holders = paths.filter(path => isPathRemoved(currentPath.value, [path]));
-        if (holders.length) open(ddb.pathutils.getParentFolder(holders.reduce((a, b) => (b.length < a.length ? b : a))));
-        else if (shown > 0 && files.value.length === 0) open(currentPath.value);
+        if (holders.length) {
+            const parent = ddb.pathutils.getParentFolder(holders.reduce((a, b) => (b.length < a.length ? b : a)));
+            onFolderLeft?.(parent || '');
+            open(parent);
+        } else if (shown > 0 && files.value.length === 0) open(currentPath.value);
     }
 
     /**

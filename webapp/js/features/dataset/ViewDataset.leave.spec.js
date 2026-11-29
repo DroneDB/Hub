@@ -92,8 +92,10 @@ const stubs = {
     ClipboardPanel: nothing, DatasetLightbox: nothing, Explorer: nothing, TableView: nothing, DetailPanel: nothing
 };
 
-const ROUTE = { path: '/r/acme/site', fullPath: '/r/acme/site', params: { org: 'acme', ds: 'site' } };
-const ELSEWHERE = { path: '/r/acme/other', fullPath: '/r/acme/other', params: { org: 'acme', ds: 'other' } };
+const ROUTE = { name: 'ViewDataset', path: '/r/acme/site', fullPath: '/r/acme/site', params: { org: 'acme', ds: 'site' } };
+const ELSEWHERE = { name: 'ViewDataset', path: '/r/acme/other', fullPath: '/r/acme/other', params: { org: 'acme', ds: 'other' } };
+const IN_FOLDER = { name: 'DatasetFolder', path: '/r/acme/site/files/images', fullPath: '/r/acme/site/files/images', params: { org: 'acme', ds: 'site', folder: ['images'] } };
+const IN_OTHER_FOLDER = { name: 'DatasetFolder', path: '/r/acme/other/files/images', fullPath: '/r/acme/other/files/images', params: { org: 'acme', ds: 'other', folder: ['images'] } };
 
 let wrapper;
 async function open({ canWrite = true, mapTab = true } = {}) {
@@ -168,6 +170,27 @@ describe('ViewDataset leaving with unsaved measurements on the map', () => {
         await open();
         expect(await h_.update({ ...ROUTE, fullPath: '/r/acme/site?tab=tasks' }, ROUTE)).toBe(true);
         expect(h_.dialogs.stack.value).toHaveLength(0);
+    });
+
+    it('does not ask for a change of folder of the same page, from the root, between folders and back (the map stays)', async () => {
+        await open();
+        const other = { ...IN_FOLDER, path: '/r/acme/site/files/images/2024', fullPath: '/r/acme/site/files/images/2024', params: { org: 'acme', ds: 'site', folder: ['images', '2024'] } };
+        // The root record and the folder record are two records of one component: both guards run
+        for (const [to, from] of [[IN_FOLDER, ROUTE], [other, IN_FOLDER], [ROUTE, other]]) {
+            expect(await h_.leave(to, from)).toBe(true);
+            expect(await h_.update(to, from)).toBe(true);
+        }
+        expect(h_.dialogs.stack.value).toHaveLength(0);
+        expect(h_.save).not.toHaveBeenCalled();
+    });
+
+    it('asks when the folder address is another dataset', async () => {
+        await open();
+        const answer = h_.update(IN_OTHER_FOLDER, IN_FOLDER);
+        await nextTick();
+        expect(question().props.title).toBe('Unsaved measurements');
+        h_.dialogs.close(question().id, 'cancel');
+        expect(await answer).toBe(false);
     });
 
     it('asks nothing when the measurements are saved, when the map was never opened, and for a reader', async () => {

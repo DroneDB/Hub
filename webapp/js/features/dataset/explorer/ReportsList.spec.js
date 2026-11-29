@@ -4,7 +4,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
-import { h } from 'vue';
+import { h, reactive } from 'vue';
+import { routeLocationKey } from 'vue-router';
 import { DOCS } from '@/libs/docsLinks';
 
 const m = vi.hoisted(() => ({ copyText: vi.fn(() => Promise.resolve()), success: vi.fn(), error: vi.fn() }));
@@ -22,10 +23,15 @@ const unreadable = [{ id: '9', uid: 'r_cccccccc', name: 'Broken', error: 'a sour
 
 const ContextMenuStub = { props: ['items'], render: () => h('div', { class: 'menu-stub' }) };
 
-function mountList(props = {}) {
+// The page the list is on: the root of the dataset, or the folder given
+const pageAt = (...folder) => reactive(folder.length
+    ? { name: 'DatasetFolder', params: { org: 'org', ds: 'ds', folder } }
+    : { name: 'ViewDataset', params: { org: 'org', ds: 'ds' } });
+
+function mountList(props = {}, route = pageAt()) {
     return mount(ReportsList, {
         props: { reports, dataset, canWrite: false, ...props },
-        global: { stubs: { ContextMenu: ContextMenuStub } }
+        global: { stubs: { ContextMenu: ContextMenuStub }, provide: { [routeLocationKey]: route } }
     });
 }
 
@@ -79,12 +85,38 @@ describe('ReportsList', () => {
         expect(window.open).not.toHaveBeenCalled();
     });
 
+    it('opens the report with the folder on show as the folder to go back to, read when it opens', async () => {
+        const route = pageAt('images', '2024');
+        const w = mountList({}, route);
+        await rows(w)[0].trigger('dblclick');
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/reports/r_aaaaaaaa?from=images%2F2024', '_blank', 'noopener');
+        await rows(w)[0].trigger('contextmenu');
+        item(w, 'Open').click();
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/reports/r_aaaaaaaa?from=images%2F2024', '_blank', 'noopener');
+        route.params.folder = ['flights'];
+        await rows(w)[0].trigger('dblclick');
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/reports/r_aaaaaaaa?from=flights', '_blank', 'noopener');
+    });
+
+    it('opens the report with no folder to go back to from the root', async () => {
+        const w = mountList();
+        await rows(w)[0].trigger('dblclick');
+        expect(window.open).toHaveBeenLastCalledWith('/r/org/ds/reports/r_aaaaaaaa', '_blank', 'noopener');
+    });
+
     it('copies the absolute link and says so, naming the report as text', async () => {
         const w = mountList();
         await rows(w)[0].trigger('contextmenu');
         await item(w, 'Copy Link').click();
         expect(m.copyText).toHaveBeenCalledWith(`${window.location.origin}/r/org/ds/reports/r_aaaaaaaa`);
         expect(m.success).toHaveBeenCalledWith('Link copied to the clipboard', { summary: 'Alpha' });
+    });
+
+    it('copies a link with no folder to go back to, from whatever folder the page is on', async () => {
+        const w = mountList({}, pageAt('images'));
+        await rows(w)[0].trigger('contextmenu');
+        await item(w, 'Copy Link').click();
+        expect(m.copyText).toHaveBeenCalledWith(`${window.location.origin}/r/org/ds/reports/r_aaaaaaaa`);
     });
 
     it('offers only Open and Copy Link to a reader, and no New report', async () => {
@@ -136,7 +168,7 @@ describe('ReportsList', () => {
         for (const canWrite of [false, true]) {
             const w = mount(ReportsList, {
                 props: { reports, dataset, canWrite },
-                global: { stubs: { ContextMenu: ContextMenuStub, InfoDialog: InfoDialogStub } }
+                global: { stubs: { ContextMenu: ContextMenuStub, InfoDialog: InfoDialogStub }, provide: { [routeLocationKey]: pageAt() } }
             });
             const button = w.find('.group-header [data-testid="group-info"]');
             expect(button.attributes('aria-label')).toBe('About reports');

@@ -6,6 +6,7 @@ import { setActivePinia, createPinia } from 'pinia';
 import { createAppRouter, isEmbeddable, isChunkLoadError, recoverFromChunkError, forgetChunkReload } from '@/router';
 import { notify } from '@/libs/notify';
 import { currentPath } from '@/libs/routeQuery';
+import { folderOfRoute } from '@/libs/dataset/datasetLinks';
 
 describe('createAppRouter: the notices', () => {
     let warn;
@@ -56,6 +57,58 @@ describe('createAppRouter: the report route', () => {
     });
 });
 
+
+describe('createAppRouter: the folder route of a dataset', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it.each([
+        ['/r/acme/site/files/a', 'a'],
+        ['/r/acme/site/files', ''],
+        ['/r/acme/site/files/', ''],
+        ['/r/acme/site/files//images', 'images'],
+        ['/r/acme/site/files/images/', 'images'],
+        ['/r/acme/site/files/images/2024%20flight', 'images/2024 flight'],
+        ['/r/acme/site/files/reports', 'reports'],
+        ['/r/acme/site/files/views/north', 'views/north'],
+        ['/r/acme/site/files/view/x/map', 'view/x/map'],
+        ['/r/acme/site/files/files/files', 'files/files']
+    ])('opens the dataset page for %s', (path, folder) => {
+        const route = createAppRouter().resolve(path);
+        expect(route.name).toBe('DatasetFolder');
+        expect(folderOfRoute(route)).toBe(folder);
+        expect(route.params.org).toBe('acme');
+        expect(route.params.ds).toBe('site');
+        expect(route.meta.title).toBe('View Dataset');
+    });
+
+    it('is the same page as the root: one component, one title, so the app keeps the instance', () => {
+        const router = createAppRouter();
+        const root = router.resolve('/r/acme/site');
+        const folder = router.resolve('/r/acme/site/files/a/b');
+        expect(root.name).toBe('ViewDataset');
+        expect(folder.matched[0].components.content).toBe(root.matched[0].components.content);
+        expect(folder.matched[0].components.header).toBe(root.matched[0].components.header);
+        expect(folder.meta).toEqual(root.meta);
+    });
+
+    it('does not take the pages below a dataset that are not folders', () => {
+        const router = createAppRouter();
+        expect(router.resolve('/r/acme/site/reports/r_1').name).toBe('Report');
+        expect(router.resolve('/r/acme/site/views/v_1').name).toBe('SavedView');
+        expect(router.resolve('/r/acme/site/view/eA/map').name).toBe('MapViewer');
+        expect(router.resolve('/r/acme/site/filesx/a').name).toBe('NotFound');
+    });
+
+    it.each(['/r/acme/site/files/a', '/r/acme/site/files', '/r/acme/site/files/views/north'])(
+        'is refused in an embedded page, as the root is: Not Found for %s', async path => {
+            setActivePinia(createPinia());
+            const router = createAppRouter(true);
+            await router.push(`${path}?embed=1`);
+            expect(router.currentRoute.value.name).toBe('NotFound');
+            expect(router.currentRoute.value.path).toBe(path);
+            expect(isEmbeddable(router.resolve(path))).toBe(false);
+        });
+});
 
 // An embedded page (?embed=1, or any iframe) is a viewer and nothing else: another site frames it
 describe('createAppRouter: embedded pages', () => {

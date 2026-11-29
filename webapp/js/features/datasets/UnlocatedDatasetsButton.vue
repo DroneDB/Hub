@@ -21,7 +21,7 @@
                              :style="{ '--udb-row-height': `${ROW_HEIGHT}px` }"
                              role="list" aria-label="Datasets without a location">
                 <div class="udb-item" role="listitem">
-                    <router-link :to="{ name: 'ViewDataset', params: { org: item.org, ds: item.slug } }" class="udb-row" @click="open = false">
+                    <router-link :to="datasetLocation({ org: item.org, ds: item.slug })" class="udb-row" @click="open = false">
                         <span class="udb-icon" aria-hidden="true"><i class="fa-solid fa-database" /></span>
                         <span class="udb-text">
                             <span class="udb-name">{{ item.name }}</span>
@@ -52,6 +52,7 @@ import Window from '@/components/HubWindow.vue';
 import VirtualScroller from '@/components/VirtualScroller.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import { unlocatedDatasets } from '@/libs/map/datasetPlaces';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
 
 defineOptions({ name: 'UnlocatedDatasetsButton' });
 

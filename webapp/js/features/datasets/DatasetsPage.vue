@@ -127,7 +127,7 @@
                             <span v-if="slotProps.data.busy" class="ds-name ds-name-busy">
                                 {{ slotProps.data.name || slotProps.data.slug }}
                             </span>
-                            <router-link v-else :to="{ name: 'ViewDataset', params: { org: $route.params.org, ds: slotProps.data.slug } }"
+                            <router-link v-else :to="datasetLocation({ org: String($route.params.org), ds: slotProps.data.slug })"
                                          class="ds-name stretched-link" @keydown="onNameKeydown($event, slotProps.data)">
                                 {{ slotProps.data.name || slotProps.data.slug }}
                             </router-link>
@@ -254,6 +254,7 @@ import UnlocatedDatasetsButton from './UnlocatedDatasetsButton.vue';
 import { setTitle, bytesToSize, formatTimeAgo, parseTimestamp } from '@/libs/utils';
 import { datasetName } from '@/libs/api/registryUtils';
 import { datasetMatchesSearch } from '@/libs/map/datasetPlaces';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
 import { getDatasetTablePreferences, saveDatasetTablePreferences, followDatasetTablePreferences } from '@/libs/storageUtils';
 import { shallowRef } from 'vue';
 import DialogHost from '@/components/DialogHost.vue';
@@ -630,6 +631,7 @@ export default {
         this._listRequest?.abort();
         this._locationsRequest?.abort();
     }, methods: {
+        datasetLocation,
         /**
          * Save table preferences to Local Storage
          */
@@ -829,7 +831,7 @@ export default {
 
             // Navigate to the newly created dataset if the user has enabled the preference
             if (newds.openAfterCreate) {
-                this.$router.push({ name: "ViewDataset", params: { org: this.$route.params.org, ds: newds.slug } });
+                this.$router.push(this.datasetLocation({ org: String(this.$route.params.org), ds: newds.slug }));
             }
         },
 
@@ -908,12 +910,7 @@ export default {
             // A busy dataset does not open (its page would only say that it is busy)
             if (ds.editing || ds.deleting || ds.busy) return;
 
-            this.$router.push({
-                name: "ViewDataset", params: {
-                    org: this.$route.params.org,
-                    ds: ds.slug
-                }
-            });
+            this.$router.push(this.datasetLocation({ org: String(this.$route.params.org), ds: ds.slug }));
         },
 
         onRowClick(event) {

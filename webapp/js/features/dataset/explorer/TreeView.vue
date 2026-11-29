@@ -210,6 +210,17 @@ export default {
             return out;
         },
 
+        // Marks a node as the selection of the tree without announcing it: the page already shows it (a walk arrived
+        // at its folder). Every other node is deselected.
+        markSelected: function (node) {
+            if (!node) return;
+            this.selectedNodes.forEach(n => n.selected = false);
+            node.selected = true;
+            this.selectedNodes = [node];
+            this.rangeStartNode = node;
+            this.focusedNode = node;
+        },
+
         // Single-selects a node from keyboard navigation and scrolls it into
         // view, mirroring the single-selection branch of handleSelection.
         focusNode: function (node) {

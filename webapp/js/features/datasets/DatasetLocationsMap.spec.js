@@ -374,7 +374,7 @@ describe('DatasetLocationsMap interaction', () => {
         map().dispatchEvent({ type: 'click', pixel: [5, 5] });
         await flushPromises();
         await wrapper.find('.dlm-popup button.p-button').trigger('click');
-        expect(router.push).toHaveBeenCalledWith({ name: 'ViewDataset', params: { org: 'acme', ds: 'b' } });
+        expect(router.push).toHaveBeenCalledWith({ path: '/r/acme/b' });
     });
 
     it('closes the popup on a click elsewhere on the map and on Escape', async () => {

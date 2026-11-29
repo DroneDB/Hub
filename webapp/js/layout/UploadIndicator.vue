@@ -12,7 +12,7 @@
             <div class="upload-list" role="region" aria-label="Uploads in progress">
                 <div v-for="u in rows" :key="u.key" class="upload-row">
                     <div class="upload-row-head">
-                        <RouterLink class="upload-row-name" :to="{ name: 'ViewDataset', params: { org: u.org, ds: u.ds } }"
+                        <RouterLink class="upload-row-name" :to="datasetLocation(u)"
                                     @click="panel.hide()">
                             {{ u.org }}/{{ u.ds }}
                         </RouterLink>
@@ -61,6 +61,7 @@ import { useUploadsStore } from '@/stores/uploads';
 import { useAuthStore } from '@/stores/auth';
 import { countOf, formatNumber } from '@/libs/format';
 import { cancelUploadQuestion } from '@/libs/upload/cancelQuestion';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
 
 defineOptions({ name: 'UploadIndicator' });
 

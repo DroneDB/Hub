@@ -44,6 +44,15 @@ const hostRe = /^(localhost|[^\s/:]+\.[^\s/:]+|[^\s/:]+:\d+)(:\d+)?$/i;
 // An organization or a dataset slug as typed: letters, digits, '-' and '_'.
 const slugLikeRe = /^[a-z0-9_-]+$/i;
 
+/** One decoded path segment, or null when it is not valid percent-encoding. @param {string} segment */
+function decodeSegment(segment) {
+    try {
+        return decodeURIComponent(segment);
+    } catch {
+        return null;
+    }
+}
+
 /**
  * The hint that a text with a '/' in the Registry URL field is not understood: the text has no scheme, holds a
  * '/', does not start with a host (example.org/registry is the address of a registry served below a prefix), and
@@ -94,27 +103,29 @@ export function splitRegistryLink(text) {
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
 
-    let segments;
-    try {
-        segments = url.pathname.split('/').filter(s => s.length > 0).map(decodeURIComponent);
-    } catch {
-        return null;
-    }
+    // A segment that is not valid percent-encoding is null. Only the segments up to the dataset are read: what follows
+    // it (the folder of a folder address, the file of a viewer address) is any text, and a malformed `%` there must not
+    // make the link unreadable.
+    const segments = url.pathname.split('/').filter(s => s.length > 0).map(decodeSegment);
+    const readable = (...parts) => (parts.some(part => part === null) ? null : parts);
     const base = prefix => (prefix.length ? `${url.origin}/${prefix.map(encodeURIComponent).join('/')}` : url.origin);
 
     const r = segments.indexOf('r');
-    if (r >= 0 && r + 1 < segments.length)
-        return { url: base(segments.slice(0, r)), organization: segments[r + 1], dataset: segments[r + 2] || '' };
+    if (r >= 0 && r + 1 < segments.length) {
+        const used = readable(...segments.slice(0, r + 3));
+        return used && { url: base(segments.slice(0, r)), organization: segments[r + 1], dataset: segments[r + 2] || '' };
+    }
 
     const orgs = segments.indexOf('orgs');
     if (orgs >= 0 && orgs + 1 < segments.length) {
+        const used = readable(...segments.slice(0, orgs + 4));
         const dataset = segments[orgs + 2] === 'ds' ? segments[orgs + 3] || '' : '';
-        return { url: base(segments.slice(0, orgs)), organization: segments[orgs + 1], dataset };
+        return used && { url: base(segments.slice(0, orgs)), organization: segments[orgs + 1], dataset };
     }
 
     // A ddb tag: the server, then the organization and the dataset.
     if (segments.length === 2)
-        return { url: url.origin, organization: segments[0], dataset: segments[1] };
+        return readable(...segments) && { url: url.origin, organization: segments[0], dataset: segments[1] };
 
     return null;
 }

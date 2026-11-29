@@ -97,6 +97,7 @@ import { mapRailReserve, mapBottomReserve } from '@/libs/map/overlayPlacement';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
 import { RESET_VIEW_ICON } from '@/libs/glyphs';
 import { usePreference } from '@/composables/usePreference';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 
 defineOptions({ name: 'DatasetLocationsMap' });
@@ -261,7 +262,7 @@ function closePopup() {
 }
 
 function openDataset(pin) {
-    router.push({ name: 'ViewDataset', params: { org: pin.org, ds: pin.slug } });
+    router.push(datasetLocation({ org: pin.org, ds: pin.slug }));
 }
 
 /** Back to the view of every pin, which follows the pins again as more arrive. */

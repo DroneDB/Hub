@@ -4,25 +4,29 @@ const notify = { warn: vi.fn(), error: vi.fn(), success: vi.fn() };
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { getUsername: () => 'user' } }));
 vi.mock('@/libs/views/viewStore', () => ({ updateView: vi.fn(), deleteView: vi.fn(), saveNewView: vi.fn(), listViews: vi.fn() }));
-vi.mock('@/libs/views/viewLinks', () => ({ openInNewTab: vi.fn(), savedViewUrl: (ds, uid) => `/r/acme/site/views/${uid}` }));
+vi.mock('@/libs/views/viewLinks', () => ({ openInNewTab: vi.fn(), savedViewUrl: (ds, uid, { from } = {}) => `/r/acme/site/views/${uid}${from ? `?from=${from}` : ''}` }));
 vi.mock('@/components/TextPromptDialog.vue', () => ({ default: { name: 'TextPromptDialog' } }));
 vi.mock('@/components/ConfirmDialog.vue', () => ({ default: { name: 'ConfirmDialog' } }));
 
 const { updateView, deleteView, saveNewView, listViews } = await import('@/libs/views/viewStore');
 const { openInNewTab } = await import('@/libs/views/viewLinks');
 const { askViewName, useViewActions } = await import('./useViewActions');
+const { b64encode } = await import('@/libs/base64');
 
 const dataset = {};
 const view = { uid: 'v_abcd1234', name: 'Ortho over DSM' };
 let dialogs;
 let onChanged;
 let actions;
+// The page the actions are used on: the folder `images` of the dataset
+let route;
 
 beforeEach(() => {
+    route = { name: 'DatasetFolder', params: { org: 'acme', ds: 'site', folder: ['images'] } };
     vi.resetAllMocks();
     dialogs = { open: vi.fn() };
     onChanged = vi.fn();
-    actions = useViewActions({ dataset, dialogs, onChanged });
+    actions = useViewActions({ dataset, dialogs, route, onChanged });
     vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -56,7 +60,22 @@ describe('useViewActions saveAsNew', () => {
         const [text, { action }] = notify.success.mock.calls[0];
         expect(text).toBe('View "Pit" saved');
         action.run();
-        expect(openInNewTab).toHaveBeenCalledWith('/r/acme/site/views/v_new00000');
+        // Opened from the folder on show: the view goes back to it
+        expect(openInNewTab).toHaveBeenCalledWith('/r/acme/site/views/v_new00000?from=images');
+    });
+
+    it('opens the view without a return folder from the root, and from the folder of the file of a viewer', async () => {
+        listViews.mockResolvedValue([]);
+        dialogs.open.mockResolvedValue('Pit');
+        saveNewView.mockResolvedValue({ uid: 'v_new00000', name: 'Pit' });
+        Object.assign(route, { name: 'ViewDataset', params: { org: 'acme', ds: 'site' } });
+        await actions.saveAsNew(state);
+        notify.success.mock.calls[0][1].action.run();
+        expect(openInNewTab).toHaveBeenLastCalledWith('/r/acme/site/views/v_new00000');
+
+        Object.assign(route, { name: 'MapViewer', params: { org: 'acme', ds: 'site', encodedPath: b64encode('survey/2024/ortho.tif') } });
+        notify.success.mock.calls[0][1].action.run();
+        expect(openInNewTab).toHaveBeenLastCalledWith('/r/acme/site/views/v_new00000?from=survey/2024');
     });
 
     it('saves nothing when the name is cancelled, and shows a refused save', async () => {

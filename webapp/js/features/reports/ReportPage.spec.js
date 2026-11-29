@@ -318,7 +318,7 @@ describe('Edit and Delete', () => {
         await wrapper.find('[data-testid="report-delete"]').trigger('click');
         await flushPromises();
         expect(m.actions.remove).toHaveBeenCalledWith(m.report.entry.value);
-        expect(m.push).toHaveBeenCalledWith({ name: 'ViewDataset', params: { org: 'acme', ds: 'site' } });
+        expect(m.push).toHaveBeenCalledWith({ path: '/r/acme/site' });
         m.push.mockClear();
         m.actions.remove.mockResolvedValue(false);
         await wrapper.find('[data-testid="report-delete"]').trigger('click');

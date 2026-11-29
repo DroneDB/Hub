@@ -45,7 +45,7 @@ function fakeBrowser(selectedNodes, { canWrite = true } = {}) {
         $emit: vi.fn(),
         latestSelection: useLatestOnly()
     };
-    for (const name of ['getTreeSelectionEntries', 'emitTreeAction', 'handleTreeKeyDown', 'handleSelectionChanged']) {
+    for (const name of ['getTreeSelectionEntries', 'emitTreeAction', 'handleTreeKeyDown', 'handleSelectionChanged', 'showSelection']) {
         vm[name] = (...args) => FileBrowser.methods[name].apply(vm, args);
     }
     return vm;
@@ -97,8 +97,9 @@ describe('FileBrowser.handleSelectionChanged', () => {
         expect(folder.loadChildren).toHaveBeenCalledOnce();
         expect(folder.expand).not.toHaveBeenCalled();
         expect(folder.expanded).toBe(false);
-        expect(vm.$emit).toHaveBeenCalledWith('currentUriChanged', folder.node.path);
-        expect(vm.$emit).toHaveBeenCalledWith('selectionChanged', children);
+        // A folder the user clicked: the page opens it, and the address gets an entry for it
+        expect(vm.$emit).toHaveBeenCalledWith('currentUriChanged', folder.node.path, { origin: 'user' });
+        expect(vm.$emit).toHaveBeenCalledWith('selectionChanged', children, { origin: 'user' });
     });
 
     it('gives a file picked in the tree as the selection of the list, in the folder that holds it', async () => {
@@ -108,8 +109,8 @@ describe('FileBrowser.handleSelectionChanged', () => {
         await vm.handleSelectionChanged([file]);
 
         expect(vm.$emit.mock.calls).toEqual([
-            ['currentUriChanged', 'ddb://host/org/ds/folder'],
-            ['selectionChanged', [file.node], { selected: true }]
+            ['currentUriChanged', 'ddb://host/org/ds/folder', { origin: 'select' }],
+            ['selectionChanged', [file.node], { selected: true, origin: 'select' }]
         ]);
     });
 
@@ -121,7 +122,7 @@ describe('FileBrowser.handleSelectionChanged', () => {
         await vm.handleSelectionChanged([file, folder]);
 
         expect(folder.loadChildren).not.toHaveBeenCalled();
-        expect(vm.$emit).toHaveBeenCalledWith('selectionChanged', [file.node, folder.node], { selected: true });
+        expect(vm.$emit).toHaveBeenCalledWith('selectionChanged', [file.node, folder.node], { selected: true, origin: 'select' });
     });
 });
 
@@ -538,7 +539,7 @@ describe('selection cleanup on deleteEntries', () => {
 
     it('FileBrowser forgets a deleted lastSelectedNode', async () => {
         const emitter = (await import('@/libs/eventBus')).default;
-        const vm = { lastSelectedNode: treeNode('gone.jpg'), refreshNodes: vi.fn() };
+        const vm = { lastSelectedNode: treeNode('gone.jpg'), walkToTarget: vi.fn(), latestSelection: vi.fn(), latestRefresh: vi.fn() };
         await FileBrowser.mounted.call(vm);
 
         emitter.emit('deleteEntries', ['other.jpg']);
