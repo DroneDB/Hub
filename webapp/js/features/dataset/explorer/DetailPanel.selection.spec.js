@@ -93,3 +93,21 @@ describe('DetailPanel with several items selected', () => {
         expect(w.find('[aria-label="Selection"]').exists()).toBe(false);
     });
 });
+
+describe('DetailPanel header', () => {
+    it('is one line: the icon, the name of the file with its end always shown, a small Close with no border', async () => {
+        const long = file('DJI_20231014153042_0123_V_georeferenced_final.tif', T.GEORASTER, MB);
+        const w = mountPanel({ file: long, selection: [long] });
+        await flushPromises();
+        const title = w.find('.detail-header h3');
+        expect(title.text()).toBe('DJI_20231014153042_0123_V_georeferenced_final.tif');
+        expect(title.find('.truncated-name').attributes('title')).toBe('DJI_20231014153042_0123_V_georeferenced_final.tif');
+        expect(title.find('.truncated-name-end').text()).toBe('_final.tif');
+        expect(title.find('i.fa-file').attributes('aria-hidden')).toBe('true');
+        const close = w.find('.detail-header button[aria-label="Close"]');
+        expect(close.classes()).toEqual(expect.arrayContaining(['p-button-text', 'p-button-rounded', 'p-button-sm']));
+        expect(close.classes()).not.toContain('p-button-outlined');
+        await close.trigger('click');
+        expect(w.emitted('close')).toHaveLength(1);
+    });
+});

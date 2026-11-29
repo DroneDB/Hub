@@ -834,6 +834,27 @@ export function middleEllipsis(text, max) {
     return chars.slice(0, head).join('') + '\u2026' + chars.slice(chars.length - tail).join('');
 }
 
+// The end of a name that a one-line label always shows (splitNameEnd): the extension and the characters before it
+const NAME_END_MIN = 8;
+const NAME_END_BEFORE_EXTENSION = 6;
+const NAME_EXTENSION_MAX = 10;
+
+/**
+ * A name in two parts for a one-line label that is as wide as its box: the start, which css cuts with an ellipsis
+ * when the box is too narrow, and the end, which always shows. The end is the extension and the 6 characters
+ * before it, or the last 8 characters of a name with no extension, so 'DJI_..._georeferenced_final.tif' shows
+ * as 'DJI_2023101... _final.tif'. A name of up to 8 characters is all end. Joined, the two parts are the name.
+ * @param {string} text
+ * @returns {{start: string, end: string}}
+ */
+export function splitNameEnd(text) {
+    const chars = Array.from(String(text ?? ''));
+    const dot = chars.lastIndexOf('.');
+    const extension = dot > 0 && chars.length - dot <= NAME_EXTENSION_MAX ? chars.length - dot : 0;
+    const endLength = Math.min(chars.length, Math.max(NAME_END_MIN, extension + NAME_END_BEFORE_EXTENSION));
+    return { start: chars.slice(0, chars.length - endLength).join(''), end: chars.slice(chars.length - endLength).join('') };
+}
+
 /**
  * The labels of a set of layer or file names that are told apart at a glance: the start
  * that all the names share (up to its last separator) is dropped, so '..._08242018_16bit.tif' and

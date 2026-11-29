@@ -1,16 +1,18 @@
 <template>
-    <!-- Several items selected: the summary of the selection, not the properties of one file -->
-    <div v-if="multiple" class="detail-panel" role="region" aria-label="Selection">
+    <div v-if="multiple || file" class="detail-panel" role="region" :aria-label="multiple ? 'Selection' : 'File details'">
+        <!-- One line: the icon, the name (an ellipsis in the middle keeps its extension) and a small Close -->
         <div class="detail-header">
-            <h3 class="ui header">
-                <i class="icon fa-regular fa-square-check" aria-hidden="true" />
-                <div class="content">
-                    {{ summary.summary }}
-                </div>
+            <h3 class="detail-title">
+                <i class="detail-title-icon" :class="multiple ? 'fa-regular fa-square-check' : file.icon" aria-hidden="true" />
+                <span v-if="multiple" class="detail-title-text" :title="summary.summary">{{ summary.summary }}</span>
+                <TruncatedName v-else :text="file.label" />
             </h3>
-            <Button severity="secondary" outlined title="Close" aria-label="Close" icon="fa-solid fa-xmark" @click="handleClose" />
+            <Button class="detail-close" severity="secondary" text rounded size="small" title="Close" aria-label="Close"
+                    icon="fa-solid fa-xmark" @click="handleClose" />
         </div>
-        <div ref="detailContent" class="detail-content selection-summary">
+
+        <!-- Several items selected: the summary of the selection, not the properties of one file -->
+        <div v-if="multiple" ref="detailContent" class="detail-content selection-summary">
             <p v-if="summary.hasFolder" class="selection-note">The size does not count what is inside the folders.</p>
             <p class="selection-types">{{ summary.typesText }}</p>
             <ul class="selection-names text-selectable">
@@ -24,19 +26,8 @@
                 </div>
             </div>
         </div>
-    </div>
-    <div v-else-if="file" class="detail-panel" role="region" aria-label="File details">
-        <div class="detail-header">
-            <h3 class="ui header">
-                <i class="icon" :class="file.icon" />
-                <div class="content">
-                    {{ file.label }}
-                </div>
-            </h3>
-            <Button severity="secondary" outlined title="Close" aria-label="Close" icon="fa-solid fa-xmark" @click="handleClose" />
-        </div>
 
-        <div ref="detailContent" class="detail-content">
+        <div v-else ref="detailContent" class="detail-content">
             <!-- Thumbnail section -->
             <div v-if="hasThumbnailSupport" class="thumbnail-section">
                 <div ref="thumbnailContainer" class="thumbnail-container">
@@ -122,6 +113,7 @@ import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
 import { shownBuildStatus } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
+import TruncatedName from '@/components/TruncatedName.vue';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
 import { buildAllProperties, buildCopyableValues, buildRowNotes, isDirectory, getFileTypeName, getFileSizeDisplay, formatModifiedDate } from '@/libs/propertiesUtils';
@@ -140,7 +132,7 @@ const PREVIEW_FALLBACK_CSS_PX = 400;
 const PREVIEW_MAX_HEIGHT_CSS_PX = 300;
 
 export default {
-    components: { PropsTable, Button, Message },
+    components: { PropsTable, TruncatedName, Button, Message },
     // The page asks before rebuilding (useDatasetActions.confirmBuild)
     inject: { showBuildConfirm: { default: null } },
     props: {
@@ -539,17 +531,41 @@ export default {
 }
 
 .detail-header {
-    padding: var(--ddb-spacing-lg);
+    padding: var(--ddb-spacing-sm) var(--ddb-spacing-sm) var(--ddb-spacing-sm) var(--ddb-spacing-lg);
     border-bottom: var(--ddb-border-width) solid var(--ddb-border-medium);
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
 }
 
-.detail-header h3.ui.header {
-    margin: 0;
+.detail-title {
     flex: 1;
-    word-break: break-all;
+    min-width: 0;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
+    font-size: var(--ddb-font-size-base);
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.detail-title-icon {
+    flex: none;
+    width: 1.25em;
+    text-align: center;
+    color: var(--ddb-text-muted);
+}
+
+.detail-title-text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.detail-close {
+    flex: none;
 }
 
 .detail-content {

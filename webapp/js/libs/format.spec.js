@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import {
-    bulkUnits, stockpileLabel, distinctLabels, middleEllipsis, countOf, currencyChoices, formatMoney, normalizeCurrency, pluralize,
+    bulkUnits, stockpileLabel, distinctLabels, middleEllipsis, splitNameEnd, countOf, currencyChoices, formatMoney, normalizeCurrency, pluralize,
     formatNumber, formatNumberList, formatInputNumber, joinNumberTexts, decimalSeparator, localiseNumberText, parseNumber, formatBytes, formatDateTime, formatTime, formatTimeAgo, utcClockToLocal,
     lengthParts, areaParts, fixedLengthParts, formatVolume, formatWeight, formatDensity, formatSpeed,
     PRECISION, UNKNOWN, EMPTY_CELL, displayLocale, latLonText, latLonDmsText, parseLatLon
@@ -428,6 +428,34 @@ describe('middleEllipsis', () => {
 
     it('takes the first characters of a very short limit', () => {
         expect(middleEllipsis('abcdef', 3)).toBe('abc');
+    });
+});
+
+describe('splitNameEnd', () => {
+    const joined = ({ start, end }) => start + end;
+
+    it('keeps the extension and the 6 characters before it at the end', () => {
+        expect(splitNameEnd('DJI_20231014153042_0123_V_georeferenced_final.tif'))
+            .toEqual({ start: 'DJI_20231014153042_0123_V_georeferenced', end: '_final.tif' });
+    });
+
+    it('keeps the last 8 characters of a name with no extension, or with a dot that is not one', () => {
+        expect(splitNameEnd('odm_georeferencing')).toEqual({ start: 'odm_georef', end: 'erencing' });
+        expect(splitNameEnd('version.1-of-the-survey-data')).toEqual({ start: 'version.1-of-the-sur', end: 'vey-data' });
+        // A leading dot is a hidden file, not an extension
+        expect(splitNameEnd('.gitattributes-local')).toEqual({ start: '.gitattribut', end: 'es-local' });
+    });
+
+    it('is all end for a short name, and joins back to the name', () => {
+        expect(splitNameEnd('a.jpg')).toEqual({ start: '', end: 'a.jpg' });
+        expect(splitNameEnd('')).toEqual({ start: '', end: '' });
+        expect(splitNameEnd(null)).toEqual({ start: '', end: '' });
+        for (const name of ['aukerman.jpg', 'point_cloud.copc.laz', 'résumé_été_2026.pdf', '📷_photo_🙂.jpeg'])
+            expect(joined(splitNameEnd(name))).toBe(name);
+    });
+
+    it('does not cut a character made of two code units', () => {
+        expect(splitNameEnd('abcdefgh_🙂🙂.png').end).toBe('fgh_🙂🙂.png');
     });
 });
 
