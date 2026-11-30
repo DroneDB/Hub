@@ -131,7 +131,8 @@ describe('the Progress column of a row', () => {
         const progress = progressOf({ state: 'Enqueued', path: 'small.tif', phaseMessage: 'Waiting behind orthos/big.tif' });
 
         expect(progress.find('.p-tag').text()).toBe('Enqueued');
-        expect(progress.find('.queued-reason').text()).toBe('Waiting behind orthos/big.tif');
+        // The path may break after a slash (a zero-width space)
+        expect(progress.find('.queued-reason').text()).toBe('Waiting behind orthos/\u200Bbig.tif');
         expect(progress.find('.p-progressbar').exists()).toBe(false);
     });
 

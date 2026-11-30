@@ -85,7 +85,7 @@
                     <div v-else-if="progressKind(slotProps.data) === 'queued'" class="task-queued"
                          :title="stateTag(slotProps.data).title">
                         <Tag severity="info" icon="fa-regular fa-clock" :value="stateTag(slotProps.data).label" />
-                        <small v-if="slotProps.data.phaseMessage" class="muted queued-reason">{{ slotProps.data.phaseMessage }}</small>
+                        <small v-if="slotProps.data.phaseMessage" class="muted queued-reason">{{ fullPath(slotProps.data.phaseMessage) }}</small>
                     </div>
                     <!-- A task that is done says so: a full bar adds nothing -->
                     <div v-else-if="progressKind(slotProps.data) === 'done'" class="task-done">Done</div>
@@ -298,7 +298,7 @@ export default {
             return '.../' + kept.join('/\u200B');
         },
 
-        /** The whole path of a task, which may break after a slash (the card of a phone shows it) */
+        /** A whole path, or a message that holds one, which may break after a slash */
         fullPath(path) {
             return path ? path.split('/').join('/\u200B') : '';
         },
@@ -448,6 +448,14 @@ export default {
 }
 
 .task-failed .error-text {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+
+/* A phase message can hold a path: it wraps in the column, whose width does not follow its content */
+.task-progress > small,
+.task-cancelled > small,
+.task-queued > small {
     max-width: 100%;
     overflow-wrap: anywhere;
 }
