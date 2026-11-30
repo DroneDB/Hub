@@ -81,6 +81,12 @@ const inputProps = computed(() => ({
     padding-inline-end: calc((var(--p-form-field-padding-x) * 2) + var(--p-icon-size));
 }
 
+/* Room for the leading icon of an IconField: the theme leaves it only when the Password itself
+   follows the icon, and here the Password is inside this component's own boxes */
+.p-iconfield .password-input:not(:first-child) :deep(.p-password-input) {
+    padding-inline-start: calc((var(--p-form-field-padding-x) * 2) + var(--p-icon-size));
+}
+
 .password-toggle {
     background: none;
     border: 0;

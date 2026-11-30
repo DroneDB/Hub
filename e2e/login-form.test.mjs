@@ -51,6 +51,24 @@ test('Login is a form with the autocomplete values, and the focus starts in User
     } finally { await context.close(); }
 });
 
+test('the text of each field starts after its leading icon', async () => {
+    const { context, page } = await openLogin();
+    try {
+        for (const name of ['username', 'password']) {
+            const { iconEnd, textStart } = await page.evaluate(n => {
+                const input = document.querySelector(`input[name="${n}"]`);
+                const icon = input.closest('.p-iconfield').querySelector('.p-inputicon');
+                const style = getComputedStyle(input);
+                return {
+                    iconEnd: icon.getBoundingClientRect().right,
+                    textStart: input.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)
+                };
+            }, name);
+            assert.ok(textStart > iconEnd, `${name}: the text starts at ${textStart}px, the icon ends at ${iconEnd}px`);
+        }
+    } finally { await context.close(); }
+});
+
 test('Enter four times sends one sign-in request', async () => {
     const { context, page } = await openLogin();
     try {
