@@ -100,7 +100,7 @@ function walk(entries) {
     const parents = new Map(entries.map((f) => [f, null]));
     const problems = [];
     const queue = [...entries];
-    const name = (/** @type {string} */ f) => path.relative(JS, f);
+    const name = (/** @type {string} */ f) => path.relative(JS, f).split(path.sep).join('/');
     const chainOf = (/** @type {string} */ f) => {
         const chain = [];
         for (let at = /** @type {string | null | undefined} */ (f); at; at = parents.get(at)) chain.unshift(path.basename(at));
