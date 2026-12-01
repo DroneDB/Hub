@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PREF, PREF_CHOICES, PREF_DEFAULTS } from '@/libs/preferences';
-import { DETAIL_PRESETS, DETAIL_CHOICES, targetErrorOf, detailLevelOf, lowerDetail } from './detailPresets';
+import { DETAIL_PRESETS, DETAIL_CHOICES, targetErrorOf, detailLevelOf, lowerDetail, coarserDetail } from './detailPresets';
 
 describe('detail presets', () => {
     it('give each choice its label and the error on the screen in pixels', () => {
@@ -60,5 +60,14 @@ describe('lowerDetail', () => {
         for (const level of ['high', 'balanced']) {
             expect(DETAIL_PRESETS[lowerDetail(level)].targetErrorPixels).toBeGreaterThan(DETAIL_PRESETS[level].targetErrorPixels);
         }
+    });
+});
+
+describe('coarserDetail', () => {
+    it('gives the one of two levels that asks the device for less', () => {
+        expect(coarserDetail('high', 'saver')).toBe('saver');
+        expect(coarserDetail('saver', 'high')).toBe('saver');
+        expect(coarserDetail('balanced', 'high')).toBe('balanced');
+        expect(coarserDetail('balanced', 'balanced')).toBe('balanced');
     });
 });

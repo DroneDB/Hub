@@ -44,8 +44,8 @@ const props = defineProps({
     loaded: { type: Boolean, default: false },
     /** The model has a texture: the shininess of the shaded material does not apply */
     hasTexture: { type: Boolean, default: false },
-    /** A message over the view (the props of ViewerNotice: severity, text, action), or null */
-    notice: { type: /** @type {import('vue').PropType<{ severity?: string, text: string, action?: { label: string, run: () => void } | null } | null>} */ (Object), default: null }
+    /** A message over the view (the props of ViewerNotice), or null */
+    notice: { type: /** @type {import('vue').PropType<{ severity?: string, text: string, action?: { label: string, run: () => void } | null, dismiss?: (() => void) | null } | null>} */ (Object), default: null }
 });
 defineEmits(['reset', 'home']);
 const error = defineModel('error', { type: String, default: '' });

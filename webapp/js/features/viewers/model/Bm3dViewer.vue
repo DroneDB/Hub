@@ -11,9 +11,9 @@
  * the view needs by range requests and decodes them in a worker (served from /wasm/bm3d/), on
  * the npm build of three.js and the scene of modelStage.
  *
- * When the browser takes the WebGL context away (it ran out of graphics memory) the nodes the viewer
- * put on the GPU are gone, and its record of them says they are there: the model is disposed and made
- * again on the same renderer when the context is back, one level of detail lower (useDetailRecovery).
+ * When the browser takes the WebGL context away the nodes the viewer put on the GPU are gone, and its
+ * record of them says they are there: the model is let go and made again on the same renderer when the
+ * context is back, one level of detail lower (useDetailRecovery).
  * The scene, the camera and the lighting are the stage's and stay as they were.
  */
 import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
@@ -64,10 +64,8 @@ let setTargetError = null;
 // What a model of this page is made from, to make it again
 let Bm3dObject = null;
 let modelUrl = '';
-// The model has been opened (its index is read): before that it holds nothing on the GPU
-let modelOpen = false;
-// The model was let go because the context was lost: it is made again when the context is back
-let remake = false;
+// The index of the model is still being read: it holds nothing on the GPU, and cannot be disposed yet (closeModel)
+let modelOpening = false;
 let disposed = false;
 let shapeFramed = false;
 
@@ -137,11 +135,10 @@ async function loadBm3d() {
 
 /** Makes the model and puts it in the scene. */
 function openModel() {
-    modelOpen = false;
     const object = new Bm3dObject(modelUrl, opened => {
-        // Not the model of the page any more (a model that was made again)
-        if (opened !== model) return;
-        modelOpen = true;
+        // Let go while it was opening
+        if (opened !== model) return opened.dispose();
+        modelOpening = false;
         stage.frameModel(opened, opened.geometry.boundingSphere);
         chooseMaterial();
         loaded.value = true;
@@ -154,36 +151,48 @@ function openModel() {
         // A model that cannot be opened is the viewer's error; a node that cannot be read (the
         // view lacks a piece, the rest still shows) is only logged
         onError: (e, node) => {
-            if (node === undefined) error.value = `The 3D model cannot be opened: ${e.message}`;
+            if (node === undefined) openFailed(object, e);
             else console.error(`3D model node ${node}:`, e);
         }
     });
     model = object;
+    modelOpening = true;
     stage.scene.add(object);
 }
 
-/** Takes the model out of the scene and frees what it holds on the GPU (the viewer's record of it included). */
+/** A model cannot be opened: the error of the viewer, unless it was let go while it was opening. */
+function openFailed(object, e) {
+    if (object !== model) return object.dispose();
+    modelOpening = false;
+    closeModel();
+    error.value = `The 3D model cannot be opened: ${e.message}`;
+    recovery.openFailed();
+}
+
+/**
+ * Takes the model out of the scene and frees what it holds on the GPU (the viewer's record of it included).
+ * A model that is still opening is not disposed here: the package would fail when its index arrives. It is
+ * disposed then, or when the index cannot be read (openModel).
+ */
 function closeModel() {
     if (!model) return;
     stage.scene.remove(model);
-    model.dispose();
+    if (!modelOpening) model.dispose();
     model = null;
-    modelOpen = false;
+    modelOpening = false;
 }
 
 /**
  * The context is gone: what the model put on the GPU went with it, and the viewer's record of it says it is
  * still there. The model is let go now, while its calls on the lost context are ignored (after the restore
  * the same calls would be errors, one per node): it frees its nodes and stops its requests, and is made again
- * when the context is back. A model that has not been opened has nothing on the GPU, and goes on.
+ * when the context is back, if there is a lower detail. The same for a model that is still opening: it would
+ * open over the notice of the loss.
  */
 function contextLost() {
     if (disposed || !stage) return;
-    recovery.lost();
-    if (!modelOpen) return;
     closeModel();
-    // Lost at the lowest detail: no more attempts
-    remake = recovery.state.value !== 'failed';
+    recovery.lost();
 }
 
 /**
@@ -192,13 +201,7 @@ function contextLost() {
  */
 function contextRestored() {
     if (disposed || !stage || !recovery.restored()) return;
-    if (remake) {
-        remake = false;
-        openModel();
-    } else {
-        // The model that was opening goes on, at the lower detail
-        recovery.opened();
-    }
+    openModel();
 }
 
 // Home (the button, and the keys Home, H and 0): the camera back to the framing of the model
@@ -219,7 +222,7 @@ onMounted(async () => {
 // Stop the render loop, free the nodes on the GPU and release the WebGL context with the page
 onBeforeUnmount(() => {
     disposed = true;
-    model?.dispose();
+    closeModel();
     stage?.dispose();
 });
 </script>

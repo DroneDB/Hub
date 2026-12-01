@@ -133,8 +133,8 @@ export function focusTargetIn(root, { danger = false } = {}) {
         || first(root, FOCUSABLE, usable);
 }
 
-/** @param {HTMLElement | null} el the element itself as the last focus target */
-function focusable(el) {
+/** @param {HTMLElement | null} el the element itself as the last focus target: it can take the focus from code, not from Tab */
+export function focusable(el) {
     if (el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     return el;
 }

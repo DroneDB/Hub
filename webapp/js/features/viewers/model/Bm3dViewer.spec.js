@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
+import PrimeVue from 'primevue/config';
 import { rangeFetch } from '@/libs/http/rangeRequests';
 import { PREF, getPref, setPref } from '@/libs/preferences';
 
@@ -11,9 +12,15 @@ const h = vi.hoisted(() => {
     state.viewerModule = () => ({
         Bm3dObject: class {
             constructor(url, onLoad, onUpdate, renderer, material, options) {
-                Object.assign(this, { url, onLoad, onUpdate, renderer, material, options });
+                Object.assign(this, { url, onUpdate, renderer, material, options, opened: false, closed: false });
                 this.geometry = { boundingSphere: { center: { x: 1, y: 2, z: 3 }, radius: 4 } };
-                this.dispose = vi.fn();
+                this.dispose = vi.fn(() => { this.closed = true; });
+                // As the package does: a model that was disposed before its index was read fails when it arrives
+                this.onLoad = object => {
+                    if (this.closed && !this.opened) throw new TypeError("Cannot read properties of null (reading 'sphere')");
+                    this.opened = true;
+                    onLoad(object);
+                };
                 this.computePrincipalAxes = vi.fn(() => null);
                 state.models.push(this);
                 state.calls.push({ call: 'Bm3dObject' });
@@ -54,7 +61,7 @@ const ViewerShell = { props: { navToolbar: Boolean, gestures: Array }, emits: ['
 
 let wrapper;
 async function open(props = { entry, dataset }) {
-    wrapper = mount(Bm3dViewer, { props, global: { stubs: { ViewerShell } } });
+    wrapper = mount(Bm3dViewer, { props, global: { plugins: [PrimeVue], stubs: { ViewerShell } } });
     // three.js and the viewer are imported when the page opens: wait for the model, or for the error
     await vi.waitFor(() => expect(h.models.length > 0 || wrapper.vm.$.setupState.error !== '').toBe(true));
     await flushPromises();
@@ -122,7 +129,7 @@ describe('Bm3dViewer', () => {
     });
 
     it('Home before the stage exists does nothing', async () => {
-        wrapper = mount(Bm3dViewer, { props: { entry, dataset: { Entry: () => ({ getModelArtifact: () => { throw new Error('x'); } }) } }, global: { stubs: { ViewerShell } } });
+        wrapper = mount(Bm3dViewer, { props: { entry, dataset: { Entry: () => ({ getModelArtifact: () => { throw new Error('x'); } }) } }, global: { plugins: [PrimeVue], stubs: { ViewerShell } } });
         wrapper.findComponent(ViewerShell).vm.$emit('home');
         await flushPromises();
         expect(h.stage).toBeNull();
@@ -166,10 +173,24 @@ describe('Bm3dViewer', () => {
 
     it('frees the model and the stage when it goes away', async () => {
         const model = await open();
+        model.material = { map: null };
+        model.onLoad(model);
         const stage = h.stage;
         wrapper.unmount();
-        expect(model.dispose).toHaveBeenCalled();
+        expect(model.dispose).toHaveBeenCalledTimes(1);
         expect(stage.dispose).toHaveBeenCalled();
+    });
+
+    it('goes away while the model is opening: the model is freed when its index arrives, and is not framed', async () => {
+        const model = await open();
+        const stage = h.stage;
+        wrapper.unmount();
+        expect(stage.scene.remove).toHaveBeenCalledWith(model);
+        expect(stage.dispose).toHaveBeenCalled();
+        expect(model.dispose).not.toHaveBeenCalled();
+        expect(() => model.onLoad(model)).not.toThrow();
+        expect(model.dispose).toHaveBeenCalledTimes(1);
+        expect(stage.frameModel).not.toHaveBeenCalled();
     });
 
     it('shows the error of an entry that lists no model', async () => {
@@ -251,7 +272,7 @@ describe('Bm3dViewer detail of the model', () => {
             // The page and the preference it follows come from the same fresh modules
             const { default: Viewer } = await import('./Bm3dViewer.vue');
             const { setPref: setFreshPref } = await import('@/libs/preferences');
-            wrapper = mount(Viewer, { props: { entry, dataset }, global: { stubs: { ViewerShell } } });
+            wrapper = mount(Viewer, { props: { entry, dataset }, global: { plugins: [PrimeVue], stubs: { ViewerShell } } });
             await flushPromises();
             expect(h.stage).toBeNull();
             return { release, setDetail: detail => setFreshPref(PREF.MODEL_DETAIL, detail) };
@@ -316,8 +337,9 @@ describe('Bm3dViewer when the browser takes the graphics context away', () => {
         await finishOpening(model);
         lose();
         await flushPromises();
-        expect(noticeOf(wrapper).text()).toBe('The browser ran out of graphics memory. Restoring the model...');
-        expect(noticeOf(wrapper).find('button').exists()).toBe(false);
+        expect(noticeOf(wrapper).text()).toContain('The browser took the graphics context away. Restoring the model...');
+        // The context may never come back: the Reload is there from the loss
+        expect(noticeOf(wrapper).findAll('button').map(b => b.text())).toEqual(['Reload']);
         // Its calls on the lost context are ignored; after the restore each would be an error
         expect(h.stage.scene.remove).toHaveBeenCalledWith(model);
         expect(model.dispose).toHaveBeenCalledTimes(1);
@@ -456,7 +478,7 @@ describe('Bm3dViewer when the browser takes the graphics context away', () => {
         await open();
         const first = wrapper;
         const firstStage = h.stage;
-        const second = mount(Bm3dViewer, { props: { entry, dataset }, global: { stubs: { ViewerShell } } });
+        const second = mount(Bm3dViewer, { props: { entry, dataset }, global: { plugins: [PrimeVue], stubs: { ViewerShell } } });
         await vi.waitFor(() => expect(h.stages).toHaveLength(2));
         await flushPromises();
         const secondStage = h.stages[1];
@@ -481,36 +503,163 @@ describe('Bm3dViewer when the browser takes the graphics context away', () => {
         second.unmount();
     });
 
+    it('lets the notice of the reduction be closed: the detail stays reduced', async () => {
+        await openLoaded();
+        await loseAndRestore();
+        h.calls.length = 0;
+        await noticeOf(wrapper).get('button[aria-label="Close"]').trigger('click');
+        expect(noticeOf(wrapper).exists()).toBe(false);
+        expect(h.calls).toEqual([]);
+        expect(h.models).toHaveLength(2);
+    });
+
+    it('opens the model again at the detail the user chose while the context was gone, when that is coarser', async () => {
+        await openLoaded();
+        lose();
+        setPref(PREF.MODEL_DETAIL, 'saver');
+        await flushPromises();
+        expect(noticeOf(wrapper).find('.p-message-error').exists()).toBe(false);
+        await restore();
+        expect(h.models).toHaveLength(2);
+        expect(targetErrors().at(-1)).toBe(2);
+        await finishOpening(h.models[1]);
+        expect(noticeOf(wrapper).exists()).toBe(false);
+    });
+
+    it('does not open the model again at the level it just lost when the user chose a finer one while the context was gone', async () => {
+        setPref(PREF.MODEL_DETAIL, 'balanced');
+        await openLoaded();
+        lose();
+        setPref(PREF.MODEL_DETAIL, 'high');
+        await flushPromises();
+        h.calls.length = 0;
+        await restore();
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 2 }, { call: 'Bm3dObject' }]);
+        await finishOpening(h.models[1]);
+        expect(noticeOf(wrapper).get('.viewer-notice-action').text()).toBe('Back to High');
+    });
+
     describe('while the model is opening', () => {
-        it('sets the lower detail and makes no new model: nothing of it is on the GPU, and the one that is opening goes on', async () => {
+        it('lets it go without closing it yet, and makes it again one level lower when the context is back', async () => {
             const model = await open();
             lose();
             await flushPromises();
             expect(noticeOf(wrapper).text()).toContain('Restoring the model');
+            expect(h.stage.scene.remove).toHaveBeenCalledWith(model);
+            expect(model.dispose).not.toHaveBeenCalled();
             h.calls.length = 0;
             await restore();
-            expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 1 }]);
-            expect(h.models).toEqual([model]);
-            expect(model.dispose).not.toHaveBeenCalled();
-            expect(h.stage.scene.remove).not.toHaveBeenCalled();
-            // The restoring is over; the model that opens next is the one of the page, and the notice says the detail is lower
-            expect(noticeOf(wrapper).text()).toContain('Detail reduced');
+            expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 1 }, { call: 'Bm3dObject' }]);
+            const again = h.models[1];
+            expect(noticeOf(wrapper).text()).toContain('Restoring the model');
+
+            // The index of the first one arrives: it is freed, and the page waits for its own
             await finishOpening(model);
-            expect(h.stage.frameModel).toHaveBeenCalledWith(model, model.geometry.boundingSphere);
+            expect(model.dispose).toHaveBeenCalledTimes(1);
+            expect(h.stage.frameModel).not.toHaveBeenCalled();
+            expect(noticeOf(wrapper).text()).toContain('Restoring the model');
+
+            await finishOpening(again);
+            expect(h.stage.frameModel).toHaveBeenCalledWith(again, again.geometry.boundingSphere);
+            expect(again.dispose).not.toHaveBeenCalled();
+            expect(noticeOf(wrapper).text()).toContain('Detail reduced');
         });
 
-        it('does not dispose a model that has not been read yet when the context is lost again after it was made again', async () => {
-            const model = await open();
-            await finishOpening(model);
+        it('lets the model that was made again go in its turn when the context is lost again', async () => {
+            await openLoaded();
             lose();
             await restore();
             const again = h.models[1];
-            // Lost again before the new model is open
             lose();
             await restore();
-            expect(h.models).toHaveLength(2);
+            expect(h.models).toHaveLength(3);
             expect(again.dispose).not.toHaveBeenCalled();
             expect(targetErrors()).toEqual([0.5, 1, 2]);
+            await finishOpening(again);
+            expect(again.dispose).toHaveBeenCalledTimes(1);
+            await finishOpening(h.models[2]);
+            expect(noticeOf(wrapper).text()).toContain('Detail reduced');
+        });
+
+        it('opens no model under the error of a loss at the lowest detail', async () => {
+            setPref(PREF.MODEL_DETAIL, 'saver');
+            const model = await open();
+            lose();
+            await flushPromises();
+            expect(noticeOf(wrapper).find('.p-message-error').exists()).toBe(true);
+            expect(h.stage.scene.remove).toHaveBeenCalledWith(model);
+            expect(model.dispose).not.toHaveBeenCalled();
+            await finishOpening(model);
+            expect(model.dispose).toHaveBeenCalledTimes(1);
+            expect(h.stage.frameModel).not.toHaveBeenCalled();
+            await restore();
+            expect(h.models).toHaveLength(1);
+            expect(noticeOf(wrapper).text()).toContain('could not be restored');
+        });
+    });
+
+    describe('when the model cannot be opened', () => {
+        const error = () => wrapper.vm.$.setupState.error;
+        const failed = () => {
+            const notice = noticeOf(wrapper);
+            expect(notice.find('.p-message-error').exists()).toBe(true);
+            expect(notice.text()).toContain('The model could not be opened. Reload the page to try again.');
+            expect(notice.findAll('button').map(b => b.text())).toEqual(['Reload']);
+        };
+
+        it('ends with a Reload when the model that is made again cannot be read, and ignores the context from then on', async () => {
+            await openLoaded();
+            lose();
+            await restore();
+            const again = h.models[1];
+            again.options.onError(new Error('http error 503'));
+            await flushPromises();
+            expect(error()).toContain('http error 503');
+            failed();
+            expect(h.stage.scene.remove).toHaveBeenCalledWith(again);
+            expect(again.dispose).toHaveBeenCalledTimes(1);
+
+            h.calls.length = 0;
+            lose();
+            await restore();
+            failed();
+            expect(h.models).toHaveLength(2);
+            expect(h.calls).toEqual([]);
+        });
+
+        it('ends also when the first open fails: a loss and a restore make no model and reduce nothing', async () => {
+            const model = await open();
+            model.options.onError(new Error('http error 404'));
+            await flushPromises();
+            failed();
+            h.calls.length = 0;
+            lose();
+            await restore();
+            failed();
+            expect(h.models).toHaveLength(1);
+            expect(h.calls).toEqual([]);
+        });
+
+        it('goes on when a node cannot be read', async () => {
+            const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const model = await openLoaded();
+            model.options.onError(new Error('node 7 is corrupt'), 7);
+            await flushPromises();
+            expect(noticeOf(wrapper).exists()).toBe(false);
+            expect(model.dispose).not.toHaveBeenCalled();
+            log.mockRestore();
+        });
+
+        it('takes no notice of the error of a model it has let go', async () => {
+            const model = await open();
+            lose();
+            await restore();
+            model.options.onError(new Error('http error 503'));
+            await flushPromises();
+            expect(error()).toBe('');
+            expect(model.dispose).toHaveBeenCalledTimes(1);
+            await finishOpening(h.models[1]);
+            expect(noticeOf(wrapper).text()).toContain('Detail reduced');
         });
     });
 

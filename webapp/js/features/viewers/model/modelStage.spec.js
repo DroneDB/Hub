@@ -3,36 +3,9 @@ import { reactive, nextTick } from 'vue';
 import * as THREE_BUILD from 'three';
 import { createModelStage, legacyLook, homeViewOf, DEFAULT_HOME_VIEW } from './modelStage';
 import { fitDistance } from '@/features/viewers/unified/sceneUtils';
+import { FakeRenderer, FakeControls } from '@/specs/threeStandIns';
 
-/** A WebGL context is not available: the renderer is a recording stand-in on the real three.js classes. */
-class FakeRenderer {
-    constructor({ canvas }) {
-        this.domElement = canvas;
-        this.ratio = 1;
-        this.setSize = vi.fn((w, h) => { canvas.width = Math.floor(w * this.ratio); canvas.height = Math.floor(h * this.ratio); });
-        this.render = vi.fn();
-        this.dispose = vi.fn();
-        this.forceContextLoss = vi.fn();
-        this.setClearColor = vi.fn();
-        this.setPixelRatio = vi.fn(r => { this.ratio = r; });
-    }
-    getPixelRatio() { return this.ratio; }
-}
 const THREE = { ...THREE_BUILD, WebGLRenderer: FakeRenderer };
-
-class FakeControls extends THREE_BUILD.EventDispatcher {
-    constructor(camera, dom, scene) {
-        super();
-        Object.assign(this, { camera, dom, scene });
-        this.target = new THREE_BUILD.Vector3();
-        this._gizmos = new THREE_BUILD.Group();
-        this.update = vi.fn();
-        this.dispose = vi.fn();
-        this.setGizmosVisible = vi.fn();
-        this.saveState = vi.fn();
-        this.reset = vi.fn();
-    }
-}
 
 let canvas;
 let settings;

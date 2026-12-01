@@ -16,6 +16,9 @@ export const DETAIL_PRESETS = Object.freeze({
     saver: Object.freeze({ label: 'Data saver', targetErrorPixels: 2 })
 });
 
+/** The levels in the order of the presets: the finest first. */
+const LEVELS = /** @type {DetailLevel[]} */ (Object.keys(DETAIL_PRESETS));
+
 /** The choices of the detail select in Preferences, in the order of the preference values. */
 export const DETAIL_CHOICES = prefOptions(PREF.MODEL_DETAIL, Object.fromEntries(Object.entries(DETAIL_PRESETS).map(([level, { label }]) => [level, label])));
 
@@ -45,6 +48,15 @@ export function targetErrorOf(value) {
  * @returns {DetailLevel | null}
  */
 export function lowerDetail(level) {
-    const levels = /** @type {DetailLevel[]} */ (Object.keys(DETAIL_PRESETS));
-    return levels[levels.indexOf(level) + 1] ?? null;
+    return LEVELS[LEVELS.indexOf(level) + 1] ?? null;
+}
+
+/**
+ * The coarser of two levels: the one that asks the device for less.
+ * @param {DetailLevel} a
+ * @param {DetailLevel} b
+ * @returns {DetailLevel}
+ */
+export function coarserDetail(a, b) {
+    return LEVELS.indexOf(a) > LEVELS.indexOf(b) ? a : b;
 }
