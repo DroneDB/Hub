@@ -9,6 +9,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as THREE from 'three';
 import { ArcballControls } from 'three/examples/jsm/controls/ArcballControls.js';
+import { Ellipsoid } from '@giro3d/giro3d/core/geographic/Ellipsoid';
 import ddb from 'ddb';
 import { UnifiedScene } from './unifiedScene';
 import { LOADERS } from './loaders';
@@ -283,6 +284,73 @@ describe('afterFirstRender', () => {
         expect(() => updates.frame()).not.toThrow();
         expect(scene.notify.error).toHaveBeenCalledWith(failure);
         expect(updates.count()).toBe(0);
+    });
+});
+
+describe('groundGlobeTileset', () => {
+    const { WGS84 } = Ellipsoid;
+    const RAD = Math.PI / 180;
+
+    // The point at a longitude, a latitude and a height: the definition of geodetic coordinates
+    function earthPoint(lon, lat, height) {
+        const [a, f] = [6378137, 1 / 298.257223563];
+        const e2 = f * (2 - f);
+        const n = a / Math.sqrt(1 - e2 * Math.sin(lat * RAD) ** 2);
+        return new THREE.Vector3(
+            (n + height) * Math.cos(lat * RAD) * Math.cos(lon * RAD),
+            (n + height) * Math.cos(lat * RAD) * Math.sin(lon * RAD),
+            (n * (1 - e2) + height) * Math.sin(lat * RAD));
+    }
+
+    // The distance from the ellipsoid along its normal, positive above it
+    const heightAt = (point, lon, lat) => point.clone().sub(earthPoint(lon, lat, 0)).dot(earthPoint(lon, lat, 1).sub(earthPoint(lon, lat, 0)));
+
+    // A tileset whose vertices stand at one place, from `low` to `high` metres, in a tile with its own origin
+    function globeScene(lon, lat, low, high) {
+        const { scene } = makeScene();
+        scene.globe = { ellipsoid: WGS84 };
+        const origin = earthPoint(lon, lat, low);
+        const count = 101;
+        const positions = [];
+        for (let i = 0; i < count; i++) positions.push(...earthPoint(lon, lat, low + (high - low) * i / (count - 1)).sub(origin).toArray());
+        const tile = new THREE.Mesh(new THREE.BufferGeometry());
+        tile.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        tile.position.copy(origin);
+        const object3d = new THREE.Group().add(tile);
+        const box = new THREE.Box3().setFromPoints([origin, earthPoint(lon, lat, high)]);
+        return { scene, tileset: { object3d, clippingPlanes: null }, origin, box };
+    }
+
+    // The sample at the 2nd percentile is the third of the 101 vertices: 2% of the height above the lowest one
+    it.each([
+        ['the equator', 0, 0, 10, 60],
+        ['20 degrees', 12, 20, 10, 60],
+        ['41 degrees, in the west', -81.75, 41.3, 208, 258],
+        ['60 degrees, at sea level', 25, 60, 0, 50],
+        ['60 degrees, below the ellipsoid', 25, 60, -30, 20],
+        ['34 degrees south', 151, -34, 1500, 1550],
+        ['89.9 degrees', 10, 89.9, 10, 60]
+    ])('rests the model on the ellipsoid at %s', (_, lon, lat, low, high) => {
+        const { scene, tileset, origin, box } = globeScene(lon, lat, low, high);
+        const shifted = scene.groundGlobeTileset(tileset, box);
+        // The lowest vertex is 1 m (2% of the 50 m) below the ground
+        const lowest = origin.clone().applyMatrix4(tileset.object3d.matrixWorld);
+        expect(heightAt(lowest, lon, lat)).toBeCloseTo(-1, 2);
+        // The box moved with it, and the model is clipped at the ground
+        expect(shifted.min.distanceTo(box.min)).toBeCloseTo(tileset.object3d.position.length(), 6);
+        expect(tileset.clippingPlanes).toHaveLength(1);
+        expect(tileset.clippingPlanes[0].distanceToPoint(earthPoint(lon, lat, 0))).toBeCloseTo(0, 2);
+        expect(tileset.clippingPlanes[0].distanceToPoint(earthPoint(lon, lat, 5))).toBeCloseTo(5, 2);
+        // The message says the height the model really had
+        expect(scene.notify.info).toHaveBeenCalledWith(expect.stringContaining(`shifted by ${Math.round(Math.abs(low + 1))} m `), expect.anything());
+    });
+
+    it('leaves a model that is on the ellipsoid in its place, without a message', () => {
+        const { scene, tileset, box } = globeScene(25, 60, -1, 49);
+        const shifted = scene.groundGlobeTileset(tileset, box);
+        expect(tileset.object3d.position.length()).toBe(0);
+        expect(shifted.min.distanceTo(box.min)).toBeLessThan(0.01);
+        expect(scene.notify.info).not.toHaveBeenCalled();
     });
 });
 

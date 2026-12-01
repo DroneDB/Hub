@@ -29,6 +29,10 @@ const PROGRESS_POLL_MS = 250;
 // What a screen reader says of the canvas; the Controls help of the toolbar lists the rest
 const CANVAS_LABEL = '3D view. Arrow keys rotate, Shift and arrow keys pan, plus and minus zoom, Home resets the view.';
 
+// The longitude, latitude and height of a point of the globe. Not the toGeodetic of Giro3D's Ellipsoid, whose
+// altitude is off by a distance that grows with the latitude (54 m at 41 degrees, 160 m at 60 degrees)
+const geocentricToWgs84 = crsToWgs84('EPSG:4978');
+
 // Direction (east, south, up) the camera looks at a framed model from
 const THREE_QUARTER_VIEW = [1.2, -1.2, 0.9];
 
@@ -464,12 +468,10 @@ export class UnifiedScene {
             const step = Math.max(1, Math.floor(positions.count / 2000));
             for (let i = 0; i < positions.count; i += step) {
                 vertex.fromBufferAttribute(positions, i).applyMatrix4(obj.matrixWorld);
-                samples.push({ altitude: ellipsoid.toGeodetic(vertex.x, vertex.y, vertex.z).altitude, position: vertex.clone() });
+                samples.push({ altitude: geocentricToWgs84(vertex.x, vertex.y, vertex.z)[2], position: vertex.clone() });
             }
         });
         if (!samples.length) return box;
-        // toGeodetic's altitude has a latitude-dependent bias (a Giro3D bug) shared by every
-        // sample: fine for ranking; the clipping point is a real vertex, never a round-trip
         samples.sort((a, b) => a.altitude - b.altitude);
         const ground = samples[Math.floor(samples.length * 0.02)];
         if (!Number.isFinite(ground.altitude)) return box;
