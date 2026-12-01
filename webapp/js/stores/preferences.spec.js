@@ -146,6 +146,20 @@ describe('preferences store: load', () => {
         expect(bodies()).toEqual([{ explorer: { viewMode: 'table', tableExpandedGrid: null, sortDescending: null } }]);
     });
 
+    it('the detail of the 3D models is synced as viewers.modelDetail', async () => {
+        await start({ units: { measurement: 'imperial' } });
+        h.reg.patchRequest.mockClear();
+        setPref(PREF.MODEL_DETAIL, 'balanced');
+        await tick(600);
+        expect(bodies()).toEqual([{ viewers: expect.objectContaining({ modelDetail: 'balanced' }) }]);
+    });
+
+    it('the detail of the 3D models of the account replaces the device one', async () => {
+        setPref(PREF.MODEL_DETAIL, 'saver');
+        await start({ viewers: { modelDetail: 'balanced' } });
+        expect(getPref(PREF.MODEL_DETAIL, 'high')).toBe('balanced');
+    });
+
     describe('build notifications (the server e-mails by them)', () => {
         it('are synced as notifications.builds', async () => {
             await start();
@@ -901,7 +915,7 @@ describe('preferences store: reset', () => {
             await start({ viewers: { nexusLighting: { ambientIntensity: 2 }, splatNavMode: 'fly' } });
             expect(getPref(PREF.MODEL_LIGHTING, null)).toEqual({ ambientIntensity: 2 });
             await tick(600);
-            expect(bodies()).toEqual([{ viewers: { splatNavMode: 'fly', modelLighting: { ambientIntensity: 2 }, splatQuality: null, unifiedLighting: null } }]);
+            expect(bodies()).toEqual([{ viewers: { splatNavMode: 'fly', modelLighting: { ambientIntensity: 2 }, splatQuality: null, modelDetail: null, unifiedLighting: null } }]);
         });
 
         it('lets the new field win when the account holds both, and drops the old one', async () => {

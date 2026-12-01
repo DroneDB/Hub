@@ -19,7 +19,7 @@
  * Spark reads the others again every frame (`maxSh` once the mesh is told its pipeline
  * changed), so a preset takes effect on a scene that is already open.
  */
-import { PREF, PREF_CHOICES, prefChoice } from '@/libs/preferences';
+import { PREF, prefChoice, prefOptions } from '@/libs/preferences';
 import { initialGovernor, stepGovernor } from './qualityGovernor';
 
 /** The presets from the lowest, which is the order the governor steps through. */
@@ -38,7 +38,7 @@ export const QUALITY_PRESETS = Object.freeze({
 const LABELS = { auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
 
 /** The choices of the quality select (Preferences and the viewer's settings): one place for the labels. */
-export const QUALITY_CHOICES = Object.freeze(PREF_CHOICES[PREF.SPLAT_QUALITY].map(value => ({ value, label: LABELS[value] })));
+export const QUALITY_CHOICES = prefOptions(PREF.SPLAT_QUALITY, LABELS);
 
 /**
  * The quality in words: a preset's label, or in auto the preset it is drawing at.

@@ -91,19 +91,20 @@ import CustomBasemapEditor from '@/features/viewers/map/CustomBasemapEditor.vue'
 import { useBasemapChoice } from '@/composables/useBasemapChoice';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialogs } from '@/composables/useDialogs';
-import { usePreference } from '@/composables/usePreference';
+import { useChoicePreference, usePreference } from '@/composables/usePreference';
 import { useViewerSettings } from '@/composables/useViewerSettings';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
 import { currencyChoices, normalizeCurrency } from '@/libs/format';
 import { Basemaps } from '@/libs/map/basemaps';
 import { ORG_SORT_OPTIONS } from '@/libs/organizationList';
-import { DEVICE_PREF_DEFAULTS, PREF, PREF_DEFAULTS, prefChoice, removePref } from '@/libs/preferences';
+import { PREF, PREF_DEFAULTS, removePref } from '@/libs/preferences';
 import { followDatasetTablePreferences, followOrgPageSettings, getDatasetTablePreferences, getOrgPageSettings, orgPageChoice, saveDatasetTablePreferences,
     saveOrgPageSettings } from '@/libs/storageUtils';
 import { isPageSize } from '@/libs/pageSize';
 import { STOCKPILE_ICON } from '@/libs/glyphs';
 import { QUALITY_CHOICES } from '@/features/viewers/splat/qualityPresets';
+import { DETAIL_CHOICES } from '@/features/viewers/model/detailPresets';
 import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -170,7 +171,7 @@ const datasetsPerPage = pageSizeChoice(datasetTable);
 const orgsPerPage = pageSizeChoice(orgPage);
 
 /**
- * @param {string} id @param {string} label @param {import('vue').Ref} model @param {Array<{label: string, value: any}>} options
+ * @param {string} id @param {string} label @param {import('vue').Ref} model @param {ReadonlyArray<{label: string, value: any}>} options
  * @param {{ disabled?: import('vue').Ref<boolean>, hint?: import('vue').Ref<string|null>, filter?: boolean }} [extra]
  *   hint: a line shown under the row; filter: a search box above a long list of options
  */
@@ -181,19 +182,13 @@ const toggle = (id, label, model, extra) => ({ id, label, kind: 'switch', model,
 const range = (id, label, model, max, extra) => ({ id, label, kind: 'range', model, min: 0, max, ...extra });
 
 // A stored value that is not a quality shows as the default, which is what the viewer draws at
-const storedQuality = usePreference(PREF.SPLAT_QUALITY, PREF_DEFAULTS[PREF.SPLAT_QUALITY]);
-const splatQuality = computed({
-    get: () => prefChoice(PREF.SPLAT_QUALITY, storedQuality.value),
-    set: value => { storedQuality.value = value; }
-});
+const splatQuality = useChoicePreference(PREF.SPLAT_QUALITY);
+// The same for the detail of the 3D models
+const modelDetail = useChoicePreference(PREF.MODEL_DETAIL);
 
 // The theme (libs/colorScheme.js applies it): a stored value that is not a choice shows as System,
 // which is what the page follows then
-const storedAppearance = usePreference(PREF.APPEARANCE, DEVICE_PREF_DEFAULTS[PREF.APPEARANCE]);
-const appearance = computed({
-    get: () => prefChoice(PREF.APPEARANCE, storedAppearance.value),
-    set: value => { storedAppearance.value = value; }
-});
+const appearance = useChoicePreference(PREF.APPEARANCE);
 const APPEARANCE_OPTIONS = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }];
 
 // A stored sort that is not one the list knows shows as the default, which is what the list uses
@@ -342,6 +337,13 @@ const TABS = [
                         [{ value: 'fly', label: 'Fly' }, { value: 'earth', label: 'Earth' }]),
                     select('splat-quality', 'Quality', splatQuality, QUALITY_CHOICES,
                         { hint: ref('Auto lowers the detail on a slow device and raises it again when there is room.') })
+                ]
+            },
+            {
+                title: '3D models',
+                controls: [
+                    select('model-detail', '3D model detail', modelDetail, DETAIL_CHOICES,
+                        { hint: ref('Data saver loads less detail and uses less data and memory. It does not apply to older Nexus models or to the 3D viewer.') })
                 ]
             },
             {

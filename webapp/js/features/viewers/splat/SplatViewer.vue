@@ -104,7 +104,7 @@ import DialogHost from '@/components/DialogHost.vue';
 import { useViewerEntry } from '@/composables/useViewerEntry';
 import { useViewerBuild, isBuildWait } from '@/composables/useViewerBuild';
 import { useEventListener, useListenerBag } from '@/composables/useEventListener';
-import { usePreference } from '@/composables/usePreference';
+import { useChoicePreference, usePreference } from '@/composables/usePreference';
 import { useNotify } from '@/composables/useNotify';
 import { useDialogs } from '@/composables/useDialogs';
 import { useConfirm } from '@/composables/useConfirm';
@@ -180,11 +180,7 @@ const tiltPitch = ref(VIEW_DEFAULTS.tiltPitch);
 const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const navMode = usePreference(PREF.SPLAT_NAV_MODE, PREF_DEFAULTS[PREF.SPLAT_NAV_MODE]);
 // The quality: the stored choice ('auto' or a preset; one that is not a choice is auto) and the preset in force
-const qualityPref = usePreference(PREF.SPLAT_QUALITY, PREF_DEFAULTS[PREF.SPLAT_QUALITY]);
-const qualitySetting = computed({
-    get: () => prefChoice(PREF.SPLAT_QUALITY, qualityPref.value),
-    set: value => { qualityPref.value = value; }
-});
+const qualitySetting = useChoicePreference(PREF.SPLAT_QUALITY);
 const qualityLevel = ref('high');
 const pressed = reactive(Object.fromEntries(MOVE_KEYS.map(k => [k, false])));
 const presentationMode = ref(null);

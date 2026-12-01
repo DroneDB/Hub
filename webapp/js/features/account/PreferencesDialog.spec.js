@@ -196,6 +196,63 @@ describe('PreferencesDialog', () => {
         });
     });
 
+    describe('3D model detail', () => {
+        const detail = () => document.getElementById('pref-model-detail');
+        const options = () => Array.from(document.body.querySelectorAll('[role="option"]'));
+        const open = async () => {
+            await render();
+            await tabs()[4].trigger('click');
+            await flushPromises();
+        };
+
+        beforeEach(() => setPref(PREF.MODEL_DETAIL, null));
+
+        it('is a select labelled 3D model detail in the Viewers tab, in the group right before the 3D models lighting', async () => {
+            await open();
+            const groups = Array.from(document.body.querySelectorAll('.pref-group'));
+            const titles = groups.map(g => g.querySelector('h3')?.textContent.trim());
+            const own = groups.findIndex(g => g.contains(detail()));
+            expect(own).toBeGreaterThanOrEqual(0);
+            expect(titles[own + 1]).toBe('3D models lighting');
+            expect(groups[own].querySelector('label[for="pref-model-detail"], [id="pref-model-detail-label"]')?.textContent.trim()).toBe('3D model detail');
+        });
+
+        it('offers High, Balanced and Data saver, High being the selection while nothing is stored', async () => {
+            await open();
+            expect(detail().closest('.p-select').textContent).toContain('High');
+            detail().closest('.p-select').click();
+            await flushPromises();
+            expect(options().map(o => o.textContent.trim())).toEqual(['High', 'Balanced', 'Data saver']);
+        });
+
+        it('stores the choice Balanced, which the preferences store syncs as viewers.modelDetail', async () => {
+            await open();
+            const select = wrapper.findAllComponents({ name: 'Select' }).find(c => c.props('inputId') === 'pref-model-detail');
+            expect(select.props('options').map(o => o.label)).toEqual(['High', 'Balanced', 'Data saver']);
+            select.vm.$emit('update:modelValue', 'balanced');
+            await flushPromises();
+            expect(getPref(PREF.MODEL_DETAIL, 'high')).toBe('balanced');
+            expect(detail().closest('.p-select').textContent).toContain('Balanced');
+        });
+
+        it('shows what is stored, and High for a value that is not a choice', async () => {
+            setPref(PREF.MODEL_DETAIL, 'saver');
+            await open();
+            expect(detail().closest('.p-select').textContent).toContain('Data saver');
+            wrapper.unmount();
+            setPref(PREF.MODEL_DETAIL, 'ultra');
+            await open();
+            expect(detail().closest('.p-select').textContent).toContain('High');
+        });
+
+        it('follows a change that comes from the account', async () => {
+            await open();
+            applyAccountValue(PREF.MODEL_DETAIL, 'saver');
+            await flushPromises();
+            expect(detail().closest('.p-select').textContent).toContain('Data saver');
+        });
+    });
+
     describe('Organization sort', () => {
         const column = () => document.getElementById('pref-orgs-sort-column');
         const direction = () => document.getElementById('pref-orgs-sort-direction');

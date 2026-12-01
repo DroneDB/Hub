@@ -11,12 +11,14 @@
  * the view needs by range requests and decodes them in a worker (served from /wasm/bm3d/), on
  * the npm build of three.js and the scene of modelStage.
  */
-import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
+import { ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue';
 import ModelViewerShell from './ModelViewerShell.vue';
 import { createModelStage } from './modelStage';
+import { useChoicePreference } from '@/composables/usePreference';
 import { useViewerSettings } from '@/composables/useViewerSettings';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { rangeFetch } from '@/libs/http/rangeRequests';
+import { targetErrorOf } from './detailPresets';
 
 defineOptions({ name: 'Bm3dViewer' });
 
@@ -32,6 +34,9 @@ const props = defineProps({
 
 const { settings, resetSettings } = useViewerSettings(PREF.MODEL_LIGHTING, PREF_DEFAULTS[PREF.MODEL_LIGHTING]);
 
+// How fine the model is drawn (Preferences > Viewers): a stored value that is not a choice is the default
+const detail = useChoicePreference(PREF.MODEL_DETAIL);
+
 const canvas = ref(null);
 const loading = ref(true);
 const error = ref('');
@@ -42,6 +47,8 @@ const modelInfo = reactive({ hasTexture: false, hasColors: false, hasNormals: fa
 // Not reactive
 let stage = null;
 let model = null;
+// The viewer's own function, once its module is loaded
+let setTargetError = null;
 let disposed = false;
 let shapeFramed = false;
 
@@ -77,15 +84,30 @@ function chooseMaterial() {
     model.material = stage.material;
 }
 
+/**
+ * Puts the detail of the preference in force: the viewer keeps the target error in the context of
+ * the renderer, and asks for the nodes of a new one on its next frame. Does nothing before the stage
+ * exists (the detail is read when it is created) and after the page has gone.
+ */
+function applyDetail() {
+    if (disposed || !stage || !setTargetError) return;
+    setTargetError(stage.renderer.getContext(), targetErrorOf(detail.value));
+}
+
 async function loadBm3d() {
     // three.js and the viewer only load with the page of a model
     const THREE = await import(/* webpackChunkName: "three" */ 'three');
     const { ArcballControls } = await import(/* webpackChunkName: "three" */ 'three/examples/jsm/controls/ArcballControls.js');
-    const { Bm3dObject } = await import(/* webpackChunkName: "model-bm3d" */ 'bm3d-viewer');
+    const viewer = await import(/* webpackChunkName: "model-bm3d" */ 'bm3d-viewer');
+    const { Bm3dObject } = viewer;
     if (disposed) return;
+    setTargetError = viewer.setTargetError;
 
     const url = props.dataset.Entry(props.entry).getModelArtifact();
     stage = createModelStage({ THREE, ArcballControls, canvas: canvas.value, settings });
+    // Before the model exists, so its first view already asks for the nodes of this detail. The value
+    // is the latest one: a change while the page was loading did nothing, as there was no stage
+    applyDetail();
     model = new Bm3dObject(url, object => {
         stage.frameModel(object, object.geometry.boundingSphere);
         chooseMaterial();
@@ -104,6 +126,9 @@ async function loadBm3d() {
     stage.scene.add(model);
     stage.start();
 }
+
+// A change while the model is open: the open model asks for the nodes of the new detail, no new model
+watch(detail, applyDetail);
 
 // Home (the button, and the keys Home, H and 0): the camera back to the framing of the model
 function goHome() {

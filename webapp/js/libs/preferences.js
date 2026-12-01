@@ -38,6 +38,7 @@ export const PREF = Object.freeze({
     UNIFIED_VIEWER: 'unified-viewer-settings',
     UNIFIED_NAV_HINT: 'ddb.unified.navHint', // true once the 3D viewer told the user how to move (keys, Controls help); device only
     MODEL_LIGHTING: 'model-lighting-settings',
+    MODEL_DETAIL: 'ddb.model.detail', // 'high' | 'balanced' | 'saver': how fine the bm3d 3D model viewer draws (the error a node may have on the screen, in pixels)
     BUILD_NOTIFICATIONS: 'buildNotifications', // 'none' | 'all' | 'failed': which ended builds the server e-mails
     TASK_NOTIFICATIONS: 'taskNotifications', // 'none' | 'all' | 'failed': which ended tasks (photogrammetry, imports, exports) the server e-mails
     STOCKPILE_MATERIALS: 'stockpileMaterials', // { overrides, custom }: the user's stockpile materials (libs/stockpileMaterials.js)
@@ -177,6 +178,7 @@ export const ACCOUNT_SECTIONS = Object.freeze({
     [PREF.SPLAT_NAV_MODE]: ['viewers', 'splatNavMode'],
     [PREF.SPLAT_QUALITY]: ['viewers', 'splatQuality'],
     [PREF.MODEL_LIGHTING]: ['viewers', 'modelLighting'],
+    [PREF.MODEL_DETAIL]: ['viewers', 'modelDetail'],
     [PREF.UNIFIED_VIEWER]: ['viewers', 'unifiedLighting'],
     [PREF.BUILD_NOTIFICATIONS]: ['notifications', 'builds'],
     [PREF.TASK_NOTIFICATIONS]: ['notifications', 'tasks'],
@@ -220,6 +222,7 @@ export const PREF_DEFAULTS = frozen({
     [PREF.ADMIN_TASKS]: frozen({ itemsPerPage: /** @type {number|null} */ (null), pageSizeChosen: false }),
     [PREF.SPLAT_NAV_MODE]: 'fly',
     [PREF.SPLAT_QUALITY]: 'auto',
+    [PREF.MODEL_DETAIL]: 'high',
     [PREF.MODEL_LIGHTING]: frozen({ ambientIntensity: 0.4, directionalIntensity: 0.7, shininess: 25 }),
     [PREF.UNIFIED_VIEWER]: frozen({ ambientIntensity: 3, directionalIntensity: 1.8, hemisphereIntensity: 3 }),
     // Opt-in: the server sends nothing for a missing or unknown value either
@@ -248,6 +251,7 @@ export const DEVICE_PREF_DEFAULTS = frozen({
 export const PREF_CHOICES = frozen({
     [PREF.SPLAT_NAV_MODE]: frozen(['fly', 'earth']),
     [PREF.SPLAT_QUALITY]: frozen(['auto', 'low', 'medium', 'high']),
+    [PREF.MODEL_DETAIL]: frozen(['high', 'balanced', 'saver']),
     [PREF.APPEARANCE]: frozen(['system', 'light', 'dark'])
 });
 
@@ -261,6 +265,17 @@ export const PREF_CHOICES = frozen({
 export function prefChoice(key, value) {
     if (PREF_CHOICES[key].includes(/** @type {never} */ (value))) return /** @type {string} */ (value);
     return Object.hasOwn(PREF_DEFAULTS, key) ? PREF_DEFAULTS[/** @type {keyof typeof PREF_DEFAULTS} */ (key)] : DEVICE_PREF_DEFAULTS[key];
+}
+
+/**
+ * The options of a select for a preference with a fixed set of choices: its values in the order of
+ * PREF_CHOICES, each with the label `labels` gives it (the value itself when it has none).
+ * @param {keyof typeof PREF_CHOICES} key
+ * @param {Readonly<Record<string, string>>} labels
+ * @returns {ReadonlyArray<{ value: string, label: string }>}
+ */
+export function prefOptions(key, labels) {
+    return Object.freeze(PREF_CHOICES[key].map(value => ({ value, label: labels[value] ?? value })));
 }
 
 /**

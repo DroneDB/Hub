@@ -1,24 +1,35 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { rangeFetch } from '@/libs/http/rangeRequests';
+import { PREF, setPref } from '@/libs/preferences';
 
-const h = vi.hoisted(() => ({ models: [], stage: null, createStage: null }));
-vi.mock('bm3d-viewer', () => ({
-    Bm3dObject: class {
-        constructor(url, onLoad, onUpdate, renderer, material, options) {
-            Object.assign(this, { url, onLoad, onUpdate, renderer, material, options });
-            this.geometry = { boundingSphere: { center: { x: 1, y: 2, z: 3 }, radius: 4 } };
-            this.dispose = vi.fn();
-            this.computePrincipalAxes = vi.fn(() => null);
-            h.models.push(this);
-        }
-    }
-}));
+const h = vi.hoisted(() => {
+    const state = { models: [], calls: [], gl: { name: 'gl' }, stage: null, createStage: null, setTargetError: null, setMaxCacheSize: null, viewerModule: null };
+    state.setTargetError = vi.fn((gl, pixels) => state.calls.push({ call: 'setTargetError', gl, pixels }));
+    state.setMaxCacheSize = vi.fn();
+    // The package as the Hub sees it: the model class and the functions that set the detail on a context
+    state.viewerModule = () => ({
+        Bm3dObject: class {
+            constructor(url, onLoad, onUpdate, renderer, material, options) {
+                Object.assign(this, { url, onLoad, onUpdate, renderer, material, options });
+                this.geometry = { boundingSphere: { center: { x: 1, y: 2, z: 3 }, radius: 4 } };
+                this.dispose = vi.fn();
+                this.computePrincipalAxes = vi.fn(() => null);
+                state.models.push(this);
+                state.calls.push({ call: 'Bm3dObject' });
+            }
+        },
+        setTargetError: state.setTargetError,
+        setMaxCacheSize: state.setMaxCacheSize
+    });
+    return state;
+});
+vi.mock('bm3d-viewer', () => h.viewerModule());
 vi.mock('./modelStage', () => ({
     createModelStage: vi.fn(options => {
         h.stage = {
             options,
-            renderer: { name: 'renderer' },
+            renderer: { name: 'renderer', getContext: () => h.gl },
             material: { vertexColors: false },
             setMaterialColor: vi.fn(),
             scene: { add: vi.fn() },
@@ -48,7 +59,14 @@ async function open(props = { entry, dataset }) {
     await flushPromises();
     return h.models[0];
 }
-beforeEach(() => { h.models.length = 0; h.stage = null; localStorage.clear(); });
+beforeEach(() => {
+    h.models.length = 0;
+    h.calls.length = 0;
+    h.setTargetError.mockClear();
+    h.setMaxCacheSize.mockClear();
+    h.stage = null;
+    localStorage.clear();
+});
 afterEach(() => wrapper?.unmount());
 
 describe('Bm3dViewer', () => {
@@ -158,6 +176,109 @@ describe('Bm3dViewer', () => {
     });
 });
 
+describe('Bm3dViewer detail of the model', () => {
+    const targetErrors = () => h.calls.filter(c => c.call === 'setTargetError');
+
+    it('sets the error of the default detail on the context of the stage, once, before the model is created', async () => {
+        await open();
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 0.5 }, { call: 'Bm3dObject' }]);
+        expect(h.setTargetError).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([['balanced', 1], ['saver', 2], ['high', 0.5]])('opens a model at the stored detail %s with %s pixels', async (detail, pixels) => {
+        setPref(PREF.MODEL_DETAIL, detail);
+        await open();
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels }, { call: 'Bm3dObject' }]);
+    });
+
+    it('reads a stored value that is not a detail as the default', async () => {
+        setPref(PREF.MODEL_DETAIL, 'ultra');
+        await open();
+        expect(targetErrors().map(c => c.pixels)).toEqual([0.5]);
+    });
+
+    it('sets the new error when the detail changes while the model is open, with no new model', async () => {
+        const model = await open();
+        setPref(PREF.MODEL_DETAIL, 'saver');
+        await flushPromises();
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 0.5 }, { call: 'Bm3dObject' }, { call: 'setTargetError', gl: h.gl, pixels: 2 }]);
+        expect(h.models).toEqual([model]);
+        expect(model.dispose).not.toHaveBeenCalled();
+        setPref(PREF.MODEL_DETAIL, 'high');
+        await flushPromises();
+        expect(targetErrors().map(c => c.pixels)).toEqual([0.5, 2, 0.5]);
+        expect(h.models).toHaveLength(1);
+    });
+
+    it('sets the error of a stored value that is not a detail, as the default, when it changes to one', async () => {
+        await open();
+        setPref(PREF.MODEL_DETAIL, 'ultra');
+        await flushPromises();
+        expect(targetErrors().map(c => c.pixels)).toEqual([0.5]);
+    });
+
+    it('never sets the cache size of the viewer', async () => {
+        await open();
+        setPref(PREF.MODEL_DETAIL, 'balanced');
+        await flushPromises();
+        expect(h.setMaxCacheSize).not.toHaveBeenCalled();
+    });
+
+    it('stops following the detail once it has gone', async () => {
+        await open();
+        wrapper.unmount();
+        h.setTargetError.mockClear();
+        setPref(PREF.MODEL_DETAIL, 'saver');
+        await flushPromises();
+        expect(h.setTargetError).not.toHaveBeenCalled();
+    });
+
+    describe('while the viewer is loading', () => {
+        // The package is imported when the page opens: the gate holds that import, so the test can
+        // change the preference or leave the page before the stage exists
+        async function openLoading() {
+            vi.resetModules();
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            vi.doMock('bm3d-viewer', async () => {
+                await gate;
+                return h.viewerModule();
+            });
+            // The page and the preference it follows come from the same fresh modules
+            const { default: Viewer } = await import('./Bm3dViewer.vue');
+            const { setPref: setFreshPref } = await import('@/libs/preferences');
+            wrapper = mount(Viewer, { props: { entry, dataset }, global: { stubs: { ViewerShell } } });
+            await flushPromises();
+            expect(h.stage).toBeNull();
+            return { release, setDetail: detail => setFreshPref(PREF.MODEL_DETAIL, detail) };
+        }
+        afterEach(() => { vi.doUnmock('bm3d-viewer'); vi.resetModules(); });
+
+        it('creates the model at the latest detail, and a change before the stage exists sets nothing on its own', async () => {
+            const { release, setDetail } = await openLoading();
+            setDetail('balanced');
+            await flushPromises();
+            setDetail('saver');
+            await flushPromises();
+            expect(h.setTargetError).not.toHaveBeenCalled();
+            release();
+            await vi.waitFor(() => expect(h.models).toHaveLength(1));
+            expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 2 }, { call: 'Bm3dObject' }]);
+        });
+
+        it('sets nothing and creates nothing when the page is left before the viewer has loaded', async () => {
+            const { release, setDetail } = await openLoading();
+            wrapper.unmount();
+            setDetail('saver');
+            release();
+            await flushPromises();
+            expect(h.stage).toBeNull();
+            expect(h.models).toHaveLength(0);
+            expect(h.setTargetError).not.toHaveBeenCalled();
+        });
+    });
+});
+
 describe('the bm3d-viewer package the Hub is built with', () => {
     it('gives the principal axes of a model and draws the cutouts of its textures', async () => {
         const viewer = await vi.importActual('bm3d-viewer');
@@ -166,5 +287,11 @@ describe('the bm3d-viewer package the Hub is built with', () => {
         // The material the viewer makes cuts out the texels whose alpha is below half
         expect(viewer.CUTOUT_ALPHA_TEST).toBe(0.5);
         expect(Object.getOwnPropertyDescriptor(viewer.Bm3dObject.prototype, 'hasCutout')?.get).toBeTypeOf('function');
+    });
+
+    it('sets the target error of a context, which the detail preference drives', async () => {
+        const viewer = await vi.importActual('bm3d-viewer');
+        expect(viewer.setTargetError).toBeTypeOf('function');
+        expect(viewer.getTargetError).toBeTypeOf('function');
     });
 });

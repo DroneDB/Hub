@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
-    PREF, ACCOUNT_OWNED, ACCOUNT_SECTIONS, PREF_DEFAULTS, DEVICE_PREF_DEFAULTS, PREF_CHOICES, RENAMED_PREFS, prefChoice, onPrefChange, applyAccountValue, setPref, removePref, getPref,
+    PREF, ACCOUNT_OWNED, ACCOUNT_SECTIONS, PREF_DEFAULTS, DEVICE_PREF_DEFAULTS, PREF_CHOICES, RENAMED_PREFS, prefChoice, prefOptions, onPrefChange, applyAccountValue, setPref, removePref, getPref,
     _resetPrefListenersForTests
 } from './preferences';
 
@@ -191,6 +191,13 @@ describe('catalog', () => {
         expect(PREF_CHOICES[PREF.SPLAT_QUALITY]).toEqual(['auto', 'low', 'medium', 'high']);
     });
 
+    it('the detail of the 3D models is an account preference in the viewers section, high by default', () => {
+        expect(PREF.MODEL_DETAIL).toBe('ddb.model.detail');
+        expect(ACCOUNT_SECTIONS[PREF.MODEL_DETAIL]).toEqual(['viewers', 'modelDetail']);
+        expect(PREF_DEFAULTS[PREF.MODEL_DETAIL]).toBe('high');
+        expect(PREF_CHOICES[PREF.MODEL_DETAIL]).toEqual(['high', 'balanced', 'saver']);
+    });
+
     it('the dataset names of the locations map are an account preference in the map section, off by default', () => {
         expect(ACCOUNT_SECTIONS[PREF.LOCATIONS_MAP_NAMES]).toEqual(['map', 'showDatasetNames']);
         expect(PREF_DEFAULTS[PREF.LOCATIONS_MAP_NAMES]).toBe(false);
@@ -305,11 +312,33 @@ describe('prefChoice', () => {
         }
     });
 
+    it('reads the detail of the 3D models: a choice as it is, anything else as high', () => {
+        for (const detail of PREF_CHOICES[PREF.MODEL_DETAIL]) expect(prefChoice(PREF.MODEL_DETAIL, detail)).toBe(detail);
+        for (const bad of ['ultra', 'HIGH', '', null, undefined, 1, ['saver']]) expect(prefChoice(PREF.MODEL_DETAIL, bad)).toBe('high');
+        setPref(PREF.MODEL_DETAIL, 'ultra');
+        expect(prefChoice(PREF.MODEL_DETAIL, getPref(PREF.MODEL_DETAIL, PREF_DEFAULTS[PREF.MODEL_DETAIL]))).toBe('high');
+        setPref(PREF.MODEL_DETAIL, 'saver');
+        expect(prefChoice(PREF.MODEL_DETAIL, getPref(PREF.MODEL_DETAIL, PREF_DEFAULTS[PREF.MODEL_DETAIL]))).toBe('saver');
+        removePref(PREF.MODEL_DETAIL);
+    });
+
     it('reads what the account or the device stored', () => {
         setPref(PREF.SPLAT_QUALITY, 'medium');
         expect(prefChoice(PREF.SPLAT_QUALITY, getPref(PREF.SPLAT_QUALITY, PREF_DEFAULTS[PREF.SPLAT_QUALITY]))).toBe('medium');
         applyAccountValue(PREF.SPLAT_QUALITY, 'turbo');
         expect(prefChoice(PREF.SPLAT_QUALITY, getPref(PREF.SPLAT_QUALITY, PREF_DEFAULTS[PREF.SPLAT_QUALITY]))).toBe('auto');
         removePref(PREF.SPLAT_QUALITY);
+    });
+});
+
+describe('prefOptions', () => {
+    it('lists the choices of a preference in their order with the label each has', () => {
+        expect(prefOptions(PREF.APPEARANCE, { system: 'System', light: 'Light', dark: 'Dark' })).toEqual([
+            { value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }
+        ]);
+    });
+
+    it('labels a choice that has no label with its value', () => {
+        expect(prefOptions(PREF.SPLAT_NAV_MODE, { fly: 'Fly' })).toEqual([{ value: 'fly', label: 'Fly' }, { value: 'earth', label: 'earth' }]);
     });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { effectScope, nextTick } from 'vue';
-import { usePreference } from './usePreference';
+import { usePreference, useChoicePreference } from './usePreference';
 import * as prefs from '@/libs/preferences';
 
 const { PREF, safeStorage, setPref, getPref, removePref, applyAccountValue, onPrefChange, _resetPrefListenersForTests } = prefs;
@@ -108,5 +108,42 @@ describe('usePreference', () => {
         await nextTick();
         expect(safeStorage.getItem('hubUpdateAttempted', { session: true })).toBe('x');
         expect(events).toHaveLength(0);
+    });
+});
+
+describe('useChoicePreference', () => {
+    const CHOICE = PREF.MODEL_DETAIL;
+    beforeEach(() => safeStorage.removeItem(CHOICE));
+
+    it('is the default while nothing is stored, and the stored choice after', () => {
+        expect(run(() => useChoicePreference(CHOICE)).value).toBe('high');
+        setPref(CHOICE, 'saver');
+        expect(run(() => useChoicePreference(CHOICE)).value).toBe('saver');
+    });
+
+    it('reads a stored value that is not a choice as the default, and keeps what is stored', () => {
+        setPref(CHOICE, 'ultra');
+        expect(run(() => useChoicePreference(CHOICE)).value).toBe('high');
+        expect(safeStorage.getItem(CHOICE)).toBe('ultra');
+    });
+
+    it('stores a choice, and follows the account and another tab', async () => {
+        const choice = run(() => useChoicePreference(CHOICE));
+        choice.value = 'balanced';
+        await nextTick();
+        expect(getPref(CHOICE, 'high')).toBe('balanced');
+        applyAccountValue(CHOICE, 'saver');
+        expect(choice.value).toBe('saver');
+        applyAccountValue(CHOICE, 'turbo');
+        expect(choice.value).toBe('high');
+    });
+
+    it('follows a preference that stays on the device the same way', () => {
+        removePref(PREF.APPEARANCE);
+        const appearance = run(() => useChoicePreference(PREF.APPEARANCE));
+        expect(appearance.value).toBe('system');
+        setPref(PREF.APPEARANCE, 'dark');
+        expect(appearance.value).toBe('dark');
+        removePref(PREF.APPEARANCE);
     });
 });
