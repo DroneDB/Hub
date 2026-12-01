@@ -76,6 +76,8 @@ describe('Bm3dViewer', () => {
         expect(model.options.decoderPath).toBe('/wasm/bm3d/');
         // Its ranges go past the HTTP cache, as every range the Hub reads
         expect(model.options.fetch).toBe(rangeFetch);
+        // A node that arrives fades in over 300 ms
+        expect(model.options.fade).toBe(300);
         expect(model.renderer).toBe(h.stage.renderer);
         expect(h.stage.scene.add).toHaveBeenCalledWith(model);
         expect(h.stage.start).toHaveBeenCalled();

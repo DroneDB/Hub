@@ -26,6 +26,9 @@ defineOptions({ name: 'Bm3dViewer' });
 // page's origin
 const DECODER_PATH = '/wasm/bm3d/';
 
+// How long (ms) a node that arrives fades in, instead of appearing at once
+const FADE_MS = 300;
+
 const props = defineProps({
     /** The model entry the route names (its build lists the bm3d model) */
     entry: { type: Object, required: true },
@@ -114,6 +117,7 @@ async function loadBm3d() {
         loaded.value = true;
     }, onNodeArrived, stage.renderer, undefined, {
         decoderPath: DECODER_PATH,
+        fade: FADE_MS,
         // Its ranges past the HTTP cache, as every range the Hub reads (libs/http/rangeRequests)
         fetch: rangeFetch,
         // A model that cannot be opened is the viewer's error; a node that cannot be read (the
