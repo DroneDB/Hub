@@ -217,6 +217,26 @@ describe('the other shapes', () => {
         expect(counts).toEqual([1]);
     });
 
+    it('the first corner of an area follows the pointer: before the first click no shape is picked, after it the corners are', async () => {
+        const ground = { point: p(1) };
+        const corner = { isShapePickResult: true, pickedVertexIndex: 0, point: p(0) };
+        instance.pickObjectsAt = vi.fn(() => [corner, ground]);
+        const drawing = tool.measure('area');
+        const { pick } = created[0];
+        expect(pick({})).toEqual([ground]);
+        expect(instance.pickObjectsAt).toHaveBeenCalledWith({}, { sortByDistance: true });
+        click();
+        // A click near the first corner closes the ring
+        expect(pick({})).toEqual([corner, ground]);
+        tool.cancel();
+        await drawing;
+        // The next area starts without its first corner again
+        const next = tool.measure('area');
+        expect(created[1].pick({})).toEqual([ground]);
+        tool.cancel();
+        await next;
+    });
+
     it('an area with two corners is dropped by the right click, and removed from the scene', async () => {
         const drawing = tool.measure('area');
         click(); click();

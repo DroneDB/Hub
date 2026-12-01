@@ -101,7 +101,10 @@ export class MeasureTool {
         // lifetime: paired (removed when this drawing ends, below)
         window.addEventListener('keydown', this.onKey);
 
-        const options = { signal, color: measureColor(), ...this.look(), endCondition: e => this.endCondition(e), onPointCreated: (shape, index) => { this.placed = index + 1; } };
+        const options = {
+            signal, color: measureColor(), ...this.look(), endCondition: e => this.endCondition(e), pick: at => this.pick(at),
+            onPointCreated: (shape, index) => { this.placed = index + 1; }
+        };
         let shape = null;
         try {
             if (kind === 'point') {
@@ -127,6 +130,16 @@ export class MeasureTool {
             this.onCount(this.shapes.length);
             scene.instance.notifyChange();
         }
+    }
+
+    /**
+     * What is under the pointer, nearest first, for the DrawTool. Before the first click the shapes are left out: the
+     * temporary point of an area is its first corner, and the DrawTool snaps the pointer to a first corner near it, so
+     * the corner would stay behind a pointer that moves slowly and be placed away from the click.
+     */
+    pick(at) {
+        const picked = this.scene.instance.pickObjectsAt(at, { sortByDistance: true });
+        return this.placed ? picked : picked.filter(result => !result.isShapePickResult);
     }
 
     /**
