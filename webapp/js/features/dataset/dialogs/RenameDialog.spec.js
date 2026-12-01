@@ -170,6 +170,33 @@ describe('RenameDialog', () => {
         expect(renameEntry).not.toHaveBeenCalled();
     });
 
+    // A DroneDB entry with a plain path is a folder with a .ddb of its own, not the dataset: the Registry refuses to rename it
+    it('never renames a nested dataset: it says why, sends nothing and has Rename off', async () => {
+        const nested = { label: 'test', entry: { path: 'test', type: T.DRONEDB } };
+        const renameDataset = vi.fn().mockResolvedValue({ slug: 'test' });
+        await render({ file: nested, allEntries: [], siblings: ['test'], renameDataset });
+        expect(wrapper.find('.nested-dataset-note').text()).toMatch(/nested dataset cannot be renamed/);
+        expect(input().attributes('readonly')).toBeDefined();
+        expect(wrapper.find('[data-confirm]').attributes('disabled')).toBeDefined();
+
+        // Enter in the field submits the form: the dialog still sends nothing
+        await input().trigger('keydown.enter');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(renameDataset).not.toHaveBeenCalled();
+        expect(renameEntry).not.toHaveBeenCalled();
+        expect(wrapper.emitted('close')).toBeUndefined();
+    });
+
+    it('shows no such note for the dataset itself or for a folder', async () => {
+        await render({ file: { label: 'My survey', entry: { path: 'ddb://h/o/d', type: T.DRONEDB } }, allEntries: [], siblings: [], renameDataset: vi.fn() });
+        expect(wrapper.find('.nested-dataset-note').exists()).toBe(false);
+        expect(input().attributes('readonly')).toBeUndefined();
+        wrapper.unmount();
+        await render({ file: item('Docs', T.DIRECTORY) });
+        expect(wrapper.find('.nested-dataset-note').exists()).toBe(false);
+    });
+
     // The slug is made of the name: a slug that is taken shows at the name field, and the dialog keeps the typed name
     it('shows a slug the Registry refuses for the dataset root at the name field, and stays open', async () => {
         const root = { label: 'My survey', entry: { path: '', type: T.DRONEDB } };

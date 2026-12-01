@@ -24,6 +24,16 @@ describe('explorer items', () => {
         expect(isInFolder('f/g/a.jpg', 'f')).toBe(false);
     });
 
+    // A DroneDB entry with a plain path is a folder with a .ddb of its own: its files are listed under its path
+    it('treat a nested dataset as a folder that is listed first, and its files as entries of it at any depth', () => {
+        const items = [{ path: 'b.txt', type: T.GENERIC }, { path: 'test', type: T.DRONEDB }].map(e => itemFor(dataset, e));
+        expect(items[1]).toMatchObject({ label: 'test', isExpandable: true });
+        expect(sortItems(items).map(i => i.label)).toEqual(['test', 'b.txt']);
+        expect(isInFolder('test/a.txt', 'test')).toBe(true);
+        expect(isInFolder('test/sub/a.txt', 'test/sub')).toBe(true);
+        expect(isInFolder('test/sub/a.txt', 'test')).toBe(false);
+    });
+
     it('show an upload as the current folder sees it', () => {
         const up = [
             { path: 'f/a.jpg', type: T.IMAGE }, { path: 'f/sub/b.jpg', type: T.IMAGE, mtime: 5 },

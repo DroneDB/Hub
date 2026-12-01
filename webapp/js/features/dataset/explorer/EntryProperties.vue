@@ -25,12 +25,13 @@
 </template>
 
 <script>
+import ddb from 'ddb';
 import Window from '@/components/HubWindow.vue';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
 import Button from 'primevue/button';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
-import { buildAllProperties, buildCopyableValues, buildRowNotes, isDatasetEntry } from '@/libs/propertiesUtils';
+import { buildAllProperties, buildCopyableValues, buildRowNotes } from '@/libs/propertiesUtils';
 import { describeSelection } from '@/libs/dataset/selection';
 import { usePreference } from '@/composables/usePreference';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
@@ -60,8 +61,9 @@ export default {
         summary() {
             return describeSelection(this.files);
         },
+        // The dataset itself has readable rows and a raw view; a nested dataset has the rows of an entry
         isDataset() {
-            return this.files.length === 1 && isDatasetEntry(this.files[0].entry);
+            return this.files.length === 1 && ddb.entry.isDatasetRoot(this.files[0].entry);
         },
         singleFileProperties() {
             if (!this.files || this.files.length !== 1) return null;

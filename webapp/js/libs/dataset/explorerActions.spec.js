@@ -251,4 +251,52 @@ describe('the dataset actions of the header', () => {
         header('download', blocked).run();
         expect(blocked.emit).not.toHaveBeenCalled();
     });
+
+    // A DroneDB entry with a plain path is a nested dataset: a folder of this dataset with a .ddb of its own. The Registry
+    // refuses to rename, move or copy it, and an archive that holds its row fails
+    describe('a nested dataset', () => {
+        const nested = [file(T.DRONEDB, 'test')];
+        const header = (id, ctx) => resolveAction(id, ctx, 'header');
+
+        it('is not renamed: the toolbar disables Rename with the reason, and F2 does nothing', () => {
+            const ctx = context(nested);
+            const rename = explorerTools(ctx).find(t => t.id === 'rename');
+            expect(rename.disabled).toBe(true);
+            expect(rename.disabledReason).toMatch(/nested dataset cannot be renamed/);
+            expect(actionMenuItem('rename', ctx).isEnabled()).toBe(false);
+            expect(runShortcut(key('F2'), ctx)).toBe(false);
+            expect(ctx.emit).not.toHaveBeenCalled();
+        });
+
+        it('stays a dataset rename for the dataset itself, and an entry rename for a folder', () => {
+            for (const sel of [SELECTIONS.dataset, SELECTIONS.folder]) expect(explorerTools(context(sel)).find(t => t.id === 'rename').disabled).toBe(false);
+        });
+
+        it('is not copied or cut, and a selection with one is not either', () => {
+            for (const sel of [nested, [...nested, file(T.IMAGE, 'a.jpg')]]) {
+                const ctx = context(sel);
+                expect(actionMenuItem('copy', ctx).isEnabled()).toBe(false);
+                expect(actionMenuItem('cut', ctx).isEnabled()).toBe(false);
+                expect(runShortcut(key('c', { ctrlKey: true }), ctx)).toBe(false);
+                expect(runShortcut(key('x', { ctrlKey: true }), ctx)).toBe(false);
+                expect(ctx.emit).not.toHaveBeenCalled();
+            }
+        });
+
+        it('is not downloaded as a folder: Download is disabled with the reason, the dataset itself downloads whole', () => {
+            const ctx = context(nested);
+            expect(header('download', ctx)).toMatchObject({ enabled: false });
+            expect(header('download', ctx).disabledReason).toMatch(/nested dataset cannot be downloaded/);
+            expect(actionMenuItem('download', ctx).isEnabled()).toBe(false);
+            expect(header('download', context(SELECTIONS.dataset)).enabled).toBe(true);
+            expect(header('download', context(SELECTIONS.folder)).enabled).toBe(true);
+        });
+
+        it('is deleted like an entry', () => {
+            const ctx = context(nested);
+            expect(explorerTools(ctx).find(t => t.id === 'delete').disabled).toBe(false);
+            expect(runShortcut(key('Delete'), ctx)).toBe(true);
+            expect(ctx.emit).toHaveBeenCalledWith('deleteSelecteditems');
+        });
+    });
 });

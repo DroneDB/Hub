@@ -93,3 +93,16 @@ describe('EntryProperties of several items', () => {
         expect(wrapper.findAll('.multi-names li').map(li => li.text())).toEqual(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'and 2 more']);
     });
 });
+
+describe('EntryProperties of a nested dataset', () => {
+    // A DroneDB entry with a plain path is a folder with a .ddb of its own, not the dataset: no raw view of its metadata
+    it('has the rows of an entry and no raw toggle, where the dataset itself has one', async () => {
+        const nested = { label: 'test', path: 'ddb://h/o/d/test', entry: { path: 'test', type: T.DRONEDB, size: 0, mtime: 1700000000 } };
+        await mountWith([nested]);
+        expect(wrapper.find('.raw-toggle').exists()).toBe(false);
+        expect(wrapper.findAll('tbody tr').map(tr => tr.findAll('td')[0].text())).toContain('Path');
+        wrapper.unmount();
+        await mountWith([root]);
+        expect(wrapper.find('.raw-toggle').exists()).toBe(true);
+    });
+});

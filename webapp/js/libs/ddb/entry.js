@@ -193,6 +193,12 @@ const entry = {
     isDatasetRoot: function (entry) {
         if (!entry || entry.type !== this.type.DRONEDB) return false;
         return !entry.path || /^ddb(\+unsafe)?:\/\//i.test(entry.path);
+    },
+
+    // A folder of the dataset that has a .ddb of its own: a DroneDB entry that is not the dataset itself. It is browsed
+    // like a folder (isDirectory), but it is not the dataset: the Registry neither renames, moves nor copies it
+    isNestedDataset: function (entry) {
+        return !!entry && entry.type === this.type.DRONEDB && !this.isDatasetRoot(entry);
     }
 };
 

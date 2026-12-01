@@ -154,6 +154,30 @@ describe('FileBrowser walk to a folder', () => {
         expect(events(w, 'walkEnded').at(-1)).toEqual([{ folder: 'a', file: null, reached: false }]);
     });
 
+    // A DroneDB entry with a plain path is a folder with a .ddb of its own: the Registry lists its files as it lists a folder's
+    it('goes down a nested dataset as down a folder, to a folder of its own at depth 2 and to a file in it', async () => {
+        Object.assign(LISTING, {
+            '': [...LISTING[''], { path: 'nest', type: T.DRONEDB }],
+            nest: [dir('nest/sub'), file('nest/a.txt')],
+            'nest/sub': [file('nest/sub/b.txt')]
+        });
+        try {
+            const w = mountBrowser();
+            await flushPromises();
+            await w.vm.refreshAndNavigate('nest/sub', { cause: 'navigation' });
+            expect(listed).toEqual(['', '', 'nest', 'nest/sub']);
+            expect(events(w, 'walkEnded').at(-1)).toEqual([{ folder: 'nest/sub', file: null, reached: true }]);
+            expect(nodeComponent(w, 'nest').isExpandable).toBe(true);
+
+            await w.vm.refreshAndNavigate('nest/a.txt', { cause: 'navigation' });
+            expect(events(w, 'walkEnded').at(-1)).toEqual([{ folder: 'nest', file: 'a.txt', reached: false }]);
+        } finally {
+            delete LISTING.nest;
+            delete LISTING['nest/sub'];
+            LISTING[''] = LISTING[''].filter(e => e.path !== 'nest');
+        }
+    });
+
     it('stops at the nearest folder that exists', async () => {
         const w = mountBrowser();
         await flushPromises();

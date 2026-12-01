@@ -24,7 +24,8 @@
  * file's default row.
  */
 import reg from '@/libs/api/sharedRegistry';
-import { isDroneDB } from '@/libs/entryTypes';
+import ddb from 'ddb';
+import { NESTED_DATASET_MOVE_REASON, NESTED_DATASET_DOWNLOAD_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { VIEWERS, defaultViewerFor } from '@/libs/openItemDefaults';
 import { isBulkBlocked } from '@/libs/datasetDownloads';
 import { useClipboardStore } from '@/stores/clipboard';
@@ -90,8 +91,10 @@ export const ACTION_GROUPS = Object.freeze(['open', 'edit', 'share', 'organize',
 
 const sel = (/** @type {ActionContext} */ c) => c.getSelectedEntries() || [];
 const single = (/** @type {ActionContext} */ c) => { const s = sel(c); return s.length === 1 ? s[0] : null; };
-// The dataset itself (the root of the tree) is not a file: no copy, cut or delete
-const hasDataset = (/** @type {any[]} */ s) => s.some(f => isDroneDB(f?.entry?.type));
+// The dataset itself (the root of the tree) is not a file: no copy, cut or delete. A nested dataset is an entry of it
+// (a folder with a .ddb): it is deleted like one, but it is not renamed, moved or copied (nestedDatasets.js)
+const hasDataset = (/** @type {any[]} */ s) => s.some(f => ddb.entry.isDatasetRoot(f?.entry));
+const noNestedDataset = (/** @type {ActionContext} */ c) => !hasNestedDataset(sel(c));
 const clipboardEmpty = (/** @type {ActionContext} */ c) => (c.clipboardEmpty ? c.clipboardEmpty() : useClipboardStore().isEmpty);
 const writer = (/** @type {ActionContext} */ c) => !!c.canWrite;
 const filesOnly = (/** @type {ActionContext} */ c) => sel(c).length > 0 && !hasDataset(sel(c));
@@ -178,7 +181,8 @@ export const EXPLORER_ACTIONS = Object.freeze([
         priority: 2,
         permitted: writer,
         applies: c => !!single(c),
-        reason: () => 'Select one file to rename',
+        enabled: noNestedDataset,
+        reason: c => (hasNestedDataset(sel(c)) ? NESTED_DATASET_MOVE_REASON : 'Select one file to rename'),
         run: c => c.emit('moveSelectedItems')
     },
     {
@@ -203,10 +207,11 @@ export const EXPLORER_ACTIONS = Object.freeze([
         icon: 'fa-solid fa-download',
         surfaces: ['menu', 'header', 'panel'],
         permitted: available,
-        enabled: c => !downloadInProgress(c) && !downloadBlocked(c),
-        reason: c => (downloadInProgress(c)
-            ? 'A download archive is being prepared. Please wait for it to complete.'
-            : 'Login required to download multiple files or the entire dataset'),
+        enabled: c => !downloadInProgress(c) && !downloadBlocked(c) && noNestedDataset(c),
+        reason: c => {
+            if (downloadInProgress(c)) return 'A download archive is being prepared. Please wait for it to complete.';
+            return hasNestedDataset(sel(c)) ? NESTED_DATASET_DOWNLOAD_REASON : 'Login required to download multiple files or the entire dataset';
+        },
         run: c => c.emit('downloadItems', sel(c))
     },
     {
@@ -227,6 +232,8 @@ export const EXPLORER_ACTIONS = Object.freeze([
         accelerator: 'CmdOrCtrl+C',
         surfaces: ['menu', 'shortcut'],
         applies: filesOnly,
+        enabled: noNestedDataset,
+        reason: () => NESTED_DATASET_MOVE_REASON,
         run: c => c.emit('copySelectedItems')
     },
     {
@@ -238,6 +245,8 @@ export const EXPLORER_ACTIONS = Object.freeze([
         surfaces: ['menu', 'shortcut'],
         permitted: writer,
         applies: filesOnly,
+        enabled: noNestedDataset,
+        reason: () => NESTED_DATASET_MOVE_REASON,
         run: c => c.emit('cutSelectedItems')
     },
     {

@@ -44,6 +44,7 @@ vi.mock('./TaskHistory.vue', () => ({ default: { render: () => null } }));
 const { default: ViewDataset } = await import('./ViewDataset.vue');
 const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 const { default: emitter } = await import('@/libs/eventBus');
+const { notify } = await import('@/libs/notify');
 
 const T = ddb.entry.type;
 const item = (name, selected = true) => ({ label: name, path: `ddb://h/acme/site/${name}`, selected, entry: { path: name, type: T.IMAGE, size: 10 } });
@@ -93,7 +94,7 @@ async function open({ root = ROOT, files = [], currentPath = null, readme = '# H
     h_.datasets = vi.fn(() => Promise.resolve([{ slug: 'site', creationDate: '2026-03-04T10:30:15Z' }]));
     h_.dataset = {
         baseApi: 'acme/site', info: vi.fn(() => Promise.resolve([root])), listOne: vi.fn(() => Promise.resolve(readmeEntry)), metaGet: vi.fn(() => Promise.resolve([])),
-        getFileContents: vi.fn(() => (readme instanceof Error ? Promise.reject(readme) : Promise.resolve(readme))), downloadUrl: path => `/dl/${path}`
+        getFileContents: vi.fn(() => (readme instanceof Error ? Promise.reject(readme) : Promise.resolve(readme))), downloadUrl: vi.fn(path => `/dl/${path}`)
     };
     document.body.insertAdjacentHTML('beforeend', '<div id="app"></div>');
     wrapper = mount(ViewDataset, { global: { stubs, plugins: [createPinia(), PrimeVue] } });
@@ -177,6 +178,24 @@ describe('ViewDataset detail panel follows the list', () => {
         await flushPromises();
 
         expect(h_.panelProps.file.entry.size).toBe(99);
+    });
+});
+
+describe('ViewDataset download of a nested dataset', () => {
+    // A DroneDB entry with a plain path is a folder with a .ddb of its own: the Registry's archive opens it as a file and fails
+    it('says why it does not start, from the detail panel, and sends no request', async () => {
+        const warn = vi.spyOn(notify, 'warn').mockImplementation(() => {});
+        const nested = { label: 'test', path: 'ddb://h/acme/site/test', selected: true, entry: { path: 'test', type: T.DRONEDB, size: 0 } };
+        await open({ files: [nested, item('a.jpg', false)] });
+        h_.explorerAttrs.onSelectionChanged(nested);
+        await vi.waitFor(() => expect(wrapper.find('.panel-stub').exists()).toBe(true));
+
+        await h_.panelProps.onDownloadItems([nested]);
+        await h_.panelProps.onDownloadItems([nested, item('a.jpg')]);
+
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(warn.mock.calls[0][0]).toMatch(/nested dataset cannot be downloaded/);
+        expect(h_.dataset.downloadUrl).not.toHaveBeenCalled();
     });
 });
 

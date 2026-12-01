@@ -33,10 +33,6 @@ function isPanoramaType(type) {
     return PANORAMA_TYPES.includes(type);
 }
 
-function isDroneDB(type) {
-    return type === ddb.entry.type.DRONEDB;
-}
-
 // Returns true when the entry is a (supported) compressed archive file: the extensions are the
 // server's (libs/entryTypeCapabilities.js).
 function isArchiveFile(entry) {
@@ -122,7 +118,6 @@ export {
     isLocalVector,
     canOpenInMap,
     isPanoramaType,
-    isDroneDB,
     isGeoraster,
     isPlantHealthCapable,
     isRasterAnalysisCapable,

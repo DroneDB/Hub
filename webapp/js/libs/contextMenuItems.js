@@ -1,7 +1,7 @@
 import ddb from 'ddb';
 
 import { isCadDrawing } from '@/libs/cadCrs';
-import { isDroneDB, isGeoraster, isPlantHealthCapable, isArchiveFile } from '@/libs/entryTypes';
+import { isGeoraster, isPlantHealthCapable, isArchiveFile } from '@/libs/entryTypes';
 import { hasThumbnail, isBuildableType } from '@/libs/entryTypeCapabilities';
 import { canOpenAsText, shouldOpenAsText } from '@/libs/textFileUtils';
 import { canBuildFile, hasActiveBuild, buildFile, isFileBuilt, isBuildComplete } from '@/libs/build/buildHelpers';
@@ -15,6 +15,7 @@ import { taskToolOffered } from '@/libs/tasks/taskTools';
 import { fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
 import { MAX_LAYERS } from '@/libs/views/viewState';
 import { transferModeFor } from '@/libs/dataset/transferMode';
+import { hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { VIEWERS } from '@/libs/openItemDefaults';
 import { actionMenuItem } from '@/libs/dataset/explorerActions';
 import { COMPARE_ICON, RESCAN_ICON } from '@/libs/glyphs';
@@ -133,19 +134,20 @@ function transferItem(ctx) {
         get icon() { return transferModeFor(ctx.canWrite).confirmIcon; },
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return reg.isLoggedIn() && sel.length > 0 && !sel.find(f => isDroneDB(f.entry.type));
+            return reg.isLoggedIn() && sel.length > 0 && !sel.some(f => ddb.entry.isDatasetRoot(f.entry));
         },
+        // The Registry does not transfer a nested dataset (nestedDatasets.js)
         isEnabled: () => {
             const sel = ctx.getSelectedEntries();
-            return !sel.some(f => hasActiveBuild(ctx.dataset, f));
+            return !hasNestedDataset(sel) && !sel.some(f => hasActiveBuild(ctx.dataset, f));
         },
         click: () => ctx.emit('transferSelectedItems')
     };
 }
 
 /**
- * Rescan: the selected files and folders read their metadata again and build again what can be built. Any selection
- * that is not the dataset itself; an older Registry that has no such tool does not show it.
+ * Rescan: the selected files and folders (a nested dataset too) read their metadata again and build again what can be
+ * built. Any selection that is not the dataset itself; an older Registry that has no such tool does not show it.
  */
 function rescanItem(ctx) {
     return {
@@ -153,7 +155,7 @@ function rescanItem(ctx) {
         icon: RESCAN_ICON,
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return ctx.canWrite && sel.length > 0 && !sel.some(f => isDroneDB(f.entry.type)) &&
+            return ctx.canWrite && sel.length > 0 && !sel.some(f => ddb.entry.isDatasetRoot(f.entry)) &&
                 taskToolOffered(RESCAN_ENTRIES_TOOL_ID);
         },
         click: () => ctx.emit('rescanEntries', ctx.getSelectedEntries())

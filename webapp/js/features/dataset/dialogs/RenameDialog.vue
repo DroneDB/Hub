@@ -1,10 +1,11 @@
 <template>
-    <Window id="rename" :title="title" modal max-width="70%" fixed-size cancel-label="Cancel" confirm-label="Rename" :confirm-disabled="unchanged" :busy="busy" @confirm="submitForm()" @close="onWindowClose" @show="selectName">
+    <Window id="rename" :title="title" modal max-width="70%" fixed-size cancel-label="Cancel" confirm-label="Rename" :confirm-disabled="unchanged || isNestedDataset" :busy="busy" @confirm="submitForm()" @close="onWindowClose" @show="selectName">
 
         <Form ref="formRef" :resolver="resolver" :initial-values="{ name: file.label }" @submit="submit(save, $event)">
             <template #default="$form">
                 <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-2 form-error">{{ formError }}</PrimeMessage>
-                <InputText id="rename-name" name="name" class="renameInput" aria-label="New name" autocomplete="off" :readonly="busy"
+                <PrimeMessage v-if="isNestedDataset" severity="warn" class="mb-2 nested-dataset-note">{{ nestedReason }}</PrimeMessage>
+                <InputText id="rename-name" name="name" class="renameInput" aria-label="New name" autocomplete="off" :readonly="busy || isNestedDataset"
                            :invalid="!!errorOf($form, 'name')"
                            :aria-invalid="errorOf($form, 'name') ? 'true' : undefined"
                            :aria-describedby="errorOf($form, 'name') ? 'rename-name-error' : undefined" fluid />
@@ -45,6 +46,7 @@ import { discoverSidecars } from '@/libs/sidecarUtils';
 import { createResolver } from '@/libs/forms/resolver';
 import { entryNameProblem, displayNameLengthProblem } from '@/libs/nameRules';
 import { useHubForm } from '@/composables/useHubForm';
+import { NESTED_DATASET_MOVE_REASON } from '@/libs/dataset/nestedDatasets';
 
 /**
  * RenameDialog - the new name of an entry.
@@ -54,7 +56,8 @@ import { useHubForm } from '@/composables/useHubForm';
  * sends no request. The request runs in the dialog (`renameEntry`): a refusal of the Registry (a
  * 409 for a name that exists) shows at the field, and the dialog stays open. The dataset root is
  * a dataset: its new name is made a slug by the page (`renameDataset`), in the dialog too, so a slug
- * that is taken shows at the field (the Registry names it `slug`: the slug is made of this name).
+ * that is taken shows at the field (the Registry names it `slug`: the slug is made of this name). A nested dataset
+ * is neither: it keeps its name, and the dialog only says why.
  *
  * Props:
  *   file        - the item to rename
@@ -78,7 +81,10 @@ export default {
     emits: ['close'],
 
     setup(props) {
-        const isDatasetRoot = props.file.entry?.type === ddb.entry.type.DRONEDB;
+        // Only the dataset itself is renamed as a dataset. A nested dataset (a folder with a .ddb) is an entry the Registry
+        // refuses to rename: the dialog says so and sends nothing
+        const isDatasetRoot = ddb.entry.isDatasetRoot(props.file.entry);
+        const isNestedDataset = ddb.entry.isNestedDataset(props.file.entry);
         const label = ddb.entry.isDirectory(props.file.entry) ? 'Folder' : 'File';
         const resolver = createResolver({
             name: value => isDatasetRoot
@@ -92,7 +98,7 @@ export default {
         // `sidecars` and its checkbox are not fields of the form: they only change what the rename moves
         const sidecars = props.file.entry?.path ? discoverSidecars(props.allEntries, props.file.entry.path) : [];
 
-        return { ...form, resolver, isDatasetRoot, sidecars };
+        return { ...form, resolver, isDatasetRoot, isNestedDataset, nestedReason: NESTED_DATASET_MOVE_REASON, sidecars };
     },
 
     data: function () {
@@ -130,6 +136,7 @@ export default {
             this.$emit('close', 'close');
         },
         async save(values) {
+            if (this.isNestedDataset) return;
             const name = values.name.trim();
 
             // The dataset root is renamed by the page (its name makes the new slug); a failure is thrown as for an entry

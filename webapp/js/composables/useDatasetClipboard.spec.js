@@ -213,3 +213,33 @@ describe('Paste of items that would land on one path', () => {
         expect(clipboard.isEmpty).toBe(true);
     });
 });
+
+describe('Copy and cut of a nested dataset', () => {
+    // A DroneDB entry with a plain path is a folder with a .ddb of its own: the Registry refuses to move or copy it
+    const nested = { label: 'test', path: 'ddb://h/o/d/test', entry: { path: 'test', type: T.DRONEDB, size: 0 } };
+    const root = { label: 'd', path: 'ddb://h/o/d', entry: { path: 'ddb://h/o/d', type: T.DRONEDB, size: 0 } };
+
+    function useClipboard(canWrite = true) {
+        return useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), canWrite: ref(canWrite), showError: vi.fn() });
+    }
+
+    it('puts nothing on the clipboard, alone or with other files, and says why', () => {
+        const { copy, cut } = useClipboard();
+        for (const items of [[nested], [item('a.jpg'), nested]]) {
+            copy(items);
+            cut(items);
+        }
+        expect(clipboard.isEmpty).toBe(true);
+        expect(notify.warn).toHaveBeenCalledTimes(4);
+        expect(notify.warn.mock.calls[0][0]).toMatch(/nested dataset cannot be renamed, moved or copied/);
+    });
+
+    it('leaves the dataset itself out, as before, and copies the files', () => {
+        const { copy } = useClipboard();
+        copy([root]);
+        expect(clipboard.isEmpty).toBe(true);
+        expect(notify.info).toHaveBeenCalledWith('No items selected', { summary: 'Copy' });
+        copy([root, item('a.jpg')]);
+        expect(clipboard.items.map(i => i.path)).toEqual(['a.jpg']);
+    });
+});

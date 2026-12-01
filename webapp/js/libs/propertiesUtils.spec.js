@@ -65,6 +65,9 @@ describe('beautifyKey', () => {
     it('capitalises and splits camel case, and leaves non-strings alone', () => {
         expect(beautifyKey('focalLength')).toBe('Focal Length');
         expect(beautifyKey('band1')).toBe('Band 1');
+        expect(beautifyKey('bandName')).toBe('Band Name');
+        expect(beautifyKey('centralWavelength')).toBe('Central Wavelength');
+        expect(beautifyKey('cameraRollAxis')).toBe('Camera Roll Axis');
         expect(beautifyKey(3)).toBe(3);
     });
 
@@ -410,5 +413,17 @@ describe('the coordinate system of a point cloud', () => {
         expect(Object.keys(props)[0]).toBe('warning');
         expect(props.warning).toBe('coordinate system ignored: the coordinates do not fit WGS 84');
         expect(props).not.toHaveProperty('crsStatus');
+    });
+});
+
+describe('the properties of a nested dataset', () => {
+    // A DroneDB entry with a plain path is a folder of the dataset with a .ddb of its own: its rows are an entry's, not the dataset's
+    it('are the rows of an entry (type, path, date), with no dataset rows', () => {
+        const file = { entry: { path: 'a/test', type: ddb.entry.type.DRONEDB, size: 0, mtime: 1700000000, properties: { entries: 3, meta: { visibility: { data: 1 } } } } };
+        const props = buildAllProperties(file);
+        expect(props.type).toBe('DroneDB');
+        expect(props.path).toBe('a/test');
+        expect(props).not.toHaveProperty('visibility');
+        expect(props).not.toHaveProperty('name');
     });
 });

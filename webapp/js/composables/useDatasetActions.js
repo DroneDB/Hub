@@ -21,6 +21,7 @@ import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import { CONFIRM_RESCAN, CONFIRM_REBUILD, confirmRescanEntries, deleteFilesConfirmation } from '@/libs/dataset/confirmations';
 import { describeSelection, selectionSize } from '@/libs/dataset/selection';
 import { transferModeFor } from '@/libs/dataset/transferMode';
+import { NESTED_DATASET_MOVE_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { formatAlignResult } from '@/libs/dataset/alignResult';
 import { skippedSentence } from '@/libs/tasks/extractSummary';
 import { useNotify } from '@/composables/useNotify';
@@ -314,19 +315,23 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
     }
 
     /**
-     * Drag-and-drop move: into a folder, to the root, or into a file's folder; refuses a
-     * move onto itself or into a descendant.
+     * Drag-and-drop move: into a folder (a nested dataset too), to the root, or into a file's folder; refuses
+     * a move onto itself or into a descendant, and the move of a nested dataset.
      */
     async function move(source, dest) {
         if (!source || !source.entry || !dest || !dest.entry) return;
-        const T = ddb.entry.type;
-        if (source.entry.type === T.DRONEDB) {
+        if (ddb.entry.isDatasetRoot(source.entry)) {
             notify.warn('Cannot move dataset root', { summary: 'Move', life: 'short' });
+            return;
+        }
+        // The Registry does not move a nested dataset
+        if (ddb.entry.isNestedDataset(source.entry)) {
+            notify.warn(NESTED_DATASET_MOVE_REASON, { summary: 'Move' });
             return;
         }
         const name = pathutils.basename(source.entry.path);
         const folder = ddb.entry.isDirectory(dest.entry)
-            ? (dest.entry.type === T.DRONEDB ? null : dest.entry.path)
+            ? (ddb.entry.isDatasetRoot(dest.entry) ? null : dest.entry.path)
             : pathutils.getParentFolder(dest.entry.path);
         const destPath = folder ? pathutils.join(folder, name) : name;
         if (destPath === source.entry.path) {
@@ -342,6 +347,10 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
     /** To another dataset: a move for a writer, a copy for a user who can only read this dataset. */
     function transfer(files) {
         if (!files.length) return;
+        if (hasNestedDataset(files)) {
+            notify.warn(NESTED_DATASET_MOVE_REASON, { summary: 'Transfer' });
+            return;
+        }
         const mode = transferModeFor(canWrite.value);
         dialogs.open(TransferDialog, {
             files, sourceOrg: dataset.org, sourceDs: dataset.ds, keepSource: mode.keepSource,

@@ -11,6 +11,7 @@ import { selectionBasePath } from '@/features/dataset/explorer/treeSelection';
 import { itemFor, isInFolder } from '@/libs/dataset/explorerItems';
 import { useNotify } from '@/composables/useNotify';
 import { freeName, namesClash } from '@/libs/nameRules';
+import { NESTED_DATASET_MOVE_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { outermostItems, sameNameGroups, sameNameMessage } from '@/libs/dataset/transferTargets';
 import PasteConflictDialog from '@/features/dataset/dialogs/PasteConflictDialog.vue';
 import PasteResultDialog from '@/features/dataset/dialogs/PasteResultDialog.vue';
@@ -37,13 +38,14 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite,
      */
     function pick(selection) {
         const explicit = Array.isArray(selection);
-        const items = (explicit ? selection : listing.selected.value).filter(f => f.entry && f.entry.type !== ddb.entry.type.DRONEDB);
+        const items = (explicit ? selection : listing.selected.value).filter(f => f.entry && !ddb.entry.isDatasetRoot(f.entry));
         return { items, basePath: explicit ? selectionBasePath(items) : (listing.currentPath.value || '') };
     }
 
     function copy(selection) {
         const { items, basePath } = pick(selection);
         if (!items.length) return notify.info('No items selected', { summary: 'Copy' });
+        if (hasNestedDataset(items)) return notify.warn(NESTED_DATASET_MOVE_REASON, { summary: 'Copy' });
         clipboard.copy({ ...here(), basePath }, items);
         notify.success(`${countOf(items.length, 'item')} copied to clipboard`, { summary: 'Copied' });
     }
@@ -52,6 +54,7 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite,
         if (!canWrite.value) return notify.warn('You do not have write access to this dataset', { summary: 'Cut', life: 'short' });
         const { items, basePath } = pick(selection);
         if (!items.length) return notify.info('No items selected', { summary: 'Cut' });
+        if (hasNestedDataset(items)) return notify.warn(NESTED_DATASET_MOVE_REASON, { summary: 'Cut' });
         clipboard.cut({ ...here(), basePath }, items);
         notify.success(`${countOf(items.length, 'item')} ready to move`, { summary: 'Cut' });
     }

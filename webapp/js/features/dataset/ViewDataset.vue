@@ -84,7 +84,7 @@ import { Features } from '@/libs/features';
 import { PREF } from '@/libs/preferences';
 import { sameDatasetPage } from '@/libs/dataset/datasetLinks';
 import { permissionsOf } from '@/libs/datasetPermissions';
-import { isDroneDB } from '@/libs/entryTypes';
+import { NESTED_DATASET_DOWNLOAD_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { loadErrorKind, datasetBusyOf, LoadErrorKind } from '@/libs/ddb/apiError';
 import { isFileBuilt } from '@/libs/build/buildHelpers';
 import { buildDownloadNote } from '@/libs/build/buildDownloads';
@@ -370,8 +370,14 @@ provide('datasetDrop', { upload: files => actions.upload(files), move: actions.m
 
 async function downloadItems(picked) {
     if (!picked || !picked.length) return;
+    // The archive of a nested dataset fails (its row is a folder, which the Registry opens as a file): the menus and the
+    // toolbar disable it, and the other ways here (the detail panel, a shortcut) say why it does not start
+    if (hasNestedDataset(picked)) {
+        notify.warn(NESTED_DATASET_DOWNLOAD_REASON, { summary: 'Download' });
+        return;
+    }
     // The dataset itself (the root of the tree) is the whole dataset, as the header's Download with nothing selected
-    const files = picked.some(f => isDroneDB(f.entry?.type)) ? [] : picked;
+    const files = picked.some(f => ddb.entry.isDatasetRoot(f.entry)) ? [] : picked;
     // One archive at a time per dataset
     if (session.activeBulkDownload) {
         notify.warn('A download archive is already being prepared. Please wait for it to complete.', { summary: 'Download in progress' });

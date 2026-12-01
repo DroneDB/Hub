@@ -9,6 +9,7 @@ import ddb from 'ddb';
 import { useDialogs } from './useDialogs';
 import { useDatasetActions } from './useDatasetActions';
 import { ApiError } from '@/libs/ddb/apiError';
+import { syntheticFolderItem } from '@/libs/dragDropUtils';
 
 const notify = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
@@ -120,5 +121,51 @@ describe('Undo of a drag move', () => {
         await actions.move(item('a.txt', T.GENERIC), item('x', T.DIRECTORY));
         expect(notify.success).not.toHaveBeenCalled();
         expect(alertProps()).toMatchObject({ title: 'Move file', message: 'No' });
+    });
+});
+
+describe('A drag move and the nested datasets', () => {
+    // A DroneDB entry with a plain path is a folder with a .ddb of its own. The Registry refuses to move it; files are moved
+    // into it as into a folder. Only the dataset itself is the root
+    const nested = item('test', T.DRONEDB);
+    const root = { path: 'ddb://h/o/d', entry: { path: 'ddb://h/o/d', type: T.DRONEDB } };
+
+    it('does not move a nested dataset, and says why', async () => {
+        await actions.move(nested, item('x', T.DIRECTORY));
+        expect(dataset.moveObj).not.toHaveBeenCalled();
+        expect(notify.warn.mock.calls[0][0]).toMatch(/nested dataset cannot be renamed, moved or copied/);
+    });
+
+    it('moves a file dropped on a nested dataset into its path, as into a folder, at any depth', async () => {
+        await actions.move(item('notes.txt', T.GENERIC), nested);
+        await actions.move(item('y/b.txt', T.GENERIC), item('x/test', T.DRONEDB));
+        expect(dataset.moveObj.mock.calls).toEqual([['notes.txt', 'test/notes.txt'], ['y/b.txt', 'x/test/b.txt']]);
+        expect(notify.warn).not.toHaveBeenCalled();
+    });
+
+    it('moves a file dropped on the empty area of the opened nested dataset, or of a folder in it, to the same place', async () => {
+        await actions.move(item('notes.txt', T.GENERIC), syntheticFolderItem('test'));
+        await actions.move(item('y/b.txt', T.GENERIC), syntheticFolderItem('test/sub'));
+        expect(dataset.moveObj.mock.calls).toEqual([['notes.txt', 'test/notes.txt'], ['y/b.txt', 'test/sub/b.txt']]);
+        expect(notify.warn).not.toHaveBeenCalled();
+    });
+
+    it('moves nothing when the file is in the nested dataset already', async () => {
+        await actions.move(item('test/notes.txt', T.GENERIC), nested);
+        expect(dataset.moveObj).not.toHaveBeenCalled();
+        expect(notify.info).toHaveBeenCalledWith('Item is already in this folder', { summary: 'Move' });
+    });
+
+    it('still moves a file to the root when the dataset itself is the target, with an address or with no path', async () => {
+        await actions.move(item('x/notes.txt', T.GENERIC), root);
+        await actions.move(item('y/b.txt', T.GENERIC), { entry: { path: '', type: T.DRONEDB } });
+        expect(dataset.moveObj.mock.calls).toEqual([['x/notes.txt', 'notes.txt'], ['y/b.txt', 'b.txt']]);
+        expect(notify.warn).not.toHaveBeenCalled();
+    });
+
+    it('does not move the dataset itself', async () => {
+        await actions.move(root, item('x', T.DIRECTORY));
+        expect(dataset.moveObj).not.toHaveBeenCalled();
+        expect(notify.warn.mock.calls[0][0]).toBe('Cannot move dataset root');
     });
 });

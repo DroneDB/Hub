@@ -76,6 +76,22 @@ describe('the context menu of a dataset the user can write', () => {
     });
 });
 
+describe('the transfer of a nested dataset', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+    const root = { path: 'ddb://h/org/ds', entry: { path: '', type: ddb.entry.type.DRONEDB } };
+    const nested = { path: 'ddb://h/org/ds/test', entry: { path: 'test', type: ddb.entry.type.DRONEDB } };
+
+    // The Registry refuses a DroneDB entry (the dataset or a nested one): the dataset has no item, a nested one has it off
+    it('is not offered for the dataset itself and is off for a nested dataset, alone or in a selection', () => {
+        expect(visible(menu(true, [root]).byLabel('Transfer'))).toBe(false);
+        const alone = menu(true, [nested]).byLabel('Transfer');
+        expect(visible(alone)).toBe(true);
+        expect(alone.isEnabled()).toBe(false);
+        expect(menu(true, [...selection, nested]).byLabel('Transfer').isEnabled()).toBe(false);
+        expect(menu(true, selection).byLabel('Transfer').isEnabled()).toBe(true);
+    });
+});
+
 describe('Rescan in the Tools menu', () => {
     const folder = { path: 'ddb://h/org/ds/photos', entry: { path: 'photos', type: ddb.entry.type.DIRECTORY } };
     const root = { path: 'ddb://h/org/ds', entry: { path: '', type: ddb.entry.type.DRONEDB } };
@@ -110,6 +126,11 @@ describe('Rescan in the Tools menu', () => {
     it('is not offered when the dataset itself is selected, alone or with others', () => {
         expect(visible(rescan(true, [root]))).toBe(false);
         expect(visible(rescan(true, [...selection, root]))).toBe(false);
+    });
+
+    it('is offered for a nested dataset: a folder of this dataset with a .ddb of its own', () => {
+        const nested = { path: 'ddb://h/org/ds/test', entry: { path: 'test', type: ddb.entry.type.DRONEDB } };
+        expect(visible(rescan(true, [nested]))).toBe(true);
     });
 
     it('is not offered for an empty selection', () => {

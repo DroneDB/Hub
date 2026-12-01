@@ -257,9 +257,6 @@ export function formatCadCrs(entry, { forDialog = false } = {}) {
     }
 }
 
-/** Whether an entry is the root of a dataset (what the Registry lists as its own entry). */
-export const isDatasetEntry = entry => !!entry && entry.type === ddb.entry.type.DRONEDB;
-
 /**
  * The properties of the dataset's own entry as people read them: its name, tagline, visibility as a label,
  * license by name, how many entries it holds, its size and when it was changed. The ids of the metadata rows, their
@@ -299,7 +296,7 @@ function buildDatasetProperties(entry, created) {
 export function buildAllProperties(file, units = 'metric', { raw = false, created = null } = {}) {
     if (!file) return null;
     const entry = file.entry;
-    if (isDatasetEntry(entry) && !raw) return buildDatasetProperties(entry, created);
+    if (ddb.entry.isDatasetRoot(entry) && !raw) return buildDatasetProperties(entry, created);
     const props = {};
 
     props['type'] = getFileTypeName(entry.type);
