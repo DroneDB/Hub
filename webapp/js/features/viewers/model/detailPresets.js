@@ -9,7 +9,7 @@ import { PREF, prefChoice, prefOptions } from '@/libs/preferences';
 
 /** @typedef {'high' | 'balanced' | 'saver'} DetailLevel */
 
-/** @type {Readonly<Record<DetailLevel, Readonly<{ label: string, targetErrorPixels: number }>>>} */
+/** The levels from the finest to the coarsest, which is the order of the keys. @type {Readonly<Record<DetailLevel, Readonly<{ label: string, targetErrorPixels: number }>>>} */
 export const DETAIL_PRESETS = Object.freeze({
     high: Object.freeze({ label: 'High', targetErrorPixels: 0.5 }),
     balanced: Object.freeze({ label: 'Balanced', targetErrorPixels: 1 }),
@@ -20,11 +20,31 @@ export const DETAIL_PRESETS = Object.freeze({
 export const DETAIL_CHOICES = prefOptions(PREF.MODEL_DETAIL, Object.fromEntries(Object.entries(DETAIL_PRESETS).map(([level, { label }]) => [level, label])));
 
 /**
+ * The level a stored choice stands for: a value that is not a choice is read as the default.
+ * @param {unknown} value
+ * @returns {DetailLevel}
+ */
+export function detailLevelOf(value) {
+    return /** @type {DetailLevel} */ (prefChoice(PREF.MODEL_DETAIL, value));
+}
+
+/**
  * The error on the screen, in pixels, that a stored choice stands for: a value that is not a
  * choice is read as the default.
  * @param {unknown} value
  * @returns {number}
  */
 export function targetErrorOf(value) {
-    return DETAIL_PRESETS[/** @type {DetailLevel} */ (prefChoice(PREF.MODEL_DETAIL, value))].targetErrorPixels;
+    return DETAIL_PRESETS[detailLevelOf(value)].targetErrorPixels;
+}
+
+/**
+ * The next coarser level, which asks the device for less: High gives Balanced and Balanced gives
+ * Data saver. The coarsest has none (null).
+ * @param {DetailLevel} level
+ * @returns {DetailLevel | null}
+ */
+export function lowerDetail(level) {
+    const levels = /** @type {DetailLevel[]} */ (Object.keys(DETAIL_PRESETS));
+    return levels[levels.indexOf(level) + 1] ?? null;
 }

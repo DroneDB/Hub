@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { rangeFetch } from '@/libs/http/rangeRequests';
-import { PREF, setPref } from '@/libs/preferences';
+import { PREF, getPref, setPref } from '@/libs/preferences';
 
 const h = vi.hoisted(() => {
-    const state = { models: [], calls: [], gl: { name: 'gl' }, stage: null, createStage: null, setTargetError: null, setMaxCacheSize: null, viewerModule: null };
+    const state = { models: [], stages: [], calls: [], gl: { name: 'gl' }, stage: null, createStage: null, setTargetError: null, setMaxCacheSize: null, viewerModule: null };
     state.setTargetError = vi.fn((gl, pixels) => state.calls.push({ call: 'setTargetError', gl, pixels }));
     state.setMaxCacheSize = vi.fn();
     // The package as the Hub sees it: the model class and the functions that set the detail on a context
@@ -32,13 +32,14 @@ vi.mock('./modelStage', () => ({
             renderer: { name: 'renderer', getContext: () => h.gl },
             material: { vertexColors: false },
             setMaterialColor: vi.fn(),
-            scene: { add: vi.fn() },
+            scene: { add: vi.fn(), remove: vi.fn() },
             frameModel: vi.fn(),
             frameShape: vi.fn(),
             resetView: vi.fn(),
             start: vi.fn(),
             dispose: vi.fn()
         };
+        h.stages.push(h.stage);
         return h.stage;
     })
 }));
@@ -61,6 +62,7 @@ async function open(props = { entry, dataset }) {
 }
 beforeEach(() => {
     h.models.length = 0;
+    h.stages.length = 0;
     h.calls.length = 0;
     h.setTargetError.mockClear();
     h.setMaxCacheSize.mockClear();
@@ -254,7 +256,8 @@ describe('Bm3dViewer detail of the model', () => {
             expect(h.stage).toBeNull();
             return { release, setDetail: detail => setFreshPref(PREF.MODEL_DETAIL, detail) };
         }
-        afterEach(() => { vi.doUnmock('bm3d-viewer'); vi.resetModules(); });
+        // The package as the rest of the file has it: the gate above held it back for these tests only
+        afterEach(() => { vi.doMock('bm3d-viewer', () => h.viewerModule()); vi.resetModules(); });
 
         it('creates the model at the latest detail, and a change before the stage exists sets nothing on its own', async () => {
             const { release, setDetail } = await openLoading();
@@ -278,6 +281,266 @@ describe('Bm3dViewer detail of the model', () => {
             expect(h.models).toHaveLength(0);
             expect(h.setTargetError).not.toHaveBeenCalled();
         });
+    });
+});
+
+describe('Bm3dViewer when the browser takes the graphics context away', () => {
+    const targetErrors = () => h.calls.filter(c => c.call === 'setTargetError').map(c => c.pixels);
+    const noticeOf = w => w.find('[data-testid="viewer-notice"]');
+    // The events of the canvas reach the viewer as the callbacks it gave the stage (modelStage.spec has the events)
+    const lose = (stage = h.stage) => stage.options.onContextLost();
+    const restore = async (stage = h.stage) => { stage.options.onContextRestored(); await flushPromises(); };
+    /** The model, once its index is read (what the viewer waits for before it counts a model as open). */
+    const finishOpening = async model => {
+        model.material = { map: null, vertexColors: false, isMeshBasicMaterial: true };
+        model.onLoad(model);
+        await flushPromises();
+    };
+    /** The viewer with its model open. */
+    async function openLoaded(props) {
+        const model = await open(props);
+        await finishOpening(model);
+        return model;
+    }
+    /** A loss and the context back, and the model made again is open. */
+    async function loseAndRestore() {
+        lose();
+        await restore();
+        const model = h.models.at(-1);
+        await finishOpening(model);
+        return model;
+    }
+
+    it('says the model is being restored while the context is gone, lets the old model go at once, and asks for nothing yet', async () => {
+        const model = await open();
+        await finishOpening(model);
+        lose();
+        await flushPromises();
+        expect(noticeOf(wrapper).text()).toBe('The browser ran out of graphics memory. Restoring the model...');
+        expect(noticeOf(wrapper).find('button').exists()).toBe(false);
+        // Its calls on the lost context are ignored; after the restore each would be an error
+        expect(h.stage.scene.remove).toHaveBeenCalledWith(model);
+        expect(model.dispose).toHaveBeenCalledTimes(1);
+        expect(h.models).toHaveLength(1);
+        expect(targetErrors()).toEqual([0.5]);
+    });
+
+    it('makes the model again when the context is back: the old one is disposed and the new one is on the same renderer, one level lower, before it exists', async () => {
+        const model = await open();
+        await finishOpening(model);
+        h.calls.length = 0;
+        lose();
+        await restore();
+
+        expect(model.dispose).toHaveBeenCalledTimes(1);
+        expect(h.models).toHaveLength(2);
+        const again = h.models[1];
+        expect(again).not.toBe(model);
+        expect(again.renderer).toBe(model.renderer);
+        expect(again.url).toBe(model.url);
+        expect(again.options.decoderPath).toBe('/wasm/bm3d/');
+        expect(again.options.fetch).toBe(rangeFetch);
+        expect(h.stage.scene.add).toHaveBeenLastCalledWith(again);
+        // High (0.5) to Balanced (1), set on the context before the new model is made
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 1 }, { call: 'Bm3dObject' }]);
+    });
+
+    it('keeps the stage: no new renderer, canvas, camera or lighting, and Home and the framing are not asked for', async () => {
+        const model = await open();
+        await finishOpening(model);
+        await loseAndRestore();
+        expect(h.stages).toHaveLength(1);
+        expect(h.stage.dispose).not.toHaveBeenCalled();
+        expect(h.stage.start).toHaveBeenCalledTimes(1);
+        expect(h.stage.resetView).not.toHaveBeenCalled();
+        expect(h.stage.frameShape).not.toHaveBeenCalled();
+    });
+
+    it('puts the new model where the old one was, on the sphere of its own index', async () => {
+        const model = await open();
+        await finishOpening(model);
+        h.stage.frameModel.mockClear();
+        const again = await loseAndRestore();
+        expect(h.stage.frameModel).toHaveBeenCalledWith(again, again.geometry.boundingSphere);
+    });
+
+    it('tells the user the detail is reduced, with the action to go back to theirs, and does not change the preference', async () => {
+        await openLoaded();
+        await loseAndRestore();
+        const notice = noticeOf(wrapper);
+        expect(notice.text()).toContain('Detail reduced on this device to keep the model open');
+        expect(notice.find('.p-message-warn').exists()).toBe(true);
+        expect(notice.find('button').text()).toBe('Back to High');
+        expect(getPref(PREF.MODEL_DETAIL, 'high')).toBe('high');
+        expect(localStorage.getItem(PREF.MODEL_DETAIL)).toBeNull();
+    });
+
+    it('goes back to the level of the user from the action: the open model asks for finer nodes, with no new model', async () => {
+        await openLoaded();
+        const again = await loseAndRestore();
+        h.calls.length = 0;
+        await noticeOf(wrapper).find('button').trigger('click');
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 0.5 }]);
+        expect(h.models).toHaveLength(2);
+        expect(again.dispose).not.toHaveBeenCalled();
+        expect(noticeOf(wrapper).exists()).toBe(false);
+    });
+
+    it('goes down a level at each loss and, lost at the lowest, says so with a Reload and makes no more models', async () => {
+        await openLoaded();
+        await loseAndRestore();
+        const last = await loseAndRestore();
+        expect(targetErrors()).toEqual([0.5, 1, 2]);
+        expect(h.models).toHaveLength(3);
+        h.calls.length = 0;
+
+        lose();
+        await flushPromises();
+        const notice = noticeOf(wrapper);
+        expect(notice.find('.p-message-error').exists()).toBe(true);
+        expect(notice.text()).toContain('Reload the page');
+        expect(notice.find('button').text()).toBe('Reload');
+        // No more attempts: the dead model is let go at once, and nothing is made
+        expect(last.dispose).toHaveBeenCalledTimes(1);
+        await restore();
+        expect(h.models).toHaveLength(3);
+        expect(h.calls).toEqual([]);
+        lose();
+        await restore();
+        expect(h.models).toHaveLength(3);
+        expect(h.calls).toEqual([]);
+        expect(getPref(PREF.MODEL_DETAIL, 'high')).toBe('high');
+    });
+
+    it('does not loop on a user who chose the lowest detail', async () => {
+        setPref(PREF.MODEL_DETAIL, 'saver');
+        const model = await open();
+        await finishOpening(model);
+        lose();
+        await flushPromises();
+        expect(noticeOf(wrapper).find('.p-message-error').exists()).toBe(true);
+        expect(model.dispose).toHaveBeenCalledTimes(1);
+        await restore();
+        expect(h.models).toHaveLength(1);
+        expect(model.dispose).toHaveBeenCalledTimes(1);
+        expect(targetErrors()).toEqual([2]);
+    });
+
+    it('drops the reduction when the user chooses a detail, which is in force as usual', async () => {
+        await openLoaded();
+        await loseAndRestore();
+        expect(targetErrors()).toEqual([0.5, 1]);
+        setPref(PREF.MODEL_DETAIL, 'saver');
+        await flushPromises();
+        expect(targetErrors()).toEqual([0.5, 1, 2]);
+        expect(noticeOf(wrapper).exists()).toBe(false);
+        expect(h.models).toHaveLength(2);
+        // The next loss goes down from the new choice: the lowest, so it is final
+        lose();
+        await flushPromises();
+        expect(noticeOf(wrapper).find('.p-message-error').exists()).toBe(true);
+    });
+
+    it('reduces for this viewer only: a viewer opened afterwards starts at the level of the user', async () => {
+        await openLoaded();
+        await loseAndRestore();
+        wrapper.unmount();
+        h.calls.length = 0;
+        h.models.length = 0;
+        await open();
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 0.5 }, { call: 'Bm3dObject' }]);
+        expect(noticeOf(wrapper).exists()).toBe(false);
+    });
+
+    it('keeps two viewers apart: a loss of one does not reduce the other', async () => {
+        await open();
+        const first = wrapper;
+        const firstStage = h.stage;
+        const second = mount(Bm3dViewer, { props: { entry, dataset }, global: { stubs: { ViewerShell } } });
+        await vi.waitFor(() => expect(h.stages).toHaveLength(2));
+        await flushPromises();
+        const secondStage = h.stages[1];
+        const [firstModel, secondModel] = h.models;
+        await finishOpening(firstModel);
+        await finishOpening(secondModel);
+
+        lose(firstStage);
+        await restore(firstStage);
+        expect(h.models).toHaveLength(3);
+        expect(firstModel.dispose).toHaveBeenCalledTimes(1);
+        expect(secondModel.dispose).not.toHaveBeenCalled();
+        expect(noticeOf(first).text()).toContain('Restoring the model');
+        expect(noticeOf(second).exists()).toBe(false);
+
+        await finishOpening(h.models[2]);
+        // The other one loses the context in its turn: it goes from the level of the user, not from the reduction of the first
+        h.calls.length = 0;
+        lose(secondStage);
+        await restore(secondStage);
+        expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 1 }, { call: 'Bm3dObject' }]);
+        second.unmount();
+    });
+
+    describe('while the model is opening', () => {
+        it('sets the lower detail and makes no new model: nothing of it is on the GPU, and the one that is opening goes on', async () => {
+            const model = await open();
+            lose();
+            await flushPromises();
+            expect(noticeOf(wrapper).text()).toContain('Restoring the model');
+            h.calls.length = 0;
+            await restore();
+            expect(h.calls).toEqual([{ call: 'setTargetError', gl: h.gl, pixels: 1 }]);
+            expect(h.models).toEqual([model]);
+            expect(model.dispose).not.toHaveBeenCalled();
+            expect(h.stage.scene.remove).not.toHaveBeenCalled();
+            // The restoring is over; the model that opens next is the one of the page, and the notice says the detail is lower
+            expect(noticeOf(wrapper).text()).toContain('Detail reduced');
+            await finishOpening(model);
+            expect(h.stage.frameModel).toHaveBeenCalledWith(model, model.geometry.boundingSphere);
+        });
+
+        it('does not dispose a model that has not been read yet when the context is lost again after it was made again', async () => {
+            const model = await open();
+            await finishOpening(model);
+            lose();
+            await restore();
+            const again = h.models[1];
+            // Lost again before the new model is open
+            lose();
+            await restore();
+            expect(h.models).toHaveLength(2);
+            expect(again.dispose).not.toHaveBeenCalled();
+            expect(targetErrors()).toEqual([0.5, 1, 2]);
+        });
+    });
+
+    it('ignores the opening of a model that was made again', async () => {
+        const model = await open();
+        await finishOpening(model);
+        await loseAndRestore();
+        h.stage.frameModel.mockClear();
+        model.onLoad(model);
+        expect(h.stage.frameModel).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the context comes back to a page that has gone, or is lost then', async () => {
+        const model = await open();
+        await finishOpening(model);
+        const stage = h.stage;
+        wrapper.unmount();
+        h.calls.length = 0;
+        expect(() => { lose(stage); stage.options.onContextRestored(); }).not.toThrow();
+        await flushPromises();
+        expect(h.models).toEqual([model]);
+        expect(model.dispose).toHaveBeenCalledTimes(1);
+        expect(h.calls).toEqual([]);
+    });
+
+    it('does nothing for a context that was lost and restored with no model (the page that could not open it)', async () => {
+        const missing = { Entry: () => ({ getModelArtifact: () => { throw new Error('The 3D model is not available.'); } }) };
+        await open({ entry, dataset: missing });
+        expect(h.stage).toBeNull();
+        expect(h.models).toHaveLength(0);
     });
 });
 

@@ -3,6 +3,7 @@
                  loading-text="Loading model..." :ready="loaded" settings-button="bottom-left" settings-title="Lighting"
                  settings-id="model-lighting" nav-toolbar :gestures="GESTURES" @home="$emit('home')">
         <slot />
+        <ViewerNotice v-if="notice" v-bind="notice" />
         <template #settings>
             <RangeSetting v-model="lighting.ambientIntensity" label="Ambient" :max="3" />
             <RangeSetting v-model="lighting.directionalIntensity" label="Directional" :max="3" />
@@ -18,11 +19,13 @@
 /**
  * ModelViewerShell - the frame of the 3D model viewers: the error, the loading text, the canvas
  * (the default slot), the panel of the lighting settings and the navigation toolbar (Home, fullscreen,
- * help; `home` is emitted for the button and the keys Home, H and 0), on ViewerShell.
+ * help; `home` is emitted for the button and the keys Home, H and 0), on ViewerShell, and a notice over the view
+ * when the viewer has something to tell (`notice`).
  */
 import Button from 'primevue/button';
 import ViewerShell from '@/components/ViewerShell.vue';
 import RangeSetting from '@/components/RangeSetting.vue';
+import ViewerNotice from '@/components/ViewerNotice.vue';
 
 // The arcball controls of both model viewers (three.js ArcballControls with their defaults)
 const GESTURES = [
@@ -40,7 +43,9 @@ const props = defineProps({
     /** The model has loaded: show the settings button */
     loaded: { type: Boolean, default: false },
     /** The model has a texture: the shininess of the shaded material does not apply */
-    hasTexture: { type: Boolean, default: false }
+    hasTexture: { type: Boolean, default: false },
+    /** A message over the view (the props of ViewerNotice: severity, text, action), or null */
+    notice: { type: /** @type {import('vue').PropType<{ severity?: string, text: string, action?: { label: string, run: () => void } | null } | null>} */ (Object), default: null }
 });
 defineEmits(['reset', 'home']);
 const error = defineModel('error', { type: String, default: '' });

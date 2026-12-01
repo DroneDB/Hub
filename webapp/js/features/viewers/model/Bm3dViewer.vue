@@ -1,6 +1,6 @@
 <template>
     <ModelViewerShell v-model:error="error" v-model:settings-open="showSettings" :settings="settings" :loading="loading"
-                      :loaded="loaded" :has-texture="modelInfo.hasTexture" @reset="resetSettings" @home="goHome">
+                      :loaded="loaded" :has-texture="modelInfo.hasTexture" :notice="recovery.notice.value" @reset="resetSettings" @home="goHome">
         <canvas ref="canvas" />
     </ModelViewerShell>
 </template>
@@ -10,8 +10,13 @@
  * Bm3dViewer - a bm3d (.bm3d) multiresolution model: the bm3d-viewer package streams the nodes
  * the view needs by range requests and decodes them in a worker (served from /wasm/bm3d/), on
  * the npm build of three.js and the scene of modelStage.
+ *
+ * When the browser takes the WebGL context away (it ran out of graphics memory) the nodes the viewer
+ * put on the GPU are gone, and its record of them says they are there: the model is disposed and made
+ * again on the same renderer when the context is back, one level of detail lower (useDetailRecovery).
+ * The scene, the camera and the lighting are the stage's and stay as they were.
  */
-import { ref, reactive, watch, onMounted, onBeforeUnmount } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
 import ModelViewerShell from './ModelViewerShell.vue';
 import { createModelStage } from './modelStage';
 import { useChoicePreference } from '@/composables/usePreference';
@@ -19,6 +24,7 @@ import { useViewerSettings } from '@/composables/useViewerSettings';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { rangeFetch } from '@/libs/http/rangeRequests';
 import { targetErrorOf } from './detailPresets';
+import { useDetailRecovery } from './useDetailRecovery';
 
 defineOptions({ name: 'Bm3dViewer' });
 
@@ -39,6 +45,9 @@ const { settings, resetSettings } = useViewerSettings(PREF.MODEL_LIGHTING, PREF_
 
 // How fine the model is drawn (Preferences > Viewers): a stored value that is not a choice is the default
 const detail = useChoicePreference(PREF.MODEL_DETAIL);
+// The detail in effect: the preference, or the level a loss of the context has reduced it to (for this viewer only,
+// the preference is not changed). A change of either sets it on the open viewer
+const recovery = useDetailRecovery({ preference: detail, apply: () => applyDetail() });
 
 const canvas = ref(null);
 const loading = ref(true);
@@ -52,6 +61,13 @@ let stage = null;
 let model = null;
 // The viewer's own function, once its module is loaded
 let setTargetError = null;
+// What a model of this page is made from, to make it again
+let Bm3dObject = null;
+let modelUrl = '';
+// The model has been opened (its index is read): before that it holds nothing on the GPU
+let modelOpen = false;
+// The model was let go because the context was lost: it is made again when the context is back
+let remake = false;
 let disposed = false;
 let shapeFramed = false;
 
@@ -88,13 +104,13 @@ function chooseMaterial() {
 }
 
 /**
- * Puts the detail of the preference in force: the viewer keeps the target error in the context of
- * the renderer, and asks for the nodes of a new one on its next frame. Does nothing before the stage
- * exists (the detail is read when it is created) and after the page has gone.
+ * Puts the detail in effect in force (the preference, or the level a loss of the context reduced it to): the viewer
+ * keeps the target error in the context of the renderer, and asks for the nodes of a new one on its next frame.
+ * Does nothing before the stage exists (the detail is read when it is created) and after the page has gone.
  */
 function applyDetail() {
     if (disposed || !stage || !setTargetError) return;
-    setTargetError(stage.renderer.getContext(), targetErrorOf(detail.value));
+    setTargetError(stage.renderer.getContext(), targetErrorOf(recovery.level.value));
 }
 
 async function loadBm3d() {
@@ -102,19 +118,34 @@ async function loadBm3d() {
     const THREE = await import(/* webpackChunkName: "three" */ 'three');
     const { ArcballControls } = await import(/* webpackChunkName: "three" */ 'three/examples/jsm/controls/ArcballControls.js');
     const viewer = await import(/* webpackChunkName: "model-bm3d" */ 'bm3d-viewer');
-    const { Bm3dObject } = viewer;
+    Bm3dObject = viewer.Bm3dObject;
     if (disposed) return;
     setTargetError = viewer.setTargetError;
 
-    const url = props.dataset.Entry(props.entry).getModelArtifact();
-    stage = createModelStage({ THREE, ArcballControls, canvas: canvas.value, settings });
+    modelUrl = props.dataset.Entry(props.entry).getModelArtifact();
+    stage = createModelStage({
+        THREE, ArcballControls, canvas: canvas.value, settings,
+        onContextLost: contextLost,
+        onContextRestored: contextRestored
+    });
     // Before the model exists, so its first view already asks for the nodes of this detail. The value
     // is the latest one: a change while the page was loading did nothing, as there was no stage
     applyDetail();
-    model = new Bm3dObject(url, object => {
-        stage.frameModel(object, object.geometry.boundingSphere);
+    openModel();
+    stage.start();
+}
+
+/** Makes the model and puts it in the scene. */
+function openModel() {
+    modelOpen = false;
+    const object = new Bm3dObject(modelUrl, opened => {
+        // Not the model of the page any more (a model that was made again)
+        if (opened !== model) return;
+        modelOpen = true;
+        stage.frameModel(opened, opened.geometry.boundingSphere);
         chooseMaterial();
         loaded.value = true;
+        recovery.opened();
     }, onNodeArrived, stage.renderer, undefined, {
         decoderPath: DECODER_PATH,
         fade: FADE_MS,
@@ -127,12 +158,48 @@ async function loadBm3d() {
             else console.error(`3D model node ${node}:`, e);
         }
     });
-    stage.scene.add(model);
-    stage.start();
+    model = object;
+    stage.scene.add(object);
 }
 
-// A change while the model is open: the open model asks for the nodes of the new detail, no new model
-watch(detail, applyDetail);
+/** Takes the model out of the scene and frees what it holds on the GPU (the viewer's record of it included). */
+function closeModel() {
+    if (!model) return;
+    stage.scene.remove(model);
+    model.dispose();
+    model = null;
+    modelOpen = false;
+}
+
+/**
+ * The context is gone: what the model put on the GPU went with it, and the viewer's record of it says it is
+ * still there. The model is let go now, while its calls on the lost context are ignored (after the restore
+ * the same calls would be errors, one per node): it frees its nodes and stops its requests, and is made again
+ * when the context is back. A model that has not been opened has nothing on the GPU, and goes on.
+ */
+function contextLost() {
+    if (disposed || !stage) return;
+    recovery.lost();
+    if (!modelOpen) return;
+    closeModel();
+    // Lost at the lowest detail: no more attempts
+    remake = recovery.state.value !== 'failed';
+}
+
+/**
+ * The context is back (three.js has made its own state again): the model is made again, at the lower detail.
+ * The camera, the lighting and the scene are the stage's, and are not touched.
+ */
+function contextRestored() {
+    if (disposed || !stage || !recovery.restored()) return;
+    if (remake) {
+        remake = false;
+        openModel();
+    } else {
+        // The model that was opening goes on, at the lower detail
+        recovery.opened();
+    }
+}
 
 // Home (the button, and the keys Home, H and 0): the camera back to the framing of the model
 function goHome() {

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PREF, PREF_CHOICES, PREF_DEFAULTS } from '@/libs/preferences';
-import { DETAIL_PRESETS, DETAIL_CHOICES, targetErrorOf } from './detailPresets';
+import { DETAIL_PRESETS, DETAIL_CHOICES, targetErrorOf, detailLevelOf, lowerDetail } from './detailPresets';
 
 describe('detail presets', () => {
     it('give each choice its label and the error on the screen in pixels', () => {
@@ -38,5 +38,27 @@ describe('targetErrorOf', () => {
     it('reads a value that is not a choice as the default, which is high', () => {
         expect(PREF_DEFAULTS[PREF.MODEL_DETAIL]).toBe('high');
         for (const bad of ['ultra', 'HIGH', '', null, undefined, 2, ['saver']]) expect(targetErrorOf(bad)).toBe(0.5);
+    });
+});
+
+describe('detailLevelOf', () => {
+    it('gives the level of a choice, and the default for a value that is not one', () => {
+        expect(detailLevelOf('balanced')).toBe('balanced');
+        expect(detailLevelOf('ultra')).toBe('high');
+        expect(detailLevelOf(undefined)).toBe('high');
+    });
+});
+
+describe('lowerDetail', () => {
+    it('gives the next coarser level, and none below the coarsest', () => {
+        expect(lowerDetail('high')).toBe('balanced');
+        expect(lowerDetail('balanced')).toBe('saver');
+        expect(lowerDetail('saver')).toBeNull();
+    });
+
+    it('asks for a larger error on the screen at each step', () => {
+        for (const level of ['high', 'balanced']) {
+            expect(DETAIL_PRESETS[lowerDetail(level)].targetErrorPixels).toBeGreaterThan(DETAIL_PRESETS[level].targetErrorPixels);
+        }
     });
 });

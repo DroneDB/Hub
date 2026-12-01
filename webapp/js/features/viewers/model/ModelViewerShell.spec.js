@@ -75,3 +75,18 @@ describe('ModelViewerShell', () => {
         expect(wrapper.findAll('.viewer-settings-panel input[type="range"]')).toHaveLength(2);
     });
 });
+
+describe('ModelViewerShell notice', () => {
+    it('shows the notice of the viewer over the view, with its action, and none by default', async () => {
+        await open();
+        expect(wrapper.find('[data-testid="viewer-notice"]').exists()).toBe(false);
+        wrapper.unmount();
+        await open({ notice: { severity: 'warn', text: 'Detail reduced on this device to keep the model open', action: { label: 'Back to High', run: () => {} } } });
+        expect(wrapper.get('[data-testid="viewer-notice"]').text()).toContain('Detail reduced on this device to keep the model open');
+        expect(wrapper.get('.viewer-notice button').text()).toBe('Back to High');
+        // Inside the view area, next to the canvas
+        expect(wrapper.get('.container-wrapper').find('.model-canvas').exists()).toBe(true);
+        expect(wrapper.get('.container-wrapper').find('.viewer-notice').exists()).toBe(true);
+    });
+});
+

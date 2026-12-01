@@ -19,6 +19,7 @@ import { watch } from 'vue';
 import { fitDistance, canvasNeedsResize } from '@/features/viewers/unified/sceneUtils';
 import { tokenHex } from '@/libs/colorScheme';
 import { appliedPixelRatio, watchPixelRatio } from '@/libs/pixelRatio';
+import { watchContextLoss } from '@/libs/webglContext';
 
 // The vertical field of view of the camera, in degrees
 const FOV = 35;
@@ -91,8 +92,10 @@ export function homeViewOf(shape) {
  * @param {any} options.ArcballControls   the arcball controls class of that build
  * @param {HTMLCanvasElement} options.canvas
  * @param {Lighting} options.settings     the lighting (a reactive object: a change is applied to the lights)
+ * @param {() => void} [options.onContextLost]      the browser took the WebGL context away: nothing is drawn until it is back
+ * @param {() => void} [options.onContextRestored]  it is back, and the renderer is ready again: what the viewer put on the GPU itself is gone
  */
-export function createModelStage({ THREE, ArcballControls, canvas, settings }) {
+export function createModelStage({ THREE, ArcballControls, canvas, settings, onContextLost, onContextRestored }) {
     const { lightScale, colourManaged } = legacyLook(THREE);
     // A colour of the stage from its hex code, as the build without colour management reads it
     // (the colour space is not a parameter there)
@@ -125,6 +128,8 @@ export function createModelStage({ THREE, ArcballControls, canvas, settings }) {
     // min(devicePixelRatio, 2): the canvas follows it on the next frame (fitCanvas); a screen with another ratio moves it again
     renderer.setPixelRatio(appliedPixelRatio());
     const stopPixelRatio = watchPixelRatio(() => renderer.setPixelRatio(appliedPixelRatio()));
+    // After the renderer made its own listeners: three.js rebuilds its state on the restore first, ours runs on a renderer that is ready
+    const contextWatch = watchContextLoss(canvas, { onLost: onContextLost, onRestored: onContextRestored });
 
     // MeshLab-style shading for models without a texture, on both sides of the triangles: the winding
     // of many meshes is not consistent (scans, terrain patches wound clockwise), and an open surface
@@ -237,6 +242,9 @@ export function createModelStage({ THREE, ArcballControls, canvas, settings }) {
     function animate() {
         // lifetime: paired (cancelled in dispose)
         frame = requestAnimationFrame(animate);
+        // Nothing to draw on, and the size follows when it is back. The context can be gone before its event
+        // arrives: a frame in between would ask the model for the program that is in use, which is none
+        if (contextWatch.lost || renderer.getContext?.().isContextLost?.()) return;
         fitCanvas();
         renderer.render(scene, camera);
         controls.update();
@@ -254,6 +262,7 @@ export function createModelStage({ THREE, ArcballControls, canvas, settings }) {
         running = false;
         stopWatching();
         stopPixelRatio();
+        contextWatch.stop();
         cancelAnimationFrame(frame);
         controls.removeEventListener?.('start', onMoved);
         controls.dispose?.();

@@ -27,6 +27,7 @@
 import { canvasNeedsResize } from '@/features/viewers/unified/sceneUtils';
 import { tokenHex } from '@/libs/colorScheme';
 import { appliedPixelRatio, watchPixelRatio, MAX_PIXEL_RATIO } from '@/libs/pixelRatio';
+import { watchContextLoss } from '@/libs/webglContext';
 import { deviceMemoryGb, isMobile, reportsDeviceMemory } from '@/libs/responsive';
 import { pagedSplatBudget } from './splatMemory';
 import { createSplatFetchSource } from '@/libs/http/rangeRequests';
@@ -147,7 +148,6 @@ export function createSplatStage({
     /** @type {{ maxSh: number, lodScale: number, lodSplatScale: number, pixelRatio: number, pagedScale?: number } | null} */
     let quality = null;
     let disposed = false;
-    let contextLost = false;
 
     function fitCanvas() {
         const el = renderer.domElement;
@@ -160,17 +160,7 @@ export function createSplatStage({
 
     // The browser may take the context away (a phone under memory pressure): preventDefault asks
     // for it back, nothing is drawn meanwhile, and three.js rebuilds its own state when it returns
-    function lost(/** @type {Event} */ event) {
-        event.preventDefault();
-        contextLost = true;
-        onContextLost?.();
-    }
-    function restored() {
-        contextLost = false;
-        onContextRestored?.();
-    }
-    canvas.addEventListener('webglcontextlost', lost);
-    canvas.addEventListener('webglcontextrestored', restored);
+    const contextWatch = watchContextLoss(canvas, { onLost: onContextLost, onRestored: onContextRestored });
 
     /** What a mesh takes from the quality: its detail scale and its spherical-harmonics degree. @param {any} target */
     function qualifyMesh(target) {
@@ -273,7 +263,7 @@ export function createSplatStage({
     function start() {
         if (disposed) return;
         renderer.setAnimationLoop(/** @param {number} time */ time => {
-            if (contextLost) return;
+            if (contextWatch.lost) return;
             fitCanvas();
             onFrame?.(time);
             renderer.render(scene, camera);
@@ -287,8 +277,7 @@ export function createSplatStage({
         disposed = true;
         stopPixelRatio();
         renderer.setAnimationLoop(null);
-        canvas.removeEventListener('webglcontextlost', lost);
-        canvas.removeEventListener('webglcontextrestored', restored);
+        contextWatch.stop();
         controls.dispose?.();
         if (mesh) {
             scene.remove(mesh);

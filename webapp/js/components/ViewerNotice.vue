@@ -1,0 +1,58 @@
+<template>
+    <div class="viewer-notice" data-testid="viewer-notice">
+        <!-- PrimeVue's message announces itself (role alert) -->
+        <PrimeMessage :severity="severity" :closable="false">
+            <span class="viewer-notice-text">{{ text }}</span>
+            <Button v-if="action" :label="action.label" severity="secondary" size="small" class="viewer-notice-action" @click="action.run()" />
+        </PrimeMessage>
+    </div>
+</template>
+
+<script setup>
+/**
+ * ViewerNotice - a short message over the top of a viewer that does not block it: the view stays
+ * under it and keeps taking the mouse, only the message (and its one action) is clickable. For
+ * what the viewer did on its own and the user should know (the model was restored at a lower
+ * detail), not for a viewer that cannot open (that is the error of ViewerShell). Put it in the
+ * viewer area, over the canvas.
+ *
+ *   <ViewerNotice severity="warn" text="Detail reduced on this device" :action="{ label: 'Back to High', run: goBack }" />
+ */
+import PrimeMessage from 'primevue/message';
+import Button from 'primevue/button';
+
+/** @typedef {{ label: string, run: () => void }} NoticeAction */
+
+defineProps({
+    /** info for what happens, warn (yellow) for what was given up, error for what failed */
+    severity: { type: String, default: 'info', validator: (/** @type {string} */ v) => ['info', 'warn', 'error'].includes(v) },
+    text: { type: String, required: true },
+    /** One button: `run` is called on a click */
+    action: { type: /** @type {import('vue').PropType<NoticeAction | null>} */ (Object), default: null }
+});
+</script>
+
+<style scoped>
+.viewer-notice {
+    position: absolute;
+    top: var(--ddb-spacing-md);
+    right: var(--ddb-spacing-md);
+    left: var(--ddb-spacing-md);
+    z-index: 150;
+    display: flex;
+    justify-content: center;
+    /* The view under the notice stays usable: only the message takes the pointer */
+    pointer-events: none;
+}
+
+.viewer-notice :deep(.p-message) {
+    pointer-events: auto;
+}
+
+.viewer-notice :deep(.p-message-text) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
+}
+</style>

@@ -39,8 +39,8 @@ let settings;
 let frames;
 let stage;
 
-function makeStage() {
-    stage = createModelStage({ THREE, ArcballControls: FakeControls, canvas, settings });
+function makeStage(callbacks = {}) {
+    stage = createModelStage({ THREE, ArcballControls: FakeControls, canvas, settings, ...callbacks });
     return stage;
 }
 /** Sets the size the canvas has on the page (happy-dom has no layout). */
@@ -358,5 +358,93 @@ describe('render loop', () => {
         expect(stage.renderer.dispose).toHaveBeenCalled();
         expect(stage.renderer.forceContextLoss).toHaveBeenCalledTimes(1);
         stage = null;
+    });
+});
+
+describe('context loss', () => {
+    const lose = () => {
+        const event = new Event('webglcontextlost', { cancelable: true });
+        canvas.dispatchEvent(event);
+        return event;
+    };
+    const restore = () => canvas.dispatchEvent(new Event('webglcontextrestored'));
+
+    it('asks the browser for the context back and tells the viewer when it is lost and when it is back', () => {
+        const onContextLost = vi.fn();
+        const onContextRestored = vi.fn();
+        makeStage({ onContextLost, onContextRestored });
+        const event = lose();
+        expect(event.defaultPrevented).toBe(true);
+        expect(onContextLost).toHaveBeenCalledTimes(1);
+        expect(onContextRestored).not.toHaveBeenCalled();
+        restore();
+        expect(onContextRestored).toHaveBeenCalledTimes(1);
+    });
+
+    it('draws nothing while the context is gone, keeps the loop and the camera, and draws again when it is back', () => {
+        makeStage();
+        stage.start();
+        stage.camera.position.set(1, 2, 3);
+        stage.renderer.render.mockClear();
+        stage.renderer.setSize.mockClear();
+
+        lose();
+        sizeCanvas(400, 800);
+        runFrame();
+        runFrame();
+        expect(stage.renderer.render).not.toHaveBeenCalled();
+        expect(stage.renderer.setSize).not.toHaveBeenCalled();
+        // The loop goes on asking for frames, so it needs no restart
+        expect(frames).toHaveLength(1);
+        expect(stage.camera.position.toArray()).toEqual([1, 2, 3]);
+
+        restore();
+        runFrame();
+        expect(stage.renderer.render).toHaveBeenCalledTimes(1);
+        // The size it missed is followed now
+        expect(stage.renderer.setSize).toHaveBeenCalledWith(400, 800, false);
+    });
+
+    it('draws nothing in the frames between the loss and its event, which come after the context is gone', () => {
+        makeStage();
+        stage.start();
+        stage.renderer.render.mockClear();
+        let gone = true;
+        stage.renderer.getContext = () => ({ isContextLost: () => gone });
+        runFrame();
+        expect(stage.renderer.render).not.toHaveBeenCalled();
+        expect(frames).toHaveLength(1);
+        gone = false;
+        runFrame();
+        expect(stage.renderer.render).toHaveBeenCalledTimes(1);
+    });
+
+    it('follows more than one loss', () => {
+        const onContextLost = vi.fn();
+        const onContextRestored = vi.fn();
+        makeStage({ onContextLost, onContextRestored });
+        for (let i = 0; i < 3; i++) {
+            lose();
+            restore();
+        }
+        expect(onContextLost).toHaveBeenCalledTimes(3);
+        expect(onContextRestored).toHaveBeenCalledTimes(3);
+    });
+
+    it('needs no callbacks', () => {
+        makeStage();
+        expect(lose().defaultPrevented).toBe(true);
+        expect(() => restore()).not.toThrow();
+    });
+
+    it('stops listening to the context when it is disposed, and a loss after that does nothing', () => {
+        const onContextLost = vi.fn();
+        const onContextRestored = vi.fn();
+        makeStage({ onContextLost, onContextRestored });
+        stage.dispose();
+        stage = null;
+        expect(() => { lose(); restore(); }).not.toThrow();
+        expect(onContextLost).not.toHaveBeenCalled();
+        expect(onContextRestored).not.toHaveBeenCalled();
     });
 });
