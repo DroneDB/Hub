@@ -438,7 +438,8 @@ export class ConstrainedOrbit {
             this.lastAngle = this.twistAngle();
             this.beginGesture(mid.x, mid.y);
         }
-        e.preventDefault();
+        // Not prevented: the browser would then send no mousedown and mouseup for this press, which tell a click from a
+        // drag to the tools that draw on the view (a point that is never placed, a right click that ends nothing)
     }
 
     onPointerMove(e) {

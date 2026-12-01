@@ -507,6 +507,18 @@ describe('ConstrainedOrbit: the wheel and the input rules', () => {
         controls.dispose();
     });
 
+    it('leaves the mouse events of a press to the tools that draw on the view: they end with its clicks', () => {
+        const { el, controls } = fixture();
+        [0, 1, 2].forEach(button => {
+            const press = pointer('pointerdown', ...CENTRE, { button });
+            el.dispatchEvent(press);
+            // A prevented press has no mousedown and no mouseup
+            expect(press.defaultPrevented).toBe(false);
+            el.dispatchEvent(pointer('pointerup', ...CENTRE, { button }));
+        });
+        controls.dispose();
+    });
+
     it('listens to nothing once disposed', () => {
         const { el, camera, controls } = fixture();
         const position = camera.position.clone();
