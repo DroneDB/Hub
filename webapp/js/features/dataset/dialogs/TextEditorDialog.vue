@@ -1,41 +1,44 @@
 <template>
     <div class="text-editor-wrapper">
-        <Window :title="windowTitle" id="textEditorDialog" @onClose="close" :autofocus="false" modal width="80%" height="80%">
+        <Window id="textEditorDialog" :title="windowTitle" :focus-on-show="false" modal width="80%" height="80%" @close="close">
             <div class="text-editor-dialog">
-                <Message bindTo="error" />
+                <Message v-model="error" />
 
-                <div v-if="loading" class="loading-container">
-                    <i class="fa-solid fa-circle-notch fa-spin" />
-                    <span>Loading file...</span>
-                </div>
+                <LoadingSpinner v-if="loading" label="Loading file..." />
 
                 <PrimeMessage v-else-if="fileTooLarge" severity="warn" :closable="false" icon="fa-solid fa-triangle-exclamation">
                     <p>File is too large to edit ({{ formattedSize }})</p>
                     <p class="text-muted">Maximum size: {{ formattedMaxSize }}</p>
-                    <div class="d-flex justify-content-end gap-2 mt-3 w-100">
-                        <Button @click="close" severity="secondary" label="Close" />
-                        <Button @click="downloadFile" severity="primary" icon="fa-solid fa-download" label="Download Instead" />
+                    <div class="d-flex flex-wrap justify-content-end gap-2 mt-3 w-100">
+                        <Button severity="secondary" label="Close" @click="close" />
+                        <Button severity="primary" icon="fa-solid fa-download" label="Download Instead" @click="downloadFile" />
                     </div>
                 </PrimeMessage>
 
                 <template v-else>
-                    <div class="editor-container" ref="editorContainer"></div>
+                    <PrimeMessage v-if="binaryDetected" severity="warn" :closable="false" icon="fa-solid fa-triangle-exclamation">
+                        This file is not text: it opens read-only.
+                    </PrimeMessage>
 
-                    <PrimeMessage v-if="!readonly && isModified" severity="info" :closable="false" icon="fa-solid fa-circle-info">
+                    <MarkdownSplitEditor v-if="isMarkdown" v-model="currentContent" class="editor-container"
+                                         :path="entry.path" :readonly="isReadonly" :resolve-url="resolveUrl" />
+                    <div v-else ref="editorContainer" class="editor-container" />
+
+                    <PrimeMessage v-if="!isReadonly && isModified" severity="info" :closable="false" icon="fa-solid fa-circle-info" class="mt-3">
                         You have unsaved changes
                     </PrimeMessage>
 
                     <div class="footer-actions">
                         <div class="footer-left">
-                            <Button v-if="!readonly && canFormatFile" @click="formatDocument" :disabled="saving"
-                                severity="secondary" title="Format document (Shift+Alt+F)"
-                                icon="fa-solid fa-code" label="Format" />
+                            <Button v-if="!isReadonly && canFormatFile" :disabled="saving" severity="secondary"
+                                    title="Format document (Shift+Alt+F)" icon="fa-solid fa-code"
+                                    label="Format" @click="formatDocument" />
                         </div>
                         <div class="footer-right">
-                            <Button v-if="!readonly && isModified" @click="save" :disabled="saving"
-                                severity="info"
-                                icon="fa-solid fa-floppy-disk" :label="saving ? 'Saving...' : 'Save'" />
-                            <Button @click="close" severity="secondary" label="Close" />
+                            <Button v-if="!isReadonly && isModified" :disabled="saving"
+                                    icon="fa-solid fa-floppy-disk"
+                                    :label="saving ? 'Saving...' : 'Save'" @click="save" />
+                            <Button severity="secondary" label="Close" @click="close" />
                         </div>
                     </div>
                 </template>
@@ -45,42 +48,43 @@
             v-if="showConfirmClose"
             title="Unsaved Changes"
             message="You have unsaved changes. Are you sure you want to close?"
-            confirmText="Discard and Close"
-            cancelText="Cancel"
-            confirmButtonClass="danger"
-            secondaryText="Save and Close"
-            secondaryButtonClass="success"
-            @onClose="handleConfirmClose"
+            confirm-text="Discard and Close"
+            cancel-text="Cancel"
+            confirm-button-class="danger"
+            secondary-text="Save and Close"
+            secondary-button-class="success"
+            @close="handleConfirmClose"
         />
     </div>
 </template>
 
 <script>
-import Window from '@/components/Window.vue';
-import Message from '@/components/Message.vue';
+import { defineAsyncComponent } from 'vue';
+import LoadingSpinner from '@/components/LoadingSpinner.vue';
+import Window from '@/components/HubWindow.vue';
+import Message from '@/components/HubMessage.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Button from 'primevue/button';
 import PrimeMessage from 'primevue/message';
-import Keyboard from '@/libs/keyboard';
-import { getLanguageMode, MAX_TEXT_FILE_SIZE, canFormat, formatContent } from '@/libs/textFileUtils';
+import { useListenerBag } from '@/composables/useEventListener';
+import { getLanguageMode, MAX_TEXT_FILE_SIZE, canFormat, formatContent, looksBinary } from '@/libs/textFileUtils';
 import { bytesToSize } from '@/libs/utils';
 
-// CodeMirror imports
-import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { json } from '@codemirror/lang-json';
-import { markdown } from '@codemirror/lang-markdown';
-import { xml } from '@codemirror/lang-xml';
-import { syntaxHighlighting, defaultHighlightStyle, bracketMatching } from '@codemirror/language';
+import { createCodeEditor, setEditorText } from '@/libs/codeEditor';
+import { datasetFileUrls } from '@/libs/markdown';
+
+// The Markdown editor (source, result, or both side by side): loaded when a .md file is opened
+const MarkdownSplitEditor = defineAsyncComponent(() => import(/* webpackChunkName: "markdown-editor" */ '@/features/viewers/markdown/MarkdownSplitEditor.vue'));
 
 export default {
     components: {
+        LoadingSpinner,
         Window,
         Message,
         ConfirmDialog,
         Button,
-        PrimeMessage
+        PrimeMessage,
+        MarkdownSplitEditor
     },
 
     props: {
@@ -97,8 +101,11 @@ export default {
             default: false
         }
     },
-    emits: ['onClose'],
+    emits: ['close', 'saved'],
 
+    setup() {
+        return { listeners: useListenerBag() };
+    },
     data() {
         return {
             loading: true,
@@ -108,13 +115,19 @@ export default {
             currentContent: '',
             editor: null,
             fileTooLarge: false,
+            // The loaded content is not text (a NUL byte, a ZIP header): it opens read-only
+            binaryDetected: false,
             showConfirmClose: false
         };
     },
 
     computed: {
+        isReadonly() {
+            return this.readonly || this.binaryDetected;
+        },
+
         windowTitle() {
-            const mode = this.readonly ? 'View' : 'Edit';
+            const mode = this.isReadonly ? 'View' : 'Edit';
             return `${mode}: ${this.fileName}`;
         },
 
@@ -138,16 +151,25 @@ export default {
 
         canFormatFile() {
             return canFormat(this.entry?.path);
+        },
+
+        isMarkdown() {
+            return getLanguageMode(this.entry?.path) === 'markdown';
+        },
+
+        // The images and links of a Markdown file are files of the dataset next to it
+        resolveUrl() {
+            return datasetFileUrls(/** @type {{ downloadUrl: (path: string, options?: { inline?: boolean }) => string }} */ (this.dataset), this.entry.path);
         }
     },
 
     async mounted() {
-        Keyboard.onKeyDown(this.handleKeyDown);
+        // Ctrl/Cmd+S saves, Shift+Alt+F formats (Escape is the Window's)
+        this.listeners.add(document, 'keydown', this.handleKeyDown);
         await this.loadFile();
     },
 
     beforeUnmount() {
-        Keyboard.offKeyDown(this.handleKeyDown);
         if (this.editor) {
             this.editor.destroy();
             this.editor = null;
@@ -169,6 +191,7 @@ export default {
 
                 // Fetch file contents
                 const content = await this.dataset.getFileContents(this.entry.path);
+                this.binaryDetected = looksBinary(content);
                 this.originalContent = content;
                 this.currentContent = content;
 
@@ -187,80 +210,29 @@ export default {
         },
 
         initEditor() {
+            // A Markdown file is in the Markdown editor, which has its own
             if (!this.$refs.editorContainer) return;
-
-            const languageMode = getLanguageMode(this.entry.path);
-            const extensions = [
-                lineNumbers(),
-                highlightActiveLine(),
-                highlightActiveLineGutter(),
-                history(),
-                bracketMatching(),
-                syntaxHighlighting(defaultHighlightStyle),
-                keymap.of([...defaultKeymap, ...historyKeymap]),
-                EditorView.updateListener.of((update) => {
-                    if (update.docChanged) {
-                        this.currentContent = update.state.doc.toString();
-                    }
-                }),
-                EditorView.theme({
-                    "&": {
-                        height: "100%",
-                        fontSize: "1rem"
-                    },
-                    ".cm-scroller": {
-                        overflow: "auto",
-                        fontFamily: "Consolas, Monaco, 'Andale Mono', 'Ubuntu Mono', monospace"
-                    },
-                    ".cm-content": {
-                        caretColor: "var(--ddb-text)"
-                    },
-                    "&.cm-focused .cm-cursor": {
-                        borderLeftColor: "var(--ddb-text)"
-                    },
-                    ".cm-gutters": {
-                        backgroundColor: "var(--ddb-bg-subtle)",
-                        borderRight: "var(--ddb-border-width) solid var(--ddb-border)"
-                    }
-                })
-            ];
-
-            // Add language-specific extensions
-            switch (languageMode) {
-                case 'json':
-                    extensions.push(json());
-                    break;
-                case 'markdown':
-                    extensions.push(markdown());
-                    break;
-                case 'xml':
-                    extensions.push(xml());
-                    break;
-            }
-
-            // Make readonly if needed
-            if (this.readonly) {
-                extensions.push(EditorState.readOnly.of(true));
-            }
-
-            this.editor = new EditorView({
-                state: EditorState.create({
-                    doc: this.originalContent,
-                    extensions
-                }),
-                parent: this.$refs.editorContainer
+            this.editor = createCodeEditor({
+                parent: /** @type {Element} */ (this.$refs.editorContainer),
+                doc: this.originalContent,
+                path: this.entry.path,
+                readonly: this.isReadonly,
+                onChange: text => { this.currentContent = text; }
             });
         },
 
         async save() {
-            if (this.readonly || !this.isModified || this.saving) return;
+            if (this.isReadonly || !this.isModified || this.saving) return;
 
             this.saving = true;
             this.error = '';
 
             try {
-                await this.dataset.writeObj(this.entry.path, this.currentContent);
-                this.originalContent = this.currentContent;
+                // The file that is open: saving replaces it
+                // What was sent is what is saved: text typed while the request is on its way is not
+                const sent = this.currentContent;
+                await this.dataset.writeObj(this.entry.path, sent, { overwrite: true });
+                this.originalContent = sent;
                 this.$emit('saved', this.entry.path);
             } catch (e) {
                 this.error = `Failed to save file: ${e.message || e}`;
@@ -280,7 +252,7 @@ export default {
                 this.showConfirmClose = true;
                 return;
             }
-            this.$emit('onClose');
+            this.$emit('close');
         },
 
         async handleConfirmClose(buttonId) {
@@ -289,10 +261,10 @@ export default {
                 // Save and close
                 await this.save();
                 if (!this.error) {
-                    this.$emit('onClose');
+                    this.$emit('close');
                 }
             } else if (buttonId === 'confirm') {
-                this.$emit('onClose');
+                this.$emit('close');
             }
         },
 
@@ -308,28 +280,16 @@ export default {
                 e.preventDefault();
                 this.formatDocument();
             }
-
-            // Escape to close
-            if (e.key === 'Escape') {
-                this.close();
-            }
         },
 
         formatDocument() {
-            if (this.readonly || !this.canFormatFile || !this.editor) return;
+            if (this.isReadonly || !this.canFormatFile || !this.editor) return;
 
             const mode = getLanguageMode(this.entry.path);
             const result = formatContent(this.currentContent, mode);
 
             if (result.success) {
-                // Update editor content
-                this.editor.dispatch({
-                    changes: {
-                        from: 0,
-                        to: this.editor.state.doc.length,
-                        insert: result.content
-                    }
-                });
+                setEditorText(this.editor, result.content);
                 this.currentContent = result.content;
             } else {
                 this.error = `Format failed: ${result.error}`;
@@ -347,26 +307,11 @@ export default {
     min-height: 25rem;
 }
 
-.loading-container {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 12.5rem;
-    color: var(--ddb-text-secondary);
-}
-
-.loading-container i {
-    font-size: 2rem;
-    margin-bottom: var(--ddb-spacing-sm);
-}
-
 .footer-actions {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
-    border-top: var(--ddb-border-width) solid var(--ddb-border);
+    margin-top: var(--ddb-spacing-lg);
     flex-shrink: 0;
 }
 
@@ -380,7 +325,6 @@ export default {
     overflow: hidden;
     border: var(--ddb-border-width) solid var(--ddb-border);
     border-radius: var(--ddb-radius-sm);
-    margin: var(--ddb-spacing-sm);
 }
 
 

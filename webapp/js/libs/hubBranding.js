@@ -3,8 +3,7 @@
  *
  * The values are sourced from the backend `/sys/features` endpoint
  * (see `FeaturesDto.HubOptions` server-side) and surfaced as the
- * frozen global `window.HubOptions` for legacy components that
- * already read it directly.
+ * frozen global `window.HubOptions`, which components read directly.
  *
  * This module also injects favicon / manifest / theme-color tags
  * into <head> based on the optional `Favicon` block, so neither
@@ -28,7 +27,7 @@ const EMPTY_OPTIONS = Object.freeze({});
  *
  * @param {object|null|undefined} hubOptions The `hubOptions` block from /sys/features.
  */
-export function applyHubBranding(hubOptions) {
+function applyHubBranding(hubOptions) {
     const opts = hubOptions || EMPTY_OPTIONS;
 
     // Replace any prior frozen object (initial bootstrap may have a stub).
@@ -38,7 +37,7 @@ export function applyHubBranding(hubOptions) {
             writable: false,
             configurable: true
         });
-    } catch (e) {
+    } catch {
         // Fallback if the property is non-configurable for some reason.
         window.HubOptions = Object.freeze({ ...opts });
     }
@@ -89,4 +88,54 @@ function applyFavicon(favicon) {
         meta.dataset[FAVICON_LINK_REL_DATA_KEY] = '1';
         head.appendChild(meta);
     }
+}
+
+/** The banner the application ships, and the one it shows on the dark scheme (the same drawing with a light wordmark). */
+export const STOCK_LOGO = '/images/logo-banner.svg';
+export const STOCK_LOGO_DARK = '/images/logo-banner-dark.svg';
+
+/** @param {unknown} value @returns {string | null} the URL, or null for anything that is not one */
+const url = value => (typeof value === 'string' && value ? value : null);
+
+/**
+ * The banner of the header for each colour scheme, or null when the header shows the icon and the name instead.
+ *
+ * The light one is HubOptions.appLogo ('' asks for the icon and the name), or the shipped banner on an instance that
+ * configures no logo, icon or name. The dark one is HubOptions.appLogoDark; without it the shipped banner has its own
+ * dark drawing, and a logo of the instance is shown as it is on both schemes.
+ * @param {{ appLogo?: unknown, appLogoDark?: unknown, appIcon?: unknown, appName?: unknown } | undefined} [hubOptions]
+ * @returns {{ light: string, dark: string } | null}
+ */
+export function headerLogos(hubOptions = /** @type {any} */ (globalThis).HubOptions) {
+    const options = hubOptions ?? {};
+    const unbranded = options.appLogo === undefined && options.appIcon === undefined && options.appName === undefined;
+    const light = unbranded ? STOCK_LOGO : url(options.appLogo);
+    if (!light) return null;
+    return { light, dark: url(options.appLogoDark) ?? (light === STOCK_LOGO ? STOCK_LOGO_DARK : light) };
+}
+
+/**
+ * The logo the instance configures (HubOptions.appLogo), or null when it configures none: the banner the header shows
+ * when nothing is configured is the application's own, not the instance's.
+ * @param {{ appLogo?: unknown } | undefined} [hubOptions]
+ * @returns {string | null}
+ */
+export function instanceLogoUrl(hubOptions = /** @type {any} */ (globalThis).HubOptions) {
+    return url(hubOptions?.appLogo);
+}
+
+/**
+ * Loads the feature flags of `registry` and applies the branding they carry
+ * (window.HubOptions, title, favicons). The endpoint is anonymous, so this also
+ * works before sign-in. Never throws.
+ * @param {{ features: { load: () => Promise<Record<string, any>> } }} registry
+ */
+export async function loadFeaturesAndBranding(registry) {
+    const features = await registry.features.load();
+    try {
+        applyHubBranding(features ? features.hubOptions : null);
+    } catch (e) {
+        console.error('Failed to apply Hub branding:', e);
+    }
+    return features;
 }
