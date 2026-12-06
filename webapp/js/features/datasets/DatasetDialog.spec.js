@@ -66,3 +66,41 @@ describe('The thumbnail of a dataset in its Edit dialog', () => {
         expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'S', cover: { entryPath: 'odm/ortho.tif' } }));
     });
 });
+
+describe('The slug fields of the dataset and organization dialogs', () => {
+    /** Types `text` into the field as a user does: the value, then the input event. */
+    function type(input, text) {
+        input.value = text;
+        input.setSelectionRange(text.length, text.length);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    const createButton = () => [...document.querySelectorAll('.window-footer button')].find(b => b.textContent.trim() === 'Create');
+
+    it.each([
+        ['dataset', DatasetDialog, '#dataset-dialog-new-slug', 'QA-One', 'qa-one'],
+        ['organization', OrganizationDialog, '#organization-dialog-slug', 'QA-Claude', 'qa-claude']
+    ])('lowercase the capitals typed in the slug of a new %s, and create it with that slug', async (_, component, field, typed, slug) => {
+        const save = vi.fn(async () => {});
+        await render(component, { mode: 'new', save });
+        type(document.querySelector('input[name="name"]'), 'QA One');
+        const input = document.querySelector(field);
+        type(input, typed);
+        await flushPromises();
+        expect(input.value).toBe(slug);
+
+        createButton().click();
+        await flushPromises();
+        expect(document.querySelector('.p-dialog [role="alert"], .field-error')?.textContent ?? '').not.toMatch(/slug is invalid/);
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ slug }));
+    });
+
+    it('keeps the caret where it was and leaves the characters the rule refuses for the field to report', async () => {
+        await render(DatasetDialog, { mode: 'new', save: () => {} });
+        const input = document.querySelector('#dataset-dialog-new-slug');
+        input.value = 'ab_CD é';
+        input.setSelectionRange(3, 3);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        expect(input.value).toBe('ab_cd é');
+        expect(input.selectionStart).toBe(3);
+    });
+});

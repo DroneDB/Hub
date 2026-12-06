@@ -156,7 +156,7 @@
                     <template v-if="photogrammetryForm.createNewDataset">
                         <div class="mb-3">
                             <label for="task-history-new-dataset-name" class="d-block mb-1"><strong>New dataset name</strong></label>
-                            <InputText id="task-history-new-dataset-name" v-model="photogrammetryForm.newDatasetName" class="w-100"
+                            <InputText id="task-history-new-dataset-name" v-model="photogrammetryForm.newDatasetName" v-slug-input class="w-100"
                                        placeholder="photogrammetry-results" :invalid="!!newDatasetNameError"
                                        :aria-invalid="newDatasetNameError ? 'true' : undefined"
                                        :aria-describedby="newDatasetNameError ? 'task-history-new-dataset-name-error' : 'task-history-new-dataset-name-help'"
@@ -229,7 +229,7 @@ import OdxOptionsEditor from '@/features/dataset/OdxOptionsEditor.vue';
 import FolderPicker from '@/components/FolderPicker.vue';
 import Paginator from 'primevue/paginator';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
-import { slugProblem, slugDescription } from '@/libs/slug';
+import { slugProblem, slugDescription, vSlugInput } from '@/libs/slug';
 import { useMediaMatch } from '@/composables/useStackedLayout';
 import { WIDE_MEDIA_QUERY } from '@/libs/responsiveColumns';
 
@@ -287,6 +287,8 @@ const ODM_PRESETS = [
 
 export default {
 
+    // ASCII capitals typed in a slug field become lowercase
+    directives: { slugInput: vSlugInput },
     components: {
         DialogHost, Button, Select, Window, InputText, Textarea, Checkbox, PrimeMessage, TasksTable, TaskLogDialog, OdxOptionsEditor, FolderPicker, Paginator
     },

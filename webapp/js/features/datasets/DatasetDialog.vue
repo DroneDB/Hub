@@ -28,7 +28,7 @@
                     <!-- A new dataset has its slug, the URL, made from the name and editable; it is what must be unique -->
                     <div v-if="isNew" class="mb-3">
                         <label for="dataset-dialog-new-slug" class="d-block mb-1 fw-semibold">Dataset Slug</label>
-                        <InputText id="dataset-dialog-new-slug" name="slug" class="w-100" placeholder="dataset-slug" autocomplete="off" spellcheck="false"
+                        <InputText id="dataset-dialog-new-slug" v-slug-input name="slug" class="w-100" placeholder="dataset-slug" autocomplete="off" spellcheck="false"
                                    :readonly="busy" :invalid="!!errorOf($form, 'slug')"
                                    :aria-invalid="errorOf($form, 'slug') ? 'true' : undefined"
                                    :aria-describedby="describedBy('dataset-dialog-new-slug', errorOf($form, 'slug'), 'help')"
@@ -51,7 +51,7 @@
                                 {{ slugChangeWarning }}
                             </PrimeMessage>
                             <label for="dataset-dialog-slug" class="d-block mb-1 fw-semibold">New slug</label>
-                            <InputText id="dataset-dialog-slug" name="slug" class="w-100" autocomplete="off" spellcheck="false"
+                            <InputText id="dataset-dialog-slug" v-slug-input name="slug" class="w-100" autocomplete="off" spellcheck="false"
                                        :readonly="busy" :invalid="!!errorOf($form, 'slug')"
                                        :aria-invalid="errorOf($form, 'slug') ? 'true' : undefined"
                                        :aria-describedby="describedBy('dataset-dialog-slug', errorOf($form, 'slug'), 'help')" />
@@ -100,7 +100,7 @@ import { useHubForm } from '@/composables/useHubForm';
 import { getOpenAfterCreatePreference, saveOpenAfterCreatePreference } from '@/libs/storageUtils';
 import { VISIBILITY_OPTIONS, DEFAULT_VISIBILITY } from '@/libs/visibility';
 import { TAGLINE_MAX_LENGTH } from '@/libs/constants';
-import { slugProblem, slugDescription, suggestSlug } from '@/libs/slug';
+import { slugProblem, slugDescription, suggestSlug, vSlugInput } from '@/libs/slug';
 import { latinNameProblem, displayNameLimits, displayNameLengthProblem } from '@/libs/nameRules';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
 
@@ -133,6 +133,8 @@ const SLUG_TAKEN = 'A dataset with this slug already exists in this organization
  *   orgSlug        - the organization, for the URL the slug makes
  */
 export default {
+    // ASCII capitals typed in a slug field become lowercase
+    directives: { slugInput: vSlugInput },
     components: {
         Window, Select, InputText, PrimeMessage, Checkbox, Form, FieldError, DatasetCoverField
     },

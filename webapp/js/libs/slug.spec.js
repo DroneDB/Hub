@@ -6,7 +6,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import reg from '@/libs/api/sharedRegistry';
 import vectors from './__vectors__/input-rules.json';
 import { FALLBACK_INPUT_RULES } from './nameRules';
-import { isValidSlug, slugProblem, slugDescription, slugFromName, suggestSlug, uniqueSlug, uniqueNameAndSlug } from './slug';
+import { isValidSlug, slugProblem, slugDescription, slugFromName, suggestSlug, uniqueSlug, uniqueNameAndSlug, lowercaseSlugCapitals } from './slug';
 
 const serve = features => { reg.features.values = features; };
 afterEach(() => reg.features.clear());
@@ -160,5 +160,14 @@ describe('slugProblem with the slugs that exist', () => {
         expect(slugProblem('Survey Team', taken)).toContain('Organization slug is invalid');
         expect(slugProblem('taken', { kind: 'Dataset', forbidden: ['taken'] })).toBe('A dataset with this slug already exists');
         expect(slugProblem('taken', { forbidden: ['taken'] })).toBe('This slug already exists');
+    });
+});
+
+describe('lowercaseSlugCapitals', () => {
+    it('lowercases the ASCII capitals and changes nothing else, one character for one', () => {
+        expect(lowercaseSlugCapitals('QA-One')).toBe('qa-one');
+        expect(lowercaseSlugCapitals('Été_2026 X')).toBe('Été_2026 x');
+        expect(lowercaseSlugCapitals('already-ok')).toBe('already-ok');
+        expect(lowercaseSlugCapitals('')).toBe('');
     });
 });

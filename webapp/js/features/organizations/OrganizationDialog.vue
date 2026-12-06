@@ -16,7 +16,7 @@
                 <!-- A new organization has its slug, the URL, made from the name and editable; an edit keeps it -->
                 <div v-if="isNew" class="mb-3">
                     <label for="organization-dialog-slug" class="d-block mb-1 fw-semibold">URL (slug)</label>
-                    <InputText id="organization-dialog-slug" name="slug" placeholder="organization-slug" autocomplete="off" spellcheck="false"
+                    <InputText id="organization-dialog-slug" v-slug-input name="slug" placeholder="organization-slug" autocomplete="off" spellcheck="false"
                                class="w-100" :readonly="busy" :invalid="!!errorOf($form, 'slug')"
                                :aria-invalid="errorOf($form, 'slug') ? 'true' : undefined"
                                :aria-describedby="describedBy('organization-dialog-slug', errorOf($form, 'slug'), 'help')"
@@ -58,7 +58,7 @@ import PrimeMessage from 'primevue/message';
 import FieldError from '@/components/FieldError.vue';
 import OrganizationLogoField from './OrganizationLogoField.vue';
 import { createResolver } from '@/libs/forms/resolver';
-import { slugProblem, slugDescription, suggestSlug } from '@/libs/slug';
+import { slugProblem, slugDescription, suggestSlug, vSlugInput } from '@/libs/slug';
 import { latinNameProblem, displayNameLimits, displayNameLengthProblem, descriptionMaxLength, descriptionLengthProblem } from '@/libs/nameRules';
 import { useHubForm } from '@/composables/useHubForm';
 
@@ -86,6 +86,8 @@ import { useHubForm } from '@/composables/useHubForm';
  *                    removed); the page that shows the organization takes it from there
  */
 export default {
+    // ASCII capitals typed in a slug field become lowercase
+    directives: { slugInput: vSlugInput },
     components: {
         Window, Checkbox, InputText, Textarea, Form, FieldError, PrimeMessage, OrganizationLogoField
     },

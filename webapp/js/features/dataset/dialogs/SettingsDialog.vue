@@ -24,7 +24,7 @@
                 <div class="settings-field">
                     <label for="settings-slug" class="settings-label"><i class="fa-solid fa-link" aria-hidden="true" />URL slug</label>
                     <div class="settings-control">
-                        <InputText id="settings-slug" v-model="slug" autocomplete="off" spellcheck="false"
+                        <InputText id="settings-slug" v-model="slug" v-slug-input autocomplete="off" spellcheck="false"
                                    :invalid="!!slugError" :aria-invalid="slugError ? 'true' : undefined"
                                    :aria-describedby="slugError ? 'settings-slug-error settings-slug-hint' : 'settings-slug-hint'"
                                    :disabled="saving" fluid @input="slugError = ''" />
@@ -154,7 +154,7 @@ import { TAGLINE_MAX_LENGTH } from '@/libs/constants';
 import { VISIBILITY_OPTIONS, DEFAULT_VISIBILITY, visibilityDescription } from '@/libs/visibility';
 import { datasetThumbnailUrl } from '@/libs/optionalFile';
 import { applyCoverChange } from '@/libs/datasetCover';
-import { slugProblem, slugDescription } from '@/libs/slug';
+import { slugProblem, slugDescription, vSlugInput } from '@/libs/slug';
 import { displayNameLimits, displayNameLengthProblem } from '@/libs/nameRules';
 import { RESCAN_ICON } from '@/libs/glyphs';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
@@ -172,6 +172,8 @@ const SETTINGS = [
 ];
 
 export default {
+    // ASCII capitals typed in a slug field become lowercase
+    directives: { slugInput: vSlugInput },
     components: {
         LoadingSpinner,
         Message, Window, Button, Select, InputText, PrimeMessage, FieldError, DatasetCoverField

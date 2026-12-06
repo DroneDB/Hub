@@ -132,7 +132,7 @@
                     </div>
                     <div class="mb-2 mt-2">
                         <label for="import-dataset-dialog-slug" class="d-block mb-1 fw-semibold">Slug</label>
-                        <InputText id="import-dataset-dialog-slug" v-model="slug" placeholder="dataset-slug" class="w-100" @input="slugEdited = true" />
+                        <InputText id="import-dataset-dialog-slug" v-model="slug" v-slug-input placeholder="dataset-slug" class="w-100" @input="slugEdited = true" />
                         <small v-if="slug && slugFormatInvalid" class="text-danger">
                             {{ slugFormatProblem }}
                         </small>
@@ -185,7 +185,7 @@ import { IMPORT_SOURCES, getImportSource, splitRegistryLink, needsRegistryAddres
 import { formatDurationSeconds } from '@/libs/format';
 import { createEtaEstimator } from '@/libs/etaWindow';
 import { DEFAULT_REGISTRY } from '@/libs/ddb/constants';
-import { slugProblem, suggestSlug, uniqueNameAndSlug } from '@/libs/slug';
+import { slugProblem, suggestSlug, uniqueNameAndSlug, vSlugInput } from '@/libs/slug';
 
 /**
  * ImportDatasetDialog - Import a remote dataset (another Registry instance or a downloadable
@@ -198,6 +198,8 @@ import { slugProblem, suggestSlug, uniqueNameAndSlug } from '@/libs/slug';
  */
 export default {
     name: 'ImportDatasetDialog',
+    // ASCII capitals typed in a slug field become lowercase
+    directives: { slugInput: vSlugInput },
     components: {
         Window, Select, InputText, Button, PrimeMessage, ProgressBar
     },

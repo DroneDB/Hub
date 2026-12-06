@@ -56,6 +56,49 @@ export function slugProblem(slug, options = 'The') {
     return null;
 }
 
+/**
+ * What a slug field keeps of what the user types or pastes: the ASCII capitals lowercased, as
+ * `slugFromName` does, and nothing else changed (one character for one, so the caret stays where it
+ * was). "QA-One" is "qa-one"; any other character the rule refuses stays, for the field to say why.
+ * @param {string} text
+ * @returns {string}
+ */
+export function lowercaseSlugCapitals(text) {
+    return text.replace(/[A-Z]/g, c => c.toLowerCase());
+}
+
+/**
+ * `v-slug-input` on a slug field (an `<InputText>` or an `<input>`): the ASCII capitals the user types
+ * or pastes become lowercase in the field itself (`lowercaseSlugCapitals`), with the caret kept,
+ * before the field's own `input` handler reads the value, so `v-model` and a form get the slug the
+ * Registry accepts. It listens in the capture phase, which runs first at the input. Text an input method
+ * is still composing is left alone.
+ */
+export const vSlugInput = {
+    /** @param {HTMLElement & { _slugInput?: (event: Event) => void }} el */
+    mounted(el) {
+        const input = el instanceof HTMLInputElement ? el : el.querySelector('input');
+        if (!input) return;
+        /** @param {Event} event */
+        const onInput = event => {
+            if (/** @type {InputEvent} */ (event).isComposing) return;
+            const lowered = lowercaseSlugCapitals(input.value);
+            if (lowered === input.value) return;
+            const { selectionStart, selectionEnd } = input;
+            input.value = lowered;
+            if (selectionStart != null && selectionEnd != null) input.setSelectionRange(selectionStart, selectionEnd);
+        };
+        input.addEventListener('input', onInput, { capture: true });
+        el._slugInput = onInput;
+    },
+    /** @param {HTMLElement & { _slugInput?: (event: Event) => void }} el */
+    beforeUnmount(el) {
+        const input = el instanceof HTMLInputElement ? el : el.querySelector('input');
+        if (input && el._slugInput) input.removeEventListener('input', el._slugInput, { capture: true });
+        delete el._slugInput;
+    }
+};
+
 /** The letters NFD leaves whole, as the Registry's ToSlug transliterates them. */
 const TRANSLITERATIONS = { 'ø': 'o', 'æ': 'ae', 'ß': 'ss', 'ẞ': 'ss', 'ł': 'l' };
 
