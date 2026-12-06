@@ -573,11 +573,13 @@ export default {
 }
 
 .detail-content {
+    /* The space around the content, which the properties leave out at the sides (.properties-section) */
+    --detail-padding: 1rem;
     flex: 1;
     min-width: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    padding: 1rem;
+    padding: var(--detail-padding);
 }
 
 .thumbnail-section {
@@ -636,8 +638,10 @@ export default {
     margin-bottom: 1.5rem;
 }
 
+/* The properties take the whole width of the panel, from edge to edge: the long values (a path, the coordinates) get
+   the room of the side padding, and the heading bars of the sections reach the edges */
 .properties-section {
-    margin-bottom: 1.5rem;
+    margin: 0 calc(-1 * var(--detail-padding)) 1.5rem;
 }
 
 .actions-section {

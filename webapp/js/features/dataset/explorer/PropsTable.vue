@@ -377,17 +377,11 @@ export default {
     width: 100%;
 }
 
-/* A section of a grouped table is a box of its own: a heading bar with the icon of the section over its rows, inside a
-   border, so where a section ends is seen at once. Each section is a table of its own, so its first row sets the 40 %
-   label column again */
+/* A section of a grouped table is a heading bar with the icon of the section over its rows, as wide as the table (no
+   border around it: the bar and the gap part it from the section before). Each section is a table of its own, so its
+   first row sets the 40 % label column again */
 .props-section + .props-section {
     margin-top: var(--ddb-spacing-sm);
-}
-
-.props-section-card {
-    border: var(--ddb-border-width) solid var(--ddb-border);
-    border-radius: var(--ddb-radius-sm);
-    overflow: hidden;
 }
 
 .props-section-title {
@@ -411,7 +405,7 @@ export default {
     color: var(--ddb-primary);
 }
 
-/* The border of the box closes the last row */
+/* The gap under a section closes its last row */
 .props-section-card :deep(.p-datatable-tbody > tr:last-child > td) {
     border-bottom: none;
 }

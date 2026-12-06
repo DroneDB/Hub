@@ -45,6 +45,12 @@ describe('the detail panel', () => {
         expect(blockAt(table, table.indexOf('.props-datatable :deep(.p-datatable-tbody > tr > td) {'))).toMatch(/min-width: 0;\s*overflow-wrap: anywhere;/);
         expect(blockAt(table, table.indexOf('.copyable-row > span,'))).toMatch(/min-width: 0;\s*overflow-wrap: anywhere;/);
     });
+
+    it('gives the properties the whole width of the panel: they leave out its side padding', () => {
+        const panel = read('explorer/DetailPanel.vue');
+        expect(blockAt(panel, panel.indexOf('.detail-content {'))).toMatch(/--detail-padding: 1rem;[\s\S]*padding: var\(--detail-padding\);/);
+        expect(blockAt(panel, panel.indexOf('.properties-section {'))).toContain('margin: 0 calc(-1 * var(--detail-padding)) 1.5rem;');
+    });
 });
 
 describe('the tabs below sm', () => {

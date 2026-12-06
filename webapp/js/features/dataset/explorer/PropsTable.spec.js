@@ -180,11 +180,11 @@ describe('PropsTable', () => {
             expect(labelsOf(sections[1])).toEqual(['Coordinates', 'GPS DOP']);
             expect(labelsOf(sections[3])).toEqual(['Pitch / Roll / Yaw']);
             expect(labelsOf(sections[4])).toEqual(['Note']);
-            // Each section is a box with a heading bar that has the icon of the section
+            // Each section has a heading bar with the icon of the section, and no border around it: it takes the whole width
             expect(sections.every(s => s.classes('props-section-card'))).toBe(true);
             expect(sections[2].find('.props-section-title i').classes()).toContain('fa-camera');
             const source = readSource(__dirname, 'PropsTable.vue');
-            expect(ruleOf(source, '.props-section-card')).toContain('border: var(--ddb-border-width) solid var(--ddb-border)');
+            expect(ruleOf(source, '.props-section-card')).toBe('');
             expect(ruleOf(source, '.props-section-title')).toContain('background-color: var(--ddb-bg-subtle)');
             expect(wrapper.find('.entry-warning').text()).toBe('coordinate system ignored');
             expect(wrapper.text()).not.toContain('Warning');
