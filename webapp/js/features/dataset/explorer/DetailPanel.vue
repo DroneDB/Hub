@@ -59,7 +59,7 @@
             <!-- Properties section -->
             <div class="properties-section text-selectable">
                 <PropsTable v-if="allProperties" :obj="allProperties" :preserve-order="true" :copyable-values="copyableValues"
-                            :row-notes="rowNotes" :entry-type="file.entry.type" />
+                            :row-notes="rowNotes" :entry-type="file.entry.type" :grouped="!isDatasetRoot" />
             </div>
 
             <!-- Actions section -->
@@ -204,6 +204,10 @@ export default {
         },
         isDirectory() {
             return this.file && isDirectory(this.file.entry);
+        },
+        // The dataset's own entry has readable rows of its own (name, license...), not the sections of a file
+        isDatasetRoot() {
+            return !!this.file && ddb.entry.isDatasetRoot(this.file.entry);
         },
         hasThumbnailSupport() {
             if (!this.file || this.isDirectory) return false;

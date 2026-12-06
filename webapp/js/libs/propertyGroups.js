@@ -1,0 +1,122 @@
+/**
+ * The sections of the properties table of a file: which property goes under which heading, in which order, and
+ * the label of each row. The keys are those of buildAllProperties after tidyProperties (libs/propertiesUtils.js);
+ * a key no section names goes under Other, so a property libddb adds later is still shown.
+ */
+import ddb from 'ddb';
+import { beautifyKey } from '@/libs/propertiesUtils';
+
+const T = ddb.entry.type;
+
+// The keys of the stored metadata of an entry: buildAllProperties puts them under this one key, and the
+// Metadata section shows each of them as a row of its own
+export const METADATA_KEY = 'metadata';
+
+// The width and height of a file as one row (tidyProperties): the size of a picture, or of a raster
+const DIMENSIONS_KEY = 'Dimensions';
+
+const IMAGE_TYPES = [T.GEOIMAGE, T.IMAGE, T.PANORAMA, T.GEOPANORAMA];
+
+/**
+ * The sections, in the order they are shown, each with its keys in the order of its rows. A section without any
+ * of its keys is not shown.
+ */
+export const PROPERTY_GROUPS = Object.freeze([
+    { id: 'file', label: 'File', keys: ['type', 'path', 'size', 'modified', 'captureTime'] },
+    {
+        id: 'location', label: 'Location',
+        keys: ['coordinates', 'altitude', 'coordinate system', 'streamed in', 'georeferenced', 'georef', 'gpsXYAccuracy', 'gpsZAccuracy', 'gpsDop']
+    },
+    {
+        id: 'camera', label: 'Camera',
+        keys: ['camera', 'sensor', 'sensorCategory', 'focalLength', 'sensorSize', 'sensorWidth', 'sensorHeight', DIMENSIONS_KEY,
+            'bandName', 'centralWavelength', 'projectionType', 'croppedX', 'croppedY', 'croppedWidth', 'croppedHeight', 'thermal']
+    },
+    { id: 'orientation', label: 'Orientation', keys: ['cameraAngles', 'cameraRollAxis', 'gpsImgDirection', 'poseAngles'] },
+    { id: 'flight', label: 'Flight', keys: ['flightSpeed', 'flightSpeed3D', 'flightSpeedX', 'flightSpeedY', 'flightSpeedZ', 'gpsTrack'] },
+    { id: 'raster', label: 'Raster', keys: [DIMENSIONS_KEY, 'bands', 'resolution', 'hasMask'] },
+    { id: 'pointCloud', label: 'Point Cloud', keys: ['pointCount', 'dimensions'] },
+    { id: 'vector', label: 'Vector', keys: ['vector'] },
+    { id: 'model', label: '3D', keys: ['geometricError', 'tilesetVersion'] },
+    { id: METADATA_KEY, label: 'Metadata', keys: [] },
+    { id: 'other', label: 'Other', keys: [] }
+]);
+
+// The section that says most about a file of a type: it comes right after File
+const MAIN_GROUP_OF_TYPE = {
+    [T.GEORASTER]: 'raster',
+    [T.POINTCLOUD]: 'pointCloud',
+    [T.VECTOR]: 'vector',
+    [T.MODEL]: 'model',
+    [T.TILES3D]: 'model',
+    [T.GAUSSIAN_SPLAT]: 'model'
+};
+
+// Labels that the key does not give well ("gpsXYAccuracy" would read "Gps XYAccuracy"); every other key is
+// written by beautifyKey
+const LABELS = Object.freeze({
+    cameraAngles: 'Pitch / Roll / Yaw',
+    poseAngles: 'Heading / Pitch / Roll',
+    cameraRollAxis: 'Roll Axis',
+    gpsImgDirection: 'Image Direction',
+    gpsTrack: 'Track',
+    gpsXYAccuracy: 'GPS Horizontal Accuracy',
+    gpsZAccuracy: 'GPS Vertical Accuracy',
+    gpsDop: 'GPS DOP',
+    flightSpeed3D: 'Flight Speed (3D)',
+    sensorCategory: 'Sensor Type'
+});
+
+/** A property key as a label: "focalLength" becomes "Focal Length", "gpsDop" "GPS DOP". */
+export function propertyLabel(key) {
+    return Object.hasOwn(LABELS, key) ? LABELS[key] : beautifyKey(key);
+}
+
+// The section of a key for a file of a type; null for a key no section names
+function groupOfKey(key, entryType) {
+    if (key === DIMENSIONS_KEY) return IMAGE_TYPES.includes(entryType) || entryType == null ? 'camera' : 'raster';
+    if (key === METADATA_KEY) return METADATA_KEY;
+    const group = PROPERTY_GROUPS.find(g => g.keys.includes(key));
+    return group ? group.id : null;
+}
+
+// The sections in the order they are shown for a file of a type
+function orderedGroups(entryType) {
+    const main = MAIN_GROUP_OF_TYPE[entryType];
+    if (!main) return PROPERTY_GROUPS;
+    const first = PROPERTY_GROUPS.filter(g => g.id === 'file');
+    const mainGroup = PROPERTY_GROUPS.filter(g => g.id === main);
+    return [...first, ...mainGroup, ...PROPERTY_GROUPS.filter(g => g.id !== 'file' && g.id !== main)];
+}
+
+const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * The rows of a file's properties in sections: [{ id, label, rows }], each row { key, value }. The rows of a section
+ * follow its keys; those of Other keep the order of the object. The stored metadata (the `metadata` key) is a row
+ * for each of its keys under Metadata, with a key of its own ("metadata:<key>") so it never takes the
+ * look of a property of the file that has the same name. Sections without rows are left out.
+ * @param {Record<string, any>} props  the tidied properties (tidyProperties)
+ * @param {number|string|null} [entryType]  the type of the entry (ddb.entry.type)
+ * @returns {{ id: string, label: string, rows: { key: string, label?: string, value: any }[] }[]}
+ */
+export function groupProperties(props, entryType = null) {
+    const type = entryType == null || entryType === '' ? null : Number(entryType);
+    const byGroup = new Map(PROPERTY_GROUPS.map(g => [g.id, []]));
+    for (const [key, value] of Object.entries(props ?? {})) {
+        if (key === METADATA_KEY && isPlainObject(value)) {
+            for (const [metaKey, metaValue] of Object.entries(value)) {
+                byGroup.get(METADATA_KEY).push({ key: `${METADATA_KEY}:${metaKey}`, label: metaKey, value: metaValue });
+            }
+            continue;
+        }
+        byGroup.get(groupOfKey(key, type) ?? 'other').push({ key, value });
+    }
+    return orderedGroups(type)
+        .map(g => {
+            const rows = byGroup.get(g.id);
+            if (g.keys.length) rows.sort((a, b) => g.keys.indexOf(a.key) - g.keys.indexOf(b.key));
+            return { id: g.id, label: g.label, rows };
+        })
+        .filter(g => g.rows.length);
+}

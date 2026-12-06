@@ -142,27 +142,33 @@ export function pointCoordinatesText(pointGeom) {
 const COORDINATE_DECIMALS = 8;
 
 /**
- * Format coordinates from point_geom geometry: "EPSG:4326 lon, lat, altm", the altitude
- * in the user's units ("altft" for imperial). Every part is a number of the browser's locale
- * (libs/format.js) without group separators, joined by joinNumberTexts: a comma-decimal locale
- * separates them with "; " ("9,1234; 45,678; 123,45m"). Lon and lat keep up to 8 decimals,
- * the altitude has 2.
+ * Format coordinates from point_geom geometry: "EPSG:4326 lon, lat". Both are numbers of the browser's locale
+ * (libs/format.js) without group separators, joined by joinNumberTexts: a comma-decimal locale separates them with
+ * "; " ("9,1234; 45,678"). They keep up to 8 decimals. The altitude is a row of its own (formatAltitude).
  * @param {Object} pointGeom - The point_geom object
- * @param {string} [units] - 'metric' or 'imperial'
  * @returns {string|null}
  */
-function formatCoordinates(pointGeom, units) {
+function formatCoordinates(pointGeom) {
     const coords = pointLonLat(pointGeom);
     if (!coords) return null;
     const crsName = pointGeom.crs && pointGeom.crs.properties && pointGeom.crs.properties.name;
     // No group separators: a projected coordinate would read as several numbers
     const plain = { trim: true, grouping: false };
     const parts = [formatNumber(coords[0], COORDINATE_DECIMALS, plain), formatNumber(coords[1], COORDINATE_DECIMALS, plain)];
-    if (hasAltitude(coords)) {
-        const { value, unit } = fixedLengthParts(coords[2], units, undefined, { grouping: false });
-        parts.push(`${value}${unit}`);
-    }
     return (crsName ? crsName + ' ' : '') + joinNumberTexts(parts);
+}
+
+/**
+ * The altitude of a point_geom in the user's units, with 2 decimals ("198.61 m", "651.61 ft"), or null for a 2D point
+ * and for an altitude of 0: the point of a raster, a point cloud or a drawing is the centre of its footprint, at 0 (the
+ * photo viewer leaves it out for the same reason).
+ * @param {Object} pointGeom - The point_geom object
+ * @param {string} [units] - 'metric' or 'imperial'
+ * @returns {string|null}
+ */
+function formatAltitude(pointGeom, units) {
+    const coords = pointLonLat(pointGeom);
+    return coords && hasAltitude(coords) && coords[2] !== 0 ? fixedLengthParts(coords[2], units).text : null;
 }
 
 // EPSG and ESRI codes ("EPSG:32633", "ESRI:102100", the "EPSG::4326" of an OGC URN).
@@ -307,9 +313,13 @@ export function buildAllProperties(file, units = 'metric', { raw = false, create
     if (entry.mtime) {
         props['modified'] = formatModifiedDate(entry.mtime);
     }
-    const coordStr = formatCoordinates(entry.point_geom, units);
+    const coordStr = formatCoordinates(entry.point_geom);
     if (coordStr) {
         props['coordinates'] = coordStr;
+    }
+    const altitude = formatAltitude(entry.point_geom, units);
+    if (altitude) {
+        props['altitude'] = altitude;
     }
     const cadCrs = formatCadCrs(entry);
     if (cadCrs) {
@@ -329,6 +339,7 @@ export function buildAllProperties(file, units = 'metric', { raw = false, create
             }
         }
         formatMeasuredProperties(props, units);
+        mergeCameraProperties(props);
         // A warning libddb tagged with a code is said in words for users, not as the server's setup message (the
         // lines a build wrote are such words: the reason a tool gave, the files it left out); the code itself is not a
         // row
@@ -363,6 +374,84 @@ function formatMeasuredProperties(props, units) {
     }
     for (const key of LENGTH_PROPERTIES) {
         if (typeof props[key] === 'number') props[key] = fixedLengthParts(props[key], units).text;
+    }
+}
+
+// A number of a camera property as the table writes numbers (at most 3 decimals), with its unit
+const withUnit = (value, unit) => `${formatNumber(value, 'value', { trim: true })}${unit}`;
+const isNumber = value => typeof value === 'number' && Number.isFinite(value);
+
+// How the EXIF reference of a direction is read: T for true north, M for magnetic north
+const NORTH_REFS = { T: 'true north', M: 'magnetic north' };
+
+// A direction in degrees with the north it is measured from: "45° (true north)"
+function formatDirection(degrees, ref) {
+    const north = NORTH_REFS[String(ref ?? '').toUpperCase()];
+    return withUnit(degrees, '°') + (north ? ` (${north})` : '');
+}
+
+// Angles in degrees one after the other: "-90° / 0° / 45°", "-" for one that is not known
+const formatAngles = angles => angles.map(a => (isNumber(a) ? withUnit(a, '°') : '-')).join(' / ');
+
+const sameText = (a, b) => String(a).trim().replace(/\s+/g, ' ').toLowerCase() === String(b).trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Puts together, in place, the properties of a picture that are read together, each with its unit:
+ * - make and model are one Camera row ("DJI FC300S"); the sensor libddb names after them is left out, and kept when
+ *   it says something else
+ * - the focal length in mm, with its 35 mm equivalent in whole mm: "3.422 mm (35 mm equiv.: 20 mm)"
+ * - the sensor width and height in mm: "6.16 x 3.465 mm"
+ * - the pitch, roll and yaw of the camera: "-90° / 0° / 45°"; a picture without them (libddb then writes
+ *   pitch -90 and the rest 0) says "Not recorded", and the flag itself is left out
+ * - the heading, pitch and roll of a 360° picture: "45° / 0° / 0°"
+ * - the image direction and the track in degrees, with the north they are measured from
+ * @param {Object} props
+ */
+function mergeCameraProperties(props) {
+    const { make, model, sensor } = props;
+    if (make || model) {
+        const makeText = make ? String(make).trim() : '';
+        const modelText = model ? String(model).trim() : '';
+        // A model that starts with its make ("Canon EOS 5D") is not written after it again
+        props.camera = makeText && modelText && !modelText.toLowerCase().startsWith(makeText.toLowerCase())
+            ? `${makeText} ${modelText}` : (modelText || makeText);
+        delete props.make;
+        delete props.model;
+        if (sensor && (sameText(sensor, props.camera) || sameText(sensor, `${makeText} ${modelText}`))) delete props.sensor;
+    }
+
+    if (isNumber(props.focalLength)) {
+        // The 35 mm equivalent is a whole number of mm, as lenses are named
+        const equivalent = isNumber(props.focalLength35) && props.focalLength35 > 0 ? ` (35 mm equiv.: ${formatNumber(props.focalLength35, 'count')} mm)` : '';
+        props.focalLength = withUnit(props.focalLength, ' mm') + equivalent;
+    }
+    delete props.focalLength35;
+
+    if (isNumber(props.sensorWidth) && isNumber(props.sensorHeight)) {
+        props.sensorSize = `${formatNumber(props.sensorWidth, 'value', { trim: true })} x ${withUnit(props.sensorHeight, ' mm')}`;
+        delete props.sensorWidth;
+        delete props.sensorHeight;
+    } else {
+        for (const key of ['sensorWidth', 'sensorHeight']) {
+            if (isNumber(props[key])) props[key] = withUnit(props[key], ' mm');
+        }
+    }
+
+    const angles = ['cameraPitch', 'cameraRoll', 'cameraYaw'];
+    if (props.hasCameraOrientation === false) {
+        props.cameraAngles = 'Not recorded';
+    } else if (angles.some(key => isNumber(props[key]))) {
+        props.cameraAngles = formatAngles(angles.map(key => props[key]));
+    }
+    for (const key of [...angles, 'hasCameraOrientation']) delete props[key];
+
+    const pose = ['poseHeading', 'posePitch', 'poseRoll'];
+    if (pose.some(key => isNumber(props[key]))) props.poseAngles = formatAngles(pose.map(key => props[key]));
+    for (const key of pose) delete props[key];
+
+    for (const key of ['gpsImgDirection', 'gpsTrack']) {
+        if (isNumber(props[key])) props[key] = formatDirection(props[key], props[`${key}Ref`]);
+        delete props[`${key}Ref`];
     }
 }
 

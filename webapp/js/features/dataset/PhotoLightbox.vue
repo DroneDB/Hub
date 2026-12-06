@@ -97,7 +97,7 @@
                     </span>
                 </div>
                 <aside v-if="showInfo" class="photo-lightbox-info text-selectable" aria-label="Photo information">
-                    <PropsTable v-if="properties" :key="path" :obj="properties" :preserve-order="true" />
+                    <PropsTable v-if="properties" :key="path" :obj="properties" :preserve-order="true" grouped />
                     <p v-else class="photo-lightbox-info-empty">No information on this photo.</p>
                 </aside>
             </div>

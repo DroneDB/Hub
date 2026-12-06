@@ -80,8 +80,8 @@ describe('PropsTable', () => {
         expect(wrapper.find('.props-table-wrapper').classes('props-nested')).toBe(false);
         const source = readSource(__dirname, 'PropsTable.vue');
         // The rows of a nested table are blocks: the key over the value, both on the whole width of the cell
-        expect(ruleOf(source, '.props-nested > .props-datatable :deep(.p-datatable-tbody > tr > td)')).toContain('display: block');
-        const key = ruleOf(source, '.props-nested > .props-datatable :deep(.p-datatable-tbody > tr > td:first-child)');
+        expect(ruleOf(source, '.props-nested > .props-section > .props-datatable :deep(.p-datatable-tbody > tr > td)')).toContain('display: block');
+        const key = ruleOf(source, '.props-nested > .props-section > .props-datatable :deep(.p-datatable-tbody > tr > td:first-child)');
         expect(key).toContain('width: 100%');
         expect(key).toContain('overflow-wrap: normal');
     });
@@ -159,5 +159,47 @@ describe('PropsTable', () => {
         } finally {
             delete navigator.language;
         }
+    });
+
+    describe('grouped', () => {
+        const obj = {
+            warning: 'coordinate system ignored', type: 'GeoImage', path: 'a.jpg', camera: 'DJI FC300S', cameraAngles: '-90° / 0° / 45°',
+            coordinates: 'EPSG:4326 11.2, 46.1', gpsDop: 0.8, captureTime: 0, mystery: 'x', metadata: { note: { data: 'hello' } }
+        };
+        const titles = wrapper => wrapper.findAll('.props-section-title').map(h => h.text());
+        // The sections of the table itself, not those of the tables nested in its cells
+        const sectionsOf = wrapper => wrapper.findAll('section.props-section').filter(s => s.element.parentElement === wrapper.element);
+        const labelsOf = section => section.findAll('tbody > tr').filter(r => r.element.closest('section') === section.element).map(r => r.find('td').text());
+
+        it('shows the rows of a file under a heading for each section, the warning still above them', () => {
+            const wrapper = mountTable({ obj, grouped: true, entryType: 3 });
+            expect(titles(wrapper)).toEqual(['File', 'Location', 'Camera', 'Orientation', 'Metadata', 'Other']);
+            const sections = sectionsOf(wrapper);
+            expect(sections.map(s => s.attributes('aria-label'))).toEqual(titles(wrapper));
+            expect(labelsOf(sections[0])).toEqual(['Type', 'Path', 'Capture Time']);
+            expect(labelsOf(sections[1])).toEqual(['Coordinates', 'GPS DOP']);
+            expect(labelsOf(sections[3])).toEqual(['Pitch / Roll / Yaw']);
+            expect(labelsOf(sections[4])).toEqual(['Note']);
+            expect(wrapper.find('.entry-warning').text()).toBe('coordinate system ignored');
+            expect(wrapper.text()).not.toContain('Warning');
+        });
+
+        it('keeps what a row does in its section: the copy button, the note and the date', () => {
+            const wrapper = mountTable({
+                obj: { ...obj, modified: '23/11/2026' }, grouped: true, entryType: 3,
+                copyableValues: { coordinates: { text: '46.1, 11.2', label: 'latitude, longitude' } }, rowNotes: { modified: '13 days ago' }
+            });
+            const location = sectionsOf(wrapper)[1];
+            expect(location.find('button[aria-label="Copy latitude, longitude to clipboard"]').exists()).toBe(true);
+            expect(wrapper.find('.row-note').text()).toBe('13 days ago');
+            expect(sectionsOf(wrapper)[0].text()).toContain('Unknown');
+        });
+
+        it('has no headings without grouped, and never groups a nested table', () => {
+            expect(titles(mountTable({ obj }))).toEqual([]);
+            expect(sectionsOf(mountTable({ obj }))).toHaveLength(1);
+            const nested = mountTable({ obj: { vector: { driver: 'DXF', layers: 2 } }, grouped: true, entryType: 14 });
+            expect(titles(nested)).toEqual(['Vector']);
+        });
     });
 });

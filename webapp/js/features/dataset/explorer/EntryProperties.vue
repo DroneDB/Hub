@@ -8,7 +8,8 @@
                     :icon="showRaw ? 'fa-solid fa-eye-slash' : 'fa-solid fa-code'" :label="showRaw ? 'Hide raw metadata' : 'Show raw metadata'"
                     :aria-pressed="showRaw ? 'true' : 'false'" @click="showRaw = !showRaw" />
             <PropsTable v-if="singleFileProperties" :obj="singleFileProperties" :preserve-order="true"
-                        :copyable-values="singleFileCopyableValues" :row-notes="singleFileRowNotes" :entry-type="files[0].entry.type" />
+                        :copyable-values="singleFileCopyableValues" :row-notes="singleFileRowNotes" :entry-type="files[0].entry.type"
+                        :grouped="!isDataset || showRaw" />
         </div>
         <div v-if="multiple" class="text-selectable">
             <div class="multi-count">{{ summary.summary }}</div>

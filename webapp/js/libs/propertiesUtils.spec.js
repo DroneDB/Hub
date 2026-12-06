@@ -167,7 +167,7 @@ describe('speed and length rows', () => {
         expect(props.flightSpeed).toBe('18.0 km/h');
         expect(props.flightSpeedZ).toBe('-1.8 km/h');
         expect(props.gpsXYAccuracy).toBe('1.50 m');
-        expect(props.focalLength).toBe(4.5);
+        expect(props.focalLength).toBe('4.5 mm');
     });
 
     it('shows them in imperial units', () => {
@@ -178,32 +178,38 @@ describe('speed and length rows', () => {
 });
 
 describe('coordinates row', () => {
-    it('shows the CRS, longitude first and the altitude in metres, and copies latitude first', () => {
+    it('shows the CRS and longitude first, the altitude in metres as a row of its own, and copies latitude first', () => {
         const file = pointEntry([11.2, 46.1, 300.456]);
-        expect(buildAllProperties(file).coordinates).toBe('EPSG:4326 11.2, 46.1, 300.46m');
+        expect(buildAllProperties(file).coordinates).toBe('EPSG:4326 11.2, 46.1');
+        expect(buildAllProperties(file).altitude).toBe('300.46 m');
         expect(pointCoordinatesText(file.entry.point_geom)).toBe('46.1, 11.2, 300.46');
     });
 
     it('shows the altitude in feet for imperial and still copies it in metres', () => {
         const file = pointEntry([11.2, 46.1, 300.456]);
-        expect(buildAllProperties(file, 'imperial').coordinates).toBe('EPSG:4326 11.2, 46.1, 985.75ft');
+        expect(buildAllProperties(file, 'imperial').altitude).toBe('985.75 ft');
         expect(buildCopyableValues(file).coordinates.text).toBe('46.1, 11.2, 300.46');
     });
 
     it('writes every part in the browser locale, without group separators, "; " between them where the decimal sign is a comma', () => {
         Object.defineProperty(navigator, 'language', { value: 'it-IT', configurable: true });
         try {
-            expect(buildAllProperties(pointEntry([9.1234, 45.678, 1234.5])).coordinates).toBe('EPSG:4326 9,1234; 45,678; 1234,50m');
+            const props = buildAllProperties(pointEntry([9.1234, 45.678, 1234.5]));
+            expect(props.coordinates).toBe('EPSG:4326 9,1234; 45,678');
+            expect(props.altitude).toBe('1.234,50 m');
         } finally {
             delete navigator.language;
         }
         expect(buildAllProperties(pointEntry([500000.123456789, 4500000.5, 1234.5])).coordinates)
-            .toBe('EPSG:4326 500000.12345679, 4500000.5, 1234.50m');
+            .toBe('EPSG:4326 500000.12345679, 4500000.5');
     });
 
     it('has no altitude part for a 2D point', () => {
         const file = pointEntry([11.2, 46.1]);
         expect(buildAllProperties(file).coordinates).toBe('EPSG:4326 11.2, 46.1');
+        expect(buildAllProperties(file).altitude).toBeUndefined();
+        // The centre of the footprint of a raster or a drawing is at 0: no altitude row
+        expect(buildAllProperties(pointEntry([11.2, 46.1, 0])).altitude).toBeUndefined();
         expect(pointCoordinatesText(file.entry.point_geom)).toBe('46.1, 11.2');
     });
 
@@ -425,5 +431,61 @@ describe('the properties of a nested dataset', () => {
         expect(props.path).toBe('a/test');
         expect(props).not.toHaveProperty('visibility');
         expect(props).not.toHaveProperty('name');
+    });
+});
+
+describe('the properties of a picture that are read together', () => {
+    // As libddb indexes DJI_0018.JPG of the test data (a Phantom 3), and a thermal picture without camera angles
+    const dji = {
+        cameraPitch: -89.9000015258789, cameraRoll: 0, cameraYaw: 45, captureTime: 1466717519000, focalLength: 3.4222222222222225,
+        focalLength35: 20, hasCameraOrientation: true, height: 2250, make: 'DJI', model: 'FC300S', orientation: 1,
+        sensor: 'dji fc300s', sensorHeight: 3.4650000000000003, sensorWidth: 6.16, width: 4000
+    };
+    const thermal = { ...dji, hasCameraOrientation: false, cameraPitch: -90, cameraYaw: 0, model: 'ZH20T', sensor: 'dji zh20t', sensorCategory: 'thermal' };
+    const build = properties => buildAllProperties({ entry: { type: ddb.entry.type.GEOIMAGE, path: 'DJI_0018.JPG', properties } });
+
+    it('writes make and model as one Camera row, and leaves out the sensor that only repeats them', () => {
+        const props = build(dji);
+        expect(props.camera).toBe('DJI FC300S');
+        expect(props).not.toHaveProperty('make');
+        expect(props).not.toHaveProperty('model');
+        expect(props).not.toHaveProperty('sensor');
+    });
+
+    it('keeps a sensor that says something else, and does not write a make the model starts with twice', () => {
+        const props = build({ make: 'Canon', model: 'Canon EOS 5D', sensor: 'canon full frame' });
+        expect(props.camera).toBe('Canon EOS 5D');
+        expect(props.sensor).toBe('canon full frame');
+        expect(build({ make: 'Parrot' }).camera).toBe('Parrot');
+        expect(build({ model: 'FC300S' }).camera).toBe('FC300S');
+    });
+
+    it('gives the focal length and the sensor size in mm, with the 35 mm equivalent', () => {
+        const props = build(dji);
+        expect(props.focalLength).toBe('3.422 mm (35 mm equiv.: 20 mm)');
+        expect(props).not.toHaveProperty('focalLength35');
+        expect(props.sensorSize).toBe('6.16 x 3.465 mm');
+        expect(props).not.toHaveProperty('sensorWidth');
+        expect(build({ focalLength: 8, focalLength35: 0 }).focalLength).toBe('8 mm');
+        expect(build({ focalLength: 5.2, focalLength35: 24.856 }).focalLength).toBe('5.2 mm (35 mm equiv.: 25 mm)');
+        expect(build({ sensorWidth: 13.2 })).toMatchObject({ sensorWidth: '13.2 mm' });
+    });
+
+    it('writes pitch, roll and yaw as one row in degrees, and "Not recorded" for a picture without them', () => {
+        const props = build(dji);
+        expect(props.cameraAngles).toBe('-89.9° / 0° / 45°');
+        for (const key of ['cameraPitch', 'cameraRoll', 'cameraYaw', 'hasCameraOrientation']) expect(props).not.toHaveProperty(key);
+        expect(build(thermal).cameraAngles).toBe('Not recorded');
+        expect(build({ cameraYaw: 10 }).cameraAngles).toBe('- / - / 10°');
+        expect(build({ make: 'DJI' })).not.toHaveProperty('cameraAngles');
+    });
+
+    it('writes the pose of a 360° picture and the directions with the north they are measured from', () => {
+        const props = build({ poseHeading: 270, posePitch: 0, poseRoll: 1.5, gpsImgDirection: 12.5, gpsImgDirectionRef: 'M', gpsTrack: 90, gpsTrackRef: 'T' });
+        expect(props.poseAngles).toBe('270° / 0° / 1.5°');
+        expect(props.gpsImgDirection).toBe('12.5° (magnetic north)');
+        expect(props.gpsTrack).toBe('90° (true north)');
+        for (const key of ['poseHeading', 'gpsImgDirectionRef', 'gpsTrackRef']) expect(props).not.toHaveProperty(key);
+        expect(build({ gpsTrack: 90, gpsTrackRef: '' }).gpsTrack).toBe('90°');
     });
 });

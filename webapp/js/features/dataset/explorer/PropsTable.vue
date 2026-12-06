@@ -16,82 +16,86 @@
             </div>
         </div>
 
-        <!-- Object: render as DataTable -->
-        <DataTable v-else-if="tObj !== null && typeof tObj === 'object'"
-                   :value="rows"
-                   size="small"
-                   class="props-datatable">
-            <Column field="displayKey" header="Property" style="width: 40%;" />
-            <Column header="Value">
-                <template #body="{ data }">
-                    <div v-if="data.key === 'captureTime'">
-                        {{ formatCaptureTime(data.rawValue) }}
-                    </div>
-                    <div v-else-if="data.key === 'bands' && Array.isArray(data.rawValue)">
-                        {{ data.rawValue.map(b => b && b.colorInterp ? b.colorInterp : '').join(', ') }}
-                    </div>
-                    <div v-else-if="data.key === 'dimensions' && Array.isArray(data.rawValue)">
-                        {{ data.rawValue.join(', ') }}
-                    </div>
-                    <div v-else-if="typeof data.rawValue === 'boolean' && data.rawValue" class="bool-true" title="true">✓</div>
-                    <div v-else-if="typeof data.rawValue === 'boolean'" class="bool-false" title="false">✗</div>
-                    <div v-else-if="isEntryTypeRow(data)" class="copyable-row">
-                        <span>{{ data.rawValue }}</span>
-                        <Button icon="fa-regular fa-circle-question"
-                                size="small"
-                                text
-                                class="row-action-btn type-info-btn"
-                                :title="`What is ${data.rawValue}?`"
-                                :aria-label="`What is ${data.rawValue}?`"
-                                @click="typeInfoVisible = true" />
-                    </div>
-                    <div v-else-if="data.rawValue !== null && typeof data.rawValue === 'string'" class="wrap copyable-row">
-                        <a v-if="isUrl(data.rawValue)" :href="data.rawValue" target="_blank" rel="noopener noreferrer">{{ data.rawValue }}</a>
-                        <span v-else>
-                            <template v-for="(part, i) in linkCrsCodes(data.rawValue)" :key="i">
-                                <span v-if="part.href" class="text-nowrap">{{ part.text }}<Button
-                                    as="a"
-                                    :href="part.href"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    icon="fa-regular fa-circle-question"
+        <!-- Object: render as DataTable, one under its heading for each section of a grouped table -->
+        <template v-else-if="tObj !== null && typeof tObj === 'object'">
+            <section v-for="section in sections" :key="section.id" class="props-section" :aria-label="section.label || undefined">
+                <h4 v-if="section.label" class="props-section-title">{{ section.label }}</h4>
+                <DataTable :value="section.rows"
+                           size="small"
+                           class="props-datatable">
+                    <Column field="displayKey" header="Property" style="width: 40%;" />
+                    <Column header="Value">
+                        <template #body="{ data }">
+                            <div v-if="data.key === 'captureTime'">
+                                {{ formatCaptureTime(data.rawValue) }}
+                            </div>
+                            <div v-else-if="data.key === 'bands' && Array.isArray(data.rawValue)">
+                                {{ data.rawValue.map(b => b && b.colorInterp ? b.colorInterp : '').join(', ') }}
+                            </div>
+                            <div v-else-if="data.key === 'dimensions' && Array.isArray(data.rawValue)">
+                                {{ data.rawValue.join(', ') }}
+                            </div>
+                            <div v-else-if="typeof data.rawValue === 'boolean' && data.rawValue" class="bool-true" title="true">✓</div>
+                            <div v-else-if="typeof data.rawValue === 'boolean'" class="bool-false" title="false">✗</div>
+                            <div v-else-if="isEntryTypeRow(data)" class="copyable-row">
+                                <span>{{ data.rawValue }}</span>
+                                <Button icon="fa-regular fa-circle-question"
+                                        size="small"
+                                        text
+                                        class="row-action-btn type-info-btn"
+                                        :title="`What is ${data.rawValue}?`"
+                                        :aria-label="`What is ${data.rawValue}?`"
+                                        @click="typeInfoVisible = true" />
+                            </div>
+                            <div v-else-if="data.rawValue !== null && typeof data.rawValue === 'string'" class="wrap copyable-row">
+                                <a v-if="isUrl(data.rawValue)" :href="data.rawValue" target="_blank" rel="noopener noreferrer">{{ data.rawValue }}</a>
+                                <span v-else>
+                                    <template v-for="(part, i) in linkCrsCodes(data.rawValue)" :key="i">
+                                        <span v-if="part.href" class="text-nowrap">{{ part.text }}<Button
+                                            as="a"
+                                            :href="part.href"
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            icon="fa-regular fa-circle-question"
+                                            size="small"
+                                            text
+                                            class="row-action-btn crs-info-btn"
+                                            :title="`What is ${part.text}?`"
+                                            :aria-label="`What is ${part.text}?`" /></span>
+                                        <template v-else>{{ part.text }}</template>
+                                    </template>
+                                </span>
+                                <Button v-if="copyableValues[data.key]"
+                                        icon="fa-regular fa-copy"
+                                        size="small"
+                                        text
+                                        class="row-action-btn"
+                                        :title="`Copy ${copyableValues[data.key].label} to clipboard`"
+                                        :aria-label="`Copy ${copyableValues[data.key].label} to clipboard`"
+                                        @click="copyValue(copyableValues[data.key])" />
+                            </div>
+                            <div v-else-if="typeof data.rawValue === 'number'">
+                                {{ formatValue(data.rawValue) }}
+                            </div>
+                            <!-- Object/array beyond max depth: show drill-down button -->
+                            <Button v-else-if="shouldCollapse(data.rawValue)"
+                                    :label="collapsedLabel(data.rawValue)"
+                                    icon="fa-solid fa-arrow-up-right-from-square"
                                     size="small"
-                                    text
-                                    class="row-action-btn crs-info-btn"
-                                    :title="`What is ${part.text}?`"
-                                    :aria-label="`What is ${part.text}?`" /></span>
-                                <template v-else>{{ part.text }}</template>
-                            </template>
-                        </span>
-                        <Button v-if="copyableValues[data.key]"
-                                icon="fa-regular fa-copy"
-                                size="small"
-                                text
-                                class="row-action-btn"
-                                :title="`Copy ${copyableValues[data.key].label} to clipboard`"
-                                :aria-label="`Copy ${copyableValues[data.key].label} to clipboard`"
-                                @click="copyValue(copyableValues[data.key])" />
-                    </div>
-                    <div v-else-if="typeof data.rawValue === 'number'">
-                        {{ formatValue(data.rawValue) }}
-                    </div>
-                    <!-- Object/array beyond max depth: show drill-down button -->
-                    <Button v-else-if="shouldCollapse(data.rawValue)"
-                            :label="collapsedLabel(data.rawValue)"
-                            icon="fa-solid fa-arrow-up-right-from-square"
-                            size="small"
-                            severity="secondary"
-                            style="cursor: pointer"
-                            @click="openDrillDown(data.displayKey, data.rawValue)" />
-                    <PropsTable v-else-if="data.rawValue !== null && data.rawValue !== undefined"
-                                :obj="data.rawValue"
-                                :depth="depth + 1"
-                                :max-depth="maxDepth" />
-                    <span v-else>-</span>
-                    <small v-if="rowNotes[data.key]" class="row-note">{{ rowNotes[data.key] }}</small>
-                </template>
-            </Column>
-        </DataTable>
+                                    severity="secondary"
+                                    style="cursor: pointer"
+                                    @click="openDrillDown(data.displayKey, data.rawValue)" />
+                            <PropsTable v-else-if="data.rawValue !== null && data.rawValue !== undefined"
+                                        :obj="data.rawValue"
+                                        :depth="depth + 1"
+                                        :max-depth="maxDepth" />
+                            <span v-else>-</span>
+                            <small v-if="rowNotes[data.key]" class="row-note">{{ rowNotes[data.key] }}</small>
+                        </template>
+                    </Column>
+                </DataTable>
+            </section>
+        </template>
 
         <!-- Scalar number -->
         <div v-else-if="typeof tObj === 'number'">
@@ -123,7 +127,8 @@
 
 <script>
 import { clone, sortObjectKeys } from '@/libs/utils';
-import { tidyProperties, beautifyKey, isUrl, linkCrsCodes } from '@/libs/propertiesUtils';
+import { tidyProperties, isUrl, linkCrsCodes } from '@/libs/propertiesUtils';
+import { groupProperties, propertyLabel } from '@/libs/propertyGroups';
 import { getEntryTypeInfo } from '@/libs/entryTypeInfo';
 import { warningLines } from '@/libs/build/buildWarnings';
 import DataTable from 'primevue/datatable';
@@ -149,7 +154,9 @@ import { formatDateTime, formatNumber, UNKNOWN } from '@/libs/format';
  *   rowNotes - { rowKey: text }: a muted line under the value of that top-level row
  *              (e.g. "2 minutes ago" under the modified date).
  *   entryType - the entry type of the file shown: its top-level Type row opens a
- *               dialog that explains the type.
+ *               dialog that explains the type, and a grouped table puts its main section first.
+ *   grouped  - the top-level rows of a file under section headings (File, Location, Camera...,
+ *              libs/propertyGroups.js); nested tables and the drill-down are never grouped.
  *
  * EPSG and ESRI codes in string values stay plain text, followed by an info
  * button that opens their epsg.io page in a new tab.
@@ -205,6 +212,11 @@ export default {
             type: Object,
             default: () => ({}),
         },
+        // The rows under section headings (libs/propertyGroups.js); only the top-level table is grouped
+        grouped: {
+            type: Boolean,
+            default: false
+        },
         // A number; a string from a list response is read as its number
         entryType: {
             type: [Number, String],
@@ -221,14 +233,20 @@ export default {
         };
     },
     computed: {
-        rows() {
-            if (!this.tObj || typeof this.tObj !== 'object' || Array.isArray(this.tObj)) return [];
-            // The warning of the file is shown above the table (warnings)
-            return Object.entries(this.tObj).filter(([key]) => !(this.warnings.length && key === WARNING_KEY)).map(([key, val]) => ({
-                key,
-                displayKey: this.beautify(key),
-                rawValue: val
-            }));
+        // The properties as rows, without the warning of the file: it is shown above the table (warnings)
+        shownProperties() {
+            if (!this.tObj || typeof this.tObj !== 'object' || Array.isArray(this.tObj)) return {};
+            if (!this.warnings.length) return this.tObj;
+            return Object.fromEntries(Object.entries(this.tObj).filter(([key]) => key !== WARNING_KEY));
+        },
+        // The tables to show: one under its heading for each section of a grouped table, else one without heading
+        sections() {
+            const toRow = (key, value, label = key) => ({ key, displayKey: this.beautify(label), rawValue: value });
+            if (this.grouped && this.depth === 0) {
+                return groupProperties(this.shownProperties, this.entryType).map(g => ({ id: g.id, label: g.label, rows: g.rows.map(r => toRow(r.key, r.value, r.label)) }));
+            }
+            const rows = Object.entries(this.shownProperties).map(([key, value]) => toRow(key, value));
+            return [{ id: 'all', label: null, rows }];
         },
         // The lines of the warning of the file (its top-level row); a nested "warning" is a property like the others
         warnings() {
@@ -272,7 +290,7 @@ export default {
             }
         },
 
-        beautify: beautifyKey,
+        beautify: propertyLabel,
 
         isUrl,
 
@@ -353,6 +371,22 @@ export default {
 <style scoped>
 .props-table-wrapper {
     width: 100%;
+}
+
+/* A section of a grouped table: a small muted heading over its rows, with room above it to part it from the section
+   before. Each section is a table of its own, so its first row sets the 40 % label column again */
+.props-section + .props-section {
+    margin-top: var(--ddb-spacing-md);
+}
+
+.props-section-title {
+    margin: 0 0 var(--ddb-spacing-xs);
+    padding: 0 0.5rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ddb-text-muted);
 }
 
 .copyable-row {
@@ -490,15 +524,15 @@ export default {
 
 /* A table in a cell stacks each key over its value: side by side, each level had 60 % of the width of its parent, so
    two levels down ("Vector > Crs") the keys broke one letter per line and the values were cut. Keys break at spaces */
-.props-nested > .props-datatable :deep(table),
-.props-nested > .props-datatable :deep(.p-datatable-tbody),
-.props-nested > .props-datatable :deep(.p-datatable-tbody > tr),
-.props-nested > .props-datatable :deep(.p-datatable-tbody > tr > td) {
+.props-nested > .props-section > .props-datatable :deep(table),
+.props-nested > .props-section > .props-datatable :deep(.p-datatable-tbody),
+.props-nested > .props-section > .props-datatable :deep(.p-datatable-tbody > tr),
+.props-nested > .props-section > .props-datatable :deep(.p-datatable-tbody > tr > td) {
     display: block;
     width: 100%;
 }
 
-.props-nested > .props-datatable :deep(.p-datatable-tbody > tr > td:first-child) {
+.props-nested > .props-section > .props-datatable :deep(.p-datatable-tbody > tr > td:first-child) {
     width: 100%;
     overflow-wrap: normal;
     word-break: normal;
@@ -506,7 +540,7 @@ export default {
     border-bottom: none;
 }
 
-.props-nested > .props-datatable :deep(.p-datatable-tbody > tr > td:last-child) {
+.props-nested > .props-section > .props-datatable :deep(.p-datatable-tbody > tr > td:last-child) {
     padding-left: var(--ddb-spacing-sm);
 }
 </style>
