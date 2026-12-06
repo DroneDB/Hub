@@ -125,11 +125,27 @@ export function stackedColumn(label, breakpoint, bodyCell = {}, pt = {}) {
 }
 
 /**
- * A slug as the pieces it may wrap between: after each hyphen, never inside a word. The cell renders
- * them with a <wbr> between the pieces.
+ * A text as the pieces it may wrap between: after each run of the separators given, never inside a piece. The cell
+ * renders them with a <wbr> between the pieces.
+ * @param {string} text
+ * @param {string} separators  the characters to break after
+ * @returns {string[]} ('a/b/c', '/') gives ['a/', 'b/', 'c']
+ */
+function breakAfter(text, separators) {
+    const set = `[${separators.replace(/[\\\]^-]/g, '\\$&')}]`;
+    return String(text ?? '').match(new RegExp(`(?:(?!${set}).)+${set}*|${set}+`, 'g')) ?? [];
+}
+
+/**
+ * A slug as the pieces it may wrap between: after each hyphen, never inside a word.
  * @param {string} slug
  * @returns {string[]} 'my-org-x' gives ['my-', 'org-', 'x']
  */
-export function breakAfterHyphens(slug) {
-    return String(slug ?? '').match(/[^-]+-*|-+/g) ?? [];
-}
+export const breakAfterHyphens = slug => breakAfter(slug, '-');
+
+/**
+ * A path as the pieces it may wrap between: after each folder separator (/ or \), never inside a name.
+ * @param {string} path
+ * @returns {string[]} 'odm/textured_model.obj' gives ['odm/', 'textured_model.obj']
+ */
+export const breakAfterPathSeparators = path => breakAfter(path, '/\\');

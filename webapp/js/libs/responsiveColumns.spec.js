@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { showFrom, columnFrom, stackedFrom, stackedCell, stackedColumn, STACK_BELOW, STACKED_TABLE_CLASS, STACKED_MEDIA_QUERY, sortableHeaderPt, BREAKPOINT_PX, WIDE_MEDIA_QUERY, XWIDE_MEDIA_QUERY, breakAfterHyphens } from './responsiveColumns';
+import { showFrom, columnFrom, stackedFrom, stackedCell, stackedColumn, STACK_BELOW, STACKED_TABLE_CLASS, STACKED_MEDIA_QUERY, sortableHeaderPt, BREAKPOINT_PX, WIDE_MEDIA_QUERY, XWIDE_MEDIA_QUERY, breakAfterHyphens, breakAfterPathSeparators } from './responsiveColumns';
 
 describe('responsiveColumns', () => {
     it('hides a cell below the breakpoint and shows it as a table cell from it up', () => {
@@ -61,6 +61,14 @@ describe('responsiveColumns: stacked cards', () => {
         expect(breakAfterHyphens('long-organization-name--2')).toEqual(['long-', 'organization-', 'name--', '2']);
         expect(breakAfterHyphens('acme')).toEqual(['acme']);
         expect(breakAfterHyphens('')).toEqual([]);
+    });
+
+    it('cuts a path after each folder separator, / or \\, never inside a name', () => {
+        expect(breakAfterPathSeparators('odm_texturing_25d/odm_textured_model_geo.obj')).toEqual(['odm_texturing_25d/', 'odm_textured_model_geo.obj']);
+        expect(breakAfterPathSeparators('C:\\data\\a-b.tif')).toEqual(['C:\\', 'data\\', 'a-b.tif']);
+        expect(breakAfterPathSeparators('/a//b/')).toEqual(['/', 'a//', 'b/']);
+        expect(breakAfterPathSeparators('model.obj')).toEqual(['model.obj']);
+        expect(breakAfterPathSeparators(null)).toEqual([]);
     });
 });
 

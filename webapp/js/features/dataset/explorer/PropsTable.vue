@@ -41,6 +41,10 @@
                             </div>
                             <div v-else-if="typeof data.rawValue === 'boolean' && data.rawValue" class="bool-true" title="true">✓</div>
                             <div v-else-if="typeof data.rawValue === 'boolean'" class="bool-false" title="false">✗</div>
+                            <!-- A path wraps after a folder separator, not inside a name (a name longer than the cell still breaks) -->
+                            <div v-else-if="data.key === 'path' && typeof data.rawValue === 'string'" class="wrap path-value">
+                                <template v-for="(part, i) in breakAfterPathSeparators(data.rawValue)" :key="i"><wbr v-if="i > 0">{{ part }}</template>
+                            </div>
                             <div v-else-if="isEntryTypeRow(data)" class="copyable-row">
                                 <span>{{ data.rawValue }}</span>
                                 <Button icon="fa-regular fa-circle-question"
@@ -133,6 +137,7 @@
 import { clone, sortObjectKeys } from '@/libs/utils';
 import { tidyProperties, isUrl, linkCrsCodes } from '@/libs/propertiesUtils';
 import { groupProperties, propertyLabel } from '@/libs/propertyGroups';
+import { breakAfterPathSeparators } from '@/libs/responsiveColumns';
 import { getEntryTypeInfo } from '@/libs/entryTypeInfo';
 import { warningLines } from '@/libs/build/buildWarnings';
 import DataTable from 'primevue/datatable';
@@ -309,6 +314,8 @@ export default {
         },
 
         linkCrsCodes,
+
+        breakAfterPathSeparators,
 
         // The top-level Type row of a file whose type has a description
         isEntryTypeRow(data) {

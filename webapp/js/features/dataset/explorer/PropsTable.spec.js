@@ -90,6 +90,14 @@ describe('PropsTable', () => {
         expect(key).toContain('overflow-wrap: normal');
     });
 
+    it('lets a path wrap after its folder separators only', () => {
+        const wrapper = mountTable({ obj: { path: 'odm_texturing_25d/odm_textured_model_geo.obj' } });
+        const value = wrapper.find('.path-value');
+        expect(value.text()).toBe('odm_texturing_25d/odm_textured_model_geo.obj');
+        expect(value.findAll('wbr')).toHaveLength(1);
+        expect(value.html()).toMatch(/odm_texturing_25d\/<wbr[^>]*>odm_textured/);
+    });
+
     it('links codes in nested values too', () => {
         const wrapper = mountTable({ obj: { vector: { crs: 'EPSG:32633 (from the .prj file)' } } });
         expect(wrapper.find('a[href="https://epsg.io/32633"]').exists()).toBe(true);
