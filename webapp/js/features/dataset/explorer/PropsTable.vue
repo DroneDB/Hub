@@ -450,11 +450,19 @@ export default {
     color: var(--ddb-link);
 }
 
-/* Sits right after the code in running text */
+/* Sits right after the code in running text, as far from it as the ? of the Type row is from the type (its margin and
+   the 4 px gap of the row: 12 px), and looks like that button: it is a link (it opens epsg.io), but without the
+   underline of a link, also when pointed at */
 .row-action-btn.crs-info-btn {
-    margin: 0 0.25rem !important;
+    margin: 0 0.5rem 0 0.75rem !important;
     vertical-align: middle;
     cursor: pointer;
+}
+
+.crs-info-btn,
+.crs-info-btn:hover,
+.crs-info-btn:focus-visible {
+    text-decoration: none;
 }
 
 .crs-info-btn :deep(*) {

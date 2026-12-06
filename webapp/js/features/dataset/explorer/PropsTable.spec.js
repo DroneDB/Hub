@@ -32,6 +32,10 @@ describe('PropsTable', () => {
         expect(link.attributes('target')).toBe('_blank');
         expect(link.attributes('rel')).toContain('noopener');
         expect(wrapper.text()).toContain('EPSG:4326 11.2, 46.1, 300.00m');
+        // It looks like the ? of the Type row: no link underline, the same gap after the text
+        const source = readSource(__dirname, 'PropsTable.vue');
+        expect(ruleOf(source, '.crs-info-btn:focus-visible')).toContain('text-decoration: none');
+        expect(ruleOf(source, '.row-action-btn.crs-info-btn')).toContain('margin: 0 0.5rem 0 0.75rem !important');
     });
 
     it('shows the warning of a file in the warning yellow with an icon, as a note, and nested warnings as text', () => {
