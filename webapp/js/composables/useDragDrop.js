@@ -97,7 +97,11 @@ export function useItemDragDrop(props, { selectedFiles = () => [], onOsDrop } = 
     function onDrop(evt, destItem) {
         resetTarget();
         if (!isInternalDrag(evt)) {
-            onOsDrop?.(evt);
+            // Without onOsDrop the view around the item uploads the files (TreeNode in TreeView)
+            if (!onOsDrop) return;
+            // Handled here: the view around this item, which the event reaches next, must not upload the files again
+            evt._ddbHandled = true;
+            onOsDrop(evt);
             return;
         }
         // Handled here: a container around this item (TreeView) only resets its overlay
@@ -125,7 +129,11 @@ export function useDragDrop(props, options = {}) {
         dropping.value = false;
         // Already handled by an item inside this view: only the overlay needed resetting
         if (ev._ddbHandled) return;
+        await dropIntoFolderOnScreen(ev);
+    }
 
+    /** Internal drags move into, OS files upload to, the folder on screen. @param {DragEvent} ev */
+    async function dropIntoFolderOnScreen(ev) {
         ev.preventDefault();
         item.resetTarget();
         if (!props.canWrite) return;
@@ -139,7 +147,7 @@ export function useDragDrop(props, options = {}) {
         if (files.length > 0 && item.datasetDrop) item.datasetDrop.upload(files, props.currentPath);
     }
 
-    const item = useItemDragDrop(props, { ...options, onOsDrop: options.onOsDrop || explorerDropHandler });
+    const item = useItemDragDrop(props, { ...options, onOsDrop: options.onOsDrop || dropIntoFolderOnScreen });
     const baseOnDrop = item.onDrop;
 
     return {

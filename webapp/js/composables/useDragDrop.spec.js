@@ -48,6 +48,24 @@ describe('useDragDrop', () => {
         expect(datasetDrop.move).not.toHaveBeenCalled();
     });
 
+    it('uploads OS files dropped on a file of the view once, to the folder on screen', async () => {
+        const datasetDrop = { move: vi.fn(), upload: vi.fn() };
+        const api = harness(reactive({ canWrite: true, currentPath: 'photos' }), datasetDrop);
+        const file = new File(['v'], 'cube.obj');
+        const osDrop = {
+            preventDefault: vi.fn(), stopPropagation: vi.fn(),
+            dataTransfer: { types: ['Files'], getData: () => '', items: [{ kind: 'file', getAsFile: () => file }] }
+        };
+        // The item's handler, then the view's, which the same event reaches as it bubbles
+        api.onDrop(osDrop, { entry: { path: 'photos/a.jpg' } });
+        await api.explorerDropHandler(osDrop);
+        await vi.waitFor(() => expect(datasetDrop.upload).toHaveBeenCalled());
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(datasetDrop.upload).toHaveBeenCalledTimes(1);
+        expect(datasetDrop.upload).toHaveBeenCalledWith([file], 'photos');
+        expect(api.dropping.value).toBe(false);
+    });
+
     it('tracks the overlay with nested enter/leave events', () => {
         const api = harness(reactive({ canWrite: true, currentPath: '' }), null);
         api.explorerDragEnter();
