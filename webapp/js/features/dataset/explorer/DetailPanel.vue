@@ -584,7 +584,7 @@ export default {
 
 /* The preview is as wide as the panel, with room above and below it */
 .thumbnail-section {
-    padding: var(--detail-padding) 0;
+    padding: var(--detail-padding);
 }
 
 .thumbnail-container {

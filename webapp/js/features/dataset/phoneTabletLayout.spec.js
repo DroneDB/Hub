@@ -54,7 +54,7 @@ describe('the detail panel', () => {
         expect(rule('.properties-section')).not.toMatch(/(^|\s)(padding|margin):/);
         // The text of the properties lines up with the buttons
         expect(rule('.properties-section')).toContain('--props-edge-padding: var(--detail-padding);');
-        expect(rule('.thumbnail-section')).toContain('padding: var(--detail-padding) 0;');
+        expect(rule('.thumbnail-section')).toContain('padding: var(--detail-padding);');
         for (const selector of ['.build-explanation-section', '.actions-section', '.views-section']) {
             expect(rule(selector)).toContain('padding: 0 var(--detail-padding);');
         }
