@@ -573,17 +573,18 @@ export default {
 }
 
 .detail-content {
-    /* The space around the content, which the properties leave out at the sides (.properties-section) */
+    /* Nothing around the content: the properties and the preview take the whole width of the panel, and each other
+       part keeps this much room at its sides */
     --detail-padding: 1rem;
     flex: 1;
     min-width: 0;
     overflow-x: hidden;
     overflow-y: auto;
-    padding: var(--detail-padding);
 }
 
+/* The preview is as wide as the panel, with room above and below it */
 .thumbnail-section {
-    margin-bottom: 1.5rem;
+    padding: var(--detail-padding) 0;
 }
 
 .thumbnail-container {
@@ -636,16 +637,18 @@ export default {
 
 .build-explanation-section {
     margin-bottom: 1.5rem;
+    padding: 0 var(--detail-padding);
 }
 
 /* The properties take the whole width of the panel, from edge to edge: the long values (a path, the coordinates) get
-   the room of the side padding, and the heading bars of the sections reach the edges */
+   all the room, and the heading bars of the sections reach the edges */
 .properties-section {
-    margin: 0 calc(-1 * var(--detail-padding)) 1.5rem;
+    margin-bottom: 1.5rem;
 }
 
 .actions-section {
     margin-bottom: 1rem;
+    padding: 0 var(--detail-padding);
 }
 
 /* The actions stand two to a row, each half of it. An action never gets narrower than its label on one line (but
@@ -668,6 +671,7 @@ export default {
    tab, which the arrow at its right says). Rows have the border and radius of the action buttons above */
 .views-section {
     margin: 1.5rem 0 1rem;
+    padding: 0 var(--detail-padding);
 
     h4 {
         display: flex;

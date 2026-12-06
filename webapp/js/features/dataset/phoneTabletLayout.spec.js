@@ -46,10 +46,16 @@ describe('the detail panel', () => {
         expect(blockAt(table, table.indexOf('.copyable-row > span,'))).toMatch(/min-width: 0;\s*overflow-wrap: anywhere;/);
     });
 
-    it('gives the properties the whole width of the panel: they leave out its side padding', () => {
+    it('gives the properties and the preview the whole width of the panel, the other parts room at their sides', () => {
         const panel = read('explorer/DetailPanel.vue');
-        expect(blockAt(panel, panel.indexOf('.detail-content {'))).toMatch(/--detail-padding: 1rem;[\s\S]*padding: var\(--detail-padding\);/);
-        expect(blockAt(panel, panel.indexOf('.properties-section {'))).toContain('margin: 0 calc(-1 * var(--detail-padding)) 1.5rem;');
+        const rule = selector => blockAt(panel, panel.indexOf(`${selector} {`));
+        expect(rule('.detail-content')).toContain('--detail-padding: 1rem;');
+        expect(rule('.detail-content')).not.toMatch(/(^|\s)padding:/);
+        expect(rule('.properties-section')).not.toMatch(/padding|margin:/);
+        expect(rule('.thumbnail-section')).toContain('padding: var(--detail-padding) 0;');
+        for (const selector of ['.build-explanation-section', '.actions-section', '.views-section']) {
+            expect(rule(selector)).toContain('padding: 0 var(--detail-padding);');
+        }
     });
 });
 
