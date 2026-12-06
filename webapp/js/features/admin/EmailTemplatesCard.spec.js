@@ -79,11 +79,22 @@ afterEach(() => {
 });
 
 describe('EmailTemplatesCard', () => {
-    it('is not there, and asks nothing, on a server that sends no e-mail', async () => {
+    it('edits and previews the templates on a server that sends no e-mail, where only the test is disabled and says why', async () => {
         h.auth.flags.emailEnabled = false;
         await show();
-        expect(wrapper.find('.email-templates-card').exists()).toBe(false);
-        expect(h.sys.emailTemplates).not.toHaveBeenCalled();
+        expect(h.sys.emailTemplates).toHaveBeenCalledTimes(1);
+        expect(subjectInput().value).toBe(TEMPLATE.subject);
+        const note = document.getElementById('email-templates-off');
+        expect(note.textContent).toContain('E-mail is off on this server');
+        const test = button('Send me a test');
+        expect(test.attributes('disabled')).toBeDefined();
+        expect(test.attributes('aria-describedby')).toBe('email-templates-off');
+        expect(button('Preview').attributes('disabled')).toBeUndefined();
+
+        await type(bodyInput(), 'Ready before SMTP {{builds}}');
+        await button('Save').trigger('click');
+        await flushPromises();
+        expect(h.sys.saveEmailTemplate).toHaveBeenCalledWith(NAME, { subject: TEMPLATE.subject, body: 'Ready before SMTP {{builds}}' });
     });
 
     it('loads the first template of the list into the form', async () => {
@@ -97,13 +108,14 @@ describe('EmailTemplatesCard', () => {
         expect(chip('builds').attributes('title')).toBe('The list of builds');
     });
 
-    it('loads the templates once the feature flags say the server sends e-mail', async () => {
+    it('enables the test once the feature flags say the server sends e-mail, and reads the templates only once', async () => {
         h.auth.flags.emailEnabled = false;
         await show();
         h.auth.flags.emailEnabled = true;
         await flushPromises();
         expect(h.sys.emailTemplates).toHaveBeenCalledTimes(1);
-        expect(subjectInput().value).toBe(TEMPLATE.subject);
+        expect(document.getElementById('email-templates-off')).toBeNull();
+        expect(button('Send me a test').attributes('disabled')).toBeUndefined();
     });
 
     it('says so when the templates cannot be loaded', async () => {

@@ -1,8 +1,12 @@
 <template>
-    <section v-if="emailEnabled" class="email-templates-card" aria-labelledby="email-templates-title">
+    <section class="email-templates-card" aria-labelledby="email-templates-title">
         <h2 id="email-templates-title">E-mail templates</h2>
 
         <p v-if="loadError" class="card-note">The e-mail templates could not be loaded.</p>
+        <!-- The templates can be written and previewed before the server sends e-mail; only the test needs it -->
+        <p v-if="!emailEnabled" id="email-templates-off" class="card-note">
+            E-mail is off on this server: you can edit, preview and save the templates, and send a test once e-mail is set up.
+        </p>
 
         <div v-if="templates.length > 1" class="card-field">
             <label id="email-template-name-label" for="email-template-name">Template</label>
@@ -55,7 +59,8 @@
                 <span v-if="dirty" class="unsaved me-auto" role="status">Unsaved changes</span>
                 <Button label="Preview" icon="fa-solid fa-eye" severity="secondary" :disabled="busy" :loading="running === 'preview'"
                         @click="showPreview" />
-                <Button label="Send me a test" icon="fa-solid fa-paper-plane" severity="secondary" :disabled="busy"
+                <Button label="Send me a test" icon="fa-solid fa-paper-plane" severity="secondary" :disabled="busy || !emailEnabled"
+                        :aria-describedby="emailEnabled ? undefined : 'email-templates-off'"
                         :loading="running === 'test'" @click="sendTest" />
                 <Button label="Reset to default" icon="fa-solid fa-rotate-left" severity="secondary"
                         :disabled="busy || (template.isDefault && !dirty)" :loading="running === 'reset'" @click="resetToDefault" />
@@ -89,9 +94,10 @@
  * them change (the build and the task notifications), with {{placeholders}} for the values. The
  * server checks the text (an unknown or misplaced placeholder is a 400 that names it), renders
  * the preview with sample data through the real e-mail layout, sends a test to the admin and
- * keeps the built-in text as the default. Shown only on a server that sends e-mail.
+ * keeps the built-in text as the default. A server that sends no e-mail still edits and previews
+ * them, so the text is ready before e-mail is set up; only the test needs it.
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import PrimeMessage from 'primevue/message';
@@ -261,10 +267,7 @@ async function save() {
     }
 }
 
-// The server sends e-mail (the flags may arrive after the page): read the templates once
-watch(emailEnabled, enabled => {
-    if (enabled && !templates.value.length) void loadTemplates();
-}, { immediate: true });
+void loadTemplates();
 
 // The Configuration page asks before it is left with unsaved text (its one leave guard)
 defineExpose({ dirty });
