@@ -641,8 +641,10 @@ export default {
 }
 
 /* The properties take the whole width of the panel, from edge to edge: the long values (a path, the coordinates) get
-   all the room, and the heading bars of the sections reach the edges */
+   all the room, and the heading bars of the sections reach the edges. Their text keeps the room of the buttons at
+   the sides, so it lines up with them */
 .properties-section {
+    --props-edge-padding: var(--detail-padding);
     margin-bottom: 1.5rem;
 }
 

@@ -389,7 +389,7 @@ export default {
     align-items: center;
     gap: var(--ddb-spacing-sm);
     margin: 0;
-    padding: var(--ddb-spacing-xs) 0.5rem;
+    padding: var(--ddb-spacing-xs) var(--props-edge-padding, 0.5rem);
     border-bottom: var(--ddb-border-width) solid var(--ddb-border);
     background-color: var(--ddb-bg-subtle);
     font-size: 0.75rem;
@@ -536,6 +536,17 @@ export default {
     padding: 0.3rem 0.5rem;
     font-size: 0.85rem;
     vertical-align: top;
+}
+
+/* The outer sides of the top-level table: as far from its edges as the container asks (--props-edge-padding, the
+   detail panel gives the room of its buttons), so the labels, the values and the headings line up with what is
+   above and below the table. The cells of a table nested in a cell keep their own padding */
+.props-table-wrapper:not(.props-nested) > .props-section > .props-datatable > :deep(.p-datatable-table-container > table > .p-datatable-tbody > tr > td:first-child) {
+    padding-left: var(--props-edge-padding, 0.5rem);
+}
+
+.props-table-wrapper:not(.props-nested) > .props-section > .props-datatable > :deep(.p-datatable-table-container > table > .p-datatable-tbody > tr > td:last-child) {
+    padding-right: var(--props-edge-padding, 0.5rem);
 }
 
 /* Nested PropsTable inside a cell */
