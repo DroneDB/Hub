@@ -180,6 +180,12 @@ describe('PropsTable', () => {
             expect(labelsOf(sections[1])).toEqual(['Coordinates', 'GPS DOP']);
             expect(labelsOf(sections[3])).toEqual(['Pitch / Roll / Yaw']);
             expect(labelsOf(sections[4])).toEqual(['Note']);
+            // Each section is a box with a heading bar that has the icon of the section
+            expect(sections.every(s => s.classes('props-section-card'))).toBe(true);
+            expect(sections[2].find('.props-section-title i').classes()).toContain('fa-camera');
+            const source = readSource(__dirname, 'PropsTable.vue');
+            expect(ruleOf(source, '.props-section-card')).toContain('border: var(--ddb-border-width) solid var(--ddb-border)');
+            expect(ruleOf(source, '.props-section-title')).toContain('background-color: var(--ddb-bg-subtle)');
             expect(wrapper.find('.entry-warning').text()).toBe('coordinate system ignored');
             expect(wrapper.text()).not.toContain('Warning');
         });
@@ -198,6 +204,7 @@ describe('PropsTable', () => {
         it('has no headings without grouped, and never groups a nested table', () => {
             expect(titles(mountTable({ obj }))).toEqual([]);
             expect(sectionsOf(mountTable({ obj }))).toHaveLength(1);
+            expect(sectionsOf(mountTable({ obj }))[0].classes('props-section-card')).toBe(false);
             const nested = mountTable({ obj: { vector: { driver: 'DXF', layers: 2 } }, grouped: true, entryType: 14 });
             expect(titles(nested)).toEqual(['Vector']);
         });

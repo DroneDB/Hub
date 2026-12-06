@@ -18,8 +18,12 @@
 
         <!-- Object: render as DataTable, one under its heading for each section of a grouped table -->
         <template v-else-if="tObj !== null && typeof tObj === 'object'">
-            <section v-for="section in sections" :key="section.id" class="props-section" :aria-label="section.label || undefined">
-                <h4 v-if="section.label" class="props-section-title">{{ section.label }}</h4>
+            <section v-for="section in sections" :key="section.id" class="props-section" :class="{ 'props-section-card': section.label }"
+                     :aria-label="section.label || undefined">
+                <h4 v-if="section.label" class="props-section-title">
+                    <i class="props-section-icon" :class="section.icon" aria-hidden="true" />
+                    <span>{{ section.label }}</span>
+                </h4>
                 <DataTable :value="section.rows"
                            size="small"
                            class="props-datatable">
@@ -243,10 +247,10 @@ export default {
         sections() {
             const toRow = (key, value, label = key) => ({ key, displayKey: this.beautify(label), rawValue: value });
             if (this.grouped && this.depth === 0) {
-                return groupProperties(this.shownProperties, this.entryType).map(g => ({ id: g.id, label: g.label, rows: g.rows.map(r => toRow(r.key, r.value, r.label)) }));
+                return groupProperties(this.shownProperties, this.entryType).map(g => ({ ...g, rows: g.rows.map(r => toRow(r.key, r.value, r.label)) }));
             }
             const rows = Object.entries(this.shownProperties).map(([key, value]) => toRow(key, value));
-            return [{ id: 'all', label: null, rows }];
+            return [{ id: 'all', label: null, icon: null, rows }];
         },
         // The lines of the warning of the file (its top-level row); a nested "warning" is a property like the others
         warnings() {
@@ -373,20 +377,43 @@ export default {
     width: 100%;
 }
 
-/* A section of a grouped table: a small muted heading over its rows, with room above it to part it from the section
-   before. Each section is a table of its own, so its first row sets the 40 % label column again */
+/* A section of a grouped table is a box of its own: a heading bar with the icon of the section over its rows, inside a
+   border, so where a section ends is seen at once. Each section is a table of its own, so its first row sets the 40 %
+   label column again */
 .props-section + .props-section {
-    margin-top: var(--ddb-spacing-md);
+    margin-top: var(--ddb-spacing-sm);
+}
+
+.props-section-card {
+    border: var(--ddb-border-width) solid var(--ddb-border);
+    border-radius: var(--ddb-radius-sm);
+    overflow: hidden;
 }
 
 .props-section-title {
-    margin: 0 0 var(--ddb-spacing-xs);
-    padding: 0 0.5rem;
-    font-size: 0.7rem;
+    display: flex;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
+    margin: 0;
+    padding: var(--ddb-spacing-xs) 0.5rem;
+    border-bottom: var(--ddb-border-width) solid var(--ddb-border);
+    background-color: var(--ddb-bg-subtle);
+    font-size: 0.75rem;
     font-weight: 700;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
-    color: var(--ddb-text-muted);
+    color: var(--ddb-text);
+}
+
+.props-section-icon {
+    width: 1rem;
+    text-align: center;
+    color: var(--ddb-primary);
+}
+
+/* The border of the box closes the last row */
+.props-section-card :deep(.p-datatable-tbody > tr:last-child > td) {
+    border-bottom: none;
 }
 
 .copyable-row {

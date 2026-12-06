@@ -86,6 +86,14 @@ describe('groupProperties', () => {
         expect(groupProperties(rows, T.GEOIMAGE).find(s => s.id === 'other')).toBeUndefined();
     });
 
+    it('gives each section an icon of its own, the type icon for the sections of a kind of file', () => {
+        const iconsOf = PROPERTY_GROUPS.map(g => g.icon);
+        expect(iconsOf.every(i => typeof i === 'string' && i.length > 0)).toBe(true);
+        expect(new Set(iconsOf).size).toBe(iconsOf.length);
+        expect(PROPERTY_GROUPS.find(g => g.id === 'pointCloud').icon).toBe('fa-solid fa-braille');
+        expect(sectionsOf(picture)[0].icon).toBe('fa-regular fa-file');
+    });
+
     it('lists each key in one section only, but the size of a file, which is a picture\'s or a raster\'s', () => {
         const keys = PROPERTY_GROUPS.flatMap(g => g.keys).filter(k => k !== 'Dimensions');
         expect(new Set(keys).size).toBe(keys.length);

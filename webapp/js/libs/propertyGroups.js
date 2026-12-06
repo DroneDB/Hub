@@ -5,6 +5,8 @@
  */
 import ddb from 'ddb';
 import { beautifyKey } from '@/libs/propertiesUtils';
+import icons from '@/libs/icons';
+import { FLIGHT_PATH_ICON, POINT_ICON } from '@/libs/glyphs';
 
 const T = ddb.entry.type;
 
@@ -18,28 +20,28 @@ const DIMENSIONS_KEY = 'Dimensions';
 const IMAGE_TYPES = [T.GEOIMAGE, T.IMAGE, T.PANORAMA, T.GEOPANORAMA];
 
 /**
- * The sections, in the order they are shown, each with its keys in the order of its rows. A section without any
- * of its keys is not shown.
+ * The sections, in the order they are shown, each with the icon of its heading and its keys in the order of its rows
+ * (a section of a kind of file has the icon of that type, libs/icons.js). A section without any of its keys is not shown.
  */
 export const PROPERTY_GROUPS = Object.freeze([
-    { id: 'file', label: 'File', keys: ['type', 'path', 'size', 'modified', 'captureTime'] },
+    { id: 'file', label: 'File', icon: 'fa-regular fa-file', keys: ['type', 'path', 'size', 'modified', 'captureTime'] },
     {
-        id: 'location', label: 'Location',
+        id: 'location', label: 'Location', icon: POINT_ICON,
         keys: ['coordinates', 'altitude', 'coordinate system', 'streamed in', 'georeferenced', 'georef', 'gpsXYAccuracy', 'gpsZAccuracy', 'gpsDop']
     },
     {
-        id: 'camera', label: 'Camera',
+        id: 'camera', label: 'Camera', icon: 'fa-solid fa-camera',
         keys: ['camera', 'sensor', 'sensorCategory', 'focalLength', 'sensorSize', 'sensorWidth', 'sensorHeight', DIMENSIONS_KEY,
             'bandName', 'centralWavelength', 'projectionType', 'croppedX', 'croppedY', 'croppedWidth', 'croppedHeight', 'thermal']
     },
-    { id: 'orientation', label: 'Orientation', keys: ['cameraAngles', 'cameraRollAxis', 'gpsImgDirection', 'poseAngles'] },
-    { id: 'flight', label: 'Flight', keys: ['flightSpeed', 'flightSpeed3D', 'flightSpeedX', 'flightSpeedY', 'flightSpeedZ', 'gpsTrack'] },
-    { id: 'raster', label: 'Raster', keys: [DIMENSIONS_KEY, 'bands', 'resolution', 'hasMask'] },
-    { id: 'pointCloud', label: 'Point Cloud', keys: ['pointCount', 'dimensions'] },
-    { id: 'vector', label: 'Vector', keys: ['vector'] },
-    { id: 'model', label: '3D', keys: ['geometricError', 'tilesetVersion'] },
-    { id: METADATA_KEY, label: 'Metadata', keys: [] },
-    { id: 'other', label: 'Other', keys: [] }
+    { id: 'orientation', label: 'Orientation', icon: 'fa-regular fa-compass', keys: ['cameraAngles', 'cameraRollAxis', 'gpsImgDirection', 'poseAngles'] },
+    { id: 'flight', label: 'Flight', icon: FLIGHT_PATH_ICON, keys: ['flightSpeed', 'flightSpeed3D', 'flightSpeedX', 'flightSpeedY', 'flightSpeedZ', 'gpsTrack'] },
+    { id: 'raster', label: 'Raster', icon: icons.getForType(T.GEORASTER), keys: [DIMENSIONS_KEY, 'bands', 'resolution', 'hasMask'] },
+    { id: 'pointCloud', label: 'Point Cloud', icon: icons.getForType(T.POINTCLOUD), keys: ['pointCount', 'dimensions'] },
+    { id: 'vector', label: 'Vector', icon: icons.getForType(T.VECTOR), keys: ['vector'] },
+    { id: 'model', label: '3D', icon: icons.getForType(T.MODEL), keys: ['geometricError', 'tilesetVersion'] },
+    { id: METADATA_KEY, label: 'Metadata', icon: 'fa-solid fa-tags', keys: [] },
+    { id: 'other', label: 'Other', icon: 'fa-solid fa-ellipsis', keys: [] }
 ]);
 
 // The section that says most about a file of a type: it comes right after File
@@ -92,13 +94,13 @@ function orderedGroups(entryType) {
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 /**
- * The rows of a file's properties in sections: [{ id, label, rows }], each row { key, value }. The rows of a section
+ * The rows of a file's properties in sections: [{ id, label, icon, rows }], each row { key, value }. The rows of a section
  * follow its keys; those of Other keep the order of the object. The stored metadata (the `metadata` key) is a row
  * for each of its keys under Metadata, with a key of its own ("metadata:<key>") so it never takes the
  * look of a property of the file that has the same name. Sections without rows are left out.
  * @param {Record<string, any>} props  the tidied properties (tidyProperties)
  * @param {number|string|null} [entryType]  the type of the entry (ddb.entry.type)
- * @returns {{ id: string, label: string, rows: { key: string, label?: string, value: any }[] }[]}
+ * @returns {{ id: string, label: string, icon: string, rows: { key: string, label?: string, value: any }[] }[]}
  */
 export function groupProperties(props, entryType = null) {
     const type = entryType == null || entryType === '' ? null : Number(entryType);
@@ -116,7 +118,7 @@ export function groupProperties(props, entryType = null) {
         .map(g => {
             const rows = byGroup.get(g.id);
             if (g.keys.length) rows.sort((a, b) => g.keys.indexOf(a.key) - g.keys.indexOf(b.key));
-            return { id: g.id, label: g.label, rows };
+            return { id: g.id, label: g.label, icon: g.icon, rows };
         })
         .filter(g => g.rows.length);
 }
