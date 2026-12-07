@@ -16,7 +16,9 @@
  *     button, there while the session runs) and is not a click; the browser's context menu stays away
  *     from the map while a tool is armed;
  *   - the tool lock: the measurement toolbar is disabled, once, so that another tool cannot start on top;
- *     and one session per map: a session that starts ends the one that runs on its map ('stop').
+ *     and one session per map: a session that starts ends the one that runs on its map ('stop');
+ *   - the map's double-click zoom is held off (libs/map/doubleClickZoom), so the double click that finishes a
+ *     shape does not zoom the map in too; it comes back after the event of that double click.
  *
  * Finishing a shape with too few vertices drops it, as Esc does: `abortDrawing()` never adds a feature to
  * the source and `finishDrawing()` adds one only for a shape that has enough points.
@@ -33,6 +35,7 @@ import { unByKey } from 'ol/Observable';
 import { markRaw, toRaw } from 'vue';
 import { isRightClick, RIGHT_BUTTON } from '@/libs/mouse';
 import { drawingHint } from '@/libs/measureHints';
+import { holdDoubleClickZoom } from '@/libs/map/doubleClickZoom';
 
 /** The least points a shape needs to be finished; fewer and the shape is dropped. */
 const MIN_VERTICES = { LineString: 2, Polygon: 3 };
@@ -201,6 +204,7 @@ export class DrawingSession {
 
         this.map.addInteraction(this.draw);
         this.map.addInteraction(this.rightPan);
+        this.releaseDoubleClickZoom = holdDoubleClickZoom(this.map);
         this.lock.hold();
         this.attach();
     }
@@ -307,9 +311,12 @@ export class DrawingSession {
                 this.map.removeInteraction(this.draw);
                 this.map.removeInteraction(this.rightPan);
             } catch { /* the map is gone */ }
+            this.releaseDoubleClickZoom();
         };
         // Taking the interaction out of the map while OpenLayers dispatches the event of this very pointer
-        // lets the next interaction miss it: it leaves a moment later
+        // lets the next interaction miss it: it leaves a moment later. The double-click zoom comes back then
+        // too: the release that finished the shape with a double click is followed, in the same dispatch, by
+        // the dblclick of OpenLayers, which would otherwise zoom the map
         if (this.inDrawEnd) queueMicrotask(remove);
         else remove();
         this.lock.release();

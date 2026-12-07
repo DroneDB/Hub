@@ -10,7 +10,7 @@ import Overlay from 'ol/Overlay';
 import Collection from 'ol/Collection';
 import Modify from 'ol/interaction/Modify';
 import Translate from 'ol/interaction/Translate';
-import DoubleClickZoom from 'ol/interaction/DoubleClickZoom';
+import { holdDoubleClickZoom } from '@/libs/map/doubleClickZoom';
 import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
 import { Vector as VectorSource } from 'ol/source';
 import { ANALYSIS_MEASUREMENT_TYPES, haloStyle } from '@/libs/map/analysisStyles';
@@ -285,7 +285,8 @@ class MeasureControls extends Control {
         this.propertiesDialog = null;
         this.dblClickListener = null;
         this.changeFeatureListener = null;
-        this.doubleClickZoomInteraction = null;
+        // Gives the double-click zoom of the map back when edit mode ends
+        this.releaseDoubleClickZoom = /** @type {(() => void) | null} */ (null);
 
         // Geometry modifications, undone with Ctrl+Z while editing
         this.undoStack = createUndoStack({ limit: 50 });
@@ -1031,13 +1032,9 @@ class MeasureControls extends Control {
         };
         this.source.on('changefeature', this.changeFeatureListener);
 
-        // Disable DoubleClickZoom interaction to allow double-click on features
-        map.getInteractions().forEach((interaction) => {
-            if (interaction instanceof DoubleClickZoom) {
-                this.doubleClickZoomInteraction = interaction;
-                interaction.setActive(false);
-            }
-        });
+        // The double click opens the properties of a measurement: the map does not zoom on it
+        this.releaseDoubleClickZoom?.();
+        this.releaseDoubleClickZoom = holdDoubleClickZoom(map);
 
         // Add double-click handler for opening properties dialog using OpenLayers event
         this.dblClickListener = map.on('dblclick', (evt) => {
@@ -1105,11 +1102,8 @@ class MeasureControls extends Control {
             this.dblClickListener = null;
         }
 
-        // Re-enable DoubleClickZoom interaction
-        if (this.doubleClickZoomInteraction) {
-            this.doubleClickZoomInteraction.setActive(true);
-            this.doubleClickZoomInteraction = null;
-        }
+        this.releaseDoubleClickZoom?.();
+        this.releaseDoubleClickZoom = null;
 
         if (this.keyboardListener) {
             document.removeEventListener('keydown', this.keyboardListener, true);

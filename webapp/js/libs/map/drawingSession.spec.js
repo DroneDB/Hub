@@ -440,6 +440,39 @@ describe('on a rendered map, with the pointer', () => {
         expect(session.active).toBe(true);
     });
 
+    // The double click that finishes the shape is also a dblclick of OpenLayers, after the release that finished it
+    it.each([
+        ['a tool that goes on (Measure Length)', false],
+        ['a tool that ends with its shape (the profile, the stockpile outline)', true]
+    ])('the double click that finishes a line does not zoom the map: %s', (_, once) => {
+        start({ once });
+        const resolution = map.getView().getResolution();
+        leftClick(100, 100);
+        leftClick(200, 100);
+        quickClick(250, 150);
+        quickClick(250, 150);
+        vi.advanceTimersByTime(300);
+        // The zoom of OpenLayers is animated: the view's target resolution is already the new one
+        expect(geometries()).toEqual([[[-100, 50], [0, 50], [50, 0]]]);
+        expect(map.getView().getAnimating()).toBe(false);
+        expect(map.getView().getResolution()).toBe(resolution);
+        expect(session.active).toBe(!once);
+    });
+
+    it('the map zooms on a double click again once the session has ended', async () => {
+        start({ once: true });
+        leftClick(100, 100);
+        quickClick(200, 100);
+        quickClick(200, 100);
+        vi.advanceTimersByTime(300);
+        expect(session.active).toBe(false);
+        // The zoom comes back once OpenLayers is done with the double click that ended the session
+        await Promise.resolve();
+        quickClick(300, 200);
+        quickClick(300, 200);
+        expect(map.getView().getAnimating()).toBe(true);
+    });
+
     it('a right click places no point (Inspect, the point annotation, the eraser), a left click does', () => {
         const points = [];
         start({ type: 'Point', source: undefined, onDrawEnd: e => points.push(e.feature.getGeometry().getCoordinates()) });
