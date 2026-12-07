@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { readSource, ruleOf, containerBlock } from '@/specs/cssSource';
 
 const h = vi.hoisted(() => ({ auth: null }));
 vi.mock('@/stores/auth', async () => {
@@ -395,6 +396,23 @@ describe('StockpileVolumePanel Find all piles', () => {
         expect(wrapper.find('.pile-head').text()).toContain('Volume');
         expect(wrapper.find('.pile-head').text()).not.toContain('est');
         expect(wrapper.find('[data-testid="stockpile-piles"]').text()).not.toContain('999');
+    });
+
+    // The layout is measured in a browser by e2e/wide-panels.test.mjs; these are the rules it rests on
+    describe('the layout of the rows', () => {
+        const source = readSource(__dirname, 'StockpileVolumePanel.vue');
+
+        it('is one grid whose figure columns are as wide as their widest value at least, which the header, the rows and their buttons take', () => {
+            expect(ruleOf(source, '.pile-rows')).toMatch(/grid-template-columns:[^;]*minmax\(max-content, 1fr\) minmax\(max-content, 1\.3fr\) minmax\(max-content, 1fr\)/);
+            expect(ruleOf(source, '.pile-row,\n.pile-head,\n.pile-main')).toMatch(/grid-template-columns:\s*subgrid/);
+            expect(ruleOf(source, '.pile-main > span,\n.pile-head > span')).toMatch(/white-space:\s*nowrap/);
+        });
+
+        it('has two lines a row on a panel narrower than the four figures and Add in one line', () => {
+            const narrow = containerBlock(source, 'analysis-panel', 'width < 25rem');
+            expect(ruleOf(narrow, '.pile-main')).toMatch(/grid-template-areas:\s*'rank volume \.'\s*'\. area confidence'/);
+            expect(ruleOf(narrow, '.pile-rows')).toMatch(/minmax\(max-content, 1fr\)/);
+        });
     });
 
     it('gives a measured pile the 2D area its volume was measured with (the area of the Result), and the found area until then', () => {

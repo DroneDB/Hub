@@ -668,44 +668,60 @@ export default {
 }
 
 /* The list: one line per pile, as wide as the card, scrolled when there are many. A row is a tick, the button
-   that chooses the pile (its four figures) and Add, or the check mark of a pile that was added */
+   that chooses the pile (its four figures) and Add, or the check mark of a pile that was added.
+   The list is one grid, and the header, each row and the button of each row take its columns (subgrid): a column is as
+   wide as its widest value or heading, so a figure is never drawn over its neighbour, and never breaks inside ("1,29 ha"
+   is one value). The columns share out the width that is left */
 .pile-base {
     display: block;
     margin: 0.1rem 0 0.35rem;
 }
 
 .pile-rows {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
+    display: grid;
+    /* tick, rank, area, volume, confidence, Add */
+    grid-template-columns: 1.1rem 1.5rem minmax(max-content, 1fr) minmax(max-content, 1.3fr) minmax(max-content, 1fr) 2.4rem;
+    column-gap: 0.35rem;
+    row-gap: 0.15rem;
     max-height: 12rem;
     overflow-y: auto;
 }
 
-.pile-row {
+.pile-row,
+.pile-head,
+.pile-main {
     display: grid;
-    grid-template-columns: 1.1rem minmax(0, 1fr) 2.4rem;
-    gap: 0.3rem;
+    grid-template-columns: subgrid;
     align-items: center;
 }
 
-/* The four figures of a row, and the header over them (the cells of the header are the columns of the row) */
+.pile-row,
+.pile-head {
+    grid-column: 1 / -1;
+}
+
+.pile-main {
+    grid-column: 2 / 6;
+}
+
+.pile-add,
+.pile-added {
+    grid-column: 6;
+}
+
+/* The four figures of a row, and the header over them */
 .pile-main,
 .pile-head {
-    display: grid;
-    align-items: center;
     font-size: 0.72rem;
     text-align: right;
 }
 
-.pile-main {
-    grid-template-columns: 1.5rem 1fr 1.3fr 1fr;
-    gap: 0.4rem;
+.pile-main > span,
+.pile-head > span {
+    white-space: nowrap;
 }
 
 .pile-head {
-    grid-template-columns: 1.1rem 1.5rem 1fr 1.3fr 1fr 2.4rem;
-    gap: 0.35rem;
     padding: 0 0.4rem;
     color: var(--panel-muted);
 }
@@ -735,7 +751,6 @@ export default {
 }
 
 .pile-main {
-    width: 100%;
     padding: 0.05rem 0;
     border: none;
     background: none;
@@ -777,6 +792,76 @@ export default {
     grid-template-columns: 1fr 1fr;
     gap: 0.4rem;
     margin-top: 0.4rem;
+}
+
+/* A panel narrower than the four figures and Add in one line (it needs about 25rem: the panel is 16rem on a laptop and
+   reaches 25rem on a screen of about 2200 px) has two lines a row, and its header the same two: the rank, the volume
+   (the figure the pile is measured for) and Add, then the area under the volume and the confidence under Add. The
+   columns are tick, rank, volume and area, then confidence and Add */
+@container analysis-panel (width < 25rem) {
+    .pile-rows {
+        grid-template-columns: max-content max-content minmax(max-content, 1fr) max-content;
+        column-gap: 0.3rem;
+    }
+
+    .pile-row,
+    .pile-head {
+        grid-template-rows: auto auto;
+        row-gap: 0.05rem;
+    }
+
+    .pile-check {
+        grid-column: 1;
+        grid-row: 1 / 3;
+    }
+
+    /* The button spans both lines and takes their rows, so that its first line is the line of Add */
+    .pile-main {
+        grid-column: 2 / 5;
+        grid-row: 1 / 3;
+        grid-template-rows: subgrid;
+        grid-template-areas:
+            'rank volume .'
+            '. area confidence';
+    }
+
+    /* Over the empty end of the first line of the button */
+    .pile-add,
+    .pile-added {
+        grid-column: 4;
+        grid-row: 1;
+    }
+
+    .pile-head {
+        grid-template-areas:
+            '. rank volume .'
+            '. . area confidence';
+    }
+
+    .pile-head > span:first-child,
+    .pile-head > span:last-child {
+        display: none;
+    }
+
+    .pile-main > :nth-child(1),
+    .pile-head > :nth-child(2) {
+        grid-area: rank;
+    }
+
+    .pile-main > :nth-child(2),
+    .pile-head > :nth-child(3) {
+        grid-area: area;
+    }
+
+    .pile-main > :nth-child(3),
+    .pile-head > :nth-child(4) {
+        grid-area: volume;
+    }
+
+    .pile-main > :nth-child(4),
+    .pile-head > :nth-child(5) {
+        grid-area: confidence;
+    }
 }
 
 /* A control with a unit (or the value of a slider) after it: the control takes what the unit leaves */

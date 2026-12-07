@@ -201,3 +201,54 @@ for (const viewport of VIEWPORTS) {
         assert.ok(wide > 1000, `the larger chart is ${wide} px wide`);
     });
 }
+
+/**
+ * What is drawn over what in the rows of the piles that Find all lists: the text of each value (a Range, not the cell,
+ * which a value too long for it overflows), the tick and Add. Each pair of a row that overlaps, each value that wraps
+ * onto two lines, and a list that scrolls sideways is a problem.
+ */
+function pileRowProblems() {
+    const textBox = el => {
+        if (el.tagName !== 'SPAN') return el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return range.getBoundingClientRect();
+    };
+    const problems = [];
+    for (const [i, row] of [...document.querySelectorAll('.pile-row')].entries()) {
+        const cells = [...row.querySelectorAll('.pile-check, .pile-main > span, .pile-add, .pile-added')];
+        const boxes = cells.map(textBox);
+        for (let a = 0; a < boxes.length; a++) {
+            for (let b = a + 1; b < boxes.length; b++) {
+                const x = Math.min(boxes[a].right, boxes[b].right) - Math.max(boxes[a].left, boxes[b].left);
+                const y = Math.min(boxes[a].bottom, boxes[b].bottom) - Math.max(boxes[a].top, boxes[b].top);
+                if (x > 0.5 && y > 0.5) problems.push(`row ${i + 1}: "${cells[a].innerText}" and "${cells[b].innerText}" overlap`);
+            }
+        }
+        for (const span of row.querySelectorAll('.pile-main > span')) {
+            if (textBox(span).height > parseFloat(getComputedStyle(span).fontSize) * 1.6) problems.push(`row ${i + 1}: "${span.innerText}" wraps`);
+        }
+    }
+    const list = document.querySelector('.pile-rows');
+    if (list && list.scrollWidth > list.clientWidth + 0.5) problems.push(`the list scrolls sideways (${list.scrollWidth} > ${list.clientWidth} px)`);
+    return problems;
+}
+
+// The analysis panel is 16rem wide on a laptop and 28rem on a 4K screen: the rows of the piles have one line from 25rem up
+// and two below it, and in both no value is drawn over another
+test('the rows of Find all lay their values out without overlap at every width of the panel', async (t) => {
+    const page = await newPage({ width: 1400, height: 900 });
+    await page.goto(`${URL_}/r/${DATASET}/view/${Buffer.from(RASTER, 'utf8').toString('base64')}/map`);
+    await appReady(page);
+    await page.waitForSelector('.ol-viewport canvas', { timeout: 60000 });
+    await page.getByRole('button', { name: 'Stockpile Volume' }).click();
+    await page.click('[data-testid="stockpile-find-all-btn"]');
+    await page.waitForSelector('[data-testid="stockpile-piles"], [data-testid="stockpile-piles-empty"], [data-testid="stockpile-piles-error"]', { timeout: 180000 });
+    if (!(await page.locator('[data-testid="stockpile-pile"]').count())) return t.skip('Find all found no pile on the raster');
+    for (const width of [1100, 1400, 1920, 2300, 3840]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForFunction(w => window.innerWidth === w, width);
+        const problems = await page.evaluate(pileRowProblems);
+        assert.deepEqual(problems, [], `at ${width} px (panel ${await widthOf(page, '.analysis-panel')} px)`);
+    }
+});
