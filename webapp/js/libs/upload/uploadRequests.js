@@ -256,6 +256,10 @@ export function createUploadRequests(deps) {
         const held = listed === null || listed.has(fileId) || sentTo.has(fileId);
         const status = held ? await getJson(`${deps.baseUrl}/obj/chunk/${fileId}`, { signal: hooks.signal }) : null;
         stopIfAborted(hooks.signal);
+        // The server did not say which chunks it holds (no answer, an error): sending them all again would throw away
+        // what it stored. The file fails as the question did and asks again when it is sent again; only a 404 (the
+        // server holds no upload of it) means that every chunk goes
+        if (status && status.status !== 200 && status.status !== 404) return failure(item, status);
         let missing = status?.status === 200 && status.body?.missing
             ? status.body.missing
             : Array.from({ length: totalChunks }, (_, i) => i);

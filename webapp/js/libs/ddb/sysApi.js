@@ -99,9 +99,13 @@ export default class SysApi {
         return answered(this.registry.fetchRaw('/sys/upload-probe', { method: 'POST', body, cache: 'no-store' }));
     }
 
-    /** One round trip to the server (latency measurement), answered once the whole answer is in. */
-    ping() {
-        return answered(this.registry.fetchRaw('/sys/version', { cache: 'no-store' }));
+    /**
+     * One round trip to the server (latency measurement, and whether it can be reached at all), answered once the whole
+     * answer is in. Rejects when no answer came (network error, `signal` aborted).
+     * @param {{ signal?: AbortSignal }} [init]
+     */
+    ping({ signal } = {}) {
+        return answered(this.registry.fetchRaw('/sys/version', { cache: 'no-store', signal }));
     }
 }
 

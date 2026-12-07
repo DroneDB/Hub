@@ -12,12 +12,28 @@ import emitter from '@/libs/eventBus';
 import { createUploadScheduler } from '@/libs/upload/uploadScheduler';
 import { negotiatedProtocol, uploadConcurrency, MULTIPLEXED_STREAMS } from '@/libs/upload/protocolLimits';
 import { sharedUploadSlots } from '@/libs/upload/uploadSlots';
+import { createServerReachability } from '@/libs/upload/serverReachability';
+import reg from '@/libs/api/sharedRegistry';
 import { useResilientUpload } from '@/composables/useResilientUpload';
 import { UPLOAD_ACTIVITY_EVENT } from '@/libs/upload/uploadEvents';
 import { splatLodWarning } from '@/libs/upload/splatLodFolder';
 import { notify } from '@/libs/notify';
 
 let nextItemId = 0;
+
+/** @type {ReturnType<typeof createServerReachability>|null} */
+let pageReachability = null;
+
+/**
+ * The page's watch of the connection to the Registry: every queue (a dataset's, /upload's) whose files lost the
+ * connection waits on the same questions. Any HTTP answer to a GET of the version means the server can be reached.
+ */
+function reachability() {
+    pageReachability ??= createServerReachability({
+        probe: signal => reg.sys.ping({ signal }).then(() => true, () => false)
+    });
+    return pageReachability;
+}
 
 /**
  * @param {object} opts
@@ -42,6 +58,8 @@ export function useUploadQueue(opts) {
         maxConcurrency: () => uploadConcurrency(negotiatedProtocol()),
         // The limit is the page's: every queue (a dataset's, /upload's) takes its requests from the same slots
         slots: sharedUploadSlots,
+        // A request that got no answer waits for the connection instead of spending its retries
+        reachability: reachability(),
         onItemDone: opts.onItemDone,
         onItemFailed: opts.onItemFailed,
         onActivity: active => {

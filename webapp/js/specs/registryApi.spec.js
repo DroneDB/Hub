@@ -155,4 +155,13 @@ describe('upload diagnostics requests', () => {
         expect(await sys.ping()).toEqual({ status: 200, ok: true });
         expect(state.drained).toBe(true);
     });
+
+    it('the round trip can be aborted: the uploads ask it whether the server can be reached', async () => {
+        const { response } = trackedResponse(401, '');
+        const { sys, registry } = await sysWith(response);
+        const abort = new AbortController();
+        // Any answer, a refusal included, is an answer
+        expect(await sys.ping({ signal: abort.signal })).toEqual({ status: 401, ok: false });
+        expect(registry.fetchRaw).toHaveBeenCalledWith('/sys/version', expect.objectContaining({ signal: abort.signal }));
+    });
 });

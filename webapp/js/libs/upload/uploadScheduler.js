@@ -9,6 +9,11 @@
  * Counts and bytes are kept as the files change state; listeners get a snapshot at most
  * every `throttleMs`, so the dialog does not recompute anything per progress event.
  *
+ * A request that gets no answer at all (status 0) may have lost the network rather than failed: the file then waits
+ * until the Registry can be reached again (`reachability`) and is sent again by itself, without spending a retry. Only
+ * when the server answered the very first question was the connection not lost: the failure then counts as a retry,
+ * as any other. A wait that lasts too long (minutes) ends the file as failed, with a reason that says so.
+ *
  * Pause and resume: `pause()` stops pumping and aborts the requests in flight whose files are still being
  * sent; their files stay in the queue as pending (a chunked file goes on from the chunks the server stored, any other
  * file is sent again). A file whose bytes are all sent is left to finish: aborting it could not tell whether the server
@@ -27,6 +32,8 @@ export const STATUS = Object.freeze({
 });
 
 const SPEED_WINDOW_MS = 5000;
+// The reason of a file whose server could not be reached for minutes (serverReachability)
+export const CONNECTION_LOST_MESSAGE = 'No connection to the server for several minutes';
 
 /**
  * @param {object} opts
@@ -36,6 +43,8 @@ const SPEED_WINDOW_MS = 5000;
  * @param {ReturnType<typeof import('./uploadSlots').createUploadSlots>} [opts.slots] request slots shared with the
  *   other queues of the page: a request starts only with a slot, so the queues together stay within the protocol limit
  * @param {object} opts.policy useResilientUpload(): maxRetries, shouldRetryStatus, computeRetryDelayMs, aimd
+ * @param {ReturnType<typeof import('./serverReachability').createServerReachability>} [opts.reachability] waits until
+ *   the Registry answers after a request that got no answer; without it such a failure is a retry as any other
  * @param {(job) => object} [opts.plan] groups ready items into a job (default: uploadPlanner)
  * @param {(snapshot) => void} [opts.onChange]
  * @param {(active: boolean) => void} [opts.onActivity] true when the first request starts, false when the queue is idle
@@ -55,6 +64,8 @@ export function createUploadScheduler(opts) {
     const counts = { total: 0, pending: 0, uploading: 0, processing: 0, done: 0, error: 0 };
     const inFlight = new Map(); // job id -> { job, controller }
     const retryTimers = new Set();
+    // The waits of files that lost the connection: cancelAll() ends them
+    const connectionWaits = new Set();
     const samples = [];
     let totalBytes = 0;
     let bytesSent = 0;
@@ -213,6 +224,7 @@ export function createUploadScheduler(opts) {
             const r = byItem.get(item.id) ??
                 { id: item.id, ok: false, status: 0, error: error?.message || 'Upload failed', noRetry: error?.name === 'AbortError' };
             if (r.ok) succeed(item, r.entry);
+            else if (lostConnection(r)) waitForConnection(item, r);
             else fail(item, r);
         }
 
@@ -229,6 +241,35 @@ export function createUploadScheduler(opts) {
         item.errorMessage = '';
         opts.policy.aimd.onSuccess();
         opts.onItemDone?.(item, entry);
+    }
+
+    // No answer at all, and not a request the user or the session stopped: the network may be gone
+    function lostConnection(r) {
+        return opts.reachability != null && r.status === 0 && !r.noRetry;
+    }
+
+    // Waits until the Registry can be reached, retries not spent; the server answering at once means the connection
+    // was not lost, and the failure counts as a retry
+    function waitForConnection(item, r) {
+        setSent(item, 0);
+        item.notBefore = Number.POSITIVE_INFINITY;
+        item.errorMessage = 'No connection, waiting to go on...';
+        setStatus(item, STATUS.PENDING);
+
+        const waiting = new AbortController();
+        connectionWaits.add(waiting);
+        void opts.reachability.waitForServer(waiting.signal).then(outcome => {
+            connectionWaits.delete(waiting);
+            if (stopped || outcome === 'aborted' || item.status !== STATUS.PENDING) return;
+            if (outcome === 'reachable') fail(item, r);
+            else if (outcome === 'timeout') failForGood(item, { ...r, error: CONNECTION_LOST_MESSAGE });
+            else {
+                item.notBefore = 0;
+                item.errorMessage = '';
+            }
+            pump();
+            notify();
+        });
     }
 
     function fail(item, r) {
@@ -262,6 +303,12 @@ export function createUploadScheduler(opts) {
             return;
         }
 
+        failForGood(item, r);
+    }
+
+    // The file stays failed until the user retries it (when it can succeed if sent again)
+    function failForGood(item, r) {
+        setSent(item, 0);
         item.errorMessage = r.error || 'Upload failed';
         item.canRetry = !r.noRetry;
         item.conflictPath = r.conflictPath ?? null;
@@ -309,6 +356,8 @@ export function createUploadScheduler(opts) {
         stopped = true;
         for (const timer of retryTimers) clock.clearTimeout(timer);
         retryTimers.clear();
+        for (const waiting of connectionWaits) waiting.abort();
+        connectionWaits.clear();
         stopWaiting();
         for (const { controller } of inFlight.values()) {
             controller.abort();

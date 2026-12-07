@@ -3,7 +3,9 @@
  * Run with: npx vitest run webapp/js/libs/upload
  */
 import { describe, it, expect, vi } from 'vitest';
-import { createUploadScheduler, STATUS } from './uploadScheduler';
+import { createUploadScheduler, STATUS, CONNECTION_LOST_MESSAGE } from './uploadScheduler';
+import { createServerReachability, PROBE_INTERVAL_MS, MAX_OFFLINE_WAIT_MS } from './serverReachability';
+import { manualClock } from '@/specs/manualClock';
 import { planNextJob, BUNDLE_MAX_FILES, BUNDLE_MAX_BYTES, SMALL_FILE_BYTES, CHUNKED_FILE_BYTES } from './uploadPlanner';
 import { createAimdConcurrency, useResilientUpload } from '@/composables/useResilientUpload';
 import { createUploadRequests } from './uploadRequests';
@@ -650,5 +652,144 @@ describe('uploadScheduler never leaves a pending file with nothing to start it',
 
         expect(server.started).toHaveLength(2);
         scheduler.cancelAll();
+    });
+});
+
+/**
+ * A Registry behind a link that can be cut: requests get no answer (status 0) while it is down, and the server keeps the
+ * chunks it stored. The page's reachability questions go over the same link.
+ */
+function cuttableServer({ chunks = 4, chunkBytes = 10 } = {}) {
+    const net = { up: true, stored: new Set(), chunkPosts: [], failedPosts: 0, commits: 0, afterChunk: null };
+    net.transport = vi.fn(async ({ url, body }) => {
+        if (!net.up) {
+            net.failedPosts++;
+            return { status: 0, body: null, uploaded: false };
+        }
+        if (url.endsWith('/commit')) {
+            net.commits++;
+            return { status: 201, body: { path: 'big' }, uploaded: true };
+        }
+        const index = Number(body.get('chunkIndex'));
+        net.chunkPosts.push(index);
+        net.stored.add(index);
+        net.afterChunk?.(index);
+        return { status: 200, body: {}, uploaded: true };
+    });
+    net.getJson = vi.fn(async url => {
+        if (!net.up) return { status: 0, body: null };
+        // The open uploads cannot be listed: each file asks its own status
+        if (url.endsWith('/obj/chunk')) return { status: 500, body: null };
+        if (net.stored.size === 0) return { status: 404, body: null };
+        return { status: 200, body: { missing: Array.from({ length: chunks }, (_, i) => i).filter(i => !net.stored.has(i)) } };
+    });
+    net.probe = vi.fn(async () => net.up);
+    net.clock = manualClock();
+    net.reachability = createServerReachability({ probe: net.probe, clock: net.clock, isOnline: () => true, onOnline: () => () => {} });
+    net.requests = createUploadRequests({
+        baseUrl: 'http://hub/orgs/o/ds/d', authToken: () => null, destination: i => i.path,
+        transport: net.transport, getJson: net.getJson, chunkBytes
+    });
+    net.item = { id: 'big', file: new Blob(['x'.repeat(chunks * chunkBytes)]), name: 'big', path: 'big', size: chunks * chunkBytes };
+    return net;
+}
+
+describe('uploadScheduler when the connection to the server is lost', () => {
+    const immediate = () => ({ now: () => 0, setTimeout: vi.fn(f => { f(); return 1; }), clearTimeout: vi.fn() });
+    const chunkedPlan = ready => (ready.length ? { kind: 'chunked', items: [ready[0]] } : null);
+
+    it('waits out an outage of 20 seconds without spending its retries, then goes on from the stored chunks by itself', async () => {
+        const net = cuttableServer();
+        // The link goes down once the second chunk is stored
+        net.afterChunk = index => { if (index === 1) net.up = false; };
+        const scheduler = createUploadScheduler({
+            send: net.requests.send, plan: chunkedPlan, maxConcurrency: () => 1, clock: immediate(), throttleMs: 0,
+            policy: policy(), reachability: net.reachability
+        });
+        scheduler.add([net.item]);
+        await net.clock.advance(0);
+
+        // Down for 20 seconds: the file waits, its five retries untouched, and nothing more is sent meanwhile
+        await net.clock.advance(20_000);
+        const waiting = scheduler.snapshot().items[0];
+        expect(waiting.status).toBe(STATUS.PENDING);
+        expect(waiting.retryCount).toBe(0);
+        expect(waiting.errorMessage).toMatch(/waiting/i);
+        expect(net.failedPosts).toBe(1);
+        expect(net.probe.mock.calls.length).toBeGreaterThan(5);
+
+        // The link is back: the next question is answered and the file goes on by itself
+        net.up = true;
+        await net.clock.advance(PROBE_INTERVAL_MS);
+
+        expect(scheduler.snapshot().items[0].status).toBe(STATUS.DONE);
+        // The chunks stored before the cut were not sent again
+        expect(net.chunkPosts).toEqual([0, 1, 2, 3]);
+        expect(net.commits).toBe(1);
+    });
+
+    it('a server that answers at once was not out of reach: the failure is a retry as any other', async () => {
+        const net = cuttableServer();
+        // Every upload request breaks, while the reachability question is answered
+        net.transport.mockImplementation(async () => ({ status: 0, body: null, uploaded: false }));
+        const scheduler = createUploadScheduler({
+            send: net.requests.send, plan: chunkedPlan, maxConcurrency: () => 1, clock: immediate(), throttleMs: 0,
+            policy: policy({ maxRetries: 2 }), reachability: net.reachability
+        });
+        scheduler.add([net.item]);
+        for (let i = 0; i < 6; i++) await net.clock.advance(0);
+
+        expect(net.transport).toHaveBeenCalledTimes(3);
+        expect(scheduler.snapshot().items[0]).toMatchObject({ status: STATUS.ERROR, canRetry: true, errorMessage: 'Network error' });
+    });
+
+    it('fails a file whose server cannot be reached for minutes, with a reason that says so; Retry sends it again', async () => {
+        const net = cuttableServer();
+        net.up = false;
+        const scheduler = createUploadScheduler({
+            send: net.requests.send, plan: chunkedPlan, maxConcurrency: () => 1, clock: immediate(), throttleMs: 0,
+            policy: policy(), reachability: net.reachability
+        });
+        scheduler.add([net.item]);
+        await net.clock.advance(MAX_OFFLINE_WAIT_MS - PROBE_INTERVAL_MS);
+        expect(scheduler.snapshot().items[0].status).toBe(STATUS.PENDING);
+
+        await net.clock.advance(PROBE_INTERVAL_MS);
+        expect(scheduler.snapshot().items[0]).toMatchObject({ status: STATUS.ERROR, canRetry: true, errorMessage: CONNECTION_LOST_MESSAGE });
+        expect(scheduler.snapshot().done).toBe(true);
+
+        net.up = true;
+        scheduler.retry('big');
+        await net.clock.advance(0);
+        expect(scheduler.snapshot().items[0].status).toBe(STATUS.DONE);
+    });
+
+    it('a cancelled upload stops waiting for the server', async () => {
+        const net = cuttableServer();
+        net.up = false;
+        const scheduler = createUploadScheduler({
+            send: net.requests.send, plan: chunkedPlan, maxConcurrency: () => 1, clock: immediate(), throttleMs: 0,
+            policy: policy(), reachability: net.reachability
+        });
+        scheduler.add([net.item]);
+        await net.clock.advance(PROBE_INTERVAL_MS);
+
+        scheduler.cancelAll();
+        const asked = net.probe.mock.calls.length;
+        const requests = net.getJson.mock.calls.length + net.transport.mock.calls.length;
+        net.up = true;
+        await net.clock.advance(60_000);
+        expect(net.probe).toHaveBeenCalledTimes(asked);
+        expect(net.getJson.mock.calls.length + net.transport.mock.calls.length).toBe(requests);
+        expect(net.clock.pending()).toBe(0);
+    });
+
+    it('a chunked file whose status the server could not give fails as that question did, and sends no chunk', async () => {
+        const net = cuttableServer();
+        net.stored.add(0);
+        net.up = false;
+        const [result] = await net.requests.send({ kind: 'chunked', items: [net.item] }, { onProgress: vi.fn(), onUploaded: vi.fn() });
+        expect(result).toMatchObject({ ok: false, status: 0 });
+        expect(net.transport).not.toHaveBeenCalled();
     });
 });

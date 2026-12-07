@@ -258,8 +258,9 @@ describe('uploadRequests and the session', () => {
         await r.send({ kind: 'single', items: [item('a')] }, hooks());
         expect(onUnauthorized).toHaveBeenCalledTimes(1);
         await r.send({ kind: 'chunked', items: [item('big')] }, hooks());
-        // The list of open uploads, the status read (the list could not be read), then the first chunk
-        expect(onUnauthorized).toHaveBeenCalledTimes(4);
+        // The list of open uploads and the status read (the list could not be read); a refused status read sends no chunk
+        expect(onUnauthorized).toHaveBeenCalledTimes(3);
+        expect(transport).toHaveBeenCalledTimes(1);
     });
 
     it('asks canSend before each request: once it says no, nothing more is sent and the job ends as aborted', async () => {
