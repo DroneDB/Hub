@@ -7,7 +7,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import reg from '@/libs/api/sharedRegistry';
 import vectors from './__vectors__/input-rules.json';
 import {
-    FALLBACK_INPUT_RULES, inputRule, isEmail, emailProblem, emailDescription, isEntryName, nameClashMessage, namesClash,
+    FALLBACK_INPUT_RULES, inputRule, isEmail, emailProblem, emailDescription, isEntryName, isReservedEntryName, nameClashMessage, namesClash,
     freeName, isCronDisableWord, isCronMacro, cronDisableWords, cronFieldCount, hasLatinLetterOrDigit, latinNameProblem,
     isName, nameDescription, userNameProblem, roleNameProblem, invalidNameMessage,
     entryNameProblem, namesInFolder, displayNameLimits, descriptionMaxLength, displayNameLengthProblem, descriptionLengthProblem
@@ -78,6 +78,11 @@ describe('reading the rules', () => {
         expect(isEntryName('THUMBS.DB')).toBe(false);
         expect(isEntryName('.meta', { atRoot: true })).toBe(false);
         expect(isEntryName('.uploads', { atRoot: true })).toBe(true);
+        // A reserved name is reserved whatever the pattern says; a root one only at the root
+        expect(isReservedEntryName('Thumbs.db')).toBe(true);
+        expect(isReservedEntryName('.meta')).toBe(false);
+        expect(isReservedEntryName('.meta', { atRoot: true })).toBe(true);
+        expect(isReservedEntryName('notes.txt', { atRoot: true })).toBe(false);
     });
 
     it('works with a registry that has no features (a component test that mocks it)', () => {

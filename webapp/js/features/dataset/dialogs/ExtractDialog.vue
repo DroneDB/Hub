@@ -71,6 +71,7 @@ import { useHeavyTask } from '@/composables/useHeavyTask';
 import { useDialogs } from '@/composables/useDialogs';
 import { useHeavyTaskCancel } from '@/composables/useHeavyTaskCancel';
 import { extractSummary } from '@/libs/tasks/extractSummary';
+import { isReservedEntryName } from '@/libs/nameRules';
 import ddb from 'ddb';
 
 const { pathutils } = ddb;
@@ -123,6 +124,16 @@ export default {
         }
     },
 
+    watch: {
+        // The refusal or failure of the previous submit was about the previous destination: a new
+        // destination clears it, so only the check of the one shown now is on screen
+        destPath() {
+            if (this.isExtracting) return;
+            this.errorMessage = '';
+            this.extractTaskId = null;
+        }
+    },
+
     mounted() {
         const path = this.file && this.file.entry ? this.file.entry.path : '';
         this.destPath = pathutils.getParentFolder(path) || '';
@@ -164,8 +175,15 @@ export default {
                 this.destPathError = 'Path cannot contain empty folder names.';
                 return false;
             }
-            // A reserved folder (".ddb" in any of the spellings a file system opens as it) is refused
-            // by the server with the rule of libddb when the extraction is submitted
+            // A folder name the Registry reserves (".ddb" in any folder, ".uploads" at the root: the
+            // published entry name rule) is refused here, so the dialog never offers to create it.
+            // The other spellings a file system opens as ".ddb" (".ddb.", "DDB~1") are refused by the
+            // server with the rule of libddb when the extraction is submitted
+            const reserved = segments.find((s, i) => isReservedEntryName(s, { atRoot: i === 0 }));
+            if (reserved !== undefined) {
+                this.destPathError = `"${reserved}" is a reserved folder name: choose another destination.`;
+                return false;
+            }
             return true;
         },
 

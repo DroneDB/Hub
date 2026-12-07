@@ -232,20 +232,30 @@ export function entryNameDescription() {
 const asciiLower = s => s.replace(/[A-Z]/g, c => c.toLowerCase());
 
 /**
- * Whether `name` is one entry name the Registry accepts: the published pattern, no name reserved in
- * every folder (any ASCII letter case) and, at the root of the dataset, no root reserved name (as
- * written). The aliases libddb also reserves (".ddb.", "DDB~1") are left to the server.
+ * Whether `name` is a published reserved name: one reserved in every folder (any ASCII letter case)
+ * or, at the root of the dataset, a root reserved name (as written). The aliases libddb also
+ * reserves (".ddb.", "DDB~1") are left to the server.
+ * @param {string|null|undefined} name
+ * @param {{ atRoot?: boolean }} [options]  atRoot: the entry is at the root of the dataset
+ */
+export function isReservedEntryName(name, { atRoot = false } = {}) {
+    if (typeof name !== 'string') return false;
+    const rule = inputRule('entryName');
+    const lower = asciiLower(name);
+    if ((rule.reservedNames || []).some(r => asciiLower(r) === lower)) return true;
+    return atRoot && (rule.rootReservedNames || []).includes(name);
+}
+
+/**
+ * Whether `name` is one entry name the Registry accepts: the published pattern and not a reserved
+ * name (isReservedEntryName).
  * @param {string|null|undefined} name
  * @param {{ atRoot?: boolean }} [options]  atRoot: the entry is at the root of the dataset
  */
 export function isEntryName(name, { atRoot = false } = {}) {
     if (typeof name !== 'string') return false;
-    const rule = inputRule('entryName');
-    if (!matchesRule(rule.pattern, name)) return false;
-    const lower = asciiLower(name);
-    if ((rule.reservedNames || []).some(r => asciiLower(r) === lower)) return false;
-    if (atRoot && (rule.rootReservedNames || []).includes(name)) return false;
-    return true;
+    if (!matchesRule(inputRule('entryName').pattern, name)) return false;
+    return !isReservedEntryName(name, { atRoot });
 }
 
 // ---- "Already exists" ---------------------------------------------------------------

@@ -2,13 +2,14 @@
  * Extract Archive: one click starts one task, not forced, so the Registry's dedup and
  * output checks apply; the dialog is busy while it runs, and a refusal (409) shows the server's message.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ref } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 import ExtractDialog from './ExtractDialog.vue';
 import { ApiError } from '@/libs/ddb/apiError';
+import reg from '@/libs/api/sharedRegistry';
 
 const runHeavyTask = vi.fn();
 const heavyTasks = ref({});
@@ -211,5 +212,92 @@ describe('ExtractDialog cancel', () => {
         await flushPromises();
         expect(dataset.cancelTask).not.toHaveBeenCalled();
         expect(w.findComponent(WindowStub).props('busy')).toBe(true);
+    });
+});
+
+// ---- Destination ------------------------------------------------------------------
+
+describe('ExtractDialog destination', () => {
+    beforeEach(() => { runHeavyTask.mockReset(); heavyTasks.value = {}; });
+    afterEach(() => reg.features.clear());
+
+    const confirm = w => w.find('[data-confirm]');
+
+    /** Types a destination, as the user does, and lets the existence check run */
+    async function type(w, value) {
+        vi.useFakeTimers();
+        try {
+            await w.find('#extract-dialog-extract-to').setValue(value);
+            await vi.runAllTimersAsync();
+        } finally {
+            vi.useRealTimers();
+        }
+        await flushPromises();
+    }
+
+    it.each(['.ddb/x', '.DDB', 'sub/.ddb', 'sub/.Ddb/deeper', '.uploads'])(
+        'refuses the reserved folder in %s and never offers to create it', async dest => {
+            const { w } = open();
+            await flushPromises();
+            await type(w, dest);
+
+            expect(w.text()).toContain('is a reserved folder name');
+            expect(w.text()).not.toContain('This folder will be created.');
+            expect(confirm(w).attributes('disabled')).toBeDefined();
+        });
+
+    it('offers to create ".uploads" below the root, where it is not reserved', async () => {
+        const { w } = open();
+        await flushPromises();
+        await type(w, 'sub/.uploads');
+
+        expect(w.text()).not.toContain('reserved');
+        expect(w.text()).toContain('This folder will be created.');
+        expect(confirm(w).attributes('disabled')).toBeUndefined();
+    });
+
+    it('follows the reserved names the server publishes', async () => {
+        reg.features.values = { inputRules: { entryName: { reservedNames: ['.ddb', 'private'], rootReservedNames: [] } } };
+        const { w } = open();
+        await flushPromises();
+
+        await type(w, 'a/PRIVATE');
+        expect(w.text()).toContain('"PRIVATE" is a reserved folder name');
+
+        await type(w, '.uploads');
+        expect(w.text()).not.toContain('reserved');
+        expect(w.text()).toContain('This folder will be created.');
+    });
+
+    it('clears the refusal of the previous submit when the destination changes', async () => {
+        runHeavyTask.mockRejectedValue(new ApiError("Invalid destination path 'sub/.ddb.': '.ddb.' is a reserved path", 400));
+        const { w } = open();
+        await flushPromises();
+        await type(w, 'sub/.ddb.');
+        await confirm(w).trigger('click');
+        await flushPromises();
+        expect(w.text()).toContain('is a reserved path');
+
+        await type(w, '../up');
+        expect(w.text()).toContain('Path cannot contain "." or ".." segments.');
+        expect(w.text()).not.toContain('is a reserved path');
+        expect(w.find('[data-testid="heavy-task-status"]').exists()).toBe(false);
+    });
+
+    it('clears a failed task of the previous submit when the destination changes', async () => {
+        runHeavyTask.mockImplementation((_dataset, _tool, options) => {
+            const entry = { taskId: 't1', state: 'Failed', percent: 100, error: 'The archive is damaged' };
+            heavyTasks.value = { t1: entry };
+            options.onSubmitted({ taskId: 't1' });
+            return Promise.reject(Object.assign(new Error(entry.error), { task: entry }));
+        });
+        const { w } = open();
+        await flushPromises();
+        await confirm(w).trigger('click');
+        await flushPromises();
+        expect(w.text()).toContain('The archive is damaged');
+
+        await type(w, 'other');
+        expect(w.text()).not.toContain('The archive is damaged');
     });
 });
