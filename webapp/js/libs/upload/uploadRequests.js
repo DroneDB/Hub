@@ -263,8 +263,9 @@ export function createUploadRequests(deps) {
         let missing = status?.status === 200 && status.body?.missing
             ? status.body.missing
             : Array.from({ length: totalChunks }, (_, i) => i);
-        let stored = (totalChunks - missing.length) * chunkBytes;
-        hooks.onProgress(item.id, Math.min(item.size, stored));
+        let stored = heldBytes(item.size, totalChunks, missing);
+        hooks.onProgress(item.id, stored);
+        hooks.onStored?.(item.id, stored);
 
         for (const index of missing) {
             const start = index * chunkBytes;
@@ -294,7 +295,7 @@ export function createUploadRequests(deps) {
             if (res.status !== 200) return failure(item, res);
             sentTo.add(fileId);
             stored += end - start;
-            hooks.onStored?.(item.id);
+            hooks.onStored?.(item.id, stored);
         }
 
         stopIfAborted(hooks.signal);
@@ -312,6 +313,15 @@ export function createUploadRequests(deps) {
         // The commit has no body worth resending: a lost answer is asked for by the file id
         if (AMBIGUOUS_STATUSES.has(commit.status)) return (await fromReceipt(fileId, [item], hooks))[0];
         return failure(item, commit);
+    }
+
+    // The bytes of the chunks that the server holds (every chunk but the missing ones; the last one may be shorter)
+    function heldBytes(size, totalChunks, missing) {
+        const absent = new Set(missing);
+        let bytes = 0;
+        for (let index = 0; index < totalChunks; index++)
+            if (!absent.has(index)) bytes += Math.min(size, (index + 1) * chunkBytes) - index * chunkBytes;
+        return bytes;
     }
 
     // Asks the server what became of an upload whose answer was lost; resolves with one result per item. Only a

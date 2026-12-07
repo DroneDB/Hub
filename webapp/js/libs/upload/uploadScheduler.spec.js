@@ -528,7 +528,7 @@ describe('uploadScheduler retries', () => {
             started.push(job);
             const id = job.items[0].id;
             if (started.length > 8) return [{ id, ok: true, entry: { path: id } }];
-            hooks.onStored(id);
+            hooks.onStored(id, started.length);
             return [{ id, ok: false, status: 502 }];
         });
         const scheduler = createUploadScheduler({
@@ -791,5 +791,71 @@ describe('uploadScheduler when the connection to the server is lost', () => {
         const [result] = await net.requests.send({ kind: 'chunked', items: [net.item] }, { onProgress: vi.fn(), onUploaded: vi.fn() });
         expect(result).toMatchObject({ ok: false, status: 0 });
         expect(net.transport).not.toHaveBeenCalled();
+    });
+});
+
+describe('uploadScheduler shows what the server holds of a chunked file', () => {
+    const MB = 1024 * 1024;
+
+    it('keeps the stored bytes while the file retries, and when it starts again', async () => {
+        const timers = [];
+        const clock = { now: () => 0, setTimeout: vi.fn((f, ms) => { timers.push({ f, ms }); return timers.length; }), clearTimeout: vi.fn() };
+        const server = heldServer();
+        const scheduler = createUploadScheduler({
+            send: server.send, maxConcurrency: () => 1, clock, throttleMs: 0, policy: policy({ computeRetryDelayMs: () => 5000 })
+        });
+        scheduler.add([file(0, 400 * MB)]);
+        await flush();
+
+        // Two chunks of 64 MB are stored, the third breaks with a server error
+        const { hooks } = server.pending[0];
+        hooks.onProgress('f0', 128 * MB);
+        hooks.onStored('f0', 128 * MB);
+        server.releaseNext({ ok: false, status: 502 });
+        await flush();
+
+        const retrying = scheduler.snapshot();
+        expect(retrying.items[0].status).toBe(STATUS.PENDING);
+        expect(retrying.bytesSent).toBe(128 * MB);
+        expect(retrying.items[0].progress).toBe(32);
+
+        // Sent again: the row does not fall back to 0 while the file asks which chunks the server has
+        timers.find(t => t.ms === 5000).f();
+        await flush();
+        expect(server.pending).toHaveLength(1);
+        expect(scheduler.snapshot().items[0]).toMatchObject({ status: STATUS.UPLOADING, bytesSent: 128 * MB });
+        scheduler.cancelAll();
+    });
+
+    it('keeps the stored bytes while the file waits for the connection, and after it failed', async () => {
+        const net = cuttableServer();
+        net.afterChunk = index => { if (index === 1) net.up = false; };
+        const scheduler = createUploadScheduler({
+            send: net.requests.send, plan: ready => (ready.length ? { kind: 'chunked', items: [ready[0]] } : null),
+            maxConcurrency: () => 1, throttleMs: 0, policy: policy(), reachability: net.reachability
+        });
+        scheduler.add([net.item]);
+        await net.clock.advance(PROBE_INTERVAL_MS);
+
+        expect(scheduler.snapshot().items[0]).toMatchObject({ status: STATUS.PENDING, bytesSent: 20, progress: 50 });
+        await net.clock.advance(MAX_OFFLINE_WAIT_MS);
+        expect(scheduler.snapshot().items[0]).toMatchObject({ status: STATUS.ERROR, bytesSent: 20 });
+        expect(scheduler.snapshot().bytesSent).toBe(20);
+    });
+
+    it('a file sent to another path (Keep both) starts from nothing', async () => {
+        const server = heldServer();
+        const scheduler = createUploadScheduler({ send: server.send, maxConcurrency: () => 1, throttleMs: 0, policy: policy() });
+        scheduler.add([file(0, 400 * MB)]);
+        await flush();
+        server.pending[0].hooks.onStored('f0', 128 * MB);
+        server.releaseNext({ ok: false, status: 409, error: 'Name exists', noRetry: true, conflictPath: 'f0.jpg' });
+        await flush();
+        expect(scheduler.snapshot().items[0].bytesSent).toBe(128 * MB);
+
+        scheduler.requeue('f0', { path: 'f0 (1).jpg' });
+        await flush();
+        expect(scheduler.snapshot().items[0].bytesSent).toBe(0);
+        scheduler.cancelAll();
     });
 });

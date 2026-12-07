@@ -539,6 +539,7 @@ describe('uploadRequests recoverable refusals and stored chunks', () => {
 
         await requests(transport, undefined, { chunkBytes: 4 }).send({ kind: 'chunked', items: [item('big')] }, h);
 
-        expect(h.onStored.mock.calls).toEqual([['big'], ['big'], ['big']]);
+        // What it holds before the first chunk (nothing, a new upload), then after each chunk
+        expect(h.onStored.mock.calls).toEqual([['big', 0], ['big', 4], ['big', 8], ['big', 10]]);
     });
 });

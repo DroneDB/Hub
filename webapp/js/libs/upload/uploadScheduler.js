@@ -88,6 +88,12 @@ export function createUploadScheduler(opts) {
         item.status = status;
     }
 
+    // Back to what the server holds of the file (a chunked file's stored chunks, nothing for any other): a file that
+    // waits, retries or failed shows those bytes, not 0
+    function rewind(item) {
+        setSent(item, item.storedBytes);
+    }
+
     function setSent(item, sent) {
         const clamped = Math.max(0, Math.min(item.size, sent));
         bytesSent += clamped - item.bytesSent;
@@ -111,6 +117,8 @@ export function createUploadScheduler(opts) {
                 status: null,
                 progress: 0,
                 bytesSent: 0,
+                // What the server holds of a chunked file (uploadRequests reports it): kept while the file retries
+                storedBytes: 0,
                 errorMessage: '',
                 retryCount: 0,
                 canRetry: false,
@@ -160,7 +168,7 @@ export function createUploadScheduler(opts) {
         inFlight.set(id, { job, controller, pausedByUser: false });
         for (const item of job.items) {
             setStatus(item, STATUS.UPLOADING);
-            setSent(item, 0);
+            rewind(item);
             item.errorMessage = '';
         }
 
@@ -173,10 +181,13 @@ export function createUploadScheduler(opts) {
                     notify();
                 }
             },
-            // A chunk was stored: the file moves on, so the failures before it no longer count against its retries
-            onStored(itemId) {
+            // The bytes of the file that the server holds (its status read, then each chunk stored). More than before:
+            // the file moves on, so the failures before no longer count against its retries
+            onStored(itemId, bytes) {
                 const item = byId.get(itemId);
-                if (item && item.status === STATUS.UPLOADING) item.retryCount = 0;
+                if (!item || item.status !== STATUS.UPLOADING || !Number.isFinite(bytes)) return;
+                if (bytes > item.storedBytes) item.retryCount = 0;
+                item.storedBytes = Math.max(0, Math.min(item.size, bytes));
             },
             onUploaded(itemIds) {
                 for (const itemId of itemIds) {
@@ -208,7 +219,7 @@ export function createUploadScheduler(opts) {
         if (entry?.pausedByUser) {
             for (const item of job.items) {
                 if (item.status !== STATUS.UPLOADING) continue;
-                setSent(item, 0);
+                rewind(item);
                 setStatus(item, STATUS.PENDING);
             }
             // resume() may have come while this request was still ending: its slot is free now and nobody else
@@ -251,7 +262,7 @@ export function createUploadScheduler(opts) {
     // Waits until the Registry can be reached, retries not spent; the server answering at once means the connection
     // was not lost, and the failure counts as a retry
     function waitForConnection(item, r) {
-        setSent(item, 0);
+        rewind(item);
         item.notBefore = Number.POSITIVE_INFINITY;
         item.errorMessage = 'No connection, waiting to go on...';
         setStatus(item, STATUS.PENDING);
@@ -273,7 +284,7 @@ export function createUploadScheduler(opts) {
     }
 
     function fail(item, r) {
-        setSent(item, 0);
+        rewind(item);
 
         // Back off only when the server says so: a single network error is not congestion
         if ((r.status === 429 || r.status === 503) && r.retryAfter != null)
@@ -308,7 +319,7 @@ export function createUploadScheduler(opts) {
 
     // The file stays failed until the user retries it (when it can succeed if sent again)
     function failForGood(item, r) {
-        setSent(item, 0);
+        rewind(item);
         item.errorMessage = r.error || 'Upload failed';
         item.canRetry = !r.noRetry;
         item.conflictPath = r.conflictPath ?? null;
@@ -344,6 +355,11 @@ export function createUploadScheduler(opts) {
         const item = byId.get(id);
         if (!item || item.status !== STATUS.ERROR) return;
         if (changes.path != null) {
+            // Another destination is another upload: nothing of it is stored yet
+            if (changes.path !== item.path) {
+                item.storedBytes = 0;
+                rewind(item);
+            }
             item.path = changes.path;
             item.name = changes.path;
         }
