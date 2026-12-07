@@ -1,9 +1,11 @@
 /**
- * The frame of the dataset page, end to end: the handle between the tree and the file list.
+ * The frame of the dataset page, end to end: the handle between the tree and the file list, and the header row.
  *
  * - A fast drag of the handle (a first move of several px) resizes the panes and keeps the size; it starts no drag of
  *   the file of the tree that the moved pane brings under the point that was pressed, so nothing is moved into the
  *   folder of the list where the button is released.
+ * - At every width from 700 to 1000 px (and on a crowded header, with a long user name) no item of the header lies
+ *   over another: the visibility of the dataset stays in its breadcrumb, clear of the Download button.
  *
  * Drives the real Hub in Chromium against a running Registry. Not part of `npm test` (needs a
  * server); same environment and conventions as smoke.test.mjs:
@@ -95,3 +97,42 @@ test('a fast drag of the panel handle resizes the panes, keeps the size and move
     assert.ok(Math.abs(await firstPaneWidth(page) - after) <= 2, 'the dragged width is not kept');
     await page.close();
 });
+
+/** The pairs of header items that lie over one another, and whether the visibility left its breadcrumb. */
+const headerOverlaps = page => page.evaluate(() => {
+    const header = document.querySelector('#header');
+    const items = [...header.querySelectorAll('.logo, .primary-nav-link, .hub-breadcrumb li, .crumbs-after, .right > *')]
+        .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    const label = e => (e.innerText || e.className).trim().slice(0, 20);
+    const found = [];
+    for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+            if (items[i].contains(items[j]) || items[j].contains(items[i])) continue;
+            const a = items[i].getBoundingClientRect(), b = items[j].getBoundingClientRect();
+            const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            if (x > 0.5 && y > 0.5) found.push(`${label(items[i])} | ${label(items[j])}: ${Math.round(x)} px`);
+        }
+    }
+    const after = header.querySelector('.crumbs-after');
+    if (!after) found.push('no visibility in the header');
+    else if (after.getBoundingClientRect().right > after.closest('.hub-breadcrumb').getBoundingClientRect().right + 0.5) found.push('the visibility is out of its breadcrumb');
+    return found;
+});
+
+for (const [name, at] of [['the dataset page', ''], ['a folder of the dataset', `/files/${FOLDERS[0]}`]]) {
+    test(`${name}: no item of the header lies over another from 700 to 1000 px, with a short and a long user name`, async () => {
+        const page = await openDataset(at);
+        const found = [];
+        for (const crowded of [false, true]) {
+            if (crowded) await page.evaluate(() => { document.querySelector('#header .user-name').textContent = 'a-user-name-of-forty-characters-or-so-x'; });
+            for (let width = 700; width <= 1000; width += 10) {
+                await page.setViewportSize({ width, height: 900 });
+                // A frame for the layout of the new width
+                await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+                for (const overlap of await headerOverlaps(page)) found.push(`${width} px${crowded ? ' (long name)' : ''}: ${overlap}`);
+            }
+        }
+        assert.deepEqual(found, []);
+        await page.close();
+    });
+}

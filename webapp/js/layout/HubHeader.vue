@@ -728,14 +728,17 @@ export default {
         }
     }
 
-    /* Between the logo and the buttons from md; on a row of its own below, so a long name has the width of the screen */
+    /* Between the logo and the buttons from lg; on a row of its own below (the tablet layout of
+       libs/responsiveColumns.js, TABLET_MEDIA_QUERY), where the logo, the main navigation and the buttons leave a name
+       too little room. On a row with them the breadcrumb takes 12rem at least (the visibility, about 6rem, and the start
+       of the name): a header that cannot give it that much puts it on the next row (#header wraps), and it never goes
+       under its own smallest width (HubBreadcrumb: the visibility), so it never lies over the buttons */
     .header-crumbs {
-        flex: 1 1 0;
-        min-width: 0;
+        flex: 1 1 12rem;
         margin-left: var(--ddb-spacing-md);
     }
 
-    @media screen and (max-width: 767.98px) {
+    @media screen and (max-width: 991.98px) {
         .header-crumbs {
             order: 3;
             flex: 1 0 100%;

@@ -115,13 +115,17 @@ const crumbs = computed(() => {
 </script>
 
 <style scoped>
-/* The trail, then what follows it (the visibility): the trail shrinks, what follows does not */
+/* The trail, then what follows it (the visibility): the trail shrinks down to nothing, what follows does not. The
+   column of the trail has no minimum, so the smallest width of the breadcrumb (its min-content, which a flex layout
+   that holds it does not go under) is what follows the trail: the visibility is never pushed out over the items next
+   to the breadcrumb. What follows is in a column of its own only when there is something to follow. */
 .hub-breadcrumb {
-    display: flex;
-    flex-wrap: nowrap;
+    display: grid;
+    grid-template-columns: minmax(0, max-content);
+    grid-auto-columns: max-content;
+    grid-auto-flow: column;
     align-items: center;
-    gap: var(--ddb-spacing-sm);
-    min-width: 0;
+    column-gap: var(--ddb-spacing-sm);
 }
 
 /* The text size of the header (its links and buttons): one size in the bar */
@@ -139,7 +143,6 @@ ol {
 
 .crumbs-after {
     display: flex;
-    flex: none;
     align-items: center;
 }
 

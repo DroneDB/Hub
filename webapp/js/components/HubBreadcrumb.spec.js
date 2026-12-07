@@ -195,10 +195,13 @@ describe('HubBreadcrumb after the trail', () => {
         const after = wrapper.find('nav > .crumbs-after');
         expect(after.find('.badge-stub').exists()).toBe(true);
         expect(wrapper.find('ol .badge-stub').exists()).toBe(false);
-        // the trail shrinks and cuts the name; what follows keeps its size
-        expect(rule('.hub-breadcrumb')).toContain('display: flex;');
+        // the trail shrinks to nothing and cuts the name; what follows keeps its size, so it is the smallest width of
+        // the breadcrumb, which the header does not go under (it never lies over the buttons next to it)
+        expect(rule('.hub-breadcrumb')).toContain('display: grid;');
+        expect(rule('.hub-breadcrumb')).toContain('grid-template-columns: minmax(0, max-content);');
+        expect(rule('.hub-breadcrumb')).toContain('grid-auto-columns: max-content;');
+        expect(rule('.hub-breadcrumb')).not.toContain('min-width');
         expect(rule('ol')).toContain('min-width: 0;');
-        expect(rule('.crumbs-after')).toContain('flex: none;');
     });
 
     it('has no after box without the slot', async () => {
