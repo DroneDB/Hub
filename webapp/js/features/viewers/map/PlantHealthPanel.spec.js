@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
+import { readSource, ruleOf } from '@/specs/cssSource';
 
 // The server features: no export limit of its own (the value info says it)
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: () => null, get: () => undefined } } }));
@@ -263,6 +264,43 @@ describe('HistogramChart handles', () => {
         const left = w.findAll('[role="slider"]').map(h => h.attributes('style'));
         expect(left).toEqual(['left: 0%;', 'left: 100%;']);
         w.unmount();
+    });
+
+    it('write their values in the locale, as the legend and the Range fields do', () => {
+        Object.defineProperty(navigator, 'language', { value: 'it-IT', configurable: true });
+        try {
+            const w = mount(HistogramChart, {
+                props: { data: { counts: [1, 2], edges: [-1, 0, 1] }, min: 0.36623, max: 0.95 },
+                global: { stubs: { Chart: true } }
+            });
+            expect(w.findAll('.handle-label').map(l => l.text())).toEqual(['0,366', '0,95']);
+            expect(w.findAll('[role="slider"]').map(h => h.attributes('aria-valuetext'))).toEqual(['0,366', '0,95']);
+            w.unmount();
+        } finally {
+            delete navigator.language;
+        }
+    });
+
+    // An index from 0 to 1 puts the handles on the two ends: their values stay over the chart, not past its sides
+    it('keep the values of handles on the edges inside the chart', () => {
+        const w = mount(HistogramChart, {
+            props: { data: { counts: [1, 2], edges: [0, 0.5, 1] }, min: 0, max: 1 },
+            global: { stubs: { Chart: true } }
+        });
+        expect(w.findAll('.handle-label').map(l => l.attributes('style'))).toEqual(['transform: translateX(-0%);', 'transform: translateX(-100%);']);
+        w.unmount();
+    });
+
+    // The values are under the bars: the chart keeps a band for them, so the note or the statistics line that follows
+    // the chart never runs under them
+    it('keep a band under the bars for the values of the handles', () => {
+        const source = readSource(__dirname, 'HistogramChart.vue');
+        expect(ruleOf(source, '.histogram-chart')).toMatch(/padding-bottom:\s*var\(--histogram-label-band\)/);
+        expect(ruleOf(source, '.handles-overlay')).toMatch(/bottom:\s*var\(--histogram-label-band\)/);
+        const label = ruleOf(source, '.handle-label');
+        expect(label).toMatch(/top:\s*100%/);
+        expect(label).not.toMatch(/bottom:\s*-/);
+        expect(ruleOf(readSource(__dirname, 'PlantHealthPanel.vue'), '.histogram-note')).not.toMatch(/margin:\s*1\.1rem/);
     });
 });
 

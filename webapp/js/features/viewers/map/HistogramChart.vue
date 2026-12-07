@@ -10,7 +10,7 @@
                  @mousedown.stop="startDrag(h.id, $event)"
                  @touchstart.stop.prevent="startDragTouch(h.id, $event)"
                  @keydown="onHandleKey(h.id, $event)" @keyup="onHandleKeyUp">
-                <div class="handle-label">{{ formatVal(h.value) }}</div>
+                <div class="handle-label" :style="{ transform: `translateX(-${h.pos}%)` }">{{ formatVal(h.value) }}</div>
             </div>
             <!-- Shaded regions outside the range -->
             <div class="shade shade-left" :style="{ width: minHandlePos + '%' }" />
@@ -22,6 +22,7 @@
 <script>
 import Chart from 'primevue/chart';
 import { colorAt } from '@/libs/map/colormaps';
+import { rasterValueParts } from '@/libs/map/rasterUnit';
 
 const HANDLE_KEYS = ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'Home', 'End'];
 
@@ -151,9 +152,9 @@ export default {
             return colorAt(this.colormap, position);
         },
 
+        // The one format of raster values, the legend's: the decimal sign of the locale, up to three decimals
         formatVal(v) {
-            if (v === undefined || v === null) return '';
-            return Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(0);
+            return rasterValueParts(v, '', { placeholder: '' }).text;
         },
 
         getPositionFromEvent(event) {
@@ -232,9 +233,14 @@ export default {
 </script>
 
 <style scoped>
+/* The values of the handles are written in a band under the bars that belongs to the chart, so what follows the chart
+   (a note, the statistics) starts under them */
 .histogram-chart {
+    --histogram-label-band: 1rem;
+
     position: relative;
     width: 100%;
+    padding-bottom: var(--histogram-label-band);
 }
 
 .handles-overlay {
@@ -242,7 +248,7 @@ export default {
     top: 0;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--histogram-label-band);
     pointer-events: none;
 }
 
@@ -275,12 +281,14 @@ export default {
     border-radius: 2px;
 }
 
+/* A value starts at its handle at the left end of the chart and ends at it at the right end (the template shifts it by
+   the position of the handle), so the values of handles on the edges stay over the chart */
 .handle-label {
     position: absolute;
-    bottom: -16px;
+    top: 100%;
     left: 50%;
-    transform: translateX(-50%);
     font-size: 0.65rem;
+    line-height: var(--histogram-label-band);
     color: var(--panel-text-soft);
     white-space: nowrap;
 }

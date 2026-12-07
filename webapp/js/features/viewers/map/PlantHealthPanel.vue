@@ -633,7 +633,7 @@ export default {
 
 
 .histogram-note {
-    margin: 1.1rem 0 0;
+    margin: 0.25rem 0 0;
     font-size: 0.7rem;
     line-height: 1.3;
     color: var(--panel-text-soft);
