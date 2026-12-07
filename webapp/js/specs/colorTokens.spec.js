@@ -197,6 +197,24 @@ describe.each(THEMES)('the %s theme', (scheme, tokens) => {
         expect(ratio(colour(semantic.contrastColor, tokens, scheme), colour(semantic.color, tokens, scheme))).toBeGreaterThanOrEqual(TEXT);
     });
 
+    // The muted text (the size, the date and the type of a file, a hint) is 12 px: it passes 4.5:1 on every
+    // background a list or a panel puts under it, the striped and the hovered row of a table and a selected row
+    // included, not only on the white of the page. A tint with an alpha is drawn on the page of its theme.
+    it('the muted text passes 4.5:1 on the panels, the striped, hovered and selected rows', () => {
+        const page = colour('var(--ddb-bg)', tokens, scheme);
+        const backgrounds = {
+            '--ddb-bg': 'var(--ddb-bg)', '--ddb-bg-surface': 'var(--ddb-bg-surface)', '--ddb-bg-light': 'var(--ddb-bg-light)',
+            '--ddb-bg-subtle': 'var(--ddb-bg-subtle)', '--ddb-bg-hover': 'var(--ddb-bg-hover)', '--ddb-selected-bg': 'var(--ddb-selected-bg)',
+            'striped row': preset.components.datatable.colorScheme[scheme].row.stripedBackground,
+            'hovered row': preset.semantic.colorScheme[scheme].content.hoverBackground,
+            'selected row': preset.semantic.colorScheme[scheme].highlight.background
+        };
+        const muted = colour('var(--ddb-text-muted)', tokens, scheme);
+        for (const [name, value] of Object.entries(backgrounds)) {
+            expect(ratio(muted, colour(value, tokens, scheme), page), `muted text on ${name}`).toBeGreaterThanOrEqual(TEXT);
+        }
+    });
+
     it('the PrimeVue focus ring is the ring of the tokens', () => {
         expect(colour(preset.semantic.colorScheme[scheme].focusRing.color, tokens, scheme))
             .toEqual(colour('var(--ddb-focus-ring-color)', tokens, scheme));

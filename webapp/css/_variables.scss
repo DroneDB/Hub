@@ -122,7 +122,7 @@
     // ── Text ───────────────────────────────────────────────
     --ddb-text: #1A1A2E;
     --ddb-text-secondary: #555;
-    --ddb-text-muted: #767676; // 4.5:1 on white
+    --ddb-text-muted: #6b6b6b; // 4.6:1 or more on every light background: the hover grey, a striped, hovered or selected row (5.3:1 on white)
     --ddb-text-on-dark: #fefefe;
     --ddb-text-on-color: #fff;
     --ddb-text-on-warning: #1A1A2E; // on the --ddb-warning fill, in both themes
