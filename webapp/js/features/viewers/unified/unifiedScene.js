@@ -105,6 +105,8 @@ export class UnifiedScene {
         // Stops the range reads of the scene's files (and their retries) when the viewer closes (dispose)
         this.reads = new AbortController();
         this.stopPixelRatio = null;
+        // Stops the updates the ends of the layers' image requests ask for (followLayerRequests)
+        this.stopLayerRequests = null;
     }
 
     // ---- Pixel ratio ------------------------------------------------
@@ -160,14 +162,47 @@ export class UnifiedScene {
 
     // ---- Instance --------------------------------------------------------------------
 
+    /** The Giro3D instance of the scene, at the applied pixel ratio, with its map kept loading (followLayerRequests). */
+    createInstance(crs, backgroundColor) {
+        const instance = new this.libs.Instance({ target: this.container, crs, backgroundColor });
+        this.instance = instance;
+        this.applyPixelRatio();
+        this.followLayerRequests();
+        return instance;
+    }
+
+    /**
+     * Giro3D renders on demand, and a layer of the map (the OSM basemap, an orthophoto) can be left with a tile to
+     * paint and no frame to come. The images of its tiles are requested through Giro3D's shared request queue, which
+     * drops a request whose tile is out of view when its turn comes (the camera was being framed). When the last
+     * request of the tile ends, after the last frame, the layer finds an image missing, marks the tile to do again at
+     * its next update and asks for no update: the scene then stays at the coarse tiles of its first frames until the
+     * user moves the camera. So every request the queue ends, done or dropped, asks for an update of the map. The
+     * update runs at the next animation frame, after the layer has settled the tile (in the same task as the end of
+     * the request), and requests again the images the tile still needs; once no request is left, nothing asks and
+     * the scene stops drawing. The map is the source of the change: an update without a source updates no entity.
+     */
+    followLayerRequests() {
+        const queue = this.libs.requestQueue;
+        if (!queue || this.stopLayerRequests) return;
+        const onRequestEnded = () => {
+            if (this.instance && this.map) this.instance.notifyChange(this.map);
+        };
+        // lifetime: paired (removed by dispose: the queue is shared by every Giro3D instance of the page)
+        queue.addEventListener('task-executed', onRequestEnded);
+        queue.addEventListener('task-cancelled', onRequestEnded);
+        this.stopLayerRequests = () => {
+            queue.removeEventListener('task-executed', onRequestEnded);
+            queue.removeEventListener('task-cancelled', onRequestEnded);
+        };
+    }
+
     /**
      * A flat scene in `crs` (every type but georeferenced 3D Tiles), Z up. `nav` is the
      * navigation strategy of the scene the loader builds: 'constrained' (a geo scene) or 'free'.
      */
     setupInstance(crs, { nav = 'free' } = {}) {
-        const instance = new this.libs.Instance({ target: this.container, crs, backgroundColor: tokenHex('--ddb-viewer-bg') });
-        this.instance = instance;
-        this.applyPixelRatio();
+        const instance = this.createInstance(crs, tokenHex('--ddb-viewer-bg'));
         instance.view.camera.up.set(0, 0, 1);
         this.sceneUp = instance.view.camera.up.clone();
         this.addLights({ fill: true });
@@ -180,10 +215,8 @@ export class UnifiedScene {
      * orbit unless `nav` says otherwise.
      */
     setupGlobe({ nav = 'constrained' } = {}) {
-        const { Instance, Globe, ColorLayer, TiledImageSource, OSM, CoordinateSystem } = this.libs;
-        const instance = new Instance({ target: this.container, crs: CoordinateSystem.epsg4978, backgroundColor: tokenHex('--ddb-viewer-space-bg') });
-        this.instance = instance;
-        this.applyPixelRatio();
+        const { Globe, ColorLayer, TiledImageSource, OSM, CoordinateSystem } = this.libs;
+        const instance = this.createInstance(CoordinateSystem.epsg4978, tokenHex('--ddb-viewer-space-bg'));
         this.mercatorScale = 1;
         instance.view.camera.up.set(0, 0, 1);
         this.sceneUp = instance.view.camera.up.clone();
@@ -757,7 +790,8 @@ export class UnifiedScene {
         this.reads.abort();
         this.tweener.stop();
         if (this.stopPixelRatio) this.stopPixelRatio();
-        this.stopPixelRatio = null;
+        if (this.stopLayerRequests) this.stopLayerRequests();
+        this.stopPixelRatio = this.stopLayerRequests = null;
         this.pointSizes.clear();
         [...this.firstRenderCancels].forEach(cancel => cancel());
         if (this.dblClickDispose) this.dblClickDispose();
