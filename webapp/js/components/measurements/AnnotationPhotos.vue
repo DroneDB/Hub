@@ -100,6 +100,7 @@ import {
     MAX_CAPTION, MAX_PHOTOS, PHOTO_SOURCE, UPLOAD_EXTENSIONS, addBlockReason, hasPhoto, isDatasetPath, photoAlt, withPhoto
 } from '@/libs/reports/annotationPhotos';
 import { photoEntries, uploadPhoto } from '@/libs/reports/photoFiles';
+import { photoSize } from '@/libs/reports/photoMarker';
 
 const props = defineProps({
     modelValue: { type: Array, default: () => [] },
@@ -165,10 +166,7 @@ function pick(path, source) {
 // The entries of the photos (their dimensions place the marker, their hash makes the thumbnail address change with the file)
 const entries = ref(/** @type {Record<string, any>} */ ({}));
 const hashOf = path => entries.value[path]?.hash;
-const sizeOf = path => {
-    const properties = entries.value[path]?.properties;
-    return properties ? { width: properties.width, height: properties.height } : null;
-};
+const sizeOf = path => photoSize(entries.value[path]);
 async function loadEntries(list) {
     const wanted = list.filter(path => isDatasetPath(path) && !entries.value[path]);
     if (!wanted.length) return;

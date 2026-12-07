@@ -22,7 +22,8 @@ function libraries({ blob = new Blob(['%PDF']) } = {}) {
         }
     };
 }
-const dataset = { thumbUrl: () => '/thumb', registry: { fetchRaw: async () => ({ ok: false, status: 404 }) } };
+// A dataset whose photos are not listed (no entries) and whose images the server does not have
+const dataset = { thumbUrl: () => '/thumb', list: async () => [], registry: { fetchRaw: async () => ({ ok: false, status: 404 }) } };
 
 describe('generateReportPdf', () => {
     it('is the blob the PDF library writes for the definition of the model', async () => {
@@ -84,7 +85,7 @@ describe('generateReportPdf', () => {
             const photos = Array.from({ length: count }, (_, i) => ({ path: `photos/p${i}.jpg`, source: 'dataset' }));
             return pdfModel({ features: [{ ...first, properties: { ...first.properties, photos } }, ...others] });
         };
-        const photosDataset = () => ({ thumbUrl: vi.fn((path, size) => `/thumb/${path}?size=${size}`), registry: { fetchRaw: async () => ({ ok: false, status: 404 }) } });
+        const photosDataset = () => ({ thumbUrl: vi.fn((path, size) => `/thumb/${path}?size=${size}`), list: async () => [], registry: { fetchRaw: async () => ({ ok: false, status: 404 }) } });
 
         it('are refused before anything is loaded or made when there are more than a PDF holds, with the reason', async () => {
             const { dependencies } = libraries();

@@ -408,6 +408,62 @@ describe('the images', () => {
         expect(texts).toContain('The crack');
     });
 
+    // The live report draws the marker where the coverage query put the item in the photo (PhotoThumb); the PDF the same
+    describe('the marker of the approximate location', () => {
+        const withPixel = pixel => pdfModel({ features: threeItems().map(f => (f.properties.photos
+            ? { ...f, properties: { ...f.properties, photos: f.properties.photos.map(p => ({ ...p, pixel })) } }
+            : f)) });
+        const sized = model => ({ ...fullAssets(model), photoSizes: new Map([['photos/a.jpg', { width: 4000, height: 3000 }]]) });
+        const cellOf = content => nodesOf(content).find(n => Array.isArray(n.stack) && n.stack.some(s => s.image === JPEG_URL && s.fit));
+
+        it('is drawn over the photo, at the pixel over the size of the full image, in the size the photo is drawn at', () => {
+            const model = withPixel([1000, 1500]);
+            const cell = cellOf(build(model, sized(model)).content);
+            // After the photo, painted over it, and before the caption
+            const [image, marker, caption] = cell.stack;
+            expect(image.image).toBe(JPEG_URL);
+            expect(caption.text).toBe('The crack');
+            // A 1600 x 1200 photo fits its 4:3 box whole: 25% of its width, 50% of its height
+            const [width, height] = image.fit;
+            // Detached, moved back to the top of the photo: it takes no room of the cell
+            expect(marker.relativePosition.x).toBe(0);
+            expect(marker.relativePosition.y).toBeCloseTo(-height);
+            for (const ellipse of marker.canvas) {
+                expect(ellipse.x).toBeCloseTo(width * 0.25);
+                expect(ellipse.y).toBeCloseTo(height * 0.5);
+            }
+            expect(marker.canvas.at(-1).lineColor).toBe(model.template.primary);
+        });
+
+        it('is placed in the photo as it is drawn when the photo is not of the proportions of its box', () => {
+            const model = withPixel([3000, 1500]);
+            const assets = sized(model);
+            // A portrait photo: as high as the box, narrower than it
+            assets.photos.set('photos/a.jpg', { dataUrl: JPEG_URL, width: 900, height: 1200 });
+            const cell = cellOf(build(model, assets).content);
+            const [image, marker] = cell.stack;
+            const height = image.fit[1];
+            expect(marker.relativePosition.y).toBeCloseTo(-height);
+            expect(marker.canvas[0].x).toBeCloseTo(0.75 * height * 0.75);
+            expect(marker.canvas[0].y).toBeCloseTo(0.5 * height);
+        });
+
+        it.each([
+            ['the item has no pixel in the photo', null, true],
+            ['the size of the full image is not known', [1000, 1500], false]
+        ])('is not drawn when %s', (_, pixel, size) => {
+            const model = withPixel(pixel);
+            const assets = size ? sized(model) : fullAssets(model);
+            expect(cellOf(build(model, assets).content).stack.some(n => n.canvas)).toBe(false);
+        });
+
+        it('is not drawn on a photo that could not be read', () => {
+            const model = withPixel([1000, 1500]);
+            const content = build(model, { ...noAssets(), photoSizes: new Map([['photos/a.jpg', { width: 4000, height: 3000 }]]) }).content;
+            expect(nodesOf(content).some(n => n.relativePosition)).toBe(false);
+        });
+    });
+
     it('put the photos in rows of three on a portrait page, and in rows of three under the map on a landscape one', () => {
         const photos = Array.from({ length: 5 }, (_, i) => ({ path: `p/${i}.jpg`, source: 'dataset' }));
         const features = [threeItems()[2]].map(f => ({ ...f, properties: { ...f.properties, photos } }));

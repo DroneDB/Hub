@@ -8,6 +8,8 @@
  * "Missing photo" tile); only a cancel stops the work.
  */
 import { isDatasetPath } from '@/libs/reports/annotationPhotos';
+import { photoEntries } from '@/libs/reports/photoFiles';
+import { photoSize } from '@/libs/reports/photoMarker';
 import { figureBox } from '@/libs/reports/pdf/pdfLayout';
 import { LOGO_MAX_SIDE, PHOTO_MAX_SIDE, SNAPSHOT_MAX_SIDE, prepareImage } from '@/libs/reports/pdf/pdfImages';
 import { fetchImageBlob } from '@/libs/imageBlob';
@@ -18,6 +20,8 @@ import { fetchImageBlob } from '@/libs/imageBlob';
  * @property {PreparedImage | null} logo
  * @property {Map<object, { image: PreparedImage | null, note: string | null }>} figures  by the block of the model
  * @property {Map<string, PreparedImage | null>} photos  by the path of the photo; null for one that cannot be shown
+ * @property {Map<string, { width: number, height: number }>} [photoSizes]  the dimensions of the full image of each photo
+ *   whose entry has them, by path: the size the "Approximate location" marker is placed in (the photos are thumbnails)
  * @typedef {{ done: number, total: number }} Progress
  */
 
@@ -80,7 +84,7 @@ export async function loadAssets(model, { dataset, layout, deps, signal, onProgr
     const fetchBlob = deps.fetchBlob ?? fetchImageBlob;
     const prepare = deps.prepare ?? prepareImage;
     /** @type {PdfAssets} */
-    const assets = { logo: null, figures: new Map(), photos: new Map() };
+    const assets = { logo: null, figures: new Map(), photos: new Map(), photoSizes: new Map() };
     const plan = planAssetWork(model);
 
     /** A failure that is the user's cancel stops everything; any other is the image's alone. @param {unknown} e */
@@ -139,6 +143,15 @@ export async function loadAssets(model, { dataset, layout, deps, signal, onProgr
     }
 
     onProgress({ done: 0, total: plan.total });
+    // The entries of the photos, read once (one listing of each folder): their dimensions place the marker, as on the live page
+    const photoPaths = new Set(plan.groups.flat().filter(b => b.type === 'photoGrid').flatMap(b => b.photos.map((/** @type {{ path: string }} */ p) => p.path)).filter(isDatasetPath));
+    if (photoPaths.size) {
+        for (const [path, entry] of await photoEntries(dataset, photoPaths)) {
+            const size = photoSize(entry);
+            if (size) assets.photoSizes.set(path, size);
+        }
+    }
+    signal?.throwIfAborted();
     const logo = logoRequest(model);
     if (logo) {
         assets.logo = await attempt(async () => prepare(await fetchBlob(dataset, logo.url, { api: logo.api, signal }), { maxSide: LOGO_MAX_SIDE, signal }), () => null);

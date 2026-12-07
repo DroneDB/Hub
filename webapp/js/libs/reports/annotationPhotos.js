@@ -14,6 +14,7 @@ import pathutils from '@/libs/ddb/pathutils';
 import { EPSG } from '@/libs/constants';
 import { FIELD_LIMITS, idOf } from '@/libs/map/annotationIds';
 import { LEGACY_GEOMETRY, VIEW, sectionOf } from '@/libs/map/measurementFormat';
+import { isPixel } from '@/libs/reports/photoMarker';
 
 /** How a photo came to the annotation. */
 export const PHOTO_SOURCE = Object.freeze({ COVERAGE: 'coverage', DATASET: 'dataset', UPLOAD: 'upload' });
@@ -41,9 +42,6 @@ export function isDatasetPath(path) {
     if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(path) || /^[a-zA-Z]:/.test(path)) return false;
     return path.split('/').every(segment => segment !== '' && segment !== '.' && segment !== '..');
 }
-
-/** @param {any} pixel @returns {pixel is [number, number]} */
-const isPixel = pixel => Array.isArray(pixel) && pixel.length === 2 && pixel.every(n => typeof n === 'number' && Number.isFinite(n));
 
 /**
  * Why a stored photo cannot be used, or '' when it can: its path is not a dataset path, its source is unknown, its
@@ -227,21 +225,4 @@ export function mapFeatureGeometry(feature) {
 export function documentFeatureGeometry(document, id) {
     const feature = (Array.isArray(document?.features) ? document.features : []).find((/** @type {any} */ f) => idOf(f) === id);
     return coverageGeometry(feature?.geometry, { georeferenced: isGeoreferenced(document) });
-}
-
-/**
- * Where the "approximate location" marker goes on a photo, as percentages of its width and height: the pixel the
- * coverage query gave, over the size of the full image. Null when there is no pixel, the size is not known, or the
- * pixel is not inside the image.
- * @param {any} pixel
- * @param {{ width?: number, height?: number } | null | undefined} size  the dimensions of the full image
- * @returns {{ left: number, top: number } | null}
- */
-export function markerPosition(pixel, size) {
-    const width = Number(size?.width);
-    const height = Number(size?.height);
-    if (!isPixel(pixel) || !(width > 0) || !(height > 0)) return null;
-    const [x, y] = pixel;
-    if (x < 0 || y < 0 || x > width || y > height) return null;
-    return { left: (x / width) * 100, top: (y / height) * 100 };
 }

@@ -21,6 +21,7 @@
  */
 import PhotoThumb from '@/components/measurements/PhotoThumb.vue';
 import { isDatasetPath, photoAlt } from '@/libs/reports/annotationPhotos';
+import { photoSize } from '@/libs/reports/photoMarker';
 import { MISSING_PHOTO } from '@/libs/reports/reportSections';
 import { useReportContext } from '../reportContext';
 
@@ -36,10 +37,7 @@ const context = useReportContext();
 const entryOf = path => context.photoEntries.value?.get(path);
 // Missing only once the listings are in, and only for a path that is a dataset path (the thumbnail says the rest)
 const missing = path => !!context.photoEntries.value && isDatasetPath(path) && !context.photoEntries.value.has(path);
-const sizeOf = path => {
-    const properties = entryOf(path)?.properties;
-    return properties ? { width: properties.width, height: properties.height } : null;
-};
+const sizeOf = path => photoSize(entryOf(path));
 </script>
 
 <style scoped>

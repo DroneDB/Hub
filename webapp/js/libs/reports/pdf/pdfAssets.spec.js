@@ -22,7 +22,13 @@ function fakes({ failSnapshot = false } = {}) {
     const queue = { run: vi.fn((task, options) => task(options?.signal)) };
     const fetchBlob = vi.fn(async (_dataset, url, options) => { calls.fetched.push({ url, ...options }); return new Blob([url]); });
     const prepare = vi.fn(async (blob, options) => { calls.prepared.push(options.maxSide); return image(String(calls.prepared.length)); });
-    const dataset = { thumbUrl: (path, size) => `/thumb/${path}?size=${size}` };
+    // The listing of a folder: its photos with the dimensions of the full image ("b.jpg" has none)
+    const list = vi.fn(async folder => [
+        { path: `${folder}/a.jpg`, properties: { width: 4000, height: 3000 } },
+        { path: `${folder}/b.jpg` },
+        { path: `${folder}/other.jpg`, properties: { width: 10, height: 10 } }
+    ]);
+    const dataset = { thumbUrl: (path, size) => `/thumb/${path}?size=${size}`, list };
     return { calls, deps: { renderers, queue, fetchBlob, prepare }, dataset };
 }
 
@@ -106,6 +112,20 @@ describe('loadAssets', () => {
         expect(calls.fetched.map(f => f.url).filter(u => u.startsWith('/thumb/')).sort()).toEqual(['/thumb/photos/a.jpg?size=900', '/thumb/photos/b.jpg?size=900']);
         expect(calls.prepared.filter(max => max === 900)).toHaveLength(2);
         expect(calls.prepared).not.toContain(PHOTO_MAX_SIDE);
+    });
+
+    it('reads the entries of the photos once, one listing of each folder, and keeps the size of the full image of each', async () => {
+        const { deps, dataset } = fakes();
+        const assets = await loadAssets(pdfModel({ features: photoFeatures() }), { dataset, layout, deps });
+        expect(dataset.list.mock.calls).toEqual([['photos']]);
+        expect([...assets.photoSizes]).toEqual([['photos/a.jpg', { width: 4000, height: 3000 }]]);
+    });
+
+    it('lists nothing for a report without photos', async () => {
+        const { deps, dataset } = fakes();
+        const assets = await loadAssets(pdfModel({ features: threeItems().slice(1) }), { dataset, layout, deps });
+        expect(dataset.list).not.toHaveBeenCalled();
+        expect(assets.photoSizes.size).toBe(0);
     });
 
     it('never reads a path that is not a path of the dataset', async () => {

@@ -104,6 +104,30 @@ describe('the PDF pdfmake writes', () => {
         expect(text).toMatch(/\/Title \d+ 0 R/);
     }, 60000);
 
+    it('paints the marker of the approximate location over the photo, at the pixel of the item', async () => {
+        // The pixel [6, 1] of the full 8 x 4 image: 75% of its width, 25% of its height
+        const features = threeItems().map(f => (f.properties.photos
+            ? { ...f, properties: { ...f.properties, photos: f.properties.photos.map(p => ({ ...p, pixel: [6, 1] })) } }
+            : f));
+        const model = pdfModel({ features });
+        const assets = { ...fullAssets(model), photoSizes: new Map([['photos/a.jpg', { width: 8, height: 4 }]]) };
+        // The prepared photo is the 8 x 4 JPEG itself
+        assets.photos.set('photos/a.jpg', { dataUrl: JPEG_URL, width: 8, height: 4 });
+        const doc = await pdfMake.createPdf(buildPdfDocument(model, options(model, assets))).getStream();
+        const isRing = i => i.type === 'vector' && i.item.type === 'ellipse' && i.item.fillOpacity === 0.55;
+        const page = doc._pdfMakePages.find(p => p.items.some(isRing));
+        doc.end();
+        const items = page.items;
+        const ring = items.findIndex(isRing);
+        // Painted after the photo, so over it: the last image before it is the photo, 3:4 of its box (8 x 4 fits by its width)
+        const photo = items.slice(0, ring).findLastIndex(i => i.type === 'image');
+        expect(photo).toBeGreaterThanOrEqual(0);
+        const { x, y, _width: width, _height: height } = items[photo].item;
+        expect(height).toBeCloseTo(width / 2);
+        expect(items[ring].item.x).toBeCloseTo(x + 0.75 * width, 1);
+        expect(items[ring].item.y).toBeCloseTo(y + 0.25 * height, 1);
+    }, 60000);
+
     it('is made with no image too (every figure is its text)', async () => {
         const model = pdfModel();
         const { blob } = await render(model, { logo: null, figures: new Map(), photos: new Map() });

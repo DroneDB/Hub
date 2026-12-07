@@ -15,6 +15,7 @@ import { qrSvg } from '@/libs/qr';
 import { isOriginUrl } from '@/libs/originUrl';
 import { MISSING_PHOTO, figureCaption } from '@/libs/reports/reportSections';
 import { pdfText } from '@/libs/reports/pdf/pdfText';
+import { markerPosition } from '@/libs/reports/photoMarker';
 
 export { INK, MUTED };
 
@@ -388,12 +389,15 @@ export function photoGrid(block, ctx, { perRow = PHOTOS_PER_ROW[ctx.layout.pageO
     const width = (available - PHOTO_GAP * (perRow - 1)) / perRow;
     const cells = block.photos.map((/** @type {any} */ photo) => {
         const image = ctx.assets.photos.get(photo.path) ?? null;
+        const marker = image ? markerPosition(photo.pixel, ctx.assets.photoSizes?.get(photo.path)) : null;
         return {
             stack: [
                 image
                     ? { image: image.dataUrl, fit: [width, width * 0.75] }
                     // A photo the dataset no longer has (or one that could not be read) is said, with its path
                     : { text: [{ text: `${MISSING_PHOTO}\n`, bold: true }, { text: photo.path, fontSize: 8, color: MUTED }], fontSize: 9, margin: [0, 6, 0, 6] },
+                // After the image, so that it is painted over it
+                ...(marker ? [photoMarker(marker, fittedSize(image, width, width * 0.75), ctx.colours.primary)] : []),
                 ...(photo.caption ? [{ text: photo.caption, style: 'caption' }] : [])
             ],
             unbreakable: true,
@@ -408,6 +412,40 @@ export function photoGrid(block, ctx, { perRow = PHOTOS_PER_ROW[ctx.layout.pageO
         rows.push({ columns: row, columnGap: PHOTO_GAP, margin: [0, 0, 0, 6] });
     }
     return rows;
+}
+
+/**
+ * The size an image is drawn at with `fit: [width, height]`: scaled, up or down, to the largest that fits the box with
+ * its proportions kept (the rule of the PDF library).
+ * @param {{ width: number, height: number }} image  its pixels @param {number} width @param {number} height
+ * @returns {{ width: number, height: number }}
+ */
+export function fittedSize(image, width, height) {
+    const factor = image.width / image.height > width / height ? width / image.width : height / image.height;
+    return { width: image.width * factor, height: image.height * factor };
+}
+
+/** The radius of the ring of the "Approximate location" marker, in points (its white edge is outside it) */
+const MARKER_RADIUS = 5;
+
+/**
+ * The "Approximate location" marker of a photo, as the live report draws it: a ring of the primary colour with a white
+ * edge, over a light centre, seen on a dark and on a light photo. Put right after the image in its stack: the PDF paints
+ * in the order of the content, and the marker is detached from the flow (relativePosition), moved back up to the top
+ * of the image and placed in the size the image is drawn at, so it takes no room.
+ * @param {{ left: number, top: number }} marker  markerPosition: percentages of the width and the height
+ * @param {{ width: number, height: number }} drawn  the size of the image on the page @param {string} colour
+ */
+export function photoMarker(marker, drawn, colour) {
+    const x = (marker.left / 100) * drawn.width;
+    const y = (marker.top / 100) * drawn.height;
+    return {
+        relativePosition: { x: 0, y: -drawn.height },
+        canvas: [
+            { type: 'ellipse', x, y, r1: MARKER_RADIUS + 1.5, r2: MARKER_RADIUS + 1.5, lineWidth: 1, lineColor: WHITE },
+            { type: 'ellipse', x, y, r1: MARKER_RADIUS, r2: MARKER_RADIUS, lineWidth: 2, lineColor: colour, color: WHITE, fillOpacity: 0.55 }
+        ]
+    };
 }
 
 /**

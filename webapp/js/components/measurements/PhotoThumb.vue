@@ -17,7 +17,8 @@
  * that cannot be loaded, or a path that is not the dataset's, shows a note instead.
  */
 import { computed, ref, watch } from 'vue';
-import { isDatasetPath, markerPosition } from '@/libs/reports/annotationPhotos';
+import { isDatasetPath } from '@/libs/reports/annotationPhotos';
+import { markerPosition } from '@/libs/reports/photoMarker';
 
 const props = defineProps({
     dataset: { type: Object, required: true },

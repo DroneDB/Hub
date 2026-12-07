@@ -10,7 +10,7 @@ import Polygon from 'ol/geom/Polygon';
 import { fromLonLat } from 'ol/proj';
 import {
     MAX_CAPTION, MAX_PHOTOS, addBlockReason, annotationsFolder, applyPhotos, coverageGeometry, documentFeatureGeometry, isDatasetPath,
-    isGeoreferenced, mapFeatureGeometry, markerPosition, nextUploadPath, photoAlt, photoIssue, storedPhoto, storedPhotos, uploadExtension,
+    isGeoreferenced, mapFeatureGeometry, nextUploadPath, photoAlt, photoIssue, storedPhoto, storedPhotos, uploadExtension,
     withPhoto
 } from './annotationPhotos';
 
@@ -191,21 +191,3 @@ describe('the geometry of the coverage query', () => {
     });
 });
 
-describe('the marker', () => {
-    const size = { width: 4000, height: 3000 };
-
-    it('is the pixel over the size of the full image, as percentages', () => {
-        expect(markerPosition([1000, 750], size)).toEqual({ left: 25, top: 25 });
-        expect(markerPosition([0, 3000], size)).toEqual({ left: 0, top: 100 });
-    });
-
-    it('is none without a pixel, without the size of the image, or with a pixel outside the image', () => {
-        expect(markerPosition(null, size)).toBeNull();
-        expect(markerPosition(undefined, size)).toBeNull();
-        expect(markerPosition([10, 10], null)).toBeNull();
-        expect(markerPosition([10, 10], { width: 0, height: 0 })).toBeNull();
-        expect(markerPosition([-1, 10], size)).toBeNull();
-        expect(markerPosition([4001, 10], size)).toBeNull();
-        expect(markerPosition([10], size)).toBeNull();
-    });
-});
