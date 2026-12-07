@@ -2,7 +2,8 @@
 /**
  * The label of a measure in the point cloud viewer: what names the item, on up to three lines - its name (bold), its
  * category and severity (with the colour of the severity as a dot), and the first line of its description - drawn on
- * one sprite. A point labelled this way shows the label instead of its coordinates; an item with none of the three
+ * one sprite; or, where the cards would cover one another (a phone), its pin: the reference of the item in a small
+ * badge, which opens the card. A point labelled this way shows the label instead of its coordinates; an item with none of the three
  * keeps the labels Potree gives it.
  *
  * The sprite is a Potree.TextSprite whose texture is drawn here: Potree bundles its own three.js, and only objects
@@ -102,11 +103,63 @@ export function drawItemLabel(lines, ratio = 1) {
     return { canvas, width, height };
 }
 
+/** CSS px of a pin: its text, the smallest width of its badge, the padding around the text, its tail and ring. */
+const PIN = Object.freeze({ font: 13, size: 22, padX: 6, tail: 5, ring: 2 });
+
+/**
+ * @typedef {{ text: string, colour?: string }} LabelPin  the reference of the item (none: an empty pin) and the colour
+ *   of its severity, the ring of the badge
+ */
+
+/**
+ * Draws the pin of an item on a canvas: a dark round badge with its reference, ringed in the colour of its severity,
+ * over a short tail that points at the item (the bottom middle of the canvas, where the label is anchored).
+ * @param {LabelPin} pin
+ * @param {number} [ratio]  device pixels per CSS px of the canvas
+ * @returns {{ canvas: HTMLCanvasElement, width: number, height: number }}  the canvas, and its size in CSS px
+ */
+export function drawItemPin(pin, ratio = 1) {
+    const canvas = document.createElement('canvas');
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    const font = `bold ${PIN.font}px ${STYLE.fontFace}`;
+    ctx.font = font;
+    const text = String(pin.text ?? '');
+    const width = Math.ceil(Math.max(PIN.size, ctx.measureText(text).width + 2 * PIN.padX));
+    const height = PIN.size + PIN.tail;
+
+    canvas.width = Math.ceil(width * ratio);
+    canvas.height = Math.ceil(height * ratio);
+    ctx.scale(ratio, ratio);
+    const inset = PIN.ring / 2;
+    // The tail, then the badge over it (a circle, a pill for a longer reference)
+    ctx.fillStyle = STYLE.background;
+    ctx.beginPath();
+    ctx.moveTo(width / 2 - PIN.tail, PIN.size - inset);
+    ctx.lineTo(width / 2, height);
+    ctx.lineTo(width / 2 + PIN.tail, PIN.size - inset);
+    ctx.fill();
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(inset, inset, width - PIN.ring, PIN.size - PIN.ring, PIN.size / 2);
+    else ctx.rect(inset, inset, width - PIN.ring, PIN.size - PIN.ring);
+    ctx.fill();
+    ctx.lineWidth = PIN.ring;
+    ctx.strokeStyle = pin.colour || STYLE.muted;
+    ctx.stroke();
+
+    ctx.font = font;
+    ctx.fillStyle = STYLE.text;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, width / 2, PIN.size / 2);
+    return { canvas, width, height };
+}
+
 const classes = new WeakMap();
 
 /**
- * The class of the label sprite for this Potree: a TextSprite that draws lines (setLines) instead of one text. Its
- * sprite is scaled as Potree scales its own labels (0.01 a CSS px), so that the same screen-size rule fits both.
+ * The class of the label sprite for this Potree: a TextSprite that draws lines (setLines), or the pin of the item
+ * (setPin), instead of one text. Its sprite is scaled as Potree scales its own labels (0.01 a CSS px), so that the same
+ * screen-size rule fits both.
  * @param {any} Potree  the global Potree
  */
 export function itemLabelClass(Potree) {
@@ -116,13 +169,22 @@ export function itemLabelClass(Potree) {
         /** @param {LabelLine[]} lines */
         setLines(lines) {
             this.lines = lines;
+            this.pin = null;
+            this.update();
+        }
+
+        /** @param {LabelPin} pin */
+        setPin(pin) {
+            this.pin = pin;
+            this.lines = null;
             this.update();
         }
 
         update() {
-            // The TextSprite's constructor draws its (empty) text before there are lines
-            if (!this.lines) return;
-            const { canvas, width, height } = drawItemLabel(this.lines, Potree.TextSprite.resolutionScale || 1);
+            // The TextSprite's constructor draws its (empty) text before there are lines or a pin
+            if (!this.lines && !this.pin) return;
+            const ratio = Potree.TextSprite.resolutionScale || 1;
+            const { canvas, width, height } = this.pin ? drawItemPin(this.pin, ratio) : drawItemLabel(this.lines, ratio);
             const previous = this.texture;
             const texture = new previous.constructor(canvas);
             texture.minFilter = previous.minFilter;

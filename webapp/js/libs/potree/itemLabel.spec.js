@@ -2,8 +2,8 @@
  * The label of a 3D measure names the item: its name, its category and severity (with the severity's colour) and the
  * first line of its description, each only when it has one, each shortened to one line.
  */
-import { describe, it, expect } from 'vitest';
-import { LABEL_LIMITS, clipText, itemLabelLines } from './itemLabel';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { LABEL_LIMITS, clipText, itemLabelLines, drawItemPin } from './itemLabel';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportDefaults';
 
 describe('itemLabelLines', () => {
@@ -47,5 +47,38 @@ describe('clipText', () => {
         expect(clipText(' a \t b ', 10)).toBe('a b');
         expect(clipText('abcdef', 4)).toBe('abc…');
         expect(clipText(undefined, 4)).toBe('');
+    });
+});
+
+describe('drawItemPin', () => {
+    /** A 2D context that keeps what is drawn: the texts, and the colour of each fill and stroke */
+    function recordingContext(textWidth) {
+        const drawn = { texts: [], fills: [], strokes: [] };
+        const ctx = {
+            scale: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), roundRect: vi.fn(),
+            measureText: () => ({ width: textWidth }),
+            fill() { drawn.fills.push(this.fillStyle); },
+            stroke() { drawn.strokes.push(this.strokeStyle); },
+            fillText(text) { drawn.texts.push(text); }
+        };
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(/** @type {any} */ (ctx));
+        return drawn;
+    }
+    afterEach(() => vi.restoreAllMocks());
+
+    it('is a 22 px badge with the reference, ringed in the colour of the severity, over a 5 px tail', () => {
+        const drawn = recordingContext(8);
+        const { canvas, width, height } = drawItemPin({ text: '7', colour: '#dc2626' }, 2);
+        expect({ width, height }).toEqual({ width: 22, height: 27 });
+        expect({ width: canvas.width, height: canvas.height }).toEqual({ width: 44, height: 54 });
+        expect(drawn.texts).toEqual(['7']);
+        expect(drawn.strokes).toEqual(['#dc2626']);
+    });
+
+    it('grows to a pill for a long reference, and has a light ring without a severity', () => {
+        const drawn = recordingContext(50);
+        const { width } = drawItemPin({ text: 'AB-1234' });
+        expect(width).toBe(62);
+        expect(drawn.strokes).toEqual(['#d4d4d4']);
     });
 });

@@ -14,17 +14,25 @@ const inTestScope = useTestScope();
 const flash = vi.fn();
 vi.mock('@/composables/useMapAlerts', () => ({ flash: (...args) => flash(...args) }));
 // The labels need Potree's sprites and a camera: what matters here is that a measure gets its label
-const labels = vi.hoisted(() => ({ measureAt: null }));
+const labels = vi.hoisted(() => ({ measureAt: null, itemLabelAt: null }));
 // Some specs read the file with the real importer: the measures it makes are the ones that Potree's own class makes
 const real = vi.hoisted(() => ({ import: false }));
 vi.mock('@/libs/potree/measureLabels', () => ({
     measureAt: vi.fn((...args) => (labels.measureAt ? labels.measureAt(...args) : null)),
+    itemLabelAt: vi.fn((...args) => (labels.itemLabelAt ? labels.itemLabelAt(...args) : null)),
     annotationElement: () => null,
     updateItemLabel: vi.fn(),
     removeItemLabel: vi.fn(),
     updateAnnotationTooltip: vi.fn(),
     hideTooltips: vi.fn()
 }));
+// A phone (below sm) or a larger window: a larger one unless a spec says otherwise
+const layout = vi.hoisted(() => ({ phone: null }));
+vi.mock('@/composables/useStackedLayout', async () => {
+    const { ref } = await import('vue');
+    layout.phone = ref(false);
+    return { useStackedLayout: () => layout.phone };
+});
 // The viewer's measures are plain objects here: the converter writes and reads them as features
 vi.mock('@/libs/map/potreeMeasurementConverter', async importOriginal => {
     const original = await importOriginal();
@@ -143,6 +151,8 @@ beforeEach(() => {
     flash.mockClear();
     updateItemLabel.mockClear();
     labels.measureAt = null;
+    labels.itemLabelAt = null;
+    if (layout.phone) layout.phone.value = false;
     real.import = false;
     stored = { [PATH]: JSON.stringify({ type: 'FeatureCollection', features: [mapFeature('m1'), viewerFeature('v1')] }) };
     dataset = {
@@ -876,5 +886,113 @@ describe('the id and the ref of the measures of the viewer', () => {
         } finally {
             warn.mockRestore();
         }
+    });
+});
+
+// A phone shows the pins of the measures: a tap on a pin opens its card, one at a time, a tap elsewhere closes it, and
+// a finger on the open card edits the measure. A larger window keeps the cards, and its taps do nothing to them
+describe('the pins of the measures on a phone', () => {
+    const pointsOf = (...xs) => xs.map(x => ({ position: { x, y: 0, z: 0 } }));
+    const finished = name => {
+        const measure = Object.assign(new Measure(), { name, restored: false, points: pointsOf(0), spheres: [{}], maxMarkers: 2 });
+        viewer.scene.addMeasurement(measure);
+        measure.points = pointsOf(0, 5);
+        viewer.inputHandler = {};
+        return measure;
+    };
+    /** A press and a release of one pointer on the view, `moved` px apart, as the document's capture hears them */
+    const pointer = (type, { pointerType = 'touch', x = 100 } = {}) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: 100, button: 0 });
+        Object.defineProperties(event, { target: { value: viewer.renderer.domElement }, pointerId: { value: 1 }, pointerType: { value: pointerType } });
+        listeners.get(`other:${type}`)(event);
+    };
+    const tap = (on, { pointerType = 'touch', moved = 0 } = {}) => {
+        labels.itemLabelAt = () => on;
+        pointer('pointerdown', { pointerType });
+        if (moved) pointer('pointermove', { pointerType, x: 100 + moved });
+        pointer('pointerup', { pointerType, x: 100 + moved });
+    };
+    /** Whether `measure` is drawn as its pin, as the labels drawn last were told */
+    const pinned = measure => updateItemLabel.mock.calls.at(-1)[1].pinned?.(measure) ?? false;
+    /** The viewer on a phone or not, with the file read: its labels are drawn once the schema of the organization is in */
+    const open = async phone => {
+        layout.phone.value = phone;
+        const m = start();
+        await m.load();
+        await vi.waitFor(() => expect(updateItemLabel).toHaveBeenCalled());
+        return m;
+    };
+
+    it('draws every measure as its pin, and the labels again when the window becomes a phone or stops being one', async () => {
+        await open(true);
+        const [loaded] = viewer.scene.measurements;
+        expect(updateItemLabel.mock.calls.map(([m]) => m)).toContain(loaded);
+        expect(pinned(loaded)).toBe(true);
+        const one = finished('one');
+
+        updateItemLabel.mockClear();
+        layout.phone.value = false;
+        await vi.waitFor(() => expect(updateItemLabel.mock.calls.map(([m]) => m)).toEqual([loaded, one]));
+        expect(pinned(loaded)).toBe(false);
+        expect(pinned(one)).toBe(false);
+    });
+
+    it('opens the card of the pin tapped, one card at a time, and closes it with a tap elsewhere', async () => {
+        await open(true);
+        const one = finished('one');
+        const two = finished('two');
+
+        tap(one);
+        expect(pinned(one)).toBe(false);
+        expect(pinned(two)).toBe(true);
+
+        tap(two);
+        expect(pinned(one)).toBe(true);
+        expect(pinned(two)).toBe(false);
+
+        tap(null);
+        expect(pinned(one)).toBe(true);
+        expect(pinned(two)).toBe(true);
+        expect(dialogs.open).not.toHaveBeenCalled();
+    });
+
+    it('edits the measure with a tap of a finger on its open card, and with a double click', async () => {
+        await open(true);
+        const one = finished('one');
+        tap(one);
+        // A mouse that clicks the open card again is on its way to a double click: the double click edits
+        tap(one, { pointerType: 'mouse' });
+        expect(dialogs.open).not.toHaveBeenCalled();
+        labels.measureAt = () => one;
+        doubleClick();
+        expect(dialogs.open).toHaveBeenCalledTimes(1);
+
+        tap(one);
+        expect(dialogs.open).toHaveBeenCalledTimes(2);
+        expect(pinned(one)).toBe(false);
+    });
+
+    it('opens no card with a drag of the view, nor with a tap while a measure is drawn', async () => {
+        await open(true);
+        const one = finished('one');
+        tap(one, { moved: 30 });
+        expect(pinned(one)).toBe(true);
+
+        const drawing = Object.assign(new Measure(), { name: 'drawing', restored: false, points: pointsOf(0), spheres: [{}], maxMarkers: 2 });
+        viewer.scene.addMeasurement(drawing);
+        viewer.inputHandler = { drag: { object: drawing.spheres[0] } };
+        tap(one);
+        expect(pinned(one)).toBe(true);
+    });
+
+    it('keeps the cards on a larger window, where a tap opens and edits nothing', async () => {
+        await open(false);
+        const one = finished('one');
+        expect(pinned(one)).toBe(false);
+        updateItemLabel.mockClear();
+        tap(one);
+        tap(one);
+        expect(updateItemLabel).not.toHaveBeenCalled();
+        expect(dialogs.open).not.toHaveBeenCalled();
     });
 });

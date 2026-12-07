@@ -2,6 +2,11 @@
  * usePotreeMeasurements - the measurements of the point-cloud viewer: count, saved file (load / save / delete), editing through the properties
  * dialogs on double click, the delete tool, and undo / redo of additions and deletions (Ctrl+Z / Ctrl+Y).
  *
+ * On a phone (below `sm`, useStackedLayout) the cards of the measures would cover one another: each one is its pin
+ * (its reference), and a tap on a pin opens its card, one card at a time; a tap elsewhere closes it. A double click on
+ * the card edits the measure, and so does a tap of a finger on the open card (a touch sends no double click to the
+ * viewer). Larger screens show the cards.
+ *
  * Like the 2D map, the viewer is a working copy of its measurements in the file: Save makes the file match the
  * viewer (also with nothing left to save), and Delete saved removes them from the file and the viewer. The map's
  * measurements in the same file are not shown and stay as they are; the file goes when nothing is left in it.
@@ -10,7 +15,7 @@
  *   m.attach(viewer, session, coordinateSystem);   // once the viewer exists
  *   await m.load();
  */
-import { ref, computed, getCurrentScope, onScopeDispose } from 'vue';
+import { ref, computed, watch, getCurrentScope, onScopeDispose } from 'vue';
 import MeasurementPropertiesDialog from '@/components/measurements/MeasurementPropertiesDialog.vue';
 import AnnotationPropertiesDialog from '@/features/viewers/pointcloud/AnnotationPropertiesDialog.vue';
 import { MeasurementStorage, MeasurementOwner, saveResultMessage, notifySaveRefused, notifyRenumbered } from '@/libs/map/measurementStorage';
@@ -22,7 +27,8 @@ import { unstatedMeasurementCrs } from '@/libs/build/pointCloudCrs';
 import { createUndoStack } from '@/libs/undoStack';
 import { applyMeasureStyle, measureAsFeature, assignMeasureProperties } from '@/libs/potree/measureStyle';
 import { snapshotMeasure, restoreMeasure, matchesSnapshot } from '@/libs/potree/measureSnapshot';
-import { measureAt, annotationElement, updateItemLabel, removeItemLabel, updateAnnotationTooltip, hideTooltips } from '@/libs/potree/measureLabels';
+import { measureAt, itemLabelAt, annotationElement, updateItemLabel, removeItemLabel, updateAnnotationTooltip, hideTooltips } from '@/libs/potree/measureLabels';
+import { trackTaps } from '@/libs/potree/taps';
 import { PotreeDeleteTool } from '@/libs/potree/deleteTool';
 import { focusItem as focusViewerItem } from '@/libs/potree/itemFocus';
 import { captureForReport } from '@/libs/potree/captureForReport';
@@ -32,6 +38,7 @@ import { textToHtml } from '@/libs/sanitize';
 import { inModalDialog } from '@/libs/views/modalFocus';
 import { isTypingTarget } from '@/libs/typingTarget';
 import { useTimerGroup } from '@/composables/useTimers';
+import { useStackedLayout } from '@/composables/useStackedLayout';
 
 
 /**
@@ -86,7 +93,41 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     };
 
     // The labels name the category and the severity of an item from the organization's schema
-    const labelCtx = () => ({ viewer, session, schema: () => annotationSchema });
+    // A phone shows the pins of the measures, and the card of one of them (openCard) at a time
+    const phone = useStackedLayout();
+    let openCard = null;
+    const labelCtx = () => ({ viewer, session, schema: () => annotationSchema, pinned: phone.value ? measure => measure !== openCard : undefined });
+    const redrawLabels = () => (viewer?.scene.measurements || []).forEach(measure => updateItemLabel(measure, labelCtx()));
+    // The window turns from a phone to a larger screen (or back): its labels are drawn for it, and no card is open
+    watch(phone, () => {
+        openCard = null;
+        if (alive) redrawLabels();
+    });
+
+    /** Opens the card of a measure on a phone (the card that was open is its pin again); null: closes it. */
+    function openCardOf(measure) {
+        const closed = openCard;
+        openCard = measure;
+        for (const changed of [closed, measure]) if (changed && sceneHas(changed)) updateItemLabel(changed, labelCtx());
+    }
+
+    /**
+     * A tap on the view of a phone (a finger, or a click that does not move it): on a pin it opens the card, elsewhere it
+     * closes the open one, and a finger on the open card edits it. A tap while a measure is drawn places its point (no tap:
+     * trackTaps ignores it).
+     * @param {PointerEvent} event
+     */
+    function onTap(event) {
+        if (!phone.value) return;
+        const measure = itemLabelAt(viewer, event);
+        if (!measure) {
+            if (openCard) openCardOf(null);
+        } else if (measure !== openCard) {
+            openCardOf(measure);
+        } else if (event.pointerType !== 'mouse') {
+            editMeasure(measure);
+        }
+    }
     // The file's migration needs the CRS of the cloud's coordinates when the file states none: the COPC's when it was
     // written, which is the file's for a COPC built since in another CRS
     const storageFor = () => storage
@@ -329,6 +370,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     function attach(potreeViewer, potreeSession, crs) {
         viewer = potreeViewer;
         session = potreeSession;
+        openCard = null;
         coordinateSystem = crs;
         storage = null;
         const scene = viewer.scene;
@@ -343,6 +385,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             recordRemoved(e && e.measurement);
             // A measure that is gone has no label to follow the camera, nor a tooltip in the page
             if (e && e.measurement) removeItemLabel(e.measurement, labelCtx());
+            if (e && e.measurement === openCard) openCard = null;
         });
         session.track(scene.annotations, 'annotation_added', e => {
             countMeasurements();
@@ -364,6 +407,8 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             event.preventDefault();
             editMeasure(measure);
         }, true);
+
+        trackTaps({ canvas, session, onTap, ignore: () => !phone.value || drawingAny() });
 
         // Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo (Cmd for the Mac); what is behind a modal dialog is not touched
         session.track(document, 'keydown', event => {
@@ -398,7 +443,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             storageFor().annotationSchema().then(schema => {
                 annotationSchema = schema;
                 // The labels drawn before the schema came show its names and colours now
-                if (alive && viewer) (viewer.scene.measurements || []).forEach(measure => updateItemLabel(measure, labelCtx()));
+                if (alive && viewer) redrawLabels();
             });
             if (error.value === loadErrorText) error.value = '';
             if (!geojson) return;
@@ -461,6 +506,8 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     function afterFileChange(result) {
         // The file numbered what had no ref (and renumbered a new one whose ref another session had taken)
         applyRefs(viewer, result.refs);
+        // A pin shows the reference
+        if (phone.value) redrawLabels();
         notifyRenumbered(result);
         hasSavedMeasurements.value = result.count > 0;
         flash(saveResultMessage(result));

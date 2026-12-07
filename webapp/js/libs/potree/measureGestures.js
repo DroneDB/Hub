@@ -40,6 +40,7 @@
  */
 import { isRightClick, RIGHT_BUTTON, RIGHT_CLICK_MAX_MOVE_PX } from '@/libs/mouse';
 import { isTypingTarget } from '@/libs/typingTarget';
+import { TAP_MAX_MOVE_PX } from '@/libs/potree/taps';
 
 /**
  * What Potree's own icons ask for, by kind: the arguments of `startInsertion`.
@@ -53,9 +54,6 @@ export const MEASURE_TOOLS = Object.freeze({
 });
 
 const KIND_BY_NAME = Object.freeze({ Point: 'point', Distance: 'distance', Height: 'height', Area: 'area' });
-
-/** A touch released this far (CSS px) or less from where it was pressed is a tap; more is a drag of the view. */
-const TAP_MAX_MOVE_PX = 10;
 
 /** The points a measure of an open kind needs to be kept. */
 const MIN_OPEN = Object.freeze({ distance: 2, area: 3 });

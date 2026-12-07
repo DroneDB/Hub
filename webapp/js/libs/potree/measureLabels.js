@@ -8,6 +8,7 @@
 import { escapeHtml, textToHtml, htmlToText } from '@/libs/sanitize';
 import { measureLabelFactor } from '@/libs/measureScale';
 import { annotationFieldsOf } from '@/libs/potree/measureStyle';
+import { refText } from '@/libs/map/annotationIds';
 import { itemLabelClass, itemLabelLines } from '@/libs/potree/itemLabel';
 
 /** A raycaster from the camera through the pointer. */
@@ -41,6 +42,29 @@ export function measureAt(viewer, event) {
         }
     }
     return nearest;
+}
+
+/**
+ * The measure whose label (its card, or its pin) is under the pointer, or null. When several are, the one drawn on top
+ * (the open card over the pins), then the nearest. A hidden measure is not found.
+ */
+export function itemLabelAt(viewer, event) {
+    const raycaster = pointerRaycaster(viewer, event);
+    let found = null;
+    let foundOrder = -Infinity;
+    let foundDistance = Infinity;
+    for (const measure of viewer.scene.measurements || []) {
+        if (measure.visible === false || !measure._itemLabel) continue;
+        const [hit] = raycaster.intersectObject(measure._itemLabel, true);
+        if (!hit) continue;
+        const order = measure._itemLabel.sprite?.renderOrder ?? 0;
+        if (order > foundOrder || (order === foundOrder && hit.distance < foundDistance)) {
+            found = measure;
+            foundOrder = order;
+            foundDistance = hit.distance;
+        }
+    }
+    return found;
 }
 
 /** The HTMLElement of an annotation (Potree keeps a jQuery object). */
@@ -86,6 +110,22 @@ export function removeItemLabel(measure, { viewer, session }) {
 const POINT_LABEL_GAP_PX = 12;
 /** How far above the label of its value (a length, a height, an area) the label of a measure stands, in CSS px. */
 const VALUE_LABEL_GAP_PX = 4;
+/** The render order of the open card among pins (they have Potree's 0): drawn after them, so over them. */
+const OPEN_CARD_RENDER_ORDER = 1;
+
+/**
+ * Puts a measure after the other objects of its parent: Potree's renderer does not sort what it draws
+ * (renderer.sortObjects is false), it draws the objects of a scene in their order, so the labels of this measure are
+ * drawn over those of the others. The parent stays the same and no event is sent: only the order of drawing changes.
+ * @param {any} measure
+ */
+function drawLast(measure) {
+    const siblings = measure.parent?.children;
+    const at = siblings ? siblings.indexOf(measure) : -1;
+    if (at < 0 || at === siblings.length - 1) return;
+    siblings.splice(at, 1);
+    siblings.push(measure);
+}
 /** Potree's rule for the screen size of its labels: 70 over the projected radius of one unit (see its MeasuringTool). */
 const POTREE_LABEL_SIZE = 70;
 
@@ -191,18 +231,21 @@ function middlePositionOf(points) {
  * @param {any} measure
  */
 const labelItemOf = measure => {
-    const { category, severity } = annotationFieldsOf(measure);
-    return { name: htmlToText(measure.name), description: measure.description || '', category, severity };
+    const { ref, category, severity } = annotationFieldsOf(measure);
+    return { ref: refText(ref), name: htmlToText(measure.name), description: measure.description || '', category, severity };
 };
 
 /**
  * (Re)draws the label of a measure (itemLabel: its name, its category and severity, its description) as a sprite of
  * constant screen size, with the whole description in a tooltip while the pointer is over it. The label stands above the
  * label of the measure's value (its length, height or area); a point shows it above the point instead of its
- * coordinates. An item with nothing to show has no label (and a point its coordinates).
+ * coordinates. An item with nothing to show has no label (and a point its coordinates). A pinned item (`pinned`) shows
+ * its pin in the same place: its reference, ringed in the colour of its severity.
  * @param {any} measure
- * @param {{ viewer: any, session: import('@/libs/potree/potreeSession').PotreeSession, schema?: () => any }} ctx
- *   schema: the organization's categories and severities, for their names and the colour of a severity
+ * @param {{ viewer: any, session: import('@/libs/potree/potreeSession').PotreeSession, schema?: () => any,
+ *   pinned?: (measure: any) => boolean }} ctx
+ *   schema: the organization's categories and severities, for their names and the colour of a severity;
+ *   pinned: whether the measure shows its pin and not its card; with none (a larger screen) every measure shows its card
  */
 export function updateItemLabel(measure, ctx) {
     const { viewer, session } = ctx;
@@ -215,7 +258,16 @@ export function updateItemLabel(measure, ctx) {
     const label = new ItemLabel('');
     label.material.depthTest = false;
     label.material.opacity = 1;
-    label.setLines(lines);
+    if (!ctx.pinned) {
+        label.setLines(lines);
+    } else if (ctx.pinned(measure)) {
+        label.setPin({ text: item.ref, colour: lines.find(line => line.colour)?.colour });
+    } else {
+        // The one open card among the pins lies over them
+        label.setLines(lines);
+        label.sprite.renderOrder = OPEN_CARD_RENDER_ORDER;
+        drawLast(measure);
+    }
     // The label stands above its anchor (labelAnchor): its bottom edge is there
     if (label.sprite?.center) label.sprite.center.set(0.5, 0);
 

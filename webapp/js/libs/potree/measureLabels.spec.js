@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { loadPotree } from './potreeLibs.fixtures';
-import { updateItemLabel, removeItemLabel, measureAt, hideTooltips } from './measureLabels';
+import { updateItemLabel, removeItemLabel, measureAt, itemLabelAt, hideTooltips } from './measureLabels';
 import { ensureProperties } from '@/libs/map/potreeMeasurementConverter';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportDefaults';
 
@@ -106,6 +106,50 @@ describe('updateItemLabel', () => {
     });
 });
 
+describe('updateItemLabel of a pinned measure (a phone)', () => {
+    it('draws the pin of the item: its reference, ringed in the colour of its severity, where the card would stand', () => {
+        const { viewer, session, frame, camera } = setup();
+        const measure = point({ name: 'Dead ash: distance to trail', description: 'Fall zone' });
+        Object.assign(ensureProperties(measure), { ref: '7', category: 'safety', severity: 'critical' });
+        const pinned = vi.fn(() => true);
+
+        updateItemLabel(measure, { viewer, session, schema: () => DEFAULT_SCHEMA, pinned });
+        frame();
+
+        expect(pinned).toHaveBeenCalledWith(measure);
+        const critical = DEFAULT_SCHEMA.severities.find(s => s.id === 'critical').colour;
+        expect(measure._itemLabel.pin).toEqual({ text: '7', colour: critical });
+        expect(measure._itemLabel.lines).toBeNull();
+        // In the place of the card: 12 px over the point, at the screen size of Potree's labels
+        const screen = measure._itemLabel.position.clone().project(camera);
+        expect(((screen.y * 800) / 2)).toBeCloseTo(12, 3);
+        // A small badge: 22 px and its 5 px tail (0.01 of the scene a CSS px), not the card
+        expect(measure._itemLabel.sprite.scale.y).toBeCloseTo(0.27, 6);
+    });
+
+    it('draws the card of a measure that is not pinned (the open one), as on a larger screen, over the pins', () => {
+        const { viewer, session } = setup();
+        const measure = point({ name: 'Crepa' });
+        ensureProperties(measure).ref = '3';
+        updateItemLabel(measure, { viewer, session, schema: () => DEFAULT_SCHEMA, pinned: () => false });
+        expect(measure._itemLabel.lines.map(line => line.text)).toEqual(['Crepa']);
+        expect(measure._itemLabel.pin).toBeNull();
+        // The open card among pins is drawn over them; a card of a larger screen keeps Potree's order
+        expect(measure._itemLabel.sprite.renderOrder).toBe(1);
+        updateItemLabel(measure, { viewer, session, schema: () => DEFAULT_SCHEMA });
+        expect(measure._itemLabel.lines.map(line => line.text)).toEqual(['Crepa']);
+        expect(measure._itemLabel.sprite.renderOrder).toBe(0);
+    });
+
+    it('gives no pin to an item with nothing to show (a point keeps its coordinates)', () => {
+        const { viewer, session } = setup();
+        const measure = point({ name: '' });
+        ensureProperties(measure).ref = '4';
+        updateItemLabel(measure, { viewer, session, schema: () => DEFAULT_SCHEMA, pinned: () => true });
+        expect(measure._itemLabel).toBeNull();
+    });
+});
+
 describe('removeItemLabel', () => {
     it('takes the label, the per-frame handler, the tooltip and the hover listener of a measure away', () => {
         const { viewer, session } = setup();
@@ -182,6 +226,55 @@ describe('measureAt', () => {
         place();
         expect(at(500, 400)).toBe(near);
         expect(scene(near, far).at(500, 400)).toBe(near);
+    });
+});
+
+describe('itemLabelAt', () => {
+    it('finds a measure by its pin or its card, and not by its marker spheres or an empty place', () => {
+        const ctx = setup();
+        const measure = point({ name: 'Pickup truck: height' });
+        ensureProperties(measure).ref = '2';
+        ctx.viewer.scene.measurements = [measure];
+        ctx.viewer.renderer.domElement.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800 });
+        const at = (clientX, clientY) => itemLabelAt(ctx.viewer, { clientX, clientY });
+        for (const pinned of [true, false]) {
+            updateItemLabel(measure, { viewer: ctx.viewer, session: ctx.session, schema: () => DEFAULT_SCHEMA, pinned: () => pinned });
+            ctx.frame();
+            measure.updateMatrixWorld(true);
+            // The label stands 12 px over the point (500, 400): 10 px further up is inside the pin and the card
+            expect(at(500, 378)).toBe(measure);
+        }
+        expect(at(500, 400)).toBeNull();
+        expect(at(100, 100)).toBeNull();
+        measure.visible = false;
+        expect(at(500, 378)).toBeNull();
+    });
+
+    it('finds the open card over a nearer pin that it covers', () => {
+        const ctx = setup();
+        const card = point({ name: 'Shelter: roof slope' });
+        const pin = point({ name: 'Spruce' });
+        pin.points[0].position.set(0, 0, 10);
+        pin.spheres[0].position.set(0, 0, 10);
+        ctx.viewer.scene.measurements = [pin, card];
+        ctx.viewer.renderer.domElement.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 800 });
+        for (const m of [pin, card]) updateItemLabel(m, { viewer: ctx.viewer, session: ctx.session, schema: () => DEFAULT_SCHEMA, pinned: x => x === pin });
+        ctx.frame();
+        [pin, card].forEach(m => m.updateMatrixWorld(true));
+        // The pin is nearer the camera, the card is drawn over it
+        expect(itemLabelAt(ctx.viewer, { clientX: 500, clientY: 378 })).toBe(card);
+    });
+
+    it('draws the open card after the pins: Potree draws its scene in the order of its objects', () => {
+        const { viewer, session } = setup();
+        const parent = new globalThis.THREE.Object3D();
+        const [open, other] = [point({ name: 'Open' }), point({ name: 'Other' })];
+        parent.add(open, other);
+        updateItemLabel(other, { viewer, session, schema: () => DEFAULT_SCHEMA, pinned: () => true });
+        expect(parent.children).toEqual([open, other]);
+        updateItemLabel(open, { viewer, session, schema: () => DEFAULT_SCHEMA, pinned: m => m !== open });
+        expect(parent.children).toEqual([other, open]);
+        expect(open.parent).toBe(parent);
     });
 });
 
