@@ -36,13 +36,9 @@ import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
 
 import reg from '@/libs/api/sharedRegistry';
-import { loadFeaturesAndBranding } from '@/libs/hubBranding';
+import { bootSession } from '@/libs/appBoot';
 import { queryParams, inIframe } from '@/libs/utils';
 import { startColorScheme } from '@/libs/colorScheme';
-import {
-    checkAndHandleUpdate,
-    consumePendingUpdateNotice
-} from '@/libs/hubUpdateChecker';
 
 /* global __APP_PRODUCTION__ */
 const isProduction = typeof __APP_PRODUCTION__ !== 'undefined' ? __APP_PRODUCTION__ : true;
@@ -59,59 +55,17 @@ window.addEventListener('load', function () {
     // preference and the system from now on (an embedded view follows the system). For the page's life
     startColorScheme({ embedded: embed });
 
-    // Refresh auth tokens and load features before mounting Vue
+    // The features, the update check and the session (libs/appBoot.js says why in that order), then the app
     async function boot() {
-        // A session was stored (its token may have expired since): ending it says why
-        const hadSession = reg.getAuthTokenExpiration() !== null;
-        if (reg.ensureLoggedIn()) {
-            try {
-                await reg.refreshToken();
-                reg.setAutoRefreshToken();
-            } catch (e) {
-                console.log(e.message);
-                if (e.status === 401) {
-                    reg.clearCredentials();
-                }
-            }
-        } else {
-            reg.clearCredentials();
-        }
+        const { reloading, features, updateNotice, hadSession } = await bootSession(reg, { embed, isProduction });
+        // A reload is in progress: stop the bootstrap to avoid mounting the SPA against a soon-to-be-replaced document
+        if (reloading) return;
+
         // The session ended: a private page goes to Login with the notice, any other page shows
         // it (an embedded view has no sign-in to offer). Before the router is made: it reads the
         // address then.
         markStaleSession({ hadSession, isLoggedIn: reg.isLoggedIn(), embed });
         const router = createAppRouter(embed);
-
-        // Always load features (the endpoint is anonymous): this populates
-        // feature flags AND applies Hub branding (window.HubOptions, page
-        // title, favicon links) so the Login page renders the configured
-        // logo / app name as well.
-        let features = null;
-        try {
-            features = await loadFeaturesAndBranding(reg);
-        } catch (e) {
-            console.log(e.message);
-        }
-
-        // Detect a server-side Hub upgrade/downgrade. If the version on the
-        // server differs from the bundle's __HUB_VERSION__, persist a notice
-        // and force a hard reload (server already sets Cache-Control: no-cache
-        // on index.html, so the new build is fetched). Skipped in embed mode
-        // and in development.
-        if (
-            checkAndHandleUpdate(features ? features.hubVersion : null, {
-                isEmbed: embed,
-                isProduction
-            })
-        ) {
-            // A reload is in progress: stop the bootstrap to avoid mounting
-            // the SPA against a soon-to-be-replaced document.
-            return;
-        }
-
-        // If the previous session triggered a reload because of an update,
-        // surface a one-shot dialog now (versions match again at this point).
-        const updateNotice = consumePendingUpdateNotice();
 
         const versions = {
             hubVersion: features?.hubVersion ?? null,

@@ -9,9 +9,11 @@
  * `Cache-Control: no-cache` for it). Hashed JS/CSS chunks change names
  * across builds, so the new document picks up new assets automatically.
  *
- * After the reload the SPA re-runs `loadFeatures()` and the versions
- * match: at that point `consumePendingUpdateNotice()` returns the stored
- * record so the UI can show a one-shot dialog.
+ * After the reload the SPA re-runs `loadFeatures()`: when the versions
+ * match, `consumePendingUpdateNotice()` returns the stored record so the UI
+ * can show a one-shot dialog. When they still differ (a proxy keeps serving
+ * the old document, the server reports a version no build carries) the tab
+ * does not reload again: see the loop guard.
  */
 
 import { getPref, setPref, removePref, safeStorage, PREF } from '@/libs/preferences';
@@ -70,15 +72,24 @@ export function checkAndHandleUpdate(serverVersion, ctx) {
 }
 
 /**
- * Pops the post-update notice (if any) so the UI can show it once.
+ * Pops the post-update notice (if any) so the UI can show it once, when the
+ * bundle that runs is the version the server reports: the update took effect.
+ *
+ * While the versions still differ the loop guard of this tab stays, so that
+ * the next pages of the tab do not reload again (each reload loads the app a
+ * second time, its session refresh and its requests with it), and the notice
+ * waits: the update has not reached this tab.
+ *
+ * @param {string|null|undefined} serverVersion The Hub version exposed by /sys/features.
  * @returns {{from: string, to: string, at: string} | null}
  */
-export function consumePendingUpdateNotice() {
+export function consumePendingUpdateNotice(serverVersion) {
+    if (!serverVersion || serverVersion !== BUNDLE_VERSION) return null;
+    // The guard can go: a later upgrade may reload this tab again
+    safeStorage.removeItem(PREF.HUB_UPDATE_ATTEMPTED, SESSION);
     const notice = getPref(PREF.HUB_UPDATE_NOTICE, null);
     if (!notice) return null;
     removePref(PREF.HUB_UPDATE_NOTICE);
-    // Also clear the per-tab loop guard so a future legitimate
-    // upgrade can trigger a reload again.
-    safeStorage.removeItem(PREF.HUB_UPDATE_ATTEMPTED, SESSION);
-    return notice;
+    // A notice of an update to another version is stale (the server went back meanwhile)
+    return notice.to === BUNDLE_VERSION ? notice : null;
 }

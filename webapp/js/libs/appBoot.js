@@ -1,0 +1,61 @@
+/**
+ * The first steps of a page load, before the app is made: the features and the Hub branding, the Hub update check,
+ * then the session.
+ *
+ * The update check comes before the session refresh: when the server runs another Hub version the page reloads, and a
+ * refresh made by the page that is being left would be lost, the reloaded page making its own. So a page load
+ * refreshes the session once, also on the load that reloads for an update. The features endpoint is anonymous and its
+ * answer is the same for every user, so it does not wait for the session.
+ */
+import { loadFeaturesAndBranding } from './hubBranding';
+import { checkAndHandleUpdate, consumePendingUpdateNotice } from './hubUpdateChecker';
+
+/**
+ * @typedef {object} BootSession
+ * @property {boolean} reloading  the page reloads for a Hub update: stop the boot
+ * @property {Record<string, any>|null} [features]  the /sys/features answer, null when it failed
+ * @property {{from: string, to: string, at: string}|null} [updateNotice]  the update to tell the user about, once
+ * @property {boolean} [hadSession]  a session was stored (its token may have expired since)
+ */
+
+/**
+ * @param {import('./ddb/registry').default} reg
+ * @param {{ embed: boolean, isProduction: boolean }} ctx
+ * @returns {Promise<BootSession>}
+ */
+export async function bootSession(reg, { embed, isProduction }) {
+    // Always load features (the endpoint is anonymous): this populates feature flags AND applies Hub branding
+    // (window.HubOptions, page title, favicon links) so the Login page renders the configured logo / app name as well.
+    let features = null;
+    try {
+        features = await loadFeaturesAndBranding(reg);
+    } catch (e) {
+        console.log(e.message);
+    }
+
+    // A server-side Hub upgrade/downgrade: if the version on the server differs from the bundle's __HUB_VERSION__,
+    // persist a notice and force a hard reload (the server sends Cache-Control: no-cache on index.html, so the new
+    // build is fetched). Skipped in embed mode and in development.
+    const serverVersion = features ? features.hubVersion : null;
+    if (checkAndHandleUpdate(serverVersion, { isEmbed: embed, isProduction })) return { reloading: true };
+
+    // If an earlier page reloaded for an update that took effect, a one-shot notice says so
+    const updateNotice = consumePendingUpdateNotice(serverVersion);
+
+    const hadSession = reg.getAuthTokenExpiration() !== null;
+    if (reg.ensureLoggedIn()) {
+        try {
+            await reg.refreshToken();
+            reg.setAutoRefreshToken();
+        } catch (e) {
+            console.log(e.message);
+            if (e.status === 401) {
+                reg.clearCredentials();
+            }
+        }
+    } else {
+        reg.clearCredentials();
+    }
+
+    return { reloading: false, features, updateNotice, hadSession };
+}
