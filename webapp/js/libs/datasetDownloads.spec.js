@@ -4,7 +4,7 @@ const flags = vi.hoisted(() => ({ anonymousBulkDisabled: false, signedIn: false 
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { isLoggedIn: () => flags.signedIn, features: { get: () => flags.anonymousBulkDisabled, value: () => null } } }));
 vi.mock('@/libs/notify', () => ({ notify: { info: vi.fn(), error: vi.fn() } }));
 const { notify } = await import('@/libs/notify');
-const { shouldDownloadAsync, downloadFromDataset, notifyDownloadError, needsConfirm, confirmMessage, isBulkBlocked, isArchiveDownload } = await import('./datasetDownloads');
+const { shouldDownloadAsync, downloadFromDataset, notifyDownloadError, needsConfirm, confirmMessage, isBulkBlocked, isArchiveDownload, archiveNameOf } = await import('./datasetDownloads');
 const { describeSelection } = await import('./dataset/selection');
 
 const ddb = (await import('ddb')).default;
@@ -49,12 +49,22 @@ describe('downloadFromDataset', () => {
     });
 
     it('runs the archive task for signed-in users over the threshold', async () => {
-        const dataset = { downloadWithCheck: vi.fn(), taskResultUrl: id => `/r/${id}` };
+        const dataset = { ds: 'images', downloadWithCheck: vi.fn(), taskResultUrl: id => `/r/${id}` };
         const runTask = vi.fn(() => Promise.resolve({ taskId: 't1' }));
         await downloadFromDataset({ dataset, paths: ['a', 'b'], files: [file(300), file(300)], signedIn: true, thresholdBytes: 100, runTask });
-        expect(runTask).toHaveBeenCalledWith(dataset, 'bulk-download', { params: { paths: ['a', 'b'] }, notify: false });
+        expect(runTask).toHaveBeenCalledWith(dataset, 'bulk-download', { params: { paths: ['a', 'b'], archiveName: 'images - 2 files' }, notify: false });
         expect(dataset.downloadWithCheck).not.toHaveBeenCalled();
         expect(notify.info).toHaveBeenCalled();
+    });
+
+    it('names the archive of one folder after the folder, and leaves the whole dataset to the Registry', async () => {
+        const dataset = { ds: 'images', downloadWithCheck: vi.fn(), taskResultUrl: id => `/r/${id}` };
+        const runTask = vi.fn(() => Promise.resolve({ taskId: 't1' }));
+        await downloadFromDataset({ dataset, paths: ['flights/GDFF'], files: [folder()], signedIn: true, thresholdBytes: 100, runTask });
+        expect(runTask).toHaveBeenLastCalledWith(dataset, 'bulk-download', { params: { paths: ['flights/GDFF'], archiveName: 'GDFF' }, notify: false });
+
+        await downloadFromDataset({ dataset, paths: undefined, files: [], signedIn: true, thresholdBytes: 100, runTask });
+        expect(runTask).toHaveBeenLastCalledWith(dataset, 'bulk-download', { params: {}, notify: false });
     });
 
     it('streams one large file for signed-in users instead of archiving it', async () => {
@@ -64,6 +74,30 @@ describe('downloadFromDataset', () => {
         expect(dataset.downloadWithCheck).toHaveBeenCalledWith(['m.tar.gz']);
         expect(runTask).not.toHaveBeenCalled();
         expect(notify.info).not.toHaveBeenCalled();
+    });
+});
+
+describe('archiveNameOf', () => {
+    const dataset = { ds: 'images' };
+
+    it('names one folder after itself, at any depth', () => {
+        expect(archiveNameOf(dataset, ['GDFF'], [folder()])).toBe('GDFF');
+        expect(archiveNameOf(dataset, ['flights/2026/GDFF'], [folder()])).toBe('GDFF');
+        expect(archiveNameOf(dataset, ['flights/GDFF/'], [folder()])).toBe('GDFF');
+        // An item whose entry is not known is named the same way
+        expect(archiveNameOf(dataset, ['flights/GDFF'], [{}])).toBe('GDFF');
+    });
+
+    it('names several items after the dataset and their count: files, or items when a folder is among them', () => {
+        expect(archiveNameOf(dataset, ['a.jpg', 'b.jpg', 'c.jpg'], [file(1), file(2), file(3)])).toBe('images - 3 files');
+        expect(archiveNameOf(dataset, ['a.jpg', 'GDFF'], [file(1), folder()])).toBe('images - 2 items');
+        expect(archiveNameOf(dataset, ['a.jpg', 'b.jpg'], [file(1), { entry: {} }])).toBe('images - 2 items');
+        expect(archiveNameOf(dataset, ['a.jpg', 'b.jpg'])).toBe('images - 2 items');
+    });
+
+    it('gives no name for the whole dataset, which the Registry names after the dataset', () => {
+        expect(archiveNameOf(dataset, undefined, [])).toBeNull();
+        expect(archiveNameOf(dataset, [], [])).toBeNull();
     });
 });
 

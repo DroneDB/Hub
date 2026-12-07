@@ -14,7 +14,8 @@ import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
 import { notify } from '@/libs/notify';
 import { escapeHtml } from '@/libs/sanitize';
-import { countOf, formatBytes } from '@/libs/format';
+import { countOf, formatBytes, pluralize } from '@/libs/format';
+import pathutils from '@/libs/ddb/pathutils';
 import { DOWNLOAD_LIMIT_MESSAGE } from '@/libs/constants';
 import { CALCULATING } from '@/libs/dataset/selection';
 
@@ -109,6 +110,23 @@ function isSingleFile(file) {
 }
 
 /**
+ * The name of the ZIP of an archive download, without `.zip` (the Registry adds it and makes the name a safe file
+ * name): one item is named after itself (a folder `admin/images/GDFF` gives GDFF.zip); several after the dataset and
+ * how many there are, "files" when every one is a file and "items" when a folder is among them ("images - 3 files");
+ * the whole dataset (no paths) gets no name, and the Registry names it after the dataset.
+ * @param {{ ds: string }} dataset
+ * @param {string[]|undefined} paths  dataset paths; undefined or empty for the whole dataset
+ * @param {Array<{ entry?: { type?: number } }>} [files]  the selected items, in the order of `paths`
+ * @returns {string|null}
+ */
+export function archiveNameOf(dataset, paths, files = []) {
+    if (!paths || !paths.length) return null;
+    if (paths.length === 1) return pathutils.basename(paths[0].replace(/\/+$/, '')) || null;
+    const noun = files.length === paths.length && files.every(isSingleFile) ? 'file' : 'item';
+    return `${dataset.ds} - ${paths.length} ${pluralize(paths.length, noun)}`;
+}
+
+/**
  * @param {object} options
  * @param {import('./ddb/dataset').default} options.dataset
  * @param {string[]|undefined} options.paths  dataset paths; undefined for the whole dataset
@@ -120,7 +138,8 @@ function isSingleFile(file) {
 export async function downloadFromDataset({ dataset, paths, files, signedIn, thresholdBytes, runTask }) {
     if (signedIn && shouldDownloadAsync(files, thresholdBytes)) {
         notify.info('Archive creation started. Open the Tasks tab to download it when ready.', { summary: 'Preparing archive', life: 'long' });
-        const params = paths && paths.length ? { paths } : {};
+        const archiveName = archiveNameOf(dataset, paths, files);
+        const params = paths && paths.length ? { paths, ...(archiveName ? { archiveName } : {}) } : {};
         const result = await runTask(dataset, 'bulk-download', { params, notify: false });
         window.location.href = dataset.taskResultUrl(result.taskId);
         return;
