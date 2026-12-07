@@ -12,6 +12,7 @@
  * in one place.
  */
 import { ApiError } from '../apiError';
+import { parseRetryAfterSeconds } from '@/libs/http/retryAfter';
 
 const DEFAULT_TIMEOUT_MS = 300000;
 
@@ -142,7 +143,8 @@ export function bodyMessageOf(body, contentType, fallback) {
 }
 
 /**
- * Throw the ApiError for a non-2xx response, with the server's message when it sent one.
+ * Throw the ApiError for a non-2xx response, with the server's message when it sent one, and the seconds of its
+ * `Retry-After` as `retryAfter` when it asks the client to wait (a 429, a 503).
  * @param {Response} response
  * @param {number} status
  * @returns {Promise<never>}
@@ -150,17 +152,19 @@ export function bodyMessageOf(body, contentType, fallback) {
 async function throwFor(response, status) {
     const fallback = STATUS_TEXT[status]
         ?? (status >= 500 ? 'Server Error' : status >= 400 ? 'Client Error' : 'Unexpected Response');
+    const retryAfter = parseRetryAfterSeconds(response.headers.get('Retry-After'));
+    const wait = retryAfter === null ? {} : { retryAfter };
     try {
         if (isJsonType(contentTypeOf(response))) {
             const json = await response.json();
-            fail(failureMessageOf(json) || fallback, status, json);
+            fail(failureMessageOf(json) || fallback, status, { ...json, ...wait });
         }
         // The page of a proxy or of the web server is HTML, not a message (the Registry's own 404 says what is missing)
         const text = await response.text();
-        fail(bodyMessageOf(text, contentTypeOf(response), fallback), status);
+        fail(bodyMessageOf(text, contentTypeOf(response), fallback), status, wait);
     } catch (error) {
         if (error.status) throw error;
-        fail(fallback, status);
+        fail(fallback, status, wait);
     }
 }
 

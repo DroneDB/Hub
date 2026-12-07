@@ -213,6 +213,41 @@ describe('LoginPage form', () => {
         expect(wrapper.find('.login-form [role="alert"]').text()).toBe('Cannot login: network down');
     });
 
+    it('shows the lockout of a user name and the limit of the address as the server words them, with the wait', async () => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        await renderForm();
+        await fill('username', 'admin');
+        await fill('password', 'x');
+
+        login.mockRejectedValueOnce(new ApiError('Too many sign-in attempts, try again in 5 minutes', 429,
+            { status: 429, detail: 'Too many sign-in attempts, try again in 5 minutes', retryAfter: 300 }));
+        await submit();
+        expect(wrapper.find('.login-form [role="alert"]').text()).toBe('Too many sign-in attempts, try again in 5 minutes');
+
+        await fill('password', 'y');
+        login.mockRejectedValueOnce(new ApiError('Too many sign-in attempts, try again in 1 minute', 429,
+            { status: 429, title: 'Too Many Requests', detail: 'Too many sign-in attempts, try again in 1 minute', retryAfter: 60 }));
+        await submit();
+        expect(wrapper.find('.login-form [role="alert"]').text()).toBe('Too many sign-in attempts, try again in 1 minute');
+    });
+
+    it('words a refusal over a limit that carries no message the same way, with the wait of its Retry-After', async () => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        await renderForm();
+        await fill('username', 'admin');
+        await fill('password', 'x');
+
+        // A proxy's 429: its page is no message, only Retry-After says how long
+        login.mockRejectedValueOnce(new ApiError('Too Many Requests', 429, { retryAfter: 300 }));
+        await submit();
+        expect(wrapper.find('.login-form [role="alert"]').text()).toBe('Too many sign-in attempts, try again in 5 minutes');
+
+        await fill('password', 'y');
+        login.mockRejectedValueOnce(new ApiError('Too Many Requests', 429));
+        await submit();
+        expect(wrapper.find('.login-form [role="alert"]').text()).toBe('Too many sign-in attempts, try again later');
+    });
+
     it('shows a 400 of the server as the same plain message', async () => {
         const { ApiError } = await import('@/libs/ddb/apiError');
         login.mockRejectedValue(new ApiError('No auth data provided', 400));

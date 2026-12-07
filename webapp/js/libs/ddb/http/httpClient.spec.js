@@ -77,6 +77,30 @@ describe('httpClient error messages', () => {
 
 // A request the user did not start can opt out of the global 401 handler
 // The Registry's 404 says what is missing ("No user named x"); callers test the status, never the text
+describe('httpClient Retry-After', () => {
+    it('keeps the wait of a refusal over a limit on the error, with the body or without one', async () => {
+        vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => new Response(JSON.stringify({ status: 429,
+            detail: 'Too many sign-in attempts, try again in 5 minutes' }),
+        { status: 429, headers: { 'Content-Type': 'application/problem+json', 'Retry-After': '300' } }))
+            .mockImplementationOnce(async () => new Response('<html>busy</html>',
+                { status: 429, headers: { 'Content-Type': 'text/html', 'Retry-After': '60' } }));
+
+        const problem = await client().send('/users/authenticate', { method: 'POST' }).catch(e => e);
+        expect(problem.message).toBe('Too many sign-in attempts, try again in 5 minutes');
+        expect(problem.retryAfter).toBe(300);
+
+        const page = await client().send('/users/authenticate', { method: 'POST' }).catch(e => e);
+        expect(page.message).toBe('Too Many Requests');
+        expect(page.retryAfter).toBe(60);
+    });
+
+    it('sets no wait when the server asks for none', async () => {
+        respondWith(429, { status: 429, detail: 'slow down' }, 'application/problem+json');
+        const error = await client().send('/x').catch(e => e);
+        expect(error).not.toHaveProperty('retryAfter');
+    });
+});
+
 describe('httpClient forced response types', () => {
     it('returns a Blob when asked for one, even for a JSON body (the GeoJSON result of a contour task)', async () => {
         const geojson = { type: 'FeatureCollection', features: [] };

@@ -1,3 +1,5 @@
+import { parseRetryAfterSeconds } from '@/libs/http/retryAfter';
+
 /**
  * xhrTransport - one upload request with progress (fetch cannot report upload progress).
  *
@@ -51,7 +53,7 @@ export function sendXhr({ url, body, headers = {}, signal, onProgress, onUploade
                 status: xhr.status,
                 body: parseBody(xhr.responseText),
                 contentType: xhr.getResponseHeader('Content-Type'),
-                retryAfter: parseRetryAfter(xhr.getResponseHeader('Retry-After')),
+                retryAfter: parseRetryAfterSeconds(xhr.getResponseHeader('Retry-After')),
                 uploaded: uploaded || (xhr.status >= 200 && xhr.status < 300)
             });
         };
@@ -75,12 +77,6 @@ function parseBody(text) {
     } catch {
         return text;
     }
-}
-
-function parseRetryAfter(value) {
-    if (!value) return null;
-    const n = Number(value);
-    return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 function abortError() {

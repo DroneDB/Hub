@@ -27,6 +27,8 @@ export const isBadRequest = e => hasStatus(e, 400);
 export const isUnauthorized = e => hasStatus(e, 401);
 /** @param {unknown} e */
 export const isForbidden = e => hasStatus(e, 403);
+/** Over a limit of the server (429): `retryAfter`, when the server sent it, is how many seconds to wait. @param {unknown} e */
+export const isTooManyRequests = e => hasStatus(e, 429);
 /** The thing asked for is not there (a status of 0, a network failure or a timeout, says nothing about it). @param {unknown} e */
 export const isNotFound = e => hasStatus(e, 404);
 

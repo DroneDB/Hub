@@ -9,6 +9,7 @@
  *   - computeRetryDelayMs(attempt, retryAfterSeconds, rng): capped, full-jitter backoff
  *   - createAimdConcurrency(configured): additive-increase/multiplicative-decrease controller
  */
+import { parseRetryAfterSeconds } from '@/libs/http/retryAfter';
 
 /** HTTP statuses treated as transient/retryable. status === 0 covers network-level failures. */
 const RETRYABLE_STATUSES = new Set([0, 429, 502, 503, 504]);
@@ -62,17 +63,8 @@ export function computeRetryDelayMs(attempt, retryAfterSeconds, opts = {}) {
     return Math.round(rng() * backoff);
 }
 
-/**
- * Parses the `Retry-After` header value (seconds, per RFC 7231; HTTP-date form is not
- * supported here since the server only ever sends a numeric value - see ApiExceptionFilter).
- * @param {string|null} headerValue
- * @returns {number|null}
- */
-export function parseRetryAfterSeconds(headerValue) {
-    if (!headerValue) return null;
-    const n = Number(headerValue);
-    return Number.isFinite(n) && n >= 0 ? n : null;
-}
+// The one reader of the header (libs/http/retryAfter), part of this policy's API
+export { parseRetryAfterSeconds };
 
 /**
  * Additive-increase / multiplicative-decrease concurrency controller.

@@ -63,10 +63,22 @@ import FieldError from '@/components/FieldError.vue';
 import { createResolver } from '@/libs/forms/resolver';
 import { useHubForm } from '@/composables/useHubForm';
 import { usernameProblem, loginPasswordProblem } from '@/libs/accountProblems';
-import { isBadRequest, isUnauthorized } from '@/libs/ddb/apiError';
+import { isBadRequest, isUnauthorized, isTooManyRequests } from '@/libs/ddb/apiError';
+import { waitText } from '@/libs/http/retryAfter';
 import { mapStores } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { EXPIRED_TEXT, NOTICE_QUERY, Notice, homeLocation, isAppPath, withoutNotice } from '@/libs/authRoutes';
+
+/**
+ * A sign-in refused over a limit (too many attempts from this address, or a user name locked after wrong passwords):
+ * the server's one text for both, which says how long to wait; a refusal without one (a proxy's) gets the same text,
+ * with the wait of its Retry-After.
+ * @param {any} e  the ApiError of the 429
+ */
+function tooManyAttemptsText(e) {
+    if (e.detail) return e.detail;
+    return `Too many sign-in attempts, try again ${e.retryAfter != null ? `in ${waitText(e.retryAfter)}` : 'later'}`;
+}
 
 export default {
     name: 'LoginPage',
@@ -81,7 +93,8 @@ export default {
             // A refusal of the credentials says one thing, whichever of the two is wrong: an
             // `errors` member of the answer is not shown at a field either
             fieldErrors: false,
-            formMessage: e => (isBadRequest(e) || isUnauthorized(e) ? 'Incorrect username or password.' : (e && e.message) || 'Cannot sign in.')
+            formMessage: e => (isBadRequest(e) || isUnauthorized(e) ? 'Incorrect username or password.'
+                : isTooManyRequests(e) ? tooManyAttemptsText(e) : (e && e.message) || 'Cannot sign in.')
         });
         const resolver = createResolver({ username: usernameProblem, password: loginPasswordProblem });
         return { ...form, resolver };
