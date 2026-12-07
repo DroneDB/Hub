@@ -10,10 +10,11 @@ vi.mock('@/libs/responsive', () => ({
     isTablet: () => screenClass.tablet
 }));
 
-const mountPanel = (props = {}) => mount(HubPanel, {
+const mountPanel = (props = {}, options = {}) => mount(HubPanel, {
     props: { amount: '23.6%', mobileAmount: '0%', tabletAmount: '30%', ...props },
     slots: { first: '<p>first</p>', second: '<p>second</p>' },
-    global: { plugins: [PrimeVue] }
+    global: { plugins: [PrimeVue] },
+    ...options
 });
 
 const resizeTo = (w, first) => w.findComponent({ name: 'Splitter' }).vm.$emit('resizeend', { sizes: [first, 100 - first] });
@@ -278,6 +279,79 @@ describe('HubPanel show: one pane alone', () => {
         await w.setProps({ show: 'second' });
         await w.vm.$nextTick();
         expect(child.onPanelResized).toHaveBeenCalledTimes(2);
+        w.unmount();
+    });
+});
+
+// A fast drag: the first move takes the pointer several px past the gutter, so the point that was pressed is over the
+// first pane (a file of the tree) when the browser decides what the move drags
+describe('HubPanel: a press on the gutter is a resize and nothing else', () => {
+    beforeEach(() => removePref(PREF.PANEL_SIZES));
+    afterEach(() => removePref(PREF.PANEL_SIZES));
+
+    /** jsdom has no layout: the splitter is 1000 px wide and its first pane 236 px (with no padding, border or margin to take off) */
+    const measured = w => {
+        const root = w.find('.panel-splitter').element;
+        const [first, second] = w.findAll('.p-splitterpanel').map(p => p.element);
+        for (const [el, width] of [[root, 1000], [first, 236], [second, 760]]) {
+            Object.defineProperty(el, 'offsetWidth', { configurable: true, value: width });
+            el.style.padding = '0px';
+            el.style.margin = '0px';
+            el.style.border = '0px solid';
+        }
+        return w.find('.panel-gutter').element;
+    };
+    /** A mouse event at `x`, with the page position the Splitter reads (jsdom has no pageX) */
+    const press = (type, x, init = {}) => {
+        const event = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: 200, ...init });
+        Object.defineProperties(event, { pageX: { value: x }, pageY: { value: 200 } });
+        return event;
+    };
+
+    it('starts no native drag (of what lies under the press) and no selection, and keeps the pointer in the gutter', () => {
+        const w = mountPanel({ storageKey: 'dataset' }, { attachTo: document.body });
+        const gutter = measured(w);
+        gutter.setPointerCapture = vi.fn();
+        const down = press('pointerdown', 238);
+        Object.defineProperty(down, 'pointerId', { value: 7 });
+        gutter.dispatchEvent(down);
+        expect(gutter.setPointerCapture).toHaveBeenCalledWith(7);
+
+        const mousedown = press('mousedown', 238);
+        gutter.dispatchEvent(mousedown);
+        // The default of a press is what starts the drag of the file under it and a text selection
+        expect(mousedown.defaultPrevented).toBe(true);
+        // and gave the handle the focus, so the arrow keys resize next
+        expect(document.activeElement).toBe(gutter.querySelector('.p-splitter-gutter-handle'));
+        document.dispatchEvent(press('mouseup', 238));
+        w.unmount();
+    });
+
+    it('resizes in one fast move and keeps the size', async () => {
+        const w = mountPanel({ storageKey: 'dataset' }, { attachTo: document.body });
+        const gutter = measured(w);
+        gutter.setPointerCapture = vi.fn();
+        gutter.dispatchEvent(press('mousedown', 238));
+        document.dispatchEvent(press('mousemove', 598));
+        document.dispatchEvent(press('mouseup', 598));
+        await w.vm.$nextTick();
+        // 236 px + 360 px of 1000 px
+        expect(w.vm.size0).toBeCloseTo(59.6, 1);
+        expect(getPref(PREF.PANEL_SIZES, {})).toEqual({ 'dataset.desktop': 59.6 });
+        w.unmount();
+    });
+
+    it('leaves the other buttons of the mouse alone', () => {
+        const w = mountPanel({}, { attachTo: document.body });
+        const gutter = measured(w);
+        gutter.setPointerCapture = vi.fn();
+        const down = press('pointerdown', 238, { button: 2 });
+        gutter.dispatchEvent(down);
+        const mousedown = press('mousedown', 238, { button: 2 });
+        gutter.dispatchEvent(mousedown);
+        expect(gutter.setPointerCapture).not.toHaveBeenCalled();
+        expect(mousedown.defaultPrevented).toBe(false);
+        document.dispatchEvent(press('mouseup', 238, { button: 2 }));
         w.unmount();
     });
 });

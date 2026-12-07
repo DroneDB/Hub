@@ -130,10 +130,11 @@ export default {
             return this.split === "horizontal" ? "vertical" : "horizontal";
         },
         // The focusable handle is the separator (PrimeVue puts the role on its
-        // unfocusable parent and the value on the handle)
+        // unfocusable parent and the value on the handle). A press on the gutter is a resize and nothing else
+        // (onGutterPointerDown, onGutterMouseDown)
         splitterPt: function () {
             return {
-                gutter: { class: 'panel-gutter', role: 'presentation' },
+                gutter: { class: 'panel-gutter', role: 'presentation', onPointerdown: this.onGutterPointerDown, onMousedown: this.onGutterMouseDown },
                 gutterHandle: {
                     role: 'separator',
                     'aria-label': 'Resize panels',
@@ -275,6 +276,32 @@ export default {
                     $c.onPanelResized();
                 }
             }
+        },
+        /**
+         * The gutter keeps the pointer it was pressed with until it is released: the moves and the release of a fast
+         * drag reach it (and the Splitter's listeners) wherever the pointer is, never the row or the map under it.
+         * @param {PointerEvent} event
+         */
+        onGutterPointerDown: function (event) {
+            if (event.button !== 0) return;
+            try {
+                /** @type {Element} */ (event.currentTarget).setPointerCapture(event.pointerId);
+            } catch { /* the pointer is gone already: the Splitter's document listeners still end the drag */ }
+        },
+        /**
+         * The press starts the resize (the Splitter's own listener, before this one) and no default action of the
+         * browser: the pane moves at the first move, so the point that was pressed lies over the content of the pane
+         * (a file of the tree) when the browser decides what the move drags. Without this a move of a few px starts
+         * a native drag of that file, which takes the pointer from the Splitter and drops the file where the button
+         * is released; it also selects no text on the way. The handle takes the focus a press would have given it,
+         * so the arrow keys resize next.
+         * @param {MouseEvent} event
+         */
+        onGutterMouseDown: function (event) {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            const handle = /** @type {HTMLElement|null} */ (/** @type {Element} */ (event.currentTarget).querySelector('.p-splitter-gutter-handle'));
+            handle?.focus({ preventScroll: true });
         },
         // Mouse, touch and keyboard resizing all end here
         onResizeEnd: function (event) {
