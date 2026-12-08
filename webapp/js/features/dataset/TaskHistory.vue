@@ -23,10 +23,10 @@
 
         <div class="content">
             <TasksTable :tasks="filteredTasks" :tools="tools" :loading="loading" :rows="pageSize"
-                        :current-page-first="currentPageFirst"
+                        :current-page-first="currentPageFirst" :filtered="filtered"
                         :downloading-task-id="downloadingTaskId" :busy-task-ids="[...taskActions.busyIds]"
                         empty-message="No processing tasks have been run for this dataset yet."
-                        @view-log="openLog" @download-result="downloadResult"
+                        @clear-filters="clearFilters" @view-log="openLog" @download-result="downloadResult"
                         @cancel="taskActions.cancel" @retry="taskActions.retry" @delete="taskActions.remove" />
         </div>
 
@@ -209,6 +209,7 @@ import taskMonitor, { datasetKey } from '@/libs/tasks/taskMonitor';
 import { useTaskActions } from '@/composables/useTaskActions';
 import { matchesStateFilter, nodeLoadText } from '@/libs/tasks/taskFormat';
 import { foldBuildChildren } from '@/libs/tasks/taskGroups';
+import { hasTaskFilters } from '@/libs/tasks/taskFilters';
 import TasksTable from '@/features/tasks/TasksTable.vue';
 import TaskLogDialog from '@/features/tasks/TaskLogDialog.vue';
 import DialogHost from '@/components/DialogHost.vue';
@@ -379,6 +380,10 @@ export default {
         },
         hasActiveTasks() {
             return this.tasks.some(t => this.isActive(t.state));
+        },
+        // A filter hides tasks: the empty state offers Clear filters
+        filtered() {
+            return hasTaskFilters({ toolId: this.selectedTool || '', state: this.selectedState || '', userId: '' });
         },
         // Photogrammetry tool descriptor from the org-scoped catalog (carries gating flags).
         photogrammetryTool() {
@@ -557,6 +562,13 @@ export default {
         // this so a filter change ALWAYS resets pagination to the first page.
         onFilterChange() {
             this.applyFilters();
+        },
+
+        // Every filter back to all, as the admin page does
+        clearFilters() {
+            this.selectedState = '';
+            this.selectedTool = '';
+            this.onFilterChange();
         },
 
         // Re-render either after a filter change (resetPage = true) or after a

@@ -243,6 +243,62 @@ describe('a background refresh of the task list', () => {
     });
 });
 
+// A filter that matches nothing leaves an empty list: the user gets Clear filters, which shows every task again
+describe('a filter that matches no task', () => {
+    let wrapper;
+    afterEach(() => wrapper?.unmount());
+
+    async function mountWith(tasks) {
+        const { default: taskMonitor } = await import('@/libs/tasks/taskMonitor');
+        taskMonitor.getTasks.mockReturnValue(tasks);
+        const dataset = { org: 'org', ds: 'ds', getTaskTools: vi.fn(() => Promise.resolve([])), registry: { sys: { processingNodes: vi.fn(() => Promise.resolve([])) } } };
+        wrapper = mount(TaskHistory, {
+            props: { dataset, canWrite: false },
+            global: { plugins: [PrimeVue], stubs: { TaskLogDialog: true, DialogHost: true, Window: true } }
+        });
+        await flushPromises();
+    }
+
+    const four = ['a', 'b', 'c', 'd'].map(id => ({ taskId: id, toolId: 'extract', state: 'Succeeded', actions: [], createdAt: '2026-11-01T10:00:00Z' }));
+    const clearButton = () => wrapper.findAll('button').find(b => b.text() === 'Clear filters');
+
+    it('offers Clear filters, and the click shows the four tasks again', async () => {
+        await mountWith(four);
+        expect(clearButton()).toBeUndefined();
+
+        wrapper.vm.selectedState = 'Processing';
+        wrapper.vm.onFilterChange();
+        await flushPromises();
+        expect(wrapper.findAll('tbody tr')).toHaveLength(0);
+        expect(clearButton()).toBeDefined();
+
+        await clearButton().trigger('click');
+        await flushPromises();
+        expect(wrapper.vm.selectedState).toBe('');
+        expect(wrapper.vm.selectedTool).toBe('');
+        expect(wrapper.findAll('tbody tr')).toHaveLength(4);
+    });
+
+    it('clears the tool filter too, and returns to the first page', async () => {
+        await mountWith(four);
+        wrapper.vm.selectedTool = 'build';
+        wrapper.vm.onFilterChange();
+        await flushPromises();
+        expect(clearButton()).toBeDefined();
+
+        wrapper.vm.clearFilters();
+        await flushPromises();
+        expect(wrapper.vm.selectedTool).toBe('');
+        expect(wrapper.vm.currentPageFirst).toBe(0);
+        expect(wrapper.vm.filteredTasks).toHaveLength(4);
+    });
+
+    it('does not offer it for a dataset that has no task at all', async () => {
+        await mountWith([]);
+        expect(clearButton()).toBeUndefined();
+    });
+});
+
 // A row action (Retry, Cancel, Delete) on page 2 and the tab shown again leave the user on page 2
 describe('the page after a row action and a tab switch', () => {
     let wrapper;
