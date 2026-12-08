@@ -70,6 +70,8 @@ beforeEach(() => {
     removePref(PREF.MEASURE_UNIT);
     stored = { 'a/ortho_measurements.geojson': fileOf('m1', 'm2') };
     dataset = {
+        // Read/Write/Delete: the user may remove the file when nothing is left in it
+        info: vi.fn(async () => [{ properties: { permissions: { canRead: true, canWrite: true, canDelete: true } } }]),
         getFileContents: vi.fn(async path => {
             if (!(path in stored)) throw Object.assign(new Error('Not found'), { status: 404 });
             return stored[path];
@@ -170,6 +172,18 @@ describe('useMapMeasurements', () => {
         await m.saveMeasurements();
         expect(stored).not.toHaveProperty('a/ortho_measurements.geojson');
         expect(events.removed).toEqual(['a/ortho_measurements.geojson']);
+        expect(m.hasSavedMeasurements.value).toBe(false);
+    });
+
+    it('a save with the last measurement deleted leaves the file with no measurements for a user who may not delete, and sends no delete', async () => {
+        dataset.info = vi.fn(async () => [{ properties: { permissions: { canRead: true, canWrite: true, canDelete: false } } }]);
+        const m = start();
+        await m.loadSavedMeasurements();
+        controls.source.getFeatures().forEach(f => controls.deleteMeasurement(f));
+        await m.saveMeasurements();
+        expect(dataset.deleteObj).not.toHaveBeenCalled();
+        expect(JSON.parse(stored['a/ortho_measurements.geojson']).features).toEqual([]);
+        expect(events.removed).toEqual([]);
         expect(m.hasSavedMeasurements.value).toBe(false);
     });
 

@@ -15,6 +15,7 @@ import { downloadText } from '@/libs/download';
 import Registry from '@/libs/ddb/registry';
 import { ApiError } from '@/libs/ddb/apiError';
 import { buildStockpileFeature } from './stockpileStorage';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/download', () => ({ downloadText: vi.fn() }));
 
@@ -27,8 +28,12 @@ const ids = geojson => geojson.features.map(f => f.properties.id);
 // What a converter gives: the features and the view's section
 const withSection = (features, view, section) => ({ ...collection(features), metadata: { views: { [view]: section } } });
 
-function storageWith(fileFeatures, owner = MAP, metadata = {}) {
+// What the dataset tells of the permissions of the user: the level 0..3 (Read/Write/Delete by default)
+const infoAt = (level = 2) => vi.fn(async () => [{ properties: { permissions: permissionsOfLevel(level) } }]);
+
+function storageWith(fileFeatures, owner = MAP, metadata = {}, level = 2) {
     const dataset = {
+        info: infoAt(level),
         getFileContents: vi.fn(async () => {
             if (!fileFeatures) throw Object.assign(new Error('Not found'), { status: 404 });
             return JSON.stringify(collection(fileFeatures, metadata));
@@ -143,7 +148,7 @@ describe('MeasurementStorage.save', () => {
         const result = await storage.save(collection([]));
         expect(dataset.writeObj).not.toHaveBeenCalled();
         expect(dataset.deleteObj).toHaveBeenCalledWith('cloud_measurements.geojson');
-        expect(result).toEqual({ path: 'cloud_measurements.geojson', fileName: 'cloud_measurements.geojson', count: 0, deleted: true, owner: MAP, refs: {}, renumbered: [], keptFromOthers: 0 });
+        expect(result).toEqual({ path: 'cloud_measurements.geojson', fileName: 'cloud_measurements.geojson', count: 0, deleted: true, emptied: false, owner: MAP, refs: {}, renumbered: [], keptFromOthers: 0 });
     });
 
     it('an empty save without a file neither writes nor fails when the delete finds nothing', async () => {
@@ -152,6 +157,58 @@ describe('MeasurementStorage.save', () => {
         const result = await storage.save(collection([]));
         expect(dataset.writeObj).not.toHaveBeenCalled();
         expect(result.deleted).toBe(true);
+    });
+});
+
+// The server refuses a request that removes an entry to a user who may write but not delete: the file that would go with
+// the last measurement stays, with no measurements in it
+describe('MeasurementStorage.save with the last measurement gone, by level', () => {
+    it.each([[1, 'Read/Write'], [0, 'Read Only']])('leaves the file with no measurements at %i (%s), sending no delete', async (level) => {
+        const { dataset, storage, written } = storageWith([feature('point', 'p1')], MAP, {}, level);
+        const result = await storage.save(collection([]));
+        expect(dataset.deleteObj).not.toHaveBeenCalled();
+        expect(ids(await written())).toEqual([]);
+        expect(dataset.writeObj.mock.calls[0][2]).toEqual({ overwrite: true });
+        expect(result).toMatchObject({ count: 0, deleted: false, emptied: true });
+        expect(saveResultMessage(result)).toBe('Saved "cloud_measurements.geojson" with no measurements left: the file stays, since removing it needs delete access to the dataset');
+    });
+
+    it.each([[2, 'Read/Write/Delete'], [3, 'Admin']])('removes the file at %i (%s)', async (level) => {
+        const { dataset, storage } = storageWith([feature('point', 'p1')], MAP, {}, level);
+        const result = await storage.save(collection([]));
+        expect(dataset.deleteObj).toHaveBeenCalledWith('cloud_measurements.geojson');
+        expect(dataset.writeObj).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ deleted: true, emptied: false });
+    });
+
+    it('keeps the other view\'s measurements in the file at every level, which is a write', async () => {
+        for (const level of [1, 2]) {
+            const { dataset, storage, written } = storageWith([feature('length', 'l1'), cloud('distance', 'd3')], POINT_CLOUD, {}, level);
+            await storage.save(collection([]));
+            expect(dataset.deleteObj, `level ${level}`).not.toHaveBeenCalled();
+            expect(ids(await written()), `level ${level}`).toEqual(['l1']);
+        }
+    });
+
+    it('sends nothing for a file that is not there, at Read/Write', async () => {
+        const { dataset, storage } = storageWith(null, MAP, {}, 1);
+        const result = await storage.save(collection([]));
+        expect(dataset.deleteObj).not.toHaveBeenCalled();
+        expect(dataset.writeObj).not.toHaveBeenCalled();
+        expect(result).toMatchObject({ deleted: true, emptied: false });
+    });
+
+    it('reads an emptied file back as a file with no measurements of the view', async () => {
+        const { dataset, state } = memoryDataset(JSON.stringify(collection([feature('point', 'p1')])), 1);
+        const storage = storageFor(dataset, MAP);
+        await storage.save(collection([]));
+        expect(state.deletes).toBe(0);
+        const again = storageFor(dataset, MAP);
+        const loaded = await again.load();
+        expect(loaded === null || loaded.features.length === 0).toBe(true);
+        // The next save writes into the same file
+        await again.save(collection([feature('length', 'l2')]));
+        expect(ids(JSON.parse(state.content))).toEqual(['l2']);
     });
 });
 
@@ -208,9 +265,10 @@ describe('saveResultMessage', () => {
 // A file in a dataset, with the files of the writers before 2.0
 // ---------------------------------------------------------------------------------------------
 
-function memoryDataset(initial) {
+function memoryDataset(initial, level = 2) {
     const state = { content: initial === undefined ? null : initial, writes: 0, deletes: 0 };
     const dataset = {
+        info: infoAt(level),
         getFileContents: vi.fn(async () => {
             if (state.content === null) throw Object.assign(new Error('Not found'), { status: 404 });
             if (state.content instanceof Error) throw state.content;
@@ -566,7 +624,7 @@ const problem = (status, title, detail) => new Response(
  * A dataset of the real client (Registry -> Organization -> Dataset -> http client) whose file is
  * `content` (null: not there, the Registry's 404 for a path that has no entry; a Response: that answer).
  */
-function registryDataset(content) {
+function registryDataset(content, level = 2) {
     const state = { content, posts: [], deletes: 0 };
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
         const method = (init.method || 'GET').toUpperCase();
@@ -576,6 +634,10 @@ function registryDataset(content) {
             if (state.content instanceof Response) return state.content.clone();
             if (state.content === null) return problem(404, 'Not Found', "Cannot find 'cloud_measurements.geojson'");
             return new Response(state.content, { status: 200, headers: { 'Content-Type': 'application/geo+json' } });
+        }
+        // The permissions of the user in the dataset, read when the last measurement goes and the file would be removed
+        if (method === 'GET' && path.endsWith('/ds/ds')) {
+            return new Response(JSON.stringify([{ properties: { permissions: permissionsOfLevel(level) } }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (method === 'POST' && path.endsWith('/obj')) {
             const text = await init.body.get('file').text();
@@ -638,6 +700,23 @@ describe('with the Registry client: a missing file is the client\'s 404, and the
         const { dataset, file } = registryDataset('');
         await storageFor(dataset, MAP).save(collection([feature('length', 'l1')]));
         expect(ids(file())).toEqual(['l1']);
+    });
+
+    it('an empty save at Read/Write over a file sends a write of the file with no measurements, and no DELETE', async () => {
+        const { dataset, state } = registryDataset(JSON.stringify(collection([feature('point', 'p1')])), 1);
+        const result = await storageFor(dataset, MAP).save(collection([]));
+        expect(result).toMatchObject({ deleted: false, emptied: true });
+        expect(state.deletes).toBe(0);
+        expect(state.posts).toHaveLength(1);
+        expect(ids(JSON.parse(state.content))).toEqual([]);
+    });
+
+    it('an empty save at Read/Write with no file sends no DELETE and no write', async () => {
+        const { dataset, state } = registryDataset(null, 1);
+        const result = await storageFor(dataset, MAP).save(collection([]));
+        expect(result.deleted).toBe(true);
+        expect(state.deletes).toBe(0);
+        expect(state.posts).toHaveLength(0);
     });
 
     it('an empty save with no file: the delete\'s 404 is not an error', async () => {
@@ -715,6 +794,7 @@ describe('copyMeasurements', () => {
     /** A dataset of two files, by path: `files[path]` is a document, or none (404). */
     function datasetOf(files) {
         return {
+            info: infoAt(),
             getFileContents: vi.fn(async path => {
                 if (!files[path]) throw Object.assign(new Error('Not found'), { status: 404 });
                 return JSON.stringify(files[path]);

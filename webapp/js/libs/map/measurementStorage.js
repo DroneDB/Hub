@@ -8,6 +8,8 @@ import { downloadText } from '@/libs/download';
 import { notify } from '@/libs/notify';
 import { isNotFound } from '@/libs/ddb/apiError';
 import { isListed } from '@/libs/optionalFile';
+import { can } from '@/libs/datasetPermissions';
+import { sourcePermissionsOf } from '@/libs/dataset/transferMode';
 import { VIEW, ownerOf, sectionOf, parse, write, writeNumbered, numberDocument, MeasurementFileError } from '@/libs/map/measurementFormat';
 import { RefSequence, renumberedMessage, idOf } from '@/libs/map/annotationIds';
 import { DEFAULT_SCHEMA, datasetReportSettings } from '@/libs/reports/reportSettings';
@@ -40,11 +42,12 @@ const OWNER_LABEL = Object.freeze({ [MeasurementOwner.MAP]: '2D map', [Measureme
 
 /**
  * What a save or a delete did, for the message of either view.
- * @param {{ fileName: string, count: number, deleted: boolean, owner: string }} result
+ * @param {{ fileName: string, count: number, deleted: boolean, emptied?: boolean, owner: string }} result
  */
 export function saveResultMessage(result) {
     if (result.count) return `Saved ${result.count} measurement${result.count > 1 ? 's' : ''} to "${result.fileName}"`;
     if (result.deleted) return `Removed "${result.fileName}": no measurements left`;
+    if (result.emptied) return `Saved "${result.fileName}" with no measurements left: the file stays, since removing it needs delete access to the dataset`;
     const other = OWNER_LABEL[result.owner === MeasurementOwner.MAP ? MeasurementOwner.POINT_CLOUD : MeasurementOwner.MAP];
     return `Removed the ${OWNER_LABEL[result.owner]} measurements from "${result.fileName}" (the ${other} ones stay)`;
 }
@@ -237,12 +240,15 @@ export class MeasurementStorage {
 
     /**
      * Makes the file hold the given measurements of this view, next to those of the other view.
-     * The file is removed when nothing is left in it. A file that cannot be read is not replaced.
+     * The file is removed when nothing is left in it, if the user may delete in the dataset; a user who may not leaves
+     * it as a file with no measurements (`emptied`), since removing it is a delete the server refuses to a writer.
+     * A file that cannot be read is not replaced.
      *
      * @param {Object} geojsonData - GeoJSON FeatureCollection of this view's measurements (the converter's
      *   document: its features and its section in `metadata.views`)
-     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, owner: string}>}
-     *   `count` measurements of this view are in the file; `deleted` when the file was removed.
+     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, emptied: boolean, owner: string}>}
+     *   `count` measurements of this view are in the file; `deleted` when the file was removed; `emptied` when nothing
+     *   is left in it and it stays.
      * @throws {MeasurementNotLoadedError} when the last read of the file is in flight or failed (nothing is written)
      * @throws {MeasurementNotPlacedError} when the view could not show some of the saved measurements (nothing is written)
      * @throws when the file cannot be read or written
@@ -288,11 +294,15 @@ export class MeasurementStorage {
                 keptFromOthers: unseen.length
             };
             if (!document.features.length) {
-                await this._deleteIfPresent();
+                // The file goes with its last measurement: a delete, which the user may not have. Without it the file stays,
+                // with no measurements in it (a file that is not there is not made for that)
+                const removable = can('entry.delete', await sourcePermissionsOf(this.dataset));
+                if (removable) await this._deleteIfPresent();
+                else if (previous) await this._writeDocument(document);
                 this._loadedIds = new Set();
                 this.loadState = 'loaded';
                 this.unplaced = 0;
-                return { ...result, deleted: true };
+                return { ...result, deleted: removable || !previous, emptied: !removable && !!previous };
             }
 
             await this._writeDocument(document);
@@ -301,7 +311,7 @@ export class MeasurementStorage {
             this.loadState = 'loaded';
             // What the view did not show is gone from the file (a delete; a save is refused while there is any)
             this.unplaced = 0;
-            return { ...result, deleted: false };
+            return { ...result, deleted: false, emptied: false };
         } catch (error) {
             console.error(`${failure}:`, error);
             throw new Error(`${failure}: ${error.message}`, { cause: error });
@@ -339,7 +349,7 @@ export class MeasurementStorage {
     /**
      * Removes this view's measurements from the file (the file goes when nothing is left). A user who asks for
      * this has chosen to lose them, so it is not refused after a failed read (it reads the file itself).
-     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, owner: string}>}
+     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, emptied: boolean, owner: string}>}
      */
     deleteSaved() {
         return this._write({ type: 'FeatureCollection', features: [] }, { replaceAll: true, failure: 'Failed to delete measurements' });

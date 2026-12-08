@@ -167,6 +167,8 @@ beforeEach(() => {
     real.import = false;
     stored = { [PATH]: JSON.stringify({ type: 'FeatureCollection', features: [mapFeature('m1'), viewerFeature('v1')] }) };
     dataset = {
+        // Read/Write/Delete: the user may remove the file when nothing is left in it
+        info: vi.fn(async () => [{ properties: { permissions: { canRead: true, canWrite: true, canDelete: true } } }]),
         getFileContents: vi.fn(async path => {
             if (!(path in stored)) throw Object.assign(new Error('Not found'), { status: 404 });
             return stored[path];
@@ -262,6 +264,17 @@ describe('usePotreeMeasurements', () => {
         expect(m.hasMeasurements.value).toBe(false);
         await m.save();
         expect(inFile()).toBeNull();
+    });
+
+    it('a save with nothing left leaves the file with no measurements for a user who may not delete, and sends no delete', async () => {
+        dataset.info = vi.fn(async () => [{ properties: { permissions: { canRead: true, canWrite: true, canDelete: false } } }]);
+        stored[PATH] = JSON.stringify({ type: 'FeatureCollection', features: [viewerFeature('v1')] });
+        const m = start();
+        await m.load();
+        removeAll();
+        await m.save();
+        expect(dataset.deleteObj).not.toHaveBeenCalled();
+        expect(JSON.parse(stored[PATH]).features).toEqual([]);
     });
 
     it('Delete saved takes the measurements out of the file and the viewer', async () => {
