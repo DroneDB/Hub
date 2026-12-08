@@ -21,15 +21,39 @@ const CAPABILITY_BOOLEANS = 'can(Read|Write|Delete|Admin|ManageMembers)';
 const CAPABILITY_MESSAGE = 'Ask can(action, permissions) of libs/datasetPermissions.js whether an action is allowed, '
     + 'not the capability booleans (a prop that forwards what can() answered is fine).';
 // Reading a capability off an object: `permissions.canDelete`, `org.permissions?.canWrite`, `ds.permissions['canWrite']`,
-// `const { canWrite } = permissions`. Not matched, because they pass on a boolean that is already decided: `this.canWrite`
-// and `props.canWrite` (a prop of the component), a bare `canWrite` (a prop or a ref of the template or of setup), and a
+// `const { canWrite } = permissions`, and destructuring it out of an object inside another, in a declaration or in the
+// parameters of a function (`({ permissions: { canDelete } }) => canDelete`). Not matched, because they pass on a boolean
+// that is already decided: `this.canWrite` and `props.canWrite` (a prop of the component), a bare `canWrite` (a prop or a
+// ref of the template or of setup), the props destructured at the top of the parameters (`({ canWrite }) => ...`), and a
 // property written in an object (`{ canWrite }`, `{ canWrite: can(...) }`, the arguments of a call)
+const CAPABILITY_PROPERTY = `Property[key.name=/^${CAPABILITY_BOOLEANS}$/]`;
 const CAPABILITY_READS = [
     `MemberExpression[computed=false][property.name=/^${CAPABILITY_BOOLEANS}$/]:not([object.type='ThisExpression']):not([object.name=/^\\$?props$/])`,
     `MemberExpression[computed=true][property.value=/^${CAPABILITY_BOOLEANS}$/]:not([object.type='ThisExpression']):not([object.name=/^\\$?props$/])`,
-    `VariableDeclarator:not([init.type='ThisExpression']):not([init.name=/^\\$?props$/]) > ObjectPattern > Property[key.name=/^${CAPABILITY_BOOLEANS}$/]`,
+    `VariableDeclarator:not([init.type='ThisExpression']):not([init.name=/^\\$?props$/]) > ObjectPattern > ${CAPABILITY_PROPERTY}`,
+    `Property > ObjectPattern > ${CAPABILITY_PROPERTY}`,
+    `Property > AssignmentPattern > ObjectPattern > ${CAPABILITY_PROPERTY}`,
     // The numbers of the levels are the generated module's (PERMISSION_LEVELS), not `OrganizationPermissions.Admin`
     "MemberExpression[property.name='OrganizationPermissions']"
+];
+
+// A level value (`member.permissions`, `org?.permissions`: the number of a member's level) compared with a number or with a
+// level of the generated module, which decides by the level instead of by the matrix: `member.permissions >= 3`,
+// `org.permissions === ADMIN_LEVEL`. Not matched: a level compared with another value read as data, to show its name or
+// to edit it (`o.value === member.permissions` in the members dialog, the select of a level)
+const COMPARISON = "BinaryExpression[operator=/^([<>]=?|[=!]==?)$/]";
+const LEVEL_SIDE = side => `:matches([${side}.property.name='permissions'], [${side}.expression.property.name='permissions'])`;
+const NUMBER_SIDE = side => `:matches([${side}.value=type(number)], [${side}.name=/^(ADMIN_LEVEL|DEFAULT_PERMISSION_LEVEL)$/])`;
+const LEVEL_READS = [
+    `${COMPARISON}${LEVEL_SIDE('left')}${NUMBER_SIDE('right')}`,
+    `${COMPARISON}${LEVEL_SIDE('right')}${NUMBER_SIDE('left')}`
+];
+const LEVEL_MESSAGE = 'Ask can(action, permissions) of libs/datasetPermissions.js whether an action is allowed, not the number '
+    + 'of a level (a level shown or edited as data is compared with the options of PERMISSION_LEVEL_OPTIONS).';
+
+const PERMISSION_ENTRIES = [
+    ...CAPABILITY_READS.map(selector => ({ selector, message: CAPABILITY_MESSAGE })),
+    ...LEVEL_READS.map(selector => ({ selector, message: LEVEL_MESSAGE }))
 ];
 
 export const GUARDS = [
@@ -95,14 +119,14 @@ export const GUARDS = [
         rule: 'no-restricted-syntax',
         everywhere: true,
         exempt: ['webapp/js/libs/datasetPermissions.js'],
-        entries: CAPABILITY_READS.map(selector => ({ selector, message: CAPABILITY_MESSAGE })),
+        entries: PERMISSION_ENTRIES,
         allow: []
     },
     {
         // Templates are not covered by no-restricted-syntax
         id: 'template-permissions',
         rule: 'vue/no-restricted-syntax',
-        entries: CAPABILITY_READS.map(selector => ({ selector, message: CAPABILITY_MESSAGE })),
+        entries: PERMISSION_ENTRIES,
         allow: []
     },
     {
