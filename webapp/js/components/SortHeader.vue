@@ -7,7 +7,9 @@
 
 <script setup>
 /**
- * SortHeader - a clickable column header that shows the sort direction.
+ * SortHeader - a clickable column header that shows the sort direction. The whole header cell takes the click: the
+ * button stretches its hit area over the cell it is in (the docs: click the name of a column to sort the list), and the
+ * keyboard reaches it as the button it is.
  *
  *   <SortHeader label="Name" column="name" :sort-column="sortColumn" :direction="sortDirection" @sort="sortBy" />
  */
@@ -39,7 +41,22 @@ const ariaLabel = computed(() => {
     font-weight: inherit;
 }
 
+/* The hit area of the button is the whole header cell: a click anywhere in it is a click on the button */
+.sort-header::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
 .sort-header:hover {
     color: var(--ddb-primary);
+}
+</style>
+
+<style>
+/* The cell of a sort button holds its hit area (SortHeader) */
+th:has(.sort-header) {
+    position: relative;
+    cursor: pointer;
 }
 </style>

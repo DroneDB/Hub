@@ -7,6 +7,7 @@ import ColormapDropdown from '@/features/viewers/map/ColormapDropdown.vue';
 import HistogramChart from '@/features/viewers/map/HistogramChart.vue';
 import RasterProfileChart from '@/features/viewers/map/RasterProfileChart.vue';
 import pathutils from '@/libs/ddb/pathutils';
+import { readSource, ruleOf } from '@/specs/cssSource';
 
 describe('pathutils.crumbs', () => {
     it('lists the folders of a relative path, outermost first', () => {
@@ -49,6 +50,13 @@ describe('SortHeader', () => {
         expect(w.attributes('aria-label')).toBe('Name, sorted descending');
         await w.trigger('click');
         expect(w.emitted('sort')).toEqual([['name']]);
+    });
+
+    // The docs: click the name of a column to sort. The tests have no layout: the rules that make the cell the button's are read
+    it('takes the click on the whole header cell: its hit area covers the cell, which holds it', () => {
+        const source = readSource(__dirname, 'SortHeader.vue');
+        expect(ruleOf(source, '.sort-header::after')).toMatch(/position: absolute;[\s\S]*inset: 0;/);
+        expect(ruleOf(source, 'th:has(.sort-header)')).toMatch(/position: relative;/);
     });
 });
 
