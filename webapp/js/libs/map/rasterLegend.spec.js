@@ -3,7 +3,7 @@
  * expected texts are written by hand.
  */
 import { describe, it, expect } from 'vitest';
-import { legendLayers, legendUnit, legendEntry } from './rasterLegend';
+import { legendLayers, legendUnit, legendEntry, automaticRangePaths, automaticRange } from './rasterLegend';
 
 const ROW = { path: 'hat-creek/thermal.tif', name: 'thermal.tif' };
 
@@ -39,9 +39,54 @@ describe('legendLayers', () => {
         expect(legendLayers(null, null)).toEqual([]);
     });
 
+    it('leaves out a layer that is not on the map: its row is a placeholder, whatever style the view records for it', () => {
+        const placeholder = { kind: 'missing', path: 'old.tif', text: 'Missing: old.tif' };
+        const rows = [{ path: 'old.tif', name: 'old.tif', placeholder }, { path: 'dsm.tif', name: 'dsm.tif' }];
+        const styles = { 'old.tif': { colormap: 'viridis', rescale: '0,50' }, 'dsm.tif': { colormap: 'viridis', rescale: '-6.3,216' } };
+        expect(legendLayers(rows, styles).map(l => l.path)).toEqual(['dsm.tif']);
+        expect(automaticRangePaths(rows, { 'old.tif': { colormap: 'viridis' } })).toEqual([]);
+    });
+
+    it('takes the range of a layer without a rescale from the automatic ranges, and has none for a formula or an unknown range', () => {
+        const rows = ['a', 'b', 'c'].map(path => ({ path, name: path }));
+        const styles = { a: { colormap: 'viridis' }, b: { formula: 'NDVI', colormap: 'rdylgn' }, c: { colormap: 'viridis' } };
+        const automatic = { a: { min: 300.5, max: 349 }, b: { min: -1, max: 1 }, c: null };
+        expect(legendLayers(rows, styles, automatic)).toEqual([
+            { path: 'a', name: 'a', colormap: 'viridis', colormapName: 'Viridis', discrete: false, min: 300.5, max: 349, formula: '' }
+        ]);
+        expect(legendLayers(rows, styles)).toEqual([]);
+        // A range of its own wins over the automatic one
+        expect(legendLayers([rows[0]], { a: { colormap: 'viridis', rescale: '1,2' } }, automatic)[0]).toMatchObject({ min: 1, max: 2 });
+    });
+
     it('marks a discrete colormap', () => {
         const [layer] = legendLayers([{ path: 'a', name: 'a' }], { a: { formula: 'NDVI', colormap: 'discrete_ndvi', rescale: '-1,1' } });
         expect(layer.discrete).toBe(true);
+    });
+});
+
+describe('automaticRangePaths', () => {
+    it('lists the visible layers on the map that have a colormap and no rescale or formula, top first', () => {
+        const rows = ['a', 'b', 'c', 'd'].map(path => ({ path, name: path }));
+        rows[3].visible = false;
+        const styles = {
+            a: { colormap: 'viridis' },
+            b: { colormap: 'viridis', rescale: '0,1' },
+            c: { formula: 'CELSIUS', colormap: 'ironbow' },
+            d: { colormap: 'viridis' }
+        };
+        expect(automaticRangePaths(rows, styles)).toEqual(['a']);
+        expect(automaticRangePaths(null, null)).toEqual([]);
+    });
+});
+
+describe('automaticRange', () => {
+    it('is the stretch of a single band, and none for several bands or a raster without values', () => {
+        expect(automaticRange({ stretch: [{ min: 302.5, max: 348 }] })).toEqual({ min: 302.5, max: 348 });
+        expect(automaticRange({ valueMin: 1, valueMax: 9 })).toEqual({ min: 1, max: 9 });
+        expect(automaticRange({ stretch: [{ min: 0, max: 1 }, { min: 0, max: 2 }] })).toBeNull();
+        expect(automaticRange({ stretch: [{ min: 4, max: 4 }] })).toBeNull();
+        expect(automaticRange(null)).toBeNull();
     });
 });
 

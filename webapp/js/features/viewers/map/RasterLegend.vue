@@ -14,52 +14,57 @@
 <script setup>
 /**
  * RasterLegend - the colour legend of the styled rasters of the map: a colour bar with the two ends
- * of the rescale range and the unit of the raster, for every visible layer that has a colormap and a range. It is derived
- * from the style of the layers (`vizParams`, which saved views keep), so it has no state of its own and shows in saved views
+ * of the rescale range and the unit of the raster, for every visible layer that is on the map and has a colormap and a range. It is
+ * derived from the style of the layers (`vizParams`, which saved views keep), so it has no state of its own and shows in saved views
  * and embeds. The bar is the gradient of the colormap picker, with hard stops for a discrete colormap; the numbers are
- * those of the raster value formatter. The unit of a layer without a thermal formula is read from its value info, once per
- * raster.
+ * those of the raster value formatter. A layer that is not on the map (a placeholder row: a missing file) has no legend and no
+ * request. The unit of a layer without a thermal formula, and the range of one whose Min and Max are empty (the range the server
+ * stretches it to), are read from its value info, once per raster.
  */
 import { computed, ref, watch } from 'vue';
-import { legendLayers, legendEntry } from '@/libs/map/rasterLegend';
+import { legendLayers, legendEntry, automaticRangePaths, automaticRange } from '@/libs/map/rasterLegend';
 import { defaultVizParams } from '@/libs/map/defaultVizParams';
 
 const props = defineProps({
-    /** The layer list of the map, top first: { path, name, visible } */
+    /** The layer list of the map, top first: { path, name, visible, placeholder } */
     rows: { type: Array, default: () => [] },
     /** The style of each layer by path (the vizParams the tiles are drawn with) */
     styles: { type: Object, default: () => ({}) },
     /** The unit of each raster by path, where the map knows it already (it read the value info for the default style) */
     units: { type: Object, default: () => ({}) },
-    /** The dataset, to read the unit of a raster from its value info when the map does not know it */
+    /** The dataset, to read the unit and the range of a raster from its value info when the map does not know them */
     dataset: { type: Object, default: null }
 });
 
 // The most legends the map shows at once: more would cover it
 const MAX_LEGENDS = 3;
 
-// The unit of each raster the map did not know, read once from its value info: undefined = not asked, null = could not be read
-const read = ref(/** @type {Record<string, string|null>} */ ({}));
+// What the value info of each raster the map did not know said: its unit and the range the server stretches it to (null = it has
+// none); the entry is missing when it was not asked for, and its unit is null when it could not be read
+const read = ref(/** @type {Record<string, { unit: string|null, range: { min: number, max: number }|null }>} */ ({}));
 const asked = new Set();
 
-const layers = computed(() => legendLayers(props.rows, props.styles).slice(0, MAX_LEGENDS));
-const unitOf = (/** @type {string} */ path) => props.units[path] ?? read.value[path];
+const automaticPaths = computed(() => automaticRangePaths(props.rows, props.styles));
+const ranges = computed(() => Object.fromEntries(automaticPaths.value.map(path => [path, read.value[path]?.range ?? null])));
+const layers = computed(() => legendLayers(props.rows, props.styles, ranges.value).slice(0, MAX_LEGENDS));
+const unitOf = (/** @type {string} */ path) => props.units[path] ?? read.value[path]?.unit;
 const entries = computed(() => layers.value.map(layer => legendEntry(layer, unitOf(layer.path))));
 
-watch(layers, async list => {
+// A raster is read once, for its unit and its range together: the layers with a legend, and those that wait for their range
+watch([layers, automaticPaths], async ([list, automatic]) => {
     const dataset = props.dataset;
     if (!dataset) return;
-    for (const layer of list) {
-        // A thermal formula gives its own unit, and the map may know it already
-        if (layer.formula || props.units[layer.path] !== undefined || asked.has(layer.path)) continue;
-        asked.add(layer.path);
+    const wanted = [...new Set([...list.filter(layer => !layer.formula && props.units[layer.path] === undefined).map(layer => layer.path), ...automatic])];
+    for (const path of wanted) {
+        if (asked.has(path)) continue;
+        asked.add(path);
         try {
-            const info = await dataset.getRasterValueInfo(layer.path);
-            read.value = { ...read.value, [layer.path]: defaultVizParams(info).unit };
+            const info = await dataset.getRasterValueInfo(path);
+            read.value = { ...read.value, [path]: { unit: defaultVizParams(info).unit, range: automaticRange(info) } };
         } catch (e) {
-            // The legend shows without a unit
-            console.warn(`Failed to read the unit of ${layer.path}:`, e);
-            read.value = { ...read.value, [layer.path]: null };
+            // The legend shows without a unit, and none for a range it cannot know
+            console.warn(`Failed to read the value info of ${path}:`, e);
+            read.value = { ...read.value, [path]: { unit: null, range: null } };
         }
     }
 }, { immediate: true });

@@ -638,6 +638,30 @@ describe('the colour legend', () => {
         expect(wrapper.find('[data-testid="raster-legend-min"]').exists()).toBe(true);
     });
 
+    // A layer of a saved view whose file is gone keeps its row and the style the view records: it is not on the map
+    it('has no entry and reads no value info for a missing layer of a saved view, and keeps the one of the layer that is drawn', async () => {
+        dataset.getRasterValueInfo.mockClear();
+        const styled = { colormap: 'viridis', rescale: '1,2' };
+        const missing = { path: `ddb://acme/site/${ADDED.path}`, entry: null, selected: false, placeholder: { path: ADDED.path, kind: 'missing', text: `Missing: ${ADDED.path}` } };
+        const view = viewOf(MAIN, [ADDED, MAIN], {
+            view: SAVED_POSITION,
+            layers: [
+                { path: ADDED.path, hash: ADDED.hash, opacity: 1, visible: true, vizParams: styled },
+                { path: MAIN.path, hash: MAIN.hash, opacity: 1, visible: true, vizParams: { colormap: 'ironbow', rescale: '10,40' } }
+            ]
+        });
+        wrapper = mount(MapCore, {
+            props: { files: [file(MAIN), missing], dataset, standalone: true, view, savedLayers: [MAIN.path, ADDED.path] },
+            global: { stubs, mocks: { $router: { push: vi.fn() } } },
+            attachTo: document.body
+        });
+        await settle();
+        await settle();
+        expect(wrapper.findAll('[data-testid="raster-legend"] figure')).toHaveLength(1);
+        expect(wrapper.find('[data-testid="raster-legend"] figure').attributes('aria-label')).toContain('Ironbow');
+        expect(dataset.getRasterValueInfo.mock.calls.map(c => c[0])).toEqual([MAIN.path]);
+    });
+
     it('is not shown while the layer is hidden', async () => {
         await mountMap([file(MAIN)], { standalone: false });
         await settle();
