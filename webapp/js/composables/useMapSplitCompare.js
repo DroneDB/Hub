@@ -23,6 +23,9 @@ export function useMapSplitCompare({ map, rasterLayers, onChange = () => {} }) {
     const canCompare = computed(() => rasterLayers.value.length >= 2);
     const splitBands = computed(() => rasterLayers.value.map(r => ({ name: r.name, placeholder: r.placeholder || null })));
     let keys = [];
+    // The dividers the mode had when it was left: turning it on again puts them back (for as many rasters), while the map
+    // is open. A view records the dividers of the mode that is on only
+    let lastPositions = /** @type {number[] | null} */ (null);
     // The layers the clips were attached to
     let clippedLayers = [];
 
@@ -66,12 +69,17 @@ export function useMapSplitCompare({ map, rasterLayers, onChange = () => {} }) {
         if (map.value) map.value.render();
     }
 
-    /** @param {number[]} [positions]  the dividers; equal bands when missing or not for this many rasters */
+    /**
+     * @param {number[]} [positions]  the dividers; when missing, those the mode had when it was left, else equal bands (also
+     *   for dividers of another number of rasters)
+     */
     function enterSplitMode(positions) {
         const n = rasterLayers.value.length;
         if (n < 2) return;
+        const fits = list => Array.isArray(list) && list.length === n - 1;
+        const chosen = fits(positions) ? positions : (positions === undefined && fits(lastPositions) ? lastPositions : null);
         splitMode.value = true;
-        splitPositions.value = Array.isArray(positions) && positions.length === n - 1 ? [...positions] : equalPositions(n);
+        splitPositions.value = chosen ? [...chosen] : equalPositions(n);
         attach();
         onChange();
         render();
@@ -79,6 +87,7 @@ export function useMapSplitCompare({ map, rasterLayers, onChange = () => {} }) {
 
     function exitSplitMode() {
         detach();
+        if (splitPositions.value.length) lastPositions = [...splitPositions.value];
         splitMode.value = false;
         splitPositions.value = [];
         onChange();

@@ -35,6 +35,26 @@ describe('useMapSplitCompare', () => {
         expect(onChange).toHaveBeenCalledTimes(2);
     });
 
+    // Split off and on again keeps the divider where the user dragged it, while the map is open
+    it('puts the dividers back where they were when the mode is turned on again', async () => {
+        const { split, rasterLayers, layers } = setup(2);
+        split.toggleSplit();
+        split.onSplitPositionsChange([0.27]);
+        split.toggleSplit();
+        expect(split.splitPositions.value).toEqual([]);
+        split.toggleSplit();
+        expect(split.splitPositions.value).toEqual([0.27]);
+        // Dividers given (a view) win, and dividers for another number of rasters are equal bands
+        split.setSplit(false, []);
+        split.setSplit(true, [0.6]);
+        expect(split.splitPositions.value).toEqual([0.6]);
+        split.toggleSplit();
+        rasterLayers.value = [...layers, { name: 'r2', olLayer: new TileLayer() }];
+        await nextTick();
+        split.toggleSplit();
+        expect(split.splitPositions.value).toEqual([1 / 3, 2 / 3]);
+    });
+
     it('leaves the mode when rasters drop below two', async () => {
         const { split, rasterLayers, layers, clipped } = setup(2);
         split.enterSplitMode();
