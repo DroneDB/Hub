@@ -97,15 +97,15 @@ describe('labels', () => {
 
     it('are in metres with the scale, switching to kilometres like the other viewers', () => {
         const labels = labelsFor({ metersPerUnit: 2 });
-        expect(labels.length(5)).toBe('10.0 m');
-        expect(labels.length(600)).toBe('1.20 km');
+        expect(labels.length(5)).toBe('10 m');
+        expect(labels.length(600)).toBe('1.2 km');
         expect(labels.area(3)).toBe('12 m²');
     });
 
     it('say units, and never kilometres, in a scene with no scale', () => {
         const labels = labelsFor({});
         expect(labels.length(1.5)).toBe('1.50 units');
-        expect(labels.length(5000)).toBe('5000.00 units');
+        expect(labels.length(5000)).toBe('5,000.00 units');
         expect(labels.area(2)).toBe('2.00 units²');
         expect(labels.coordinates([1, 2.345, -3])).toBe('1.00, 2.35, -3.00 units');
     });
@@ -115,7 +115,7 @@ describe('labels', () => {
         const labels = sceneLabels(() => sceneScale(scene));
         expect(labels.length(2)).toBe('2.00 units');
         scene = { metersPerUnit: 3 };
-        expect(labels.length(2)).toBe('6.0 m');
+        expect(labels.length(2)).toBe('6 m');
     });
 
     it('give the coordinates of a georeferenced point in metres', () => {
@@ -133,7 +133,7 @@ describe('labels', () => {
 
     it('leave the lengths alone when the coordinates are written on the Earth', () => {
         const labels = sceneLabels(() => sceneScale({ georeferenced: true }), () => () => 'somewhere');
-        expect(labels.length(5)).toBe('5.0 m');
+        expect(labels.length(5)).toBe('5 m');
     });
 });
 
@@ -147,13 +147,13 @@ describe('the labels of a shape', () => {
 
     it('are one per segment of a distance, and the total from the third point', () => {
         const two = shapeLabels('distance', [[0, 0, 0], [3, 4, 0]], up, labels);
-        expect(two).toEqual([{ at: [1.5, 2, 0], text: '5.0 m', kind: 'segment' }]);
+        expect(two).toEqual([{ at: [1.5, 2, 0], text: '5 m', kind: 'segment' }]);
         const three = shapeLabels('distance', [[0, 0, 0], [3, 4, 0], [3, 4, 12]], up, labels);
-        expect(three.map(l => l.text)).toEqual(['5.0 m', '12.0 m', 'Total 17.0 m']);
+        expect(three.map(l => l.text)).toEqual(['5 m', '12 m', 'Total 17 m']);
     });
 
     it('are the height along the up for a height, and the projected area for an area', () => {
-        expect(shapeLabels('height', [[9, 9, 1], [0, 0, 4]], up, labels)[0].text).toBe('Height 3.0 m');
+        expect(shapeLabels('height', [[9, 9, 1], [0, 0, 4]], up, labels)[0].text).toBe('Height 3 m');
         const area = shapeLabels('area', [[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0]], up, labels);
         expect(area).toEqual([{ at: [2, 1.5, 0], text: '12 m²', kind: 'value' }]);
     });

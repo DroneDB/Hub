@@ -91,7 +91,7 @@ describe('drawing a distance', () => {
 
         expect(end).toBe(false); // the page's own menu was prevented
         expect(measurement).toMatchObject({ kind: 'distance', points: [[0, 0, 0], [3, 4, 0], [3, 4, 12]] });
-        expect(labels()).toEqual(['5.0 m', '12.0 m', 'Total 17.0 m']);
+        expect(labels()).toEqual(['5 m', '12 m', 'Total 17 m']);
         expect(tool.activeKind).toBeNull();
         expect(counts).toEqual([1]);
         expect(host.onChange).toHaveBeenCalledWith([measurement]);
@@ -153,7 +153,7 @@ describe('a double click', () => {
         const measurement = await drawing;
         expect(measurement).toMatchObject({ kind: 'distance', points: [[0, 0, 0], [3, 4, 0]] });
         expect(tool.activeKind).toBeNull();
-        expect(labels()).toEqual(['5.0 m']);
+        expect(labels()).toEqual(['5 m']);
         expect(counts).toEqual([1]);
     });
 
@@ -219,7 +219,7 @@ describe('the other shapes', () => {
         const height = tool.measure('height');
         pick([9, 9, 1], [0, 0, 4]);
         expect(await height).toMatchObject({ kind: 'height' });
-        expect(labels()[1]).toBe('Height 3.0 m');
+        expect(labels()[1]).toBe('Height 3 m');
     });
 
     it('measure the height along the up of the scene, as it is when they are drawn', async () => {
@@ -227,7 +227,7 @@ describe('the other shapes', () => {
         const height = tool.measure('height');
         pick([0, 1, 5], [0, 4, 5]);
         await height;
-        expect(labels()).toContain('Height 3.0 m');
+        expect(labels()).toContain('Height 3 m');
     });
 
     it('need three points for an area, which is labelled with the area seen from above', async () => {
@@ -339,14 +339,14 @@ describe('the scale and the places of pins', () => {
         pick([0, 0, 0], [0, 0, 2]);
         rightClick();
         await drawing;
-        expect(labels()).toEqual(['2.0 m']);
+        expect(labels()).toEqual(['2 m']);
 
         scale = { metersPerUnit: 1, unit: 'units' };
         tool.refresh();
         expect(labels()).toEqual(['2.00 units']);
         scale = { metersPerUnit: 0.5, unit: 'm' };
         tool.refresh();
-        expect(labels()).toEqual(['1.0 m']);
+        expect(labels()).toEqual(['1 m']);
     });
 
     it('writes a point as coordinates on the Earth when the host has a writer, and draws it again when the host changes it', async () => {
@@ -375,7 +375,7 @@ describe('the shapes that are shown', () => {
 
     it('are drawn from the saved ones without being reported as a change', () => {
         tool.show(saved);
-        expect(labels()).toEqual(['5.0 m', '1.00, 1.00, 1.00 m']);
+        expect(labels()).toEqual(['5 m', '1.00, 1.00, 1.00 m']);
         expect(counts).toEqual([2]);
         expect(host.onChange).not.toHaveBeenCalled();
     });
@@ -413,7 +413,7 @@ describe('the measurements of a views file', () => {
             measurements: [{ id: 5, kind: 'distance', points: [[0, 0, 0], [3, 4, 0]] }, { id: 5, kind: 'distance', points: [[0, 0, 0], [0, 0, 2]] }]
         }));
         tool.show(measurements);
-        expect(labels()).toEqual(['5.0 m', '2.0 m']);
+        expect(labels()).toEqual(['5 m', '2 m']);
         expect(tool.shapes.size).toBe(2);
     });
 });

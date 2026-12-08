@@ -33,12 +33,12 @@ describe('counts', () => {
 
 describe('size', () => {
     it('is the extent of the bounds in metres for a scene with a scale', () => {
-        expect(formatExtent(bounds, METRES)).toBe('21.0 m × 10.5 m × 3.0 m');
+        expect(formatExtent(bounds, METRES)).toBe('21 m × 10.5 m × 3 m');
     });
 
     it('is in the scene units, with the scale applied, for a scene without one', () => {
         expect(formatExtent(bounds, UNITS)).toBe('21.00 units × 10.50 units × 3.00 units');
-        expect(formatExtent(bounds, { metersPerUnit: 0.5, unit: 'm' })).toBe('10.5 m × 5.3 m × 1.5 m');
+        expect(formatExtent(bounds, { metersPerUnit: 0.5, unit: 'm' })).toBe('10.5 m × 5.25 m × 1.5 m');
     });
 
     it('is unknown without usable bounds', () => {
@@ -150,7 +150,7 @@ describe('rows', () => {
         expect(Object.fromEntries(rows.map(r => [r.id, r.value]))).toEqual({
             splats: '2,500,000',
             sh: '3 (full)',
-            size: '21.0 m × 10.5 m × 3.0 m',
+            size: '21 m × 10.5 m × 3 m',
             lod: 'Up to date for this view (4 of 256 pages in memory)',
             georef: 'Yes (local east-north-up frame, metres)',
             up: '+Z, 100% sure (georeferenced)',
