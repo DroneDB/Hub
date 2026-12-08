@@ -219,4 +219,69 @@ describe('DatasetsPage rows of busy datasets', () => {
         expect(datasetsPage.mock.calls.length).toBeGreaterThan(loads);
         expect(rowOf('river')).toBeUndefined();
     });
+
+    it('says "Import cancelled" once when the list read after the cancel still names the import that stops', async () => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        const importEnded = [];
+        const onEnded = end => importEnded.push(end);
+        taskMonitor.on('importEnded', onEnded);
+        try {
+            tasksBySlug = { river: [importTask()] };
+            await render(() => [serverDataset('river', busyImport), serverDataset('plain')]);
+            taskMonitor.followCancelled(datasets.river, { taskId: 'imp1', toolId: 'import-dataset' });
+            tasksBySlug = { river: [importTask({ state: 'Deleted' })] };
+            await taskMonitor.forceRefresh(datasets.river);
+            await flushPromises();
+            expect(importEnded).toHaveLength(1);
+
+            // The Registry lists the dataset as busy with the import while its worker stops: the reload tracks nothing again
+            await wrapper.vm.reloadPage();
+            await taskMonitor.forceRefresh(datasets.river);
+            await flushPromises();
+            expect(importEnded).toHaveLength(1);
+            expect(rowOf('river').find('.ds-busy').text()).toBe('Deleting…');
+        } finally {
+            taskMonitor.off('importEnded', onEnded);
+            datasets.river?.getTasks.mockRejectedValue(new ApiError('Not found', 404));
+            await taskMonitor.forceRefresh(datasets.river);
+        }
+    });
+
+    it('reads the list again when a dataset of the organization that another page of the list has is gone: the count follows', async () => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        let total = 3;
+        await render(() => [serverDataset('plain'), serverDataset('other')]);
+        datasetsPage.mockImplementation(() => Promise.resolve({ items: [serverDataset('plain'), serverDataset('other')], total }));
+        await wrapper.vm.reloadPage();
+        await flushPromises();
+        expect(wrapper.find('.org-tags').text()).toContain('3');
+
+        // The dataset of an import cancelled from its page, on page 2 of the list, followed until the Registry deleted it
+        const river = { baseApi: `/orgs/org/ds/river-${seq}`, org: 'org', ds: `river-${seq}`, getTasks: vi.fn(async () => [importTask({ state: 'Deleted' })]) };
+        taskMonitor.trackBusy(river, 'imp1', 'importing');
+        taskMonitor.followCancelled(river, { taskId: 'imp1', toolId: 'import-dataset' });
+        await taskMonitor.forceRefresh(river);
+        const loads = datasetsPage.mock.calls.length;
+        total = 2;
+        river.getTasks.mockRejectedValue(new ApiError('Not found', 404));
+        await taskMonitor.forceRefresh(river);
+        await flushPromises();
+
+        expect(datasetsPage.mock.calls.length).toBeGreaterThan(loads);
+        expect(wrapper.find('.org-tags').text()).not.toContain('3');
+        expect(wrapper.find('.org-tags').text()).toContain('2');
+    });
+
+    it('does not read the list again for a dataset of another organization that is gone', async () => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        await render(() => [serverDataset('plain')]);
+        const elsewhere = { baseApi: `/orgs/else/ds/x-${seq}`, org: 'else', ds: `x-${seq}`, getTasks: vi.fn(async () => [importTask()]) };
+        taskMonitor.followCancelled(elsewhere, { taskId: 'imp1', toolId: 'import-dataset' });
+        await taskMonitor.forceRefresh(elsewhere);
+        const loads = datasetsPage.mock.calls.length;
+        elsewhere.getTasks.mockRejectedValue(new ApiError('Not found', 404));
+        await taskMonitor.forceRefresh(elsewhere);
+        await flushPromises();
+        expect(datasetsPage.mock.calls.length).toBe(loads);
+    });
 });

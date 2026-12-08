@@ -542,7 +542,10 @@ const TaskMonitor = {
      * Tracks a task that keeps `dataset` busy (an import, a rescan) until it ends: the dataset's monitor stays acquired
      * while the task runs, whoever closes or leaves, and 'busyEnded' tells when it is over. One task is tracked once.
      * A store that is already followed and does not list the task yet asks for its list now, so the readers of getBusy
-     * see the task at once (a rescan just started).
+     * see the task at once (a rescan just started). The import the user cancelled is not tracked again once its end
+     * was told: the Registry still says that it keeps its dataset busy while its worker stops (in the dataset list, in
+     * the 409 of a request), and a page that tracks it from that would tell "Import cancelled" once more; its dataset is
+     * followed until it is gone (followCancelled), and 'datasetGone' says when.
      * @param {any} dataset
      * @param {string | null | undefined} taskId
      * @param {string | null} [kind]  the busy kind, when known ('importing', 'rescanning'); else read from the task
@@ -552,6 +555,8 @@ const TaskMonitor = {
         const key = datasetKey(dataset);
         let track = busyTracks.get(key);
         if (track?.kinds.has(taskId)) return;
+        // followCancelled tracks the task before it follows the removal: a removal of this task that is not tracked has ended
+        if (removals.get(key)?.taskId === taskId) return;
         const followed = peekStore(dataset)?._started === true;
         if (!track) {
             track = { dataset, kinds: new Map(), last: new Map(), cancelled: new Set() };

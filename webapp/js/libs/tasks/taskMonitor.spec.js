@@ -646,6 +646,53 @@ describe('busy datasets', () => {
             expect(importEnded[0]).toMatchObject({ gone: true, task: { taskId: 'imp1', toolId: 'import-dataset', state: 'Deleted' } });
         });
 
+        it('tells the end of a cancelled import once, when a page tracks it again because the Registry still says it is busy', async () => {
+            const list = { tasks: [importTask()] };
+            const dataset = datasetWith(list);
+            const importEnded = watch('importEnded');
+            const busyEnded = watch('busyEnded');
+            taskMonitor.trackBusy(dataset, 'imp1', 'importing');
+            await vi.waitFor(() => expect(taskMonitor.isLoaded(dataset)).toBe(true));
+            taskMonitor.followCancelled(dataset, { taskId: 'imp1', toolId: 'import-dataset' });
+            list.tasks = [importTask({ state: 'Deleted' })];
+            await taskMonitor.forceRefresh(dataset);
+            expect(importEnded).toHaveLength(1);
+
+            // The dataset list and the 409 of a request still name the task while its worker stops: the page that shows
+            // them tracks it again (the dataset page, then the list it goes back to)
+            taskMonitor.trackBusy(dataset, 'imp1', 'importing');
+            taskMonitor.trackBusy(dataset, 'imp1', 'importing');
+            await taskMonitor.forceRefresh(dataset);
+            await taskMonitor.forceRefresh(dataset);
+            expect(importEnded).toHaveLength(1);
+            expect(busyEnded).toHaveLength(1);
+            // Still being deleted, and gone once: no end told for it then either
+            expect(taskMonitor.getBusy(dataset)).toEqual({ kind: 'deleting', taskId: 'imp1', progress: null });
+            const gone = watch('datasetGone');
+            dataset.getTasks.mockRejectedValue(new ApiError('Not found', 404));
+            await taskMonitor.forceRefresh(dataset);
+            expect(gone).toHaveLength(1);
+            expect(importEnded).toHaveLength(1);
+            expect(taskMonitor.isLoaded(dataset)).toBe(false);
+        });
+
+        it('still tracks another import of the dataset of a cancelled one', async () => {
+            const list = { tasks: [importTask()] };
+            const dataset = datasetWith(list);
+            const importEnded = watch('importEnded');
+            taskMonitor.trackBusy(dataset, 'imp1', 'importing');
+            await vi.waitFor(() => expect(taskMonitor.isLoaded(dataset)).toBe(true));
+            taskMonitor.followCancelled(dataset, { taskId: 'imp1', toolId: 'import-dataset' });
+            list.tasks = [importTask({ state: 'Deleted' }), importTask({ taskId: 'imp2' })];
+            await taskMonitor.forceRefresh(dataset);
+
+            taskMonitor.trackBusy(dataset, 'imp2', 'importing');
+            list.tasks = [importTask({ state: 'Deleted' }), importTask({ taskId: 'imp2', state: 'Succeeded' })];
+            await taskMonitor.forceRefresh(dataset);
+            expect(importEnded.map(end => end.task.taskId)).toEqual(['imp1', 'imp2']);
+            taskMonitor.forgetBusy(dataset);
+        });
+
         it('ends a cancelled rescan with busyEnded, follows nothing after it, and asks the caller to say it', async () => {
             const list = { tasks: [importTask({ taskId: 'r1', toolId: 'rescan-index' })] };
             const dataset = datasetWith(list);
