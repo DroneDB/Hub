@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { defaultState, buildEntryState, MAX_NAME_LENGTH, MAX_VIEWS, VIEW_VERSION } from './viewState';
 import {
-    VIEWS_KEY, listViews, viewsUsing, saveProblem, newViewUid, saveNewView, updateView, deleteView, viewChange
+    VIEWS_KEY, listViews, viewsUsing, saveProblem, newViewUid, saveNewView, updateView, deleteView, viewChange, proposedViewName
 } from './viewStore';
 
 const base = { path: 'a/o.tif', hash: 'h-a' };
@@ -36,6 +36,21 @@ function fakeDataset(items = []) {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+// The map of a file and Save as view of the Map tab offer the same name: the base file without its extension
+describe('proposedViewName', () => {
+    it('is the name of the base file without its extension, made unique among the views', () => {
+        expect(proposedViewName('odm/dsm.tif')).toBe('dsm');
+        expect(proposedViewName('odm/dsm.tif', ['dsm', 'dsm (2)'])).toBe('dsm (3)');
+        expect(proposedViewName('Hat Creek.tif')).toBe('Hat Creek');
+        expect(proposedViewName('')).toBe('');
+    });
+
+    it('is cut to the length of a name by whole characters', () => {
+        const name = proposedViewName(`${'a'.repeat(MAX_NAME_LENGTH - 1)}😀😀.tif`);
+        expect(name).toBe('a'.repeat(MAX_NAME_LENGTH - 1));
+    });
+});
 
 describe('listViews', () => {
     it('reads meta/get/views, keeps one item per uid and sorts by name', async () => {

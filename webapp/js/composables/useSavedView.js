@@ -38,8 +38,8 @@ import { b64urlDecode } from '@/libs/base64';
 import { isGeoraster, canOpenInMap } from '@/libs/entryTypes';
 import { readHistoryState, writeHistoryState, replaceQueryKeys, currentLocation } from '@/libs/routeQuery';
 import { filePathOfRoute, returnFolderOf, takeReturnFolderFromAddress, RETURN_FOLDER_STATE } from '@/libs/dataset/datasetLinks';
-import { validateState, workingState, defaultState, buildEntryState, sameView, MAX_NAME_LENGTH } from '@/libs/views/viewState';
-import { listViews, saveNewView, updateView, viewChange } from '@/libs/views/viewStore';
+import { validateState, workingState, defaultState, buildEntryState, sameView } from '@/libs/views/viewState';
+import { listViews, proposedViewName, saveNewView, updateView, viewChange } from '@/libs/views/viewStore';
 import { fileViewUrl, savedViewUrl } from '@/libs/views/viewLinks';
 import { itemFromQuery } from '@/libs/views/itemQuery';
 import { useViewerEntry } from '@/composables/useViewerEntry';
@@ -379,27 +379,11 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
         });
     }
 
-    /**
-     * The name the first Save offers: the stem of the base file ("Hat Creek" for odx/Hat Creek.tif), cut to the length
-     * a name can have. The cut is by whole characters, never in the middle of an emoji (half of a surrogate pair), and
-     * the name stays within MAX_NAME_LENGTH UTF-16 units, the unit of the prompt's maxlength and of the name check.
-     */
-    function firstViewName() {
-        const base = state.value?.base.path;
-        if (!base) return '';
-        let name = '';
-        for (const char of Array.from(ddb.pathutils.stem(base))) {
-            if (name.length + char.length > MAX_NAME_LENGTH) break;
-            name += char;
-        }
-        return name;
-    }
-
     /** Asks for a name and creates a view, whether or not the page shows a saved one (the prompt has a name in it, selected). */
     function createAsNew() {
         return createView(saved.value
             ? { title: 'Save view as', initialValue: `${saved.value.name} (copy)` }
-            : { title: 'Save view', initialValue: firstViewName() });
+            : { title: 'Save view', initialValue: state.value ? proposedViewName(state.value.base.path) : '' });
     }
 
     /**

@@ -12,12 +12,10 @@
  * sanitised HTML).
  */
 import { useRoute } from 'vue-router';
-import { pathutils } from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
-import { updateView, deleteView, saveNewView, listViews } from '@/libs/views/viewStore';
+import { updateView, deleteView, saveNewView, listViews, proposedViewName } from '@/libs/views/viewStore';
 import { openInNewTab, savedViewUrl } from '@/libs/views/viewLinks';
 import { returnFolderOf } from '@/libs/dataset/datasetLinks';
-import { uniqueName } from '@/libs/metaList/metaListStore';
 import { MAX_NAME_LENGTH } from '@/libs/views/viewState';
 import { useConfirm } from '@/composables/useConfirm';
 import { useNotify } from '@/composables/useNotify';
@@ -67,7 +65,7 @@ export function useViewActions({ dataset, dialogs, route = useRoute(), onChanged
         } catch (e) {
             console.warn('Cannot read the saved views:', e);
         }
-        const name = await askViewName(dialogs, { title: 'Save as view', initialValue: uniqueName(pathutils.basename(state.base.path), taken, MAX_NAME_LENGTH) });
+        const name = await askViewName(dialogs, { title: 'Save as view', initialValue: proposedViewName(state.base.path, taken) });
         if (!name) return false;
         /** @type {any} */
         let created = null;

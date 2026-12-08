@@ -3,7 +3,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const notify = { warn: vi.fn(), error: vi.fn(), success: vi.fn() };
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { getUsername: () => 'user' } }));
-vi.mock('@/libs/views/viewStore', () => ({ updateView: vi.fn(), deleteView: vi.fn(), saveNewView: vi.fn(), listViews: vi.fn() }));
+vi.mock('@/libs/views/viewStore', async importOriginal => ({
+    proposedViewName: (await importOriginal()).proposedViewName, updateView: vi.fn(), deleteView: vi.fn(), saveNewView: vi.fn(), listViews: vi.fn()
+}));
 vi.mock('@/libs/views/viewLinks', () => ({ openInNewTab: vi.fn(), savedViewUrl: (ds, uid, { from } = {}) => `/r/acme/site/views/${uid}${from ? `?from=${from}` : ''}` }));
 vi.mock('@/components/TextPromptDialog.vue', () => ({ default: { name: 'TextPromptDialog' } }));
 vi.mock('@/components/ConfirmDialog.vue', () => ({ default: { name: 'ConfirmDialog' } }));
@@ -49,12 +51,12 @@ describe('askViewName', () => {
 describe('useViewActions saveAsNew', () => {
     const state = { base: { path: 'odm/odm_orthophoto.tif', hash: 'h' }, layers: [] };
 
-    it('asks for a name, the base file\'s made free among the views, saves the view and offers to open it', async () => {
-        listViews.mockResolvedValue([{ name: 'odm_orthophoto.tif' }]);
+    it('asks for a name, the base file\'s without its extension made free among the views, saves the view and offers to open it', async () => {
+        listViews.mockResolvedValue([{ name: 'odm_orthophoto' }]);
         dialogs.open.mockResolvedValue('Pit');
         saveNewView.mockResolvedValue({ uid: 'v_new00000', name: 'Pit' });
         expect(await actions.saveAsNew(state)).toBe(true);
-        expect(dialogs.open.mock.calls[0][1]).toMatchObject({ title: 'Save as view', initialValue: 'odm_orthophoto.tif (2)' });
+        expect(dialogs.open.mock.calls[0][1]).toMatchObject({ title: 'Save as view', initialValue: 'odm_orthophoto (2)' });
         expect(saveNewView).toHaveBeenCalledWith(dataset, state, { name: 'Pit', user: 'user' });
         expect(onChanged).toHaveBeenCalledOnce();
         const [text, { action }] = notify.success.mock.calls[0];
@@ -83,7 +85,7 @@ describe('useViewActions saveAsNew', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         dialogs.open.mockResolvedValue(null);
         expect(await actions.saveAsNew(state)).toBe(false);
-        expect(dialogs.open.mock.calls[0][1].initialValue).toBe('odm_orthophoto.tif');
+        expect(dialogs.open.mock.calls[0][1].initialValue).toBe('odm_orthophoto');
         expect(saveNewView).not.toHaveBeenCalled();
         dialogs.open.mockResolvedValue('Pit');
         saveNewView.mockRejectedValue(new Error('This dataset has 100 views.'));

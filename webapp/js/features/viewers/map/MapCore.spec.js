@@ -1468,7 +1468,7 @@ describe('Save as view (the dataset map)', () => {
         await wrapper.find('[data-save-view]').trigger('click');
         await flushPromises();
         const [prompt] = wrapper.vm.dialogs.stack.value;
-        expect(prompt.props).toMatchObject({ title: 'Save as view', initialValue: 'ortho.tif' });
+        expect(prompt.props).toMatchObject({ title: 'Save as view', initialValue: 'ortho' });
         wrapper.vm.dialogs.close(prompt.id, null);
         await flushPromises();
         expect(wrapper.emitted('viewSaved')).toBeUndefined();

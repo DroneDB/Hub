@@ -10,7 +10,8 @@
  * uid or name) is skipped, and logged.
  */
 import { MAX_NAME_LENGTH, MAX_VIEW_BYTES, MAX_VIEWS, validateState, workingState, isSafeLayerPath } from './viewState';
-import { createMetaListStore } from '@/libs/metaList/metaListStore';
+import { createMetaListStore, uniqueName } from '@/libs/metaList/metaListStore';
+import { pathutils } from 'ddb';
 
 export const VIEWS_KEY = 'views';
 
@@ -112,3 +113,19 @@ export const deleteView = store.remove;
  * @returns {Promise<'deleted'|'changed'|null>}
  */
 export const viewChange = store.change;
+
+/**
+ * The name a new view of a file is offered (the map of a file and Save as view of the Map tab of a dataset): the name of
+ * its base file without its extension ("dsm" for dsm.tif), cut to MAX_NAME_LENGTH whole characters, and made unique
+ * among the names `taken` ("dsm (2)"). The user can change it.
+ * @param {string} basePath  the dataset path of the base file
+ * @param {Iterable<string>} [taken]  the names of the views of the dataset
+ */
+export function proposedViewName(basePath, taken = []) {
+    let stem = '';
+    for (const char of Array.from(pathutils.stem(basePath || ''))) {
+        if (stem.length + char.length > MAX_NAME_LENGTH) break;
+        stem += char;
+    }
+    return stem ? uniqueName(stem, taken, MAX_NAME_LENGTH) : '';
+}
