@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import ddb from 'ddb';
-import { formatCadCrs, tidyProperties, formatDimensions, beautifyKey, isUrl, linkCrsCodes, pointCoordinatesText, buildCopyableValues, buildRowNotes, buildAllProperties, visibleMeta, formatModifiedDate, HIDDEN_META_KEYS } from './propertiesUtils';
+import { bandLabel, formatCadCrs, tidyProperties, formatDimensions, beautifyKey, isUrl, linkCrsCodes, pointCoordinatesText, buildCopyableValues, buildRowNotes, buildAllProperties, visibleMeta, formatModifiedDate, HIDDEN_META_KEYS } from './propertiesUtils';
 
 const entry = (crs, units = 'm') => ({ properties: { vector: { crs, units } } });
 
@@ -603,5 +603,19 @@ describe('the properties of a picture that are read together', () => {
         expect(props.gpsTrack).toBe('90° (true north)');
         for (const key of ['poseHeading', 'gpsImgDirectionRef', 'gpsTrackRef']) expect(props).not.toHaveProperty(key);
         expect(build({ gpsTrack: 90, gpsTrackRef: '' }).gpsTrack).toBe('90°');
+    });
+});
+
+// The bands of a multispectral raster are named as Plant Health names them; a band with no name keeps the colour
+// interpretation of the file
+describe('the bands of a raster in its properties', () => {
+    const file = { path: 'ddb://a/b/m.tif', entry: { path: 'm.tif', type: ddb.entry.type.GEORASTER, properties: { bands: ['Gray', 'Gray', 'Gray', 'Gray', 'Gray'].map(colorInterp => ({ type: 'UInt16', colorInterp })) } } };
+
+    it('are the names given, else the colour interpretation', () => {
+        const props = buildAllProperties(file, 'metric', { bandNames: ['Blue', 'Green', 'Red', 'NIR', ''] });
+        expect(props.bands.map(bandLabel)).toEqual(['Blue', 'Green', 'Red', 'NIR', 'Gray']);
+        expect(buildAllProperties(file).bands.map(bandLabel)).toEqual(['Gray', 'Gray', 'Gray', 'Gray', 'Gray']);
+        // The entry is not changed
+        expect(file.entry.properties.bands[0].name).toBeUndefined();
     });
 });

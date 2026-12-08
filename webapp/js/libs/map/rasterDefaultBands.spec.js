@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import ddb from 'ddb';
-import { awaitsDefaultBands, readsDefaultBands, readDefaultBands } from './rasterDefaultBands';
+import { awaitsDefaultBands, readsDefaultBands, readDefaultBands, readBandNames } from './rasterDefaultBands';
 
 const MERGED = ['Blue', 'Green', 'Red', 'NIR', 'Rededge'].map((name, i) => ({ index: i + 1, name }));
 const bandsOf = (type, ...colorInterps) => colorInterps.map(colorInterp => ({ type, colorInterp }));
@@ -33,6 +33,24 @@ describe('readDefaultBands', () => {
         const dataset = { getRasterInfo: vi.fn(async () => { throw new Error('500'); }) };
         await expect(readDefaultBands(dataset, 'r.tif', georaster(bandsOf('UInt16', 'Gray', 'Gray', 'Gray')))).resolves.toBe('');
         expect(warn).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+    });
+});
+
+// The properties of a multispectral raster name its bands as Plant Health does (the file says Gray for each)
+describe('readBandNames', () => {
+    it('gives the names of the info by position, \'\' for a band with none', async () => {
+        const dataset = { getRasterInfo: vi.fn(async () => ({ bands: [...MERGED.slice(0, 4), { index: 5 }] })) };
+        const entry = georaster(bandsOf('UInt16', 'Gray', 'Gray', 'Gray', 'Gray', 'Gray'));
+        expect(await readBandNames(dataset, 'r.tif', entry)).toEqual(['Blue', 'Green', 'Red', 'NIR', '']);
+    });
+
+    it('gives none for a raster whose info is not read, and when the read fails', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const dataset = { getRasterInfo: vi.fn(async () => { throw new Error('500'); }) };
+        expect(await readBandNames(dataset, 'r.tif', georaster(bandsOf('Byte', 'Red', 'Green', 'Blue')))).toEqual([]);
+        expect(await readBandNames(dataset, 'r.tif', georaster(bandsOf('UInt16', 'Gray', 'Gray', 'Gray')))).toEqual([]);
+        expect(dataset.getRasterInfo).toHaveBeenCalledTimes(1);
         warn.mockRestore();
     });
 });

@@ -114,6 +114,7 @@ import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
 import { shownBuildStatus } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
+import { useBandNames } from '@/composables/useBandNames';
 import TruncatedName from '@/components/TruncatedName.vue';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
@@ -163,9 +164,13 @@ export default {
         }
     },
     emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems'],
-    setup() {
-        // Lengths, speeds and areas follow the measurement units preference as it changes
-        return { COMPARE_ICON, VIEWS_ICON, SAVED_VIEW_ICON, measureUnit: usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]) };
+    setup(props) {
+        // Lengths, speeds and areas follow the measurement units preference as it changes; the bands of a raster are named
+        // as Plant Health names them
+        return {
+            COMPARE_ICON, VIEWS_ICON, SAVED_VIEW_ICON, measureUnit: usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]),
+            bandNames: useBandNames(() => props.dataset, () => props.file)
+        };
     },
     data: function () {
         return {
@@ -301,7 +306,7 @@ export default {
         },
         allProperties() {
             if (!this.file) return null;
-            return buildAllProperties(this.file, this.measureUnit);
+            return buildAllProperties(this.file, this.measureUnit, { bandNames: this.bandNames });
         },
         copyableValues() {
             return buildCopyableValues(this.file);

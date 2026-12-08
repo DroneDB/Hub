@@ -29,6 +29,7 @@
 import ddb from 'ddb';
 import Window from '@/components/HubWindow.vue';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
+import { useBandNames } from '@/composables/useBandNames';
 import Button from 'primevue/button';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
@@ -44,12 +45,18 @@ export default {
         Window, PropsTable, DataTable, Column, Button
     },
     props: {
-        files: { type: Array, default: () => [] }
+        files: { type: Array, default: () => [] },
+        // The dataset of the files: the names of the bands of a raster are read from it (its raster info)
+        dataset: { type: Object, default: null }
     },
     emits: ['close'],
-    setup() {
-        // Lengths, speeds and areas follow the measurement units preference as it changes
-        return { measureUnit: usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]), session: useDatasetSessionStore() };
+    setup(props) {
+        // Lengths, speeds and areas follow the measurement units preference as it changes; the bands of a raster are named
+        // as Plant Health names them
+        return {
+            measureUnit: usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]), session: useDatasetSessionStore(),
+            bandNames: useBandNames(() => props.dataset, () => (props.files.length === 1 ? props.files[0] : null))
+        };
     },
     data() {
         return { showRaw: false };
@@ -68,7 +75,7 @@ export default {
         },
         singleFileProperties() {
             if (!this.files || this.files.length !== 1) return null;
-            return buildAllProperties(this.files[0], this.measureUnit, { raw: this.showRaw, created: this.session.creationDate });
+            return buildAllProperties(this.files[0], this.measureUnit, { raw: this.showRaw, created: this.session.creationDate, bandNames: this.bandNames });
         },
         singleFileCopyableValues() {
             return this.files && this.files.length === 1 ? buildCopyableValues(this.files[0]) : {};

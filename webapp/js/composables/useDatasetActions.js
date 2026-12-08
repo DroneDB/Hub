@@ -374,7 +374,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
 
     // ---- Information ---------------------------------------------------------------------
 
-    const properties = files => { if (files.length) dialogs.open(Properties, { files }); };
+    const properties = files => { if (files.length) dialogs.open(Properties, { files, dataset }); };
     const share = file => dialogs.open(ShareEmbed, { file });
 
     /**

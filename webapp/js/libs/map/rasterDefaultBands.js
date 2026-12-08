@@ -40,12 +40,43 @@ export function awaitsDefaultBands(entry, style, known) {
  * @returns {Promise<string>}
  */
 export async function readDefaultBands(dataset, path, entry) {
-    if (!readsDefaultBands(entry)) return '';
+    return defaultBandsParam(await readInfoBands(dataset, path, entry));
+}
+
+/**
+ * The bands of a raster as its info lists them (libddb's names: Blue, Green, Red, NIR, Red edge for a sensor it knows),
+ * null when it needs no read (readsDefaultBands) or the read failed (warned about).
+ * @param {{ getRasterInfo: (path: string) => Promise<any> }} dataset
+ * @param {string} path
+ * @param {any} entry
+ * @returns {Promise<{ index: number, name?: string }[] | null>}
+ */
+async function readInfoBands(dataset, path, entry) {
+    if (!readsDefaultBands(entry)) return null;
     try {
         const info = await dataset.getRasterInfo(path);
-        return defaultBandsParam(info && info.bands);
+        return Array.isArray(info && info.bands) ? info.bands : null;
     } catch (e) {
-        console.warn(`Failed to read the default bands of ${path}:`, e);
-        return '';
+        console.warn(`Failed to read the bands of ${path}:`, e);
+        return null;
     }
+}
+
+/**
+ * The names of the bands of a raster, as Plant Health and its band selector have them, by position (the first band's
+ * name first; '' for a band with none); [] when the info is not read. The properties of the raster show them in place of
+ * the colour interpretation of the file (Gray for every band of a multispectral raster).
+ * @param {{ getRasterInfo: (path: string) => Promise<any> }} dataset
+ * @param {string} path
+ * @param {any} entry
+ * @returns {Promise<string[]>}
+ */
+export async function readBandNames(dataset, path, entry) {
+    const bands = await readInfoBands(dataset, path, entry);
+    if (!bands) return [];
+    const names = [];
+    for (const band of bands) {
+        if (Number.isInteger(band.index) && band.index >= 1) names[band.index - 1] = typeof band.name === 'string' ? band.name.trim() : '';
+    }
+    return Array.from(names, name => name ?? '');
 }

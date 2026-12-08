@@ -34,7 +34,7 @@
                                 {{ formatCaptureTime(data.rawValue) }}
                             </div>
                             <div v-else-if="data.key === 'bands' && Array.isArray(data.rawValue)">
-                                {{ data.rawValue.map(b => b && b.colorInterp ? b.colorInterp : '').join(', ') }}
+                                {{ data.rawValue.map(bandLabel).join(', ') }}
                             </div>
                             <div v-else-if="data.key === 'dimensions' && Array.isArray(data.rawValue)">
                                 {{ data.rawValue.join(', ') }}
@@ -136,7 +136,7 @@
 
 <script>
 import { clone, sortObjectKeys } from '@/libs/utils';
-import { tidyProperties, isUrl, linkCrsCodes } from '@/libs/propertiesUtils';
+import { tidyProperties, isUrl, linkCrsCodes, bandLabel } from '@/libs/propertiesUtils';
 import { groupProperties, propertyLabel } from '@/libs/propertyGroups';
 import { breakAfterPathSeparators } from '@/libs/responsiveColumns';
 import { getEntryTypeInfo } from '@/libs/entryTypeInfo';
@@ -276,6 +276,7 @@ export default {
         this.processObject();
     },
     methods: {
+        bandLabel,
         processObject() {
             try {
                 if (this.obj === null || this.obj === undefined) {

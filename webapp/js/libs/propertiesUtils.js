@@ -340,16 +340,25 @@ function buildDatasetProperties(entry, created) {
 }
 
 /**
+ * How a band of a raster is called in its properties: its name (bandNames of buildAllProperties), else the colour
+ * interpretation of the file.
+ * @param {{ name?: string, colorInterp?: string } | null | undefined} band
+ */
+export const bandLabel = band => (band && (band.name || band.colorInterp)) || '';
+
+/**
  * The rows of the properties table of a file: its type, path, size, dates, coordinates
  * and entry properties, with lengths, speeds and areas in the user's units. The dataset's own entry has
  * readable rows (buildDatasetProperties), and the raw metadata with `raw`.
  * @param {Object} file - The file object with entry property
  * @param {string} [units] - 'metric' or 'imperial' (the measurement units preference)
- * @param {{ raw?: boolean, created?: number|string|Date|null }} [options] - raw: the metadata of a dataset as it is stored
- *   (ids, epoch times); created: when the dataset was created (its Created row)
+ * @param {{ raw?: boolean, created?: number|string|Date|null, bandNames?: string[] }} [options] - raw: the metadata of a
+ *   dataset as it is stored (ids, epoch times); created: when the dataset was created (its Created row); bandNames: the
+ *   names of the bands of a raster (readBandNames of libs/map/rasterDefaultBands), shown in place of their colour
+ *   interpretation
  * @returns {Object|null}
  */
-export function buildAllProperties(file, units = 'metric', { raw = false, created = null } = {}) {
+export function buildAllProperties(file, units = 'metric', { raw = false, created = null, bandNames = [] } = {}) {
     if (!file) return null;
     const entry = file.entry;
     if (ddb.entry.isDatasetRoot(entry) && !raw) return buildDatasetProperties(entry, created);
@@ -397,6 +406,8 @@ export function buildAllProperties(file, units = 'metric', { raw = false, create
         }
         formatMeasuredProperties(props, units);
         mergeCameraProperties(props);
+        // The bands by the names Plant Health gives them (readBandNames), the colour interpretation where none is known
+        if (Array.isArray(props.bands) && bandNames.length) props.bands = props.bands.map((band, i) => (bandNames[i] ? { ...band, name: bandNames[i] } : band));
         // A warning libddb tagged with a code is said in words for users, not as the server's setup message (the
         // lines a build wrote are such words: the reason a tool gave, the files it left out); the code itself is not a
         // row

@@ -143,6 +143,7 @@ import { usePreference } from '@/composables/usePreference';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import { buildAllProperties, pointCoordinatesText } from '@/libs/propertiesUtils';
+import { useBandNames } from '@/composables/useBandNames';
 import { fixedLengthParts } from '@/libs/format';
 import { pointLonLat } from '@/libs/ddb/pointGeom';
 import { gridPixelAt, thermalPalettes, thermalFields } from '@/libs/thermalImage';
@@ -245,8 +246,10 @@ const src = computed(() => {
 
 // The properties of the photo and, for a radiometric picture, its thermal fields: the sensor, the range, the emissivity and the
 // distance it was set to
+// The bands of a multispectral photo by the names Plant Health gives them
+const bandNames = useBandNames(() => props.dataset, () => photo.value);
 const properties = computed(() => {
-    const all = photo.value ? buildAllProperties(photo.value, units.value) : null;
+    const all = photo.value ? buildAllProperties(photo.value, units.value, { bandNames: bandNames.value }) : null;
     const fields = all && thermalAvailable.value ? thermalFields(entry.value, thermalInfo.value, units.value) : null;
     return fields ? { ...all, thermal: fields } : all;
 });
