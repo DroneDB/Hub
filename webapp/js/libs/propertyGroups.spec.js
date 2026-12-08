@@ -63,6 +63,18 @@ describe('groupProperties', () => {
         expect(sections[1].rows[1]).toEqual({ key: 'metadata:note', label: 'note', value: { data: 'x' } });
     });
 
+    // The photo viewer's Information panel: the docs say it has a Thermal group
+    it('puts the fields of a radiometric picture in a Thermal section of their own, after Camera, one row each', () => {
+        const thermal = { sensor: 'FLIR XT2', range: '-21.2 °C to 4.5 °C', emissivity: '0.95', 'object distance': '0.0 m' };
+        const sections = groupProperties({ type: 'GeoImage', camera: 'FLIR XT2', focalLength: '13 mm', thermal }, T.GEOIMAGE);
+        expect(layout(sections)).toEqual([
+            ['File', ['type']], ['Camera', ['camera', 'focalLength']],
+            ['Thermal', ['thermal:sensor', 'thermal:range', 'thermal:emissivity', 'thermal:object distance']]
+        ]);
+        expect(sections[2]).toMatchObject({ id: 'thermal', icon: 'fa-solid fa-temperature-half' });
+        expect(sections[2].rows[3]).toEqual({ key: 'thermal:object distance', label: 'object distance', value: '0.0 m' });
+    });
+
     it('leaves out the sections without rows, and takes the type as a string or none', () => {
         expect(groupProperties({}, null)).toEqual([]);
         expect(groupProperties({ Dimensions: '1 x 1' }, String(T.GEORASTER))[0].id).toBe('raster');

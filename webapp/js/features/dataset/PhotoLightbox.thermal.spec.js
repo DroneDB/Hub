@@ -191,12 +191,15 @@ describe('PhotoLightbox: the thermal mode', () => {
         const w = await open(dataset, [thermalPhoto()]);
         q('[aria-label="Information"]').click();
         await w.vm.$nextTick();
-        const text = q('.photo-lightbox-info').textContent;
-        // the table writes the sensor in capitals
-        expect(text).toContain('FLIR SYSTEMS AB FLIR VUE PRO R');
+        // A Thermal section of its own (the docs: the Information panel has a Thermal group), a row for each field
+        const section = [...document.querySelectorAll('.photo-lightbox-info .props-section')].find(s => s.getAttribute('aria-label') === 'Thermal');
+        expect(section).toBeTruthy();
+        const text = section.textContent;
+        expect(text).toContain('FLIR Systems AB FLIR Vue Pro R');
         expect(text).toContain('0.95');
         expect(text).toContain('5.0 m');
         expect(text).toContain('-5.5 °C to 36.6 °C');
+        expect(section.querySelector('.props-section-title').textContent.trim()).toBe('Thermal');
     });
 
     it('stays a plain picture when the thermal picture has no raw thermal data (no unit, no calibration)', async () => {

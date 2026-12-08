@@ -14,6 +14,13 @@ const T = ddb.entry.type;
 // Metadata section shows each of them as a row of its own
 export const METADATA_KEY = 'metadata';
 
+// The fields of a radiometric picture (thermalFields of libs/thermalImage.js: the sensor, the range, the emissivity...),
+// which the photo viewer adds under this one key: the Thermal section shows each of them as a row of its own
+export const THERMAL_KEY = 'thermal';
+
+// The keys whose value is a set of fields shown as rows under a section of their own (the section has the key's id)
+const EXPANDED_KEYS = [METADATA_KEY, THERMAL_KEY];
+
 // The width and height of a file as one row (tidyProperties): the size of a picture, or of a raster
 const DIMENSIONS_KEY = 'Dimensions';
 
@@ -32,8 +39,9 @@ export const PROPERTY_GROUPS = Object.freeze([
     {
         id: 'camera', label: 'Camera', icon: 'fa-solid fa-camera',
         keys: ['camera', 'sensor', 'sensorCategory', 'focalLength', 'sensorSize', 'sensorWidth', 'sensorHeight', DIMENSIONS_KEY,
-            'bandName', 'centralWavelength', 'projectionType', 'croppedX', 'croppedY', 'croppedWidth', 'croppedHeight', 'thermal']
+            'bandName', 'centralWavelength', 'projectionType', 'croppedX', 'croppedY', 'croppedWidth', 'croppedHeight']
     },
+    { id: THERMAL_KEY, label: 'Thermal', icon: 'fa-solid fa-temperature-half', keys: [] },
     { id: 'orientation', label: 'Orientation', icon: 'fa-regular fa-compass', keys: ['cameraAngles', 'cameraRollAxis', 'gpsImgDirection', 'poseAngles'] },
     { id: 'flight', label: 'Flight', icon: FLIGHT_PATH_ICON, keys: ['flightSpeed', 'flightSpeed3D', 'flightSpeedX', 'flightSpeedY', 'flightSpeedZ', 'gpsTrack'] },
     { id: 'raster', label: 'Raster', icon: icons.getForType(T.GEORASTER), keys: [DIMENSIONS_KEY, 'bands', 'resolution', 'hasMask'] },
@@ -77,7 +85,7 @@ export function propertyLabel(key) {
 // The section of a key for a file of a type; null for a key no section names
 function groupOfKey(key, entryType) {
     if (key === DIMENSIONS_KEY) return IMAGE_TYPES.includes(entryType) || entryType == null ? 'camera' : 'raster';
-    if (key === METADATA_KEY) return METADATA_KEY;
+    if (EXPANDED_KEYS.includes(key)) return key;
     const group = PROPERTY_GROUPS.find(g => g.keys.includes(key));
     return group ? group.id : null;
 }
@@ -97,7 +105,8 @@ const isPlainObject = value => value !== null && typeof value === 'object' && !A
  * The rows of a file's properties in sections: [{ id, label, icon, rows }], each row { key, value }. The rows of a section
  * follow its keys; those of Other keep the order of the object. The stored metadata (the `metadata` key) is a row
  * for each of its keys under Metadata, with a key of its own ("metadata:<key>") so it never takes the
- * look of a property of the file that has the same name. Sections without rows are left out.
+ * look of a property of the file that has the same name; the thermal fields (the `thermal` key) the same under Thermal.
+ * Sections without rows are left out.
  * @param {Record<string, any>} props  the tidied properties (tidyProperties)
  * @param {number|string|null} [entryType]  the type of the entry (ddb.entry.type)
  * @returns {{ id: string, label: string, icon: string, rows: { key: string, label?: string, value: any }[] }[]}
@@ -106,9 +115,9 @@ export function groupProperties(props, entryType = null) {
     const type = entryType == null || entryType === '' ? null : Number(entryType);
     const byGroup = new Map(PROPERTY_GROUPS.map(g => [g.id, []]));
     for (const [key, value] of Object.entries(props ?? {})) {
-        if (key === METADATA_KEY && isPlainObject(value)) {
-            for (const [metaKey, metaValue] of Object.entries(value)) {
-                byGroup.get(METADATA_KEY).push({ key: `${METADATA_KEY}:${metaKey}`, label: metaKey, value: metaValue });
+        if (EXPANDED_KEYS.includes(key) && isPlainObject(value)) {
+            for (const [field, fieldValue] of Object.entries(value)) {
+                byGroup.get(key).push({ key: `${key}:${field}`, label: field, value: fieldValue });
             }
             continue;
         }
