@@ -362,7 +362,8 @@ const definition = {
                 this._afterFileChange(await this.measurementStorage.save(geojson), exported);
             } catch (e) {
                 console.error('Error saving measurements:', e);
-                this.showAlert('Error', `Failed to save measurements: ${e.message}`);
+                // The storage says "Failed to save measurements: <reason>": the message is shown as it is
+                this.showAlert('Error', e.message);
                 return;
             }
             // Measurements kept on their own file while other files came on show: saved, the map moves on
@@ -433,7 +434,8 @@ const definition = {
                 this._afterFileChange(result);
             } catch (e) {
                 console.error('Error deleting measurements:', e);
-                this.showAlert('Error', `Failed to delete measurements: ${e.message}`);
+                // The storage says "Failed to delete measurements: <reason>"
+                this.showAlert('Error', e.message);
             }
         },
 

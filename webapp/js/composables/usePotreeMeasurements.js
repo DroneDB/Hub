@@ -533,7 +533,8 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             afterFileChange(await storageFor().save(geojson));
         } catch (e) {
             console.error('Error saving measurements:', e);
-            error.value = `Failed to save measurements: ${e.message}`;
+            // The storage says "Failed to save measurements: <reason>": the message is shown as it is
+            error.value = e.message;
         } finally {
             savingMeasurements.value = false;
         }
@@ -559,7 +560,8 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             afterFileChange(result);
         } catch (e) {
             console.error('Error deleting measurements:', e);
-            error.value = `Failed to delete measurements: ${e.message}`;
+            // The storage says "Failed to delete measurements: <reason>"
+            error.value = e.message;
         }
     }
 

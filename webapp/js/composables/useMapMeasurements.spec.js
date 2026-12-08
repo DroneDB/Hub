@@ -34,6 +34,7 @@ let controls;
 let events;
 let flashes;
 let alerts;
+let alertTexts;
 let unitPref;
 let choose;
 
@@ -44,6 +45,7 @@ function start({ canWrite = true, answer = 'confirm' } = {}) {
     events = { written: [], removed: [], loaded: 0 };
     flashes = [];
     alerts = [];
+    alertTexts = [];
     unitPref = ref('metric');
     return useMapMeasurements({
         measureControls: shallowRef(controls),
@@ -52,7 +54,7 @@ function start({ canWrite = true, answer = 'confirm' } = {}) {
         canWrite: () => canWrite,
         canDelete: () => true,
         currentUnitPref: unitPref,
-        showAlert: () => title => alerts.push(title),
+        showAlert: () => (title, text) => { alerts.push(title); alertTexts.push(text); },
         showFlash: () => (message, color) => flashes.push({ message, color }),
         onFileWritten: () => path => events.written.push(path),
         onFileRemoved: () => path => events.removed.push(path),
@@ -139,6 +141,26 @@ describe('useMapMeasurements', () => {
         expect(JSON.parse(stored['a/ortho_measurements.geojson']).features).toHaveLength(1);
         expect(m.hasSavedMeasurements.value).toBe(true);
         expect(controls.isDirty()).toBe(false);
+    });
+
+    it('a refused save says "Failed to save measurements:" once, then the reason of the server', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const m = start();
+        await m.loadSavedMeasurements();
+        dataset.writeObj.mockRejectedValueOnce(new Error('Your permission level (Read Only) does not allow this'));
+        controls.importFromGeoJSON(JSON.parse(fileOf('n1')));
+        await m.saveMeasurements();
+        expect(alerts).toEqual(['Error']);
+        expect(alertTexts).toEqual(['Failed to save measurements: Your permission level (Read Only) does not allow this']);
+    });
+
+    it('a refused Delete saved says "Failed to delete measurements:" once, then the reason of the server', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const m = start();
+        await m.loadSavedMeasurements();
+        dataset.deleteObj.mockRejectedValueOnce(new Error('Your permission level (Read Only) does not allow this'));
+        await m.deleteSavedMeasurements();
+        expect(alertTexts).toEqual(['Failed to delete measurements: Your permission level (Read Only) does not allow this']);
     });
 
     it('a save with the last measurement deleted removes the file and tells the file list', async () => {

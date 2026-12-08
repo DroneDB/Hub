@@ -449,6 +449,21 @@ describe('a save after a read that failed or is not over', () => {
     });
 });
 
+describe('the message of a refused write', () => {
+    beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+    it('says what failed once, then the reason of the server (the views show it as it is)', async () => {
+        const { dataset } = memoryDataset(JSON.stringify(mapFile11()));
+        dataset.writeObj.mockRejectedValue(new Error('Your permission level (Read Only) does not allow this'));
+        const storage = storageFor(dataset, MAP);
+        await expect(storage.save(collection([feature('length', 'l9')])))
+            .rejects.toThrow(new Error('Failed to save measurements: Your permission level (Read Only) does not allow this'));
+        dataset.deleteObj.mockRejectedValue(new Error('Your permission level (Read Only) does not allow this'));
+        await expect(storage.deleteSaved())
+            .rejects.toThrow(new Error('Failed to delete measurements: Your permission level (Read Only) does not allow this'));
+    });
+});
+
 describe('a file that cannot be read is not replaced', () => {
     const cases = {
         'text that is not JSON': '{"type": "FeatureCollection", "features": [',
@@ -463,7 +478,7 @@ describe('a file that cannot be read is not replaced', () => {
             const { dataset, state } = memoryDataset(content);
             const storage = storageFor(dataset, MAP);
             await expect(storage.save(collection([feature('length', 'l9')]))).rejects.toThrow(/Failed to save measurements/);
-            await expect(storage.deleteSaved()).rejects.toThrow(/Failed to save measurements/);
+            await expect(storage.deleteSaved()).rejects.toThrow(/Failed to delete measurements/);
             await expect(storage.load()).rejects.toThrow();
             expect(dataset.writeObj).not.toHaveBeenCalled();
             expect(dataset.deleteObj).not.toHaveBeenCalled();

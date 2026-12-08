@@ -271,10 +271,11 @@ export class MeasurementStorage {
     /**
      * Reads the file, merges the measurements of this view into it and writes it (or removes it).
      * @param {Object} geojsonData
-     * @param {{ replaceAll?: boolean }} [options]  `replaceAll`: the view's measurements in the file are all replaced,
-     *   also those it has not read (the user removes the saved measurements)
+     * @param {{ replaceAll?: boolean, failure?: string }} [options]  `replaceAll`: the view's measurements in the file are
+     *   all replaced, also those it has not read (the user removes the saved measurements); `failure`: what the error
+     *   says went wrong, before the reason. The one place that words it: the views show the message as it is.
      */
-    async _write(geojsonData, { replaceAll = false } = {}) {
+    async _write(geojsonData, { replaceAll = false, failure = 'Failed to save measurements' } = {}) {
         try {
             const previous = await this._read();
             const shown = geojsonData.features || [];
@@ -302,8 +303,8 @@ export class MeasurementStorage {
             this.unplaced = 0;
             return { ...result, deleted: false };
         } catch (error) {
-            console.error('Failed to save measurements:', error);
-            throw new Error(`Failed to save measurements: ${error.message}`, { cause: error });
+            console.error(`${failure}:`, error);
+            throw new Error(`${failure}: ${error.message}`, { cause: error });
         }
     }
 
@@ -341,7 +342,7 @@ export class MeasurementStorage {
      * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, owner: string}>}
      */
     deleteSaved() {
-        return this._write({ type: 'FeatureCollection', features: [] }, { replaceAll: true });
+        return this._write({ type: 'FeatureCollection', features: [] }, { replaceAll: true, failure: 'Failed to delete measurements' });
     }
 
     /** Deletes the file; a file that is already gone is not an error. */

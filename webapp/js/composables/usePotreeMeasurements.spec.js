@@ -222,6 +222,27 @@ describe('usePotreeMeasurements', () => {
         expect(m.hasSavedMeasurements.value).toBe(true);
     });
 
+    it('a refused save says "Failed to save measurements:" once, then the reason of the server', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const error = ref('');
+        const m = start(error);
+        await m.load();
+        viewer.scene.addMeasurement({ name: 'v2' });
+        dataset.writeObj.mockRejectedValueOnce(new Error('Your permission level (Read Only) does not allow this'));
+        await m.save();
+        expect(error.value).toBe('Failed to save measurements: Your permission level (Read Only) does not allow this');
+    });
+
+    it('a refused Delete saved says "Failed to delete measurements:" once, then the reason of the server', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const error = ref('');
+        const m = start(error);
+        await m.load();
+        dataset.writeObj.mockRejectedValueOnce(new Error('Your permission level (Read Only) does not allow this'));
+        await m.onDeleteDialogClose('confirm');
+        expect(error.value).toBe('Failed to delete measurements: Your permission level (Read Only) does not allow this');
+    });
+
     it('a save with every measurement deleted removes them from the file and keeps the map\'s', async () => {
         const m = start();
         await m.load();
