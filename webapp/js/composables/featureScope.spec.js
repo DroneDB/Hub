@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ref, nextTick } from 'vue';
+import { ref, nextTick, toRaw } from 'vue';
 import { mount } from '@vue/test-utils';
 import { h } from 'vue';
 import { createFeatureScope } from './featureScope';
@@ -24,6 +24,31 @@ describe('createFeatureScope', () => {
         api.count.value = 7; // host writes through the ref
         await nextTick();
         expect(onChange).toHaveBeenLastCalledWith(7);
+    });
+
+    it('reads each scope\'s own externals and computed values through accessors that no scope owns', () => {
+        // An accessor made for one scope stays in the hidden class V8 shares between scopes of the same shape, and kept
+        // the first scope and its component (a closed viewer) reachable for the life of the page
+        const make = (step, shared) => createFeatureScope({
+            data: () => ({ count: 0 }),
+            computed: { double() { return this.count * 2; } },
+            methods: { bump() { this.count += this.step; this.shared += 1; }, scope() { return this; } },
+            externals: { step: () => step, shared }
+        });
+        const one = make(1, ref(10));
+        const two = make(2, ref(20));
+        one.bump();
+        two.bump();
+        expect([one.count.value, one.double.value, two.count.value, two.double.value]).toEqual([1, 2, 2, 4]);
+        expect([toRaw(one.scope()).shared, toRaw(two.scope()).shared]).toEqual([11, 21]);
+
+        const accessor = (api, name) => Object.getOwnPropertyDescriptor(toRaw(api.scope()), name);
+        for (const name of ['step', 'shared', 'double']) {
+            expect(accessor(one, name).get).toBe(accessor(two, name).get);
+            expect(accessor(one, name).set).toBe(accessor(two, name).set);
+        }
+        expect(accessor(one, 'step').set).toBeUndefined();
+        expect(accessor(one, 'double').set).toBeUndefined();
     });
 
     it('runs the teardown when the owning component unmounts', () => {
