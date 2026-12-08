@@ -9,7 +9,7 @@ import emitter from '@/libs/eventBus';
 import { openInBrowser } from '@/libs/openInBrowser';
 import { defaultViewFor } from '@/libs/openItemDefaults';
 import { isArchiveFile } from '@/libs/entryTypes';
-import { isPointCloudLocated } from '@/libs/map/pointCloudGeometry';
+import { isPointCloudLocated } from '@/libs/map/pointCloudLocation';
 import { shouldOpenAsText, isPdfFile } from '@/libs/textFileUtils';
 import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
 import { notGeneratedAlternative, viewerUrl } from '@/libs/views/viewLinks';

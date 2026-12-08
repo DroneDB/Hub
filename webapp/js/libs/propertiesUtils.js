@@ -12,8 +12,8 @@ import { VIEWS_KEY } from '@/libs/views/viewStore';
 import { REPORTS_KEY } from '@/libs/reports/reportStore';
 import { warningWordsOf } from '@/libs/build/buildWarnings';
 import { copcCrsOf, crsLabel, streamedInText } from '@/libs/build/pointCloudCrs';
-import { wktIdentity } from '@/libs/map/crsProjection';
-import { isPointCloudLocated } from '@/libs/map/pointCloudGeometry';
+import { wktIdentity } from '@/libs/map/wktText';
+import { isPointCloudLocated } from '@/libs/map/pointCloudLocation';
 import { pointLonLat } from '@/libs/ddb/pointGeom';
 
 // Meta keys that hold app data (saved map views and report definitions are raw JSON), not something

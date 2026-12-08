@@ -12,6 +12,9 @@
  */
 import { crsToWgs84, wgs84ToCrs } from '@/libs/map/crsProjection';
 
+// Told from the entry alone: kept importable from here for the code that places clouds as well
+export { isPointCloudLocated } from '@/libs/map/pointCloudLocation';
+
 /**
  * The SRS definition proj4 takes (an EPSG code, a proj string or WKT), from a string, from `{ wkt }`,
  * from the `{ srs }` of a coordinate system or from the nested `{ srs: { wkt } }` of an EPT file.
@@ -26,18 +29,6 @@ export function srsDefinitionOf(source) {
         if (typeof source.wkt === 'string' && source.wkt.trim()) return source.wkt;
     }
     return null;
-}
-
-/**
- * Whether a point cloud entry has a place on the Earth: the map draws a cloud by the footprint libddb records for
- * it (`polygon_geom`), and records none for a cloud whose coordinate system is missing, local (a site system),
- * ignored because the coordinates do not fit it, or one that cannot be taken to WGS84. Such a cloud cannot be
- * placed on the map. The one rule that the Open Map action and the properties of a cloud both ask.
- * @param {any} entry
- * @returns {boolean}
- */
-export function isPointCloudLocated(entry) {
-    return !!entry?.polygon_geom;
 }
 
 /**

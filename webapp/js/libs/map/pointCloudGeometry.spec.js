@@ -3,7 +3,7 @@
  * an EPSG code and its WKT are the same; another CRS is not, wherever the sample point lies).
  */
 import { describe, it, expect } from 'vitest';
-import { sameCrs, projectorFor, isPointCloudLocated } from './pointCloudGeometry';
+import { sameCrs, projectorFor } from './pointCloudGeometry';
 import { WGS84_WKT, GEOCENTRIC_WKT, UTM_33N_WKT, UTM_33N_WKT2, COMPOUND_WKT, COMPOUND_WKT2, CUSTOM_TM_WKT } from './crs.fixtures';
 
 // A point of the cloud in UTM 33N (13.84 E, 46.68 N)
@@ -57,20 +57,5 @@ describe('projectorFor a local CRS', () => {
         expect(projector.usable).toBe(false);
         expect(projector.definition).toBeNull();
         expect(projector.toGeographic([1000, 2000, 3])).toEqual([1000, 2000, 3]);
-    });
-});
-
-describe('isPointCloudLocated', () => {
-    const polygon = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }, properties: {} };
-
-    it('is true for a cloud with the footprint the map draws it by', () => {
-        expect(isPointCloudLocated({ polygon_geom: polygon })).toBe(true);
-    });
-
-    it('is false for a cloud libddb recorded no footprint for, and for no entry', () => {
-        expect(isPointCloudLocated({ polygon_geom: null, point_geom: null })).toBe(false);
-        expect(isPointCloudLocated({})).toBe(false);
-        expect(isPointCloudLocated(null)).toBe(false);
-        expect(isPointCloudLocated(undefined)).toBe(false);
     });
 });
