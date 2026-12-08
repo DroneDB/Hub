@@ -33,7 +33,7 @@ import { startImportNotices } from '@/libs/tasks/importNotices';
 import { datasetLocation } from '@/libs/dataset/datasetLinks';
 import { createPinia } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
-import { usePreferencesStore } from '@/stores/preferences';
+import { startAppStores } from '@/stores/appStores';
 
 import reg from '@/libs/api/sharedRegistry';
 import { bootSession } from '@/libs/appBoot';
@@ -115,10 +115,10 @@ window.addEventListener('load', function () {
             // In production, don't re-throw to avoid complete white screen
         };
 
-        // Account sync of the preferences, started once the boot token refresh has settled (a
-        // refresh that cleared the credentials has left the user logged out, so nothing loads).
-        // It watches the login state itself; an embedded view neither reads nor writes the account.
-        if (!embed) usePreferencesStore(pinia);
+        // The stores that watch their state, made outside any component: the account sync of the preferences, started
+        // once the boot token refresh has settled (a refresh that cleared the credentials has left the user logged out,
+        // so nothing loads), and the clipboard (stores/appStores.js)
+        startAppStores(pinia, { embed });
 
         app.mount("#app");
 
