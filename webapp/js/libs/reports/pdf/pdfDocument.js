@@ -10,6 +10,7 @@
  *   the primary colour along the top of the page and of the accent colour along the bottom.
  */
 import { blockNodes } from '@/libs/reports/pdf/pdfBlocks';
+import { keepRowsPageBreak } from '@/libs/reports/pdf/pdfKeepRows';
 import { coverBackground, coverNodes } from '@/libs/reports/pdf/pdfCover';
 import { itemNodes } from '@/libs/reports/pdf/pdfItem';
 import { INK, MUTED, tint } from '@/libs/reports/pdf/pdfTheme';
@@ -187,6 +188,8 @@ export function buildPdfDocument(model, { assets, qr, origin }) {
         header: drawnBy(header(model, layout, assets, !!coverPart)),
         footer: drawnBy(footer(model, layout)),
         background: background(layout, colours, coverPart ? coverBackground(layout, colours, !!assets.logo) : null),
-        content: drawn(content)
+        content: drawn(content),
+        // The last row of a table goes to the next page with the row before it, never alone under the repeated header
+        pageBreakBefore: keepRowsPageBreak
     };
 }

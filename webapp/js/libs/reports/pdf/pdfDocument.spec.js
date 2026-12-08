@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { buildPdfDocument, CONTENTS_TITLE } from '@/libs/reports/pdf/pdfDocument';
+import { keepRowsPageBreak } from '@/libs/reports/pdf/pdfKeepRows';
 import { figureBox } from '@/libs/reports/pdf/pdfLayout';
 import { qrCode } from '@/libs/qr';
 import { ORIGIN, REPORT_URL, JPEG_URL, fullAssets, nodesOf, noAssets, options, pdfModel, textOf, textsOf, threeItems } from '@/libs/reports/pdf/pdfDocument.fixtures';
@@ -36,6 +37,24 @@ describe('the page', () => {
 
     it('is titled with the title of the report', () => {
         expect(build(pdfModel()).info.title).toBe('Inspection');
+    });
+
+    // The last row of a table goes to the next page with the row before it, never alone under the repeated header
+    it('keeps the two last rows of each table of three rows or more together, in either orientation', () => {
+        for (const orientation of ['landscape', 'portrait']) {
+            const more = [4, 5].map(ref => mapFeature(`a${ref}`, ref, 'point', { type: 'Point', coordinates: [11, 45] }, { name: `Point ${ref}` }));
+            const definition = build(pdfModel({ features: [...threeItems(), ...more], templateExtra: { paper: 'A4', orientation } }));
+            expect(definition.pageBreakBefore).toBe(keepRowsPageBreak);
+            const tables = nodesOf(definition.content).filter(node => node.table && node.table.dontBreakRows);
+            const long = tables.filter(node => node.table.body.length >= 4);
+            expect(long.length).toBeGreaterThan(0);
+            for (const node of long) {
+                const body = node.table.body;
+                expect(body.at(-2).every(cell => /^keep-rows-tail:/.test(cell.headlineLevel))).toBe(true);
+                expect(body.at(-1).every(cell => /^keep-rows-last:/.test(cell.headlineLevel))).toBe(true);
+                expect(body.slice(0, -2).some(row => row.some(cell => cell.headlineLevel))).toBe(false);
+            }
+        }
     });
 });
 
