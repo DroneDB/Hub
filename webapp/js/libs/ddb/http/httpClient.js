@@ -73,7 +73,9 @@ function fail(message, status, extra = {}) {
 export function failureMessageOf(json) {
     if (!json || typeof json !== 'object') return null;
     const j = /** @type {any} */ (json);
-    return j.detail || j.error || j.message || j.title || null;
+    // The text as the server wrote it, without the spaces around it (a detail can end with one)
+    const text = [j.detail, j.error, j.message, j.title].find(value => typeof value === 'string' && value.trim());
+    return text ? text.trim() : null;
 }
 
 /** @param {Response} response */
@@ -139,7 +141,7 @@ async function parseBody(response, status, responseType) {
  */
 export function bodyMessageOf(body, contentType, fallback) {
     const plain = (contentType || '').toLowerCase().includes('text/plain');
-    return plain && typeof body === 'string' && body.trim() ? body : fallback;
+    return plain && typeof body === 'string' && body.trim() ? body.trim() : fallback;
 }
 
 /**

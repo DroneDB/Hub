@@ -167,6 +167,23 @@ describe('httpClient 404 messages', () => {
     });
 });
 
+// The text of a refusal is shown in a sentence ("Failed to save measurements: <reason>"): the spaces the server left
+// around it go
+describe('the message of a failed request', () => {
+    it('is the text of the problem without the spaces around it', async () => {
+        respondWith(403, { title: 'Forbidden', status: 403, detail: 'The current user is not allowed to write to this dataset ' }, 'application/problem+json');
+        expect((await client().send('/x').catch(e => e)).message).toBe('The current user is not allowed to write to this dataset');
+    });
+
+    it('is a plain text body without the spaces around it, and the title when the detail is blank', async () => {
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+            new Response(' Cannot find it\n', { status: 404, headers: { 'Content-Type': 'text/plain' } }));
+        expect((await client().send('/x').catch(e => e)).message).toBe('Cannot find it');
+        respondWith(400, { title: 'Bad Request', status: 400, detail: '  ' }, 'application/problem+json');
+        expect((await client().send('/x').catch(e => e)).message).toBe('Bad Request');
+    });
+});
+
 describe('httpClient skipUnauthorized', () => {
     const withHandler = () => {
         const onUnauthorized = vi.fn();
