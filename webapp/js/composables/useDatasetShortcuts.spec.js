@@ -7,7 +7,7 @@ import { permissionsOfLevel } from '@/libs/datasetPermissions';
 // `level` is the organization level of the user: 0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin
 function setup({ selected = [{ path: 'a.tif' }], level = 2, files = [{ path: 'a.tif' }, { path: 'b.tif' }] } = {}) {
     const actions = { remove: vi.fn(), upload: vi.fn(), importFromUrl: vi.fn(), rename: vi.fn() };
-    const clipboard = { copy: vi.fn(), cut: vi.fn(), paste: vi.fn() };
+    const clipboard = { copy: vi.fn(), cut: vi.fn(), paste: vi.fn(), refuse: vi.fn() };
     const selectAll = vi.fn();
     const scope = effectScope();
     scope.run(() => useDatasetShortcuts({
@@ -96,13 +96,30 @@ describe('useDatasetShortcuts', () => {
             scope.stop();
         });
 
-        it('pastes the clipboard and uploads the pasted files only from a level that may write', () => {
+        it('hands the paste to the Hub clipboard at every level: its paste refuses what the user may not do', () => {
             const { clipboard, actions, scope } = setup({ level });
             const paste = new Event('paste', { bubbles: true });
             Object.defineProperty(paste, 'clipboardData', { value: { files: [], items: [], getData: () => '' } });
             document.body.dispatchEvent(paste);
-            expect(clipboard.paste).toHaveBeenCalledTimes(level >= 1 ? 1 : 0);
+            expect(clipboard.paste).toHaveBeenCalledTimes(1);
             expect(actions.upload).not.toHaveBeenCalled();
+            scope.stop();
+        });
+
+        it('uploads pasted files and imports a pasted address only from a level that may write, and says why not', () => {
+            const { clipboard, actions, scope } = setup({ level });
+            const file = new File(['x'], 'a.txt', { type: 'text/plain' });
+            const withFiles = new Event('paste', { bubbles: true, cancelable: true });
+            Object.defineProperty(withFiles, 'clipboardData', { value: { files: [file], items: [{ kind: 'file', getAsFile: () => file }], getData: () => '' } });
+            document.body.dispatchEvent(withFiles);
+            const withUrl = new Event('paste', { bubbles: true, cancelable: true });
+            Object.defineProperty(withUrl, 'clipboardData', { value: { files: [], items: [], getData: () => 'https://example.com/a.tif' } });
+            document.body.dispatchEvent(withUrl);
+            expect(actions.upload).toHaveBeenCalledTimes(level >= 1 ? 1 : 0);
+            expect(actions.importFromUrl).toHaveBeenCalledTimes(level >= 1 ? 1 : 0);
+            expect(clipboard.refuse).toHaveBeenCalledTimes(level >= 1 ? 0 : 2);
+            expect(clipboard.paste).not.toHaveBeenCalled();
+            expect(withFiles.defaultPrevented && withUrl.defaultPrevented).toBe(true);
             scope.stop();
         });
     });

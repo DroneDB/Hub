@@ -28,7 +28,8 @@ const notForFiles = t => t instanceof Element && !!t.closest('[data-no-file-shor
  * @param {(on: boolean) => void} [ctx.selectAll]  selects all items, or none
  * @param {(target: Element) => any} ctx.treeFor   the FileBrowser whose tree holds target, or null
  * @param {{ remove: Function, upload: Function, importFromUrl: Function, rename?: Function }} ctx.actions
- * @param {{ copy: Function, cut: Function, paste: Function }} ctx.clipboard
+ * @param {{ copy: Function, cut: Function, paste: Function, refuse: Function }} ctx.clipboard  refuse: the notice of a paste the
+ *   user may not make (files or an address from outside into a dataset the user cannot write)
  */
 export function useDatasetShortcuts({ blocked, permissions, selected, files, selectAll, treeFor, actions, clipboard }) {
     // The registry's actions run through the page's handlers of their events
@@ -62,19 +63,28 @@ export function useDatasetShortcuts({ blocked, permissions, selected, files, sel
     });
 
     useEventListener(document, 'paste', e => {
-        if (isTyping(e.target) || blocked() || !can('entry.upload', permissions.value)) return;
+        if (isTyping(e.target) || blocked()) return;
+        const writable = can('entry.upload', permissions.value);
         const files = getFilesFromClipboard(e);
+        const text = e.clipboardData && (e.clipboardData.getData('text/plain') || e.clipboardData.getData('text'));
+        const url = !files.length && isHttpUrl(text);
+        // Files or an address that a user who may not write pastes: refused with the notice, nothing sent
+        if ((files.length || url) && !writable) {
+            e.preventDefault();
+            clipboard.refuse();
+            return;
+        }
         if (files.length) {
             e.preventDefault();
             actions.upload(files);
             return;
         }
-        const text = e.clipboardData && (e.clipboardData.getData('text/plain') || e.clipboardData.getData('text'));
-        if (isHttpUrl(text)) {
+        if (url) {
             e.preventDefault();
             actions.importFromUrl(text.trim());
             return;
         }
+        // The Hub clipboard: its paste checks the permission of what it does (a move here, files added) and refuses it
         clipboard.paste();
     });
 }

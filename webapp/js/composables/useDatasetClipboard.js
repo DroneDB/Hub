@@ -133,6 +133,14 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, permissio
         return made;
     }
 
+    /**
+     * A paste into this dataset that the user may not write: refused with the notice, nothing sent (the Hub clipboard, or
+     * files and an address pasted from outside, which the page does not upload either)
+     */
+    function refuse() {
+        notify.warn('You do not have write access to this dataset', { summary: 'Paste', life: 'short' });
+    }
+
     // One paste at a time, from the first question to the end: a second Ctrl+V (or Paste) while one is on its way
     // would ask the conflicts again, or move and transfer the same items twice
     let pasting = false;
@@ -154,9 +162,7 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, permissio
         const target = { ...here(), basePath: listing.currentPath.value || '', dataset };
         const sameDataset = source && source.orgSlug === target.orgSlug && source.dsSlug === target.dsSlug;
         // A cut inside the dataset moves entries; every other paste adds files here
-        if (!can(sameDataset && mode === 'cut' ? 'entry.move' : 'entry.upload', permissions.value)) {
-            return notify.warn('You do not have write access to this dataset', { summary: 'Paste', life: 'short' });
-        }
+        if (!can(sameDataset && mode === 'cut' ? 'entry.move' : 'entry.upload', permissions.value)) return refuse();
         if (sameDataset && (source.basePath || '') === target.basePath) {
             return notify.info(mode === 'cut' ? 'Cannot move into the same folder' : 'Cannot copy into the same folder', { summary: 'Paste' });
         }
@@ -221,5 +227,5 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, permissio
         }
     }
 
-    return { copy, cut, paste };
+    return { copy, cut, paste, refuse };
 }
