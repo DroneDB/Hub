@@ -17,9 +17,9 @@ const task = { taskId: 'w1', toolId: 'merge', version: '1', path: 'a.tif', state
 let wrapper;
 afterEach(() => wrapper?.unmount());
 
-function row() {
+function row(shown = task) {
     wrapper = mount(TasksTable, {
-        props: { tasks: [task], tools: [{ id: 'merge', title: 'Merge' }], rows: 10 },
+        props: { tasks: [shown], tools: [{ id: 'merge', title: 'Merge' }], rows: 10 },
         global: { plugins: [PrimeVue] }
     });
     return wrapper.find('tbody tr');
@@ -38,6 +38,26 @@ describe('TasksTable, a task that waits for another of its user to end', () => {
         expect(progress.find('.task-queued .p-tag').text()).toBe('Waiting');
         expect(progress.find('.p-progressbar').exists()).toBe(false);
         expect(progress.text()).not.toContain('Done');
+    });
+
+    it('says what it waits for in visible words under the tag, not only in a tooltip (a touch screen shows no tooltip)', () => {
+        const progress = row().findAll('td')[2];
+        const detail = progress.find('[data-testid="queued-reason"]');
+        expect(detail.exists()).toBe(true);
+        expect(detail.isVisible()).toBe(true);
+        expect(detail.text()).toBe('waits for another task of the user to end');
+        // The tooltip stays
+        expect(progress.find('.task-queued').attributes('title')).toBe('Waiting: it waits for another task of the user to end');
+    });
+
+    it('says it in the words of the Hub only, also when the row carries a phase message', () => {
+        const progress = row({ ...task, phaseMessage: 'Waiting for another task of the user to end' }).findAll('td')[2];
+        expect(progress.findAll('[data-testid="queued-reason"]').map(d => d.text())).toEqual(['waits for another task of the user to end']);
+    });
+
+    it('keeps the phase message of the server under another queued state', () => {
+        const progress = row({ ...task, toolId: 'build', state: 'Enqueued', phaseMessage: 'Waiting behind a.tif' }).findAll('td')[2];
+        expect(progress.find('[data-testid="queued-reason"]').text()).toBe('Waiting behind a.tif');
     });
 
     it('offers Cancel, as the server lists it', () => {

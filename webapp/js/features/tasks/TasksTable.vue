@@ -85,7 +85,7 @@
                     <div v-else-if="progressKind(slotProps.data) === 'queued'" class="task-queued"
                          :title="stateTag(slotProps.data).title">
                         <Tag severity="info" icon="fa-regular fa-clock" :value="stateTag(slotProps.data).label" />
-                        <small v-if="slotProps.data.phaseMessage" class="muted queued-reason">{{ fullPath(slotProps.data.phaseMessage) }}</small>
+                        <small v-if="queuedDetail(slotProps.data)" class="muted queued-reason" data-testid="queued-reason">{{ fullPath(queuedDetail(slotProps.data)) }}</small>
                     </div>
                     <!-- A task that is done says so: a full bar adds nothing -->
                     <div v-else-if="progressKind(slotProps.data) === 'done'" class="task-done">Done</div>
@@ -157,7 +157,7 @@ import ProgressBar from 'primevue/progressbar';
 import EmptyState from '@/components/EmptyState.vue';
 import { stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS } from '@/libs/responsiveColumns';
 import { useStackedLayout } from '@/composables/useStackedLayout';
-import { isWaitingForFiles, isWaitingForNode, isCancelled } from '@/libs/tasks/taskFormat';
+import { isWaitingForFiles, isWaitingForNode, isCancelled, queuedDetail } from '@/libs/tasks/taskFormat';
 import { childBuildsText } from '@/libs/tasks/taskGroups';
 import { isActiveState } from '@/libs/tasks/taskStates';
 import { offersAction } from '@/composables/useTaskActions';
@@ -207,7 +207,7 @@ export default {
     setup() {
         // Secondary columns leave a narrow table; below `sm` every row is a stacked card with all of them,
         // and the hidden header's sortable cells leave the tab order
-        return { ...useTaskFormatting(), childBuildsText, stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS, stacked: useStackedLayout() };
+        return { ...useTaskFormatting(), childBuildsText, queuedDetail, stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS, stacked: useStackedLayout() };
     },
     data() {
         return {

@@ -55,8 +55,11 @@ export const isWaitingForFiles = task => task?.state === 'Succeeded' && task.wai
  */
 export const isWaitingForNode = task => task?.waitingForNode === true && isActiveState(task.state ?? '');
 
-/** What a task in the Waiting state waits for, said as the tooltip of its state. */
-export const WAITING_EXPLANATION = 'Waiting: it waits for another task of the user to end';
+/** What a task in the Waiting state waits for, shown in words under its state (a tooltip is not seen on a touch screen). */
+export const WAITING_DETAIL = 'waits for another task of the user to end';
+
+/** The tooltip of the Waiting state. */
+export const WAITING_EXPLANATION = `Waiting: it ${WAITING_DETAIL}`;
 
 /**
  * Whether the task was accepted over the limit of tasks the user runs at once: the server starts it when another
@@ -64,6 +67,15 @@ export const WAITING_EXPLANATION = 'Waiting: it waits for another task of the us
  * @param {{ state?: string } | null | undefined} task
  */
 export const isWaitingForSlot = task => task?.state === WAITING_STATE;
+
+/**
+ * The line shown under the state of a task that has not started: what it waits for. A task in the Waiting state says it
+ * with the words of this Hub (WAITING_DETAIL; the server keeps no phase message for that state, its reason stays in the
+ * job storage); any other one shows the phase message of the server ("Waiting behind <path>"), or nothing.
+ * @param {{ state?: string, phaseMessage?: string | null } | null | undefined} task
+ * @returns {string}
+ */
+export const queuedDetail = task => (isWaitingForSlot(task) ? WAITING_DETAIL : task?.phaseMessage || '');
 
 /**
  * Whether a user cancelled the task: the stored state of a cancelled task stays Deleted, and the server names
