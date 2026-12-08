@@ -3,7 +3,7 @@
  * first line of its description, each only when it has one, each shortened to one line.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { LABEL_LIMITS, clipText, itemLabelLines, drawItemPin } from './itemLabel';
+import { LABEL_LIMITS, clipText, itemLabelLines, drawItemPin, itemLabelClass, releaseItemLabelClass } from './itemLabel';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportDefaults';
 
 describe('itemLabelLines', () => {
@@ -80,5 +80,29 @@ describe('drawItemPin', () => {
         const { width } = drawItemPin({ text: 'AB-1234' });
         expect(width).toBe(62);
         expect(drawn.strokes).toEqual(['#d4d4d4']);
+    });
+});
+
+describe('itemLabelClass', () => {
+    class TextSprite {}
+
+    it('makes the class once for a Potree and again after it was released', () => {
+        const Potree = { TextSprite };
+        const first = itemLabelClass(Potree);
+        expect(itemLabelClass(Potree)).toBe(first);
+        expect(Object.getPrototypeOf(first.prototype)).toBe(TextSprite.prototype);
+
+        releaseItemLabelClass(Potree);
+
+        expect(itemLabelClass(Potree)).not.toBe(first);
+    });
+
+    it('keeps the class of another Potree when one is released, and accepts a Potree that is not there', () => {
+        const a = { TextSprite };
+        const b = { TextSprite };
+        const classOfB = itemLabelClass(b);
+        releaseItemLabelClass(a);
+        expect(itemLabelClass(b)).toBe(classOfB);
+        expect(() => releaseItemLabelClass(undefined)).not.toThrow();
     });
 });

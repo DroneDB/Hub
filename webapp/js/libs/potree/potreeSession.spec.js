@@ -6,6 +6,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PotreeSession, pointBudgetFor } from './potreeSession';
+import { itemLabelClass } from './itemLabel';
 import { deviceMemoryGb } from '@/libs/responsive';
 
 // The jQuery that PotreeViewer.vue loads (public/potree), bound to the test window
@@ -303,6 +304,77 @@ describe('PotreeSession, Potree caches', () => {
 
         expect(quad.geometry.dispose).toHaveBeenCalled();
         expect(quad.material).toBeNull();
+    });
+});
+
+// three.js makes one quad for all its sprites and every renderer that draws a sprite adds a dispose listener to it: the
+// listener holds the renderer, its context and its canvas, which hold the viewer
+describe('PotreeSession, the quad that three.js shares between sprites', () => {
+    function potreeWithSprites() {
+        const quad = { dispose: vi.fn() };
+        const made = [];
+        class TextSprite {
+            constructor() {
+                this.sprite = { geometry: quad };
+                this.material = { dispose: vi.fn() };
+                this.texture = { dispose: vi.fn() };
+                made.push(this);
+            }
+        }
+        return { Potree: { TextSprite }, quad, made };
+    }
+
+    it('disposes it when the viewer closes, so no renderer keeps a listener on it, and frees the sprite it used to reach it', () => {
+        const { Potree, quad, made } = potreeWithSprites();
+        const session = new PotreeSession({ window: { Potree } });
+        session.attach(fakeViewer(), null);
+        expect(quad.dispose).not.toHaveBeenCalled();
+
+        session.dispose();
+
+        expect(quad.dispose).toHaveBeenCalledTimes(1);
+        expect(made).toHaveLength(1);
+        expect(made[0].material.dispose).toHaveBeenCalled();
+        expect(made[0].texture.dispose).toHaveBeenCalled();
+    });
+
+    it('does not stop the rest of the clean-up when the quad cannot be disposed, and does nothing for a Potree without sprites', () => {
+        const { Potree, quad, made } = potreeWithSprites();
+        quad.dispose.mockImplementation(() => { throw new Error('gone'); });
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const viewer = fakeViewer();
+        const failing = new PotreeSession({ window: { Potree } });
+        failing.attach(viewer, null);
+        expect(() => failing.dispose()).not.toThrow();
+        expect(warn).toHaveBeenCalledWith('Cannot dispose the shared sprite quad', expect.any(Error));
+        expect(made[0].material.dispose).toHaveBeenCalled();
+        warn.mockRestore();
+
+        const plain = new PotreeSession({ window: { Potree: {} } });
+        plain.attach(fakeViewer(), null);
+        expect(() => plain.dispose()).not.toThrow();
+    });
+});
+
+// The class of the label sprite is cached per Potree and keeps the scope of the call that made it: cached for the life of
+// the page it kept the first viewer reachable
+describe('PotreeSession, the cached label class', () => {
+    class TextSprite {
+        constructor() { this.sprite = { geometry: { dispose() {} }, material: {} }; this.material = {}; this.texture = {}; }
+    }
+
+    it('is made again for the next viewer: the closed viewer leaves nothing behind in the cache', () => {
+        const Potree = { TextSprite };
+        const first = new PotreeSession({ window: { Potree } });
+        first.attach(fakeViewer(), null);
+        const made = itemLabelClass(Potree);
+        expect(itemLabelClass(Potree)).toBe(made);
+
+        first.dispose();
+
+        const next = itemLabelClass(Potree);
+        expect(next).not.toBe(made);
+        expect(Object.getPrototypeOf(next.prototype)).toBe(TextSprite.prototype);
     });
 });
 

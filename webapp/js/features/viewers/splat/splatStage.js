@@ -30,6 +30,7 @@ import { appliedPixelRatio, watchPixelRatio, MAX_PIXEL_RATIO } from '@/libs/pixe
 import { watchContextLoss } from '@/libs/webglContext';
 import { deviceMemoryGb, isMobile, reportsDeviceMemory } from '@/libs/responsive';
 import { pagedSplatBudget } from './splatMemory';
+import { releaseSparkStatics } from './sparkStatics';
 import { createSplatFetchSource } from '@/libs/http/rangeRequests';
 
 // Splat rendering is limited by fill rate: a phone at a ratio of 3 or more draws 2.25 times the
@@ -145,6 +146,8 @@ export function createSplatStage({
     controls.enableDamping = false;
 
     let mesh = null;
+    // Textures Spark shares between all its meshes and renderers (see loadMesh): disposed when the stage goes
+    const sharedTextures = new Set();
     /** @type {{ maxSh: number, lodScale: number, lodSplatScale: number, pixelRatio: number, pagedScale?: number } | null} */
     let quality = null;
     let disposed = false;
@@ -231,6 +234,11 @@ export function createSplatStage({
             onProgress: onProgress && (event => { if (!disposed) onProgress(progressFraction(event)); })
         });
         mesh = loading;
+        // A mesh that has no level of detail yet draws with the one empty texture Spark keeps for all of them, for the life
+        // of the page: every renderer that draws with it adds a dispose listener to it, which holds that renderer's WebGL
+        // context and canvas. It is disposed with this stage, so no closed viewer stays reachable through it
+        const shared = loading.context?.lodIndices?.value;
+        if (shared) sharedTextures.add(shared);
         qualifyMesh(loading);
         scene.add(loading);
         try {
@@ -289,6 +297,9 @@ export function createSplatStage({
         spark.dispose?.();
         renderer.dispose();
         renderer.forceContextLoss?.();
+        sharedTextures.forEach(texture => texture.dispose?.());
+        sharedTextures.clear();
+        releaseSparkStatics(Spark);
     }
 
     return {

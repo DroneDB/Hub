@@ -157,6 +157,17 @@ export function drawItemPin(pin, ratio = 1) {
 const classes = new WeakMap();
 
 /**
+ * Drops the cached class of this Potree, made again at the next use. The class is made inside the call of the viewer
+ * that asked for it first, and a class keeps the scope it was made in: cached for the life of the page, it kept that
+ * viewer (its scene, its point clouds, its WebGL context) after the viewer was closed. The viewer's session calls this
+ * when it ends, so a class never outlives the viewer it was made for.
+ * @param {any} Potree  the global Potree
+ */
+export function releaseItemLabelClass(Potree) {
+    if (Potree) classes.delete(Potree);
+}
+
+/**
  * The class of the label sprite for this Potree: a TextSprite that draws lines (setLines), or the pin of the item
  * (setPin), instead of one text. Its sprite is scaled as Potree scales its own labels (0.01 a CSS px), so that the same
  * screen-size rule fits both.

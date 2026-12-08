@@ -482,8 +482,24 @@ export default {
             // Releases the control's subscription to the unit preference
             if (this.measureControls) this.map.removeControl(this.measureControls);
             if (this.scaleLine) this.map.removeControl(this.scaleLine);
-            this.vectorLayers.forEach(layer => this.map.removeLayer(layer));
+            // The layers outlive the map: the rows of the raster list and the refs of the features still hold them. A layer
+            // refers to its map while it is on it (getMapInternal) and its renderer keeps the last frame, which holds the
+            // map's tile queue: leaving the map and being disposed lets the map go
+            const layers = this.map.getAllLayers();
+            this.map.getLayers().clear();
+            layers.forEach(layer => layer.dispose());
+            // OpenLayers' own teardown: its interactions, controls and overlays leave the map, and the map leaves its
+            // element. The wheel-zoom interaction listens to the keys on the document and only stops when it leaves the
+            // map, so a map that is only dropped stays reachable (with its layers and its DOM) after every close
+            this.map.dispose();
         }
+        // The features hold the OpenLayers objects in refs (useMapFeatures), and createFeatureScope defines getters over
+        // them: the engine keeps the first closure it sees for such a property, so a ref that still holds the map keeps the
+        // map, its layers and its DOM for the life of the page
+        this.map = null;
+        this.measureControls = null;
+        this.rasterLayer = null;
+        this.zones = null;
         this.tooltipOverlay = null;
         this.tooltipElement = null;
         this.vectorLayers = [];

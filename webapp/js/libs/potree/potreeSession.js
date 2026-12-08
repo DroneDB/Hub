@@ -25,12 +25,15 @@
  * - gives jQuery's $(fn) back its own implementation when the viewer closes (the replacement above is the session's),
  *   or, for a viewer closed while its GUI still loads, once that GUI has made its last $(fn) calls: those go through
  *   the replacement too, or jQuery would keep them, and the closed viewer with them, for the life of the page;
+ * - disposes the quad that three.js shares between all sprites (labels) and drops the cached label class: both outlive
+ *   the viewer otherwise and keep its renderer, its WebGL context and the viewer itself reachable;
  * - tells once, through `onReadRefused`, that the server refused a read of the COPC for good (a 401 or a 404), which
  *   Potree then never asks for again;
  * - reads the COPC files of its viewer through the Hub's range transport (Potree.createCopcGetter,
  *   libs/http/rangeRequests) and stops those reads, and their retries, when it is disposed.
  */
 import { ListenerBag } from '@/libs/listenerBag';
+import { releaseItemLabelClass } from '@/libs/potree/itemLabel';
 import { createRangeGetter } from '@/libs/http/rangeRequests';
 import { DEFAULT_DEVICE_MEMORY_GB, reportsDeviceMemory } from '@/libs/responsive';
 
@@ -189,6 +192,8 @@ export class PotreeSession {
 
             releaseRenderer(renderer);
             releaseScreenPass(this.win?.Potree?.Utils?.screenPass);
+            releaseSpriteQuad(this.win?.Potree);
+            releaseItemLabelClass(this.win?.Potree);
             endWorkers(this.win?.Potree, this.workers);
             closeWorkerPool(this.pool);
             this.workers = null;
@@ -297,6 +302,24 @@ function releaseScreenPass(screenPass) {
     quad.material = null; // render() sets the material of each pass
 }
 
+// three.js makes one quad for every Sprite (a label of a measurement or an annotation) and keeps it for the life of the
+// page; every renderer that drew a sprite added a dispose listener to it, which holds that renderer, its WebGL context
+// and its canvas, and the canvas holds the listeners of the viewer's input handler: each closed viewer would stay
+// reachable through it. The quad is not in the viewer's scene once its labels are gone, so it is reached through a
+// sprite made for the purpose. Disposing it makes every renderer drop its buffers and listener; the next sprite
+// that is drawn uploads the quad again.
+function releaseSpriteQuad(potree) {
+    if (typeof potree?.TextSprite !== 'function') return;
+    const label = new potree.TextSprite('');
+    try {
+        label.sprite?.geometry?.dispose?.();
+    } catch (e) {
+        console.warn('Cannot dispose the shared sprite quad', e);
+    }
+    label.material?.dispose?.();
+    label.texture?.dispose?.();
+}
+
 // Potree.workerPool keeps its decoder workers for the next viewer, each with the onmessage
 // handler of its last job (which references that job's node, point cloud and viewer) and its
 // own WebAssembly heap. The idle ones and the ones still busy for this viewer are ended; the
@@ -332,20 +355,28 @@ function originalPoolMethods(pool) {
 
 // Until the next viewer: node loads of the closed viewer that were still fetching ask the pool
 // for a worker after dispose(). Such a worker is ended when its job returns it, instead of
-// waiting in the pool with that job's onmessage (and the closed viewer) attached
+// waiting in the pool with that job's onmessage (and the closed viewer) attached.
+// A class of its own: the two functions stay on the pool until the next viewer, and a function made inside
+// dispose() would keep that call's scope (the closed viewer among it) for as long, once a bundler has inlined
+// this code there (the production bundle does)
+class LateWorkerGuard {
+    constructor(pool) {
+        const original = originalPoolMethods(pool);
+        const late = new WeakSet();
+        pool.getWorker = url => {
+            const worker = original.getWorker.call(pool, url);
+            late.add(worker);
+            return worker;
+        };
+        pool.returnWorker = (url, worker) => {
+            if (late.has(worker)) endWorker(worker);
+            else original.returnWorker.call(pool, url, worker);
+        };
+    }
+}
+
 function closeWorkerPool(pool) {
-    if (!pool) return;
-    const original = originalPoolMethods(pool);
-    const late = new WeakSet();
-    pool.getWorker = url => {
-        const worker = original.getWorker.call(pool, url);
-        late.add(worker);
-        return worker;
-    };
-    pool.returnWorker = (url, worker) => {
-        if (late.has(worker)) endWorker(worker);
-        else original.returnWorker.call(pool, url, worker);
-    };
+    if (pool) new LateWorkerGuard(pool);
 }
 
 function endWorker(worker) {

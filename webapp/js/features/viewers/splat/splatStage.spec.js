@@ -32,6 +32,8 @@ class FakeSplatMesh extends THREE_BUILD.Object3D {
         super();
         this.options = options;
         this.dispose = vi.fn();
+        // Spark's mesh has its context from its constructor on (`FakeSplatMesh.nextContext`: what the spec gives it)
+        this.context = FakeSplatMesh.nextContext;
         // What Spark's mesh has: the degree of colour detail and the call that tells it to draw again
         this.maxSh = 3;
         this.lodScale = 1;
@@ -341,6 +343,52 @@ describe('quality', () => {
         stage.setPicking(true);
         expect(stage.spark.lodSplatScale).toBeUndefined();
         expect(stage.spark.lodRaycast).toBeUndefined();
+    });
+});
+
+describe('the texture Spark shares between its meshes', () => {
+    // Spark keeps one empty texture of level-of-detail indices for every mesh and renderer, for the life of the page, and
+    // each renderer that draws with it adds a dispose listener to it that holds its WebGL context and canvas
+    const emptyTexture = () => ({ dispose: vi.fn() });
+
+    async function loadMeshWith(texture) {
+        FakeSplatMesh.nextContext = { lodIndices: { value: texture } };
+        const loading = stage.loadMesh({ url: 'a.ply' });
+        FakeSplatMesh.last.finish();
+        await loading;
+        FakeSplatMesh.nextContext = undefined;
+    }
+
+    it('is disposed with the stage, so that the renderers it was drawn with let go of their context', async () => {
+        makeStage();
+        const texture = emptyTexture();
+        await loadMeshWith(texture);
+        expect(texture.dispose).not.toHaveBeenCalled();
+
+        stage.dispose();
+
+        expect(texture.dispose).toHaveBeenCalledTimes(1);
+        stage.dispose();
+        expect(texture.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it('is disposed with the others that Spark keeps in static fields', () => {
+        class Source { }
+        Source.empty = emptyTexture();
+        Source.empty.isTexture = true;
+        makeStage({ Spark: { SparkRenderer: FakeSparkRenderer, SplatMesh: FakeSplatMesh, Source } });
+
+        stage.dispose();
+
+        expect(Source.empty.dispose).toHaveBeenCalledTimes(1);
+    });
+
+    it('is no reason to fail when a mesh has no such texture', async () => {
+        makeStage();
+        const loading = stage.loadMesh({ url: 'a.ply' });
+        FakeSplatMesh.last.finish();
+        await loading;
+        expect(() => stage.dispose()).not.toThrow();
     });
 });
 

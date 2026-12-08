@@ -241,6 +241,57 @@ describe('the canvas ratio of the map', () => {
     });
 });
 
+// The wheel-zoom interaction of OpenLayers listens to the keys on the document and lets go only when it leaves the map:
+// a map that was only dropped stayed reachable from the document, with its layers and its DOM, after every close
+describe('closing the map', () => {
+    it('takes the map apart: no interaction, control or overlay is left on it, it is out of its element and nothing refers to it', async () => {
+        await mountMap([MAIN]);
+        const { map } = wrapper.vm;
+        const target = map.getTargetElement();
+        expect(map.getInteractions().getLength()).toBeGreaterThan(0);
+        expect(target.querySelector('.ol-viewport')).not.toBeNull();
+
+        const vm = wrapper.vm;
+        const layers = map.getAllLayers();
+        expect(layers.length).toBeGreaterThan(1);
+        expect(layers.every(layer => layer.getMapInternal() === map)).toBe(true);
+        wrapper.unmount();
+        wrapper = null;
+
+        // The refs of the features, which closures of the engine can outlive, do not hold the map or its layers
+        expect(vm.map).toBeNull();
+        expect(vm.measureControls).toBeNull();
+        expect(vm.rasterLayer).toBeNull();
+        // The layers outlive the map (the raster list holds them): they do not refer to it, and their renderers (which keep
+        // the last frame of the map) are gone
+        expect(layers.every(layer => layer.getMapInternal() == null)).toBe(true);
+        expect(layers.every(layer => layer.disposed)).toBe(true);
+        expect(map.getInteractions().getLength()).toBe(0);
+        expect(map.getControls().getLength()).toBe(0);
+        expect(map.getOverlays().getLength()).toBe(0);
+        expect(map.getTargetElement()).toBeNull();
+        expect(target.querySelector('.ol-viewport')).toBeNull();
+    });
+
+    it('leaves no key listener of OpenLayers on the document', async () => {
+        const add = vi.spyOn(document, 'addEventListener');
+        const remove = vi.spyOn(document, 'removeEventListener');
+        await mountMap([MAIN]);
+        const during = add.mock.calls.filter(([type]) => type === 'keydown' || type === 'keyup');
+        expect(during.length).toBeGreaterThan(0);
+
+        wrapper.unmount();
+        wrapper = null;
+
+        // Every keydown/keyup handler added since the spy is removed again, by the same function
+        const removed = remove.mock.calls.filter(([type]) => type === 'keydown' || type === 'keyup').map(([, handler]) => handler);
+        const left = during.filter(([, handler]) => !removed.includes(handler));
+        expect(left).toEqual([]);
+        add.mockRestore();
+        remove.mockRestore();
+    });
+});
+
 describe('full screen', () => {
     afterEach(() => { delete Element.prototype.requestFullscreen; });
 
