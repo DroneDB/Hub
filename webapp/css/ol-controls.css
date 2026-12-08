@@ -501,14 +501,28 @@
     color: var(--ddb-success-text);
 }
 
-/* What the user wrote about the point: the first line of the popup */
+/* What the user wrote about the point (Markdown, rendered): the first line of the popup */
 .ol-point-popup-description {
     font-size: 0.8rem;
     color: var(--ddb-text);
-    /* the lines the user wrote, wrapped */
-    white-space: pre-line;
     max-width: 16rem;
     overflow-wrap: anywhere;
+}
+
+/* The blocks of the text close together, with no space above the first or below the last */
+.ol-point-popup-description p,
+.ol-point-popup-description ul,
+.ol-point-popup-description ol {
+    margin: 0 0 0.25rem;
+}
+
+.ol-point-popup-description ul,
+.ol-point-popup-description ol {
+    padding-left: 1.1rem;
+}
+
+.ol-point-popup-description > :last-child {
+    margin-bottom: 0;
 }
 
 /* The move handle: a drag, not a click; touch drags it instead of scrolling the page */

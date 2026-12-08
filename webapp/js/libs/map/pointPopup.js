@@ -9,6 +9,7 @@ import { toLonLat } from 'ol/proj';
 import { copyText } from '@/composables/useCopyText';
 import { latLonText, latLonDmsText } from '@/libs/format';
 import { escapeHtml } from '@/libs/sanitize';
+import { renderMarkdown } from '@/libs/markdown';
 import { PRIMARY } from '@/libs/palette';
 import { safeColour } from '@/libs/map/measurementColour';
 import { placeOverlay, mapRailReserve } from '@/libs/map/overlayPlacement';
@@ -28,7 +29,7 @@ export const CALLOUTS_ON_HOVER_CLASS = 'ol-point-callouts-hover';
 export const POPUP_SHOWN_CLASS = 'ol-point-popup-shown';
 
 /**
- * The popup of a point: the optional name (a header in the point's colour), the description and the
+ * The popup of a point: the optional name (a header in the point's colour), the description (Markdown) and the
  * move/edit/copy/delete buttons when asked for. The coordinates are not shown: the copy button names them in its
  * tooltip. Only a point with neither a name nor a description shows them, in decimal degrees ("latitude,
  * longitude", as they are copied; the same point in degrees, minutes, seconds is their tooltip), so that its
@@ -47,7 +48,9 @@ export function pointPopupHtml({ lat, lon, name, accent, description, actions = 
         : '';
     const coordinates = latLonText(lat, lon);
     let textHtml = '';
-    if (description) textHtml = `<div class="ol-point-popup-description">${escapeHtml(description)}</div>`;
+    // The description is Markdown, as in the properties dialog and the reports: rendered and sanitised by the renderer of
+    // the Hub for a text from outside (no raw HTML, no image loaded, web links only, in a new tab)
+    if (description) textHtml = `<div class="ol-point-popup-description">${renderMarkdown(description, { allowImages: false })}</div>`;
     else if (!name) textHtml = `<span class="ol-point-popup-coords" title="${escapeHtml(latLonDmsText(lat, lon))}">${coordinates}</span>`;
     const actionsHtml = actions
         ? `<div class="ol-point-popup-actions">

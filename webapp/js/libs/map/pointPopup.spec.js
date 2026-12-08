@@ -84,6 +84,17 @@ describe('showPointPopup', () => {
         expect(nameOnly.querySelector('.ol-point-popup-text')).toBeNull();
     });
 
+    it('renders the description as Markdown, sanitised: no raw HTML, no script, no image loaded', () => {
+        const description = 'Loose sections at the north end. **Chock or restack** before the next delivery\n\n'
+            + '<img src=x onerror="alert(1)"><script>alert(2)</script> ![far](https://example.com/a.png) [site](javascript:alert(3))';
+        const { popupEl } = showPointPopup(fakeMap(), pointAt([0, 0], { name: 'Laydown C', description }), noActions());
+        const text = popupEl.querySelector('.ol-point-popup-description');
+        expect(text.querySelector('strong').textContent).toBe('Chock or restack');
+        expect(text.textContent).not.toContain('**');
+        expect(text.querySelector('script, img, [onerror]')).toBeNull();
+        expect(text.querySelector('a[href^="javascript"]')).toBeNull();
+    });
+
     it('shows the coordinates of a point with neither a name nor a description, with the same point in DMS as tooltip', () => {
         const { popupEl } = showPointPopup(fakeMap(), pointAt(fromLonLat([31.138658, -23.940176])), noActions());
         expect(popupEl.querySelector('.ol-point-popup-text').textContent.trim()).toBe('-23.940176, 31.138658');
