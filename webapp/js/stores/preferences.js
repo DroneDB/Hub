@@ -5,9 +5,12 @@
  *
  *  - on login it loads the account's preferences: the account wins for the fields it has, a
  *    field it lacks keeps its local value and is sent (an empty account is seeded this way);
- *  - a local change marks its section dirty and a debounced PATCH sends the dirty sections,
- *    one request at a time. A section is sent whole; a key without a value is sent as null and
- *    a section without any value as null (the account forgets it). The exception is a section the
+ *  - a local change marks its field dirty and a debounced PATCH sends the dirty sections,
+ *    one request at a time. The server replaces a section whole, so a section is sent whole: the fields
+ *    that changed and the current values of the others; a key without a value is sent as null and
+ *    a section without any value as null (the account forgets it). The account's values of the fields that did not
+ *    change are applied before a send (at sign-in, after a 409) also in a section that has a change waiting, so the
+ *    section sent carries them. The exception is a section the
  *    server merges field by field (MERGED_SECTIONS): only the fields that changed are sent, so a
  *    device with a stale copy of the other fields cannot overwrite what another device saved.
  *
@@ -49,17 +52,18 @@ for (const [key, [section, field]] of Object.entries(ACCOUNT_SECTIONS)) {
 const MERGED_SECTIONS = new Set(['notifications']);
 
 /**
- * Pending work per section: the fields to send, or null for the whole section.
+ * Pending work per section: the fields that changed, or null for the whole section (a reset, a renamed field). A
+ * section the server replaces whole is sent whole either way (buildBody); the fields say which local values are newer
+ * than the account's, so the account's values of the other fields are still applied (fetchAndApply).
  * @typedef {Map<string, Set<string>|null>} PendingSections
  */
 
 /**
- * Records that `field` of section `name` (the whole section when the field is not given or the server replaces
- * the section whole) is to be sent.
+ * Records that `field` of section `name` (the whole section when the field is not given) is to be sent.
  * @param {PendingSections} pending @param {string} name @param {string} [field]
  */
 function addPending(pending, name, field) {
-    if (!MERGED_SECTIONS.has(name) || field === undefined) {
+    if (field === undefined) {
         pending.set(name, null);
         return;
     }
@@ -113,8 +117,13 @@ function buildSection(name, only = null) {
     return any ? fields : null;
 }
 
-/** @param {PendingSections} pending */
-const buildBody = pending => Object.fromEntries([...pending].map(([name, only]) => [name, buildSection(name, only)]));
+/**
+ * The PATCH body of the pending sections: a section the server replaces whole with all its fields (the changed ones and
+ * the current values of the others, so none is lost), a merged section with its changed fields only.
+ * @param {PendingSections} pending
+ */
+const buildBody = pending => Object.fromEntries([...pending].map(([name, only]) =>
+    [name, buildSection(name, MERGED_SECTIONS.has(name) ? only : null)]));
 
 /** @param {unknown} e */
 const isConflict = e => !!e && typeof e === 'object' && /** @type {any} */ (e).status === 409;
@@ -217,8 +226,9 @@ export const usePreferencesStore = defineStore('preferences', () => {
 
     /**
      * Reads the account and applies it to the fields that are not dirty or being sent (those
-     * hold a newer local change; a whole section for the sections the server replaces whole, a field for the
-     * ones it merges): the account wins for the fields it has; a field it lacks that has a
+     * hold a newer local change: the fields that changed, or every field of a section reset or renamed): the account
+     * wins for the fields it has, also the other fields of a section that has a change waiting, which is then sent
+     * whole with them; a field it lacks that has a
      * local value is marked dirty, except for an ACCOUNT_OWNED key, whose local value is removed. A
      * field the account holds under its old name (RENAMED_PREFS) counts as the new field, and its
      * section is marked dirty so the next save leaves the old name out.

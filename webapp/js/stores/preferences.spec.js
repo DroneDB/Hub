@@ -371,6 +371,33 @@ describe('preferences store: sending changes', () => {
         expect(h.notify.warn).not.toHaveBeenCalled();
     });
 
+    it('after a 409 sends the changed field with the values another device saved in the other fields of its section', async () => {
+        await start({ units: { measurement: 'metric', currency: 'EUR' }, map: { showFlightPath: true } });
+        h.reg.patchRequest.mockRejectedValueOnce(conflict());
+        // Another device changed the currency meanwhile
+        h.reg.getRequest.mockResolvedValue({ units: { measurement: 'metric', currency: 'GBP' }, map: { showFlightPath: true } });
+        setPref(PREF.MEASURE_UNIT, 'imperial');
+        await tick(600);
+        expect(bodies()).toEqual([
+            { units: { measurement: 'imperial', currency: 'EUR' } },
+            { units: { measurement: 'imperial', currency: 'GBP' } }
+        ]);
+        expect(getPref(PREF.MEASURE_UNIT, '')).toBe('imperial');
+        expect(getPref(PREF.CURRENCY, '')).toBe('GBP');
+    });
+
+    it('sends every section the server replaces whole with all its fields, whatever field changed', async () => {
+        await start({ units: { measurement: 'metric', currency: 'EUR' }, map: { basemap: 'osm', showFlightPath: true } });
+        setPref(PREF.CURRENCY, 'USD');
+        setPref(PREF.SHOW_FLIGHT_PATH, false);
+        await tick(600);
+        const [body] = bodies();
+        expect(body.units).toEqual({ measurement: 'metric', currency: 'USD' });
+        // Every field of the map section, the ones without a value as null
+        expect(Object.keys(body.map).sort()).toEqual(['basemap', 'customBasemap', 'showDatasetNames', 'showDirectionIndicators', 'showFlightPath', 'showPointCallouts']);
+        expect(body.map).toMatchObject({ basemap: 'osm', showFlightPath: false });
+    });
+
     it('a second consecutive 409 is an error, with one warning and no more requests', async () => {
         await start();
         h.reg.patchRequest.mockRejectedValue(conflict());
@@ -517,6 +544,24 @@ describe('preferences store: local change during load', () => {
         // the other section took the account
         expect(getPref(PREF.SHOW_FLIGHT_PATH, true)).toBe(false);
         expect(bodies()).toEqual([{ units: { measurement: 'imperial', currency: null } }]);
+    });
+
+    it('sends the section whole with the account values of its other fields: a change of the units keeps the currency', async () => {
+        const account = deferred();
+        h.reg.getRequest.mockReturnValue(account.promise);
+        setActivePinia(createPinia());
+        store = usePreferencesStore();
+        await tick();
+
+        // A device that has no currency yet; the account has one, set on another device
+        setPref(PREF.MEASURE_UNIT, 'imperial');
+        await tick(1000);
+        account.resolve({ units: { measurement: 'metric', currency: 'USD' }, map: { showFlightPath: true } });
+        await tick();
+
+        expect(getPref(PREF.MEASURE_UNIT, '')).toBe('imperial');
+        expect(getPref(PREF.CURRENCY, '')).toBe('USD');
+        expect(bodies()).toEqual([{ units: { measurement: 'imperial', currency: 'USD' } }]);
     });
 });
 
