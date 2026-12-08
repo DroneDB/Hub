@@ -193,6 +193,12 @@ export default {
             return liveSelectionEntries(tree ? tree.selectedNodes : null);
         },
 
+        // The items of the folder that holds the entry at `entryPath`, as the tree lists them (a file picked in the tree
+        // is listed alone, as the selection), or null while the tree has not loaded that folder
+        folderFilesOf: function (entryPath) {
+            return this.$refs.treeView?.childrenOf(pathutils.getParentFolder(entryPath)) ?? null;
+        },
+
         // Emits an action (context menu or keyboard) for the current tree selection: the page runs it on
         // getTreeSelectionEntries(), whatever the file list shows (a folder of the tree is listed by what it holds).
         emitTreeAction: function (event, ...args) {

@@ -340,9 +340,14 @@ function onTabChange(key) {
     session.setActiveTab(key);
 }
 
+// The photos that go with a photo in the lightbox are those of its folder. The listing is not always that folder: a file
+// picked in the tree is listed alone, as the selection, so the folder is read from the tree (the listing stays the answer
+// for a folder the tree does not hold)
+const folderFilesOf = node => activeTree()?.folderFilesOf?.(node.entry.path) ?? listing.files.value;
+
 const { openItem } = useOpenItem({
     dataset, route: params, canWrite, dialogs, actions,
-    showInLightbox: node => lightbox.value.supports(node.entry) && (lightbox.value.open(node, listing.files.value), true),
+    showInLightbox: node => lightbox.value.supports(node.entry) && (lightbox.value.open(node, folderFilesOf(node)), true),
     openPlantHealth: (node, options) => {
         tabs.value.activateTab('map');
         withMap(map => map.openPlantHealth(node, options));

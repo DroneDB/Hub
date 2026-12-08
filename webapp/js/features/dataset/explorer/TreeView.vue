@@ -123,6 +123,15 @@ export default {
             }
         },
 
+        // The nodes listed under the folder at `folder` (null: the root), or null while the tree has not loaded it
+        childrenOf: function (folder) {
+            for (const node of this._nodes) {
+                if (folder == null ? !node.node.root : node.node.entry.path !== folder) continue;
+                return node.loadedChildren ? node.children : null;
+            }
+            return null;
+        },
+
         handleOpen: function (component, sender) {
             if (!component) return;
             this.$emit("opened", component, sender);
