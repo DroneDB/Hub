@@ -11,6 +11,8 @@ import { PREF, getPref, removePref, setPref } from '@/libs/preferences';
 import { writePanelSize } from '@/libs/panelSize';
 
 const KEY = 'datasetReadme.px';
+/** What the files above the panel keep, in px: their bars and column header (9.125rem) and three rows (2.3125rem each) at 16 px */
+const FILES_PX = 257;
 const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
 const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
 const dataset = { getFileContents: async () => '# Test data\n\nText.', downloadUrl: p => `/dl/${p}` };
@@ -104,11 +106,12 @@ describe('DatasetReadme height', () => {
 
     it('stays between its smallest height and the share of the tab the files leave', async () => {
         await mountIn(1000);
-        // 80 % of the tab less the bar and the handle
-        expect(gutter().attributes('aria-valuemax')).toBe('760');
+        // What the files above keep (257 px: their bars and column header, and three rows) is less than 20 % of the tab here,
+        // so the tab less that, the bar and the handle (40 px)
+        expect(gutter().attributes('aria-valuemax')).toBe(String(1000 - FILES_PX - 40));
         await dragBy(-2000);
-        expect(bodyHeight()).toBe('760px');
-        expect(kept()).toBe(760);
+        expect(bodyHeight()).toBe(`${1000 - FILES_PX - 40}px`);
+        expect(kept()).toBe(1000 - FILES_PX - 40);
         await dragBy(2000);
         expect(bodyHeight()).toBe('48px');
         expect(kept()).toBe(48);
@@ -127,7 +130,7 @@ describe('DatasetReadme height', () => {
     it('opens at the kept height, shown smaller in a shorter tab without losing it', async () => {
         writePanelSize(KEY, 600);
         await mountIn(500);
-        expect(bodyHeight()).toBe('360px');
+        expect(bodyHeight()).toBe(`${500 - FILES_PX - 40}px`);
         expect(kept()).toBe(600);
     });
 
@@ -142,7 +145,7 @@ describe('DatasetReadme height', () => {
         await gutter().trigger('keydown', { key: 'ArrowUp', shiftKey: true });
         expect(bodyHeight()).toBe('176px');
         await gutter().trigger('keydown', { key: 'End' });
-        expect(bodyHeight()).toBe('760px');
+        expect(bodyHeight()).toBe(`${1000 - FILES_PX - 40}px`);
         await gutter().trigger('keydown', { key: 'Home' });
         expect(bodyHeight()).toBe('48px');
         expect(kept()).toBe(48);
@@ -167,6 +170,55 @@ describe('DatasetReadme height', () => {
         expect(gutter().exists()).toBe(false);
         await wrapper.find('.readme-toggle').trigger('click');
         expect(gutter().exists()).toBe(true);
+    });
+});
+
+describe('DatasetReadme beside the rows of the files', () => {
+    // The panel is its text and 40 px of bar and handle: the text has 48 px (its smallest) from a tab of 345 px
+    const SMALLEST_TAB = FILES_PX + 40 + 48;
+    const room = () => wrapper.find('.readme-body').element.style.getPropertyValue('--readme-room');
+
+    beforeEach(() => {
+        removePref(PREF.PANEL_SIZES);
+        removePref(PREF.README_OPEN);
+    });
+    afterEach(() => {
+        unmountPanel();
+        removePref(PREF.PANEL_SIZES);
+        removePref(PREF.README_OPEN);
+    });
+
+    it('limits its text to what the tab leaves the files, also before the user chose a height', async () => {
+        await mountIn(700);
+        expect(bodyShown()).toBe(true);
+        expect(room()).toBe(`${700 - FILES_PX - 40}px`);
+    });
+
+    it('shows only its bar in a tab too short for its text beside three rows (a 700 x 450 window: a tab of 308 px)', async () => {
+        await mountIn(308);
+        expect(bodyShown()).toBe(false);
+        expect(toggle().attributes('aria-expanded')).toBe('false');
+        expect(toggle().attributes('disabled')).toBeDefined();
+        expect(wrapper.find('.readme-bar').attributes('title')).toMatch(/too short/);
+        expect(gutter().classes()).toContain('idle');
+    });
+
+    it('does not fold for good: what the user left is kept, and the text is back when the tab is tall enough', async () => {
+        await mountIn(SMALLEST_TAB - 1);
+        expect(bodyShown()).toBe(false);
+        expect(getPref(PREF.README_OPEN)).toBeNull();
+        unmountPanel();
+        await mountIn(SMALLEST_TAB);
+        expect(bodyShown()).toBe(true);
+        expect(toggle().attributes('disabled')).toBeUndefined();
+        expect(gutter().classes()).not.toContain('idle');
+        expect(wrapper.find('.readme-bar').attributes('title')).toBeUndefined();
+    });
+
+    it('keeps the files above: the text of a kept height is never taller than the tab leaves them', async () => {
+        writePanelSize(KEY, 900);
+        await mountIn(700);
+        expect(bodyHeight()).toBe(`${700 - FILES_PX - 40}px`);
     });
 });
 

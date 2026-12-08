@@ -3,18 +3,18 @@
         <!-- The handle above the open panel: dragged, or moved with the arrow keys, it sets the height of the README;
              a double click gives it its default height again -->
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- a focusable separator is a widget: it has its role, its value and its arrow keys -->
-        <div v-if="open" class="readme-gutter" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="dataset-readme-body"
+        <div v-if="open" class="readme-gutter" :class="{ idle: !fits }" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="dataset-readme-body"
              :aria-label="`Resize ${path}`" :aria-valuenow="valueNow" :aria-valuemin="MIN_BODY_PX" :aria-valuemax="valueMax"
              title="Drag to resize, double-click for the default height"
              @pointerdown="startDrag" @pointermove="drag" @pointerup="endDrag" @pointercancel="endDrag" @lostpointercapture="endDrag"
              @keydown="onKey" @dblclick="resetHeight" />
-        <div class="readme-bar">
-            <Button text severity="secondary" size="small" class="readme-toggle" :icon="open ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'"
-                    :label="path" :aria-expanded="open ? 'true' : 'false'" aria-controls="dataset-readme-body" @click="open = !open" />
+        <div class="readme-bar" :title="fits ? undefined : 'The tab is too short to show the README under the files: make the window taller, or use Open'">
+            <Button text severity="secondary" size="small" class="readme-toggle" :icon="shown ? 'fa-solid fa-chevron-down' : 'fa-solid fa-chevron-right'"
+                    :label="path" :disabled="!fits" :aria-expanded="shown ? 'true' : 'false'" aria-controls="dataset-readme-body" @click="open = !open" />
             <Button severity="secondary" text size="small" icon="fa-solid fa-up-right-from-square" label="Open" @click="$emit('open', path)" />
         </div>
-        <div v-show="open" id="dataset-readme-body" ref="body" class="readme-body" :class="{ sized: shownHeight !== null }" tabindex="-1"
-             :style="shownHeight !== null ? { height: `${shownHeight}px` } : null">
+        <div v-show="shown" id="dataset-readme-body" ref="body" class="readme-body" :class="{ sized: shownHeight !== null }" tabindex="-1"
+             :style="bodyStyle">
             <p v-if="tooLarge" class="readme-note" role="status">README is too large to show here. Use Open to read it in the viewer.</p>
             <p v-else-if="failed" class="readme-note" role="alert">{{ failed }}</p>
             <p v-else-if="loading" class="readme-note" role="status">Loading…</p>
@@ -34,7 +34,10 @@
  *
  * The handle above the panel sets its height (pointer, touch or keyboard), kept on this device (PREF.PANEL_SIZES) for
  * every dataset; until the user sets one, the panel is as tall as its content up to a share of the window. The panel
- * takes at most MAX_SHARE of the tab it is in, so the files above it keep the rest whatever the window's size.
+ * takes at most MAX_SHARE of the tab it is in, and never what the files above it need to show FILES_MIN_ROWS rows
+ * (their bars, their column header and the rows), so the files keep their room whatever the window's size, at 200 %
+ * browser zoom as well. In a tab too short for the README to have MIN_BODY_PX of text next to those rows, only its bar
+ * shows (the text comes back when the tab is taller; Open reads it in the viewer); what the user chose is not changed.
  *
  * Whether the panel is open is kept on this device too (PREF.README_OPEN), for every dataset: the panel is mounted
  * again each time the root of a dataset is listed (back from a folder, another dataset, a reload), and a panel the user
@@ -43,7 +46,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import Button from 'primevue/button';
 import { renderMarkdown, datasetFileUrls } from '@/libs/markdown';
-import { fitPaneHeight, readPanelSize, writePanelSize } from '@/libs/panelSize';
+import { fitPaneHeight, readPanelSize, resolveLengthPx, writePanelSize } from '@/libs/panelSize';
 import { DEVICE_PREF_DEFAULTS, PREF } from '@/libs/preferences';
 import { usePreference } from '@/composables/usePreference';
 import { useResizeObserver } from '@/composables/useEventListener';
@@ -57,6 +60,10 @@ const MAX_BYTES = 1024 * 1024;
 const MIN_BODY_PX = 48;
 /** The share of the tab the README panel (its bar and handle included) takes at most */
 const MAX_SHARE = 0.8;
+/** The rows of the file list that the tab keeps above the README, and what they take with the bars and the column header above them, in rem */
+const FILES_MIN_ROWS = 3;
+const FILES_ROW_REM = 2.3125;
+const FILES_HEADER_REM = 9.125;
 /** What an arrow key moves the handle by, in px (with Shift: the fine step), as the dividers of the map compare */
 const KEY_STEP_PX = 32;
 const FINE_KEY_STEP_PX = 8;
@@ -121,24 +128,39 @@ const root = ref(null);
 const body = ref(null);
 /** The height of the text the user chose, in px; null: the default (as tall as the content, up to a share of the window) */
 const chosenHeight = ref(readPanelSize(HEIGHT_KEY));
-/** The largest height of the text in the tab as it is now, in px; Infinity while the tab is not laid out (hidden) */
-const maxHeight = ref(Infinity);
+/** The height the text may have in the tab as it is now, in px (it may be less than MIN_BODY_PX: no room); Infinity while the tab is not laid out (hidden) */
+const room = ref(Infinity);
+/** The largest height of the text in the tab as it is now, in px */
+const maxHeight = computed(() => Math.max(MIN_BODY_PX, room.value));
+/** Whether the tab has room for the text next to the rows of the files */
+const fits = computed(() => room.value >= MIN_BODY_PX);
+/** Whether the text shows: the panel is open and the tab has room for it */
+const shown = computed(() => open.value && fits.value);
 /** The height of the text as laid out, in px */
 const laidOut = ref(0);
 
 /** The height the text is shown at: the chosen one, inside what the tab allows now (the chosen one is kept as it is) */
 const shownHeight = computed(() => (chosenHeight.value === null ? null : Math.round(fitPaneHeight(chosenHeight.value, MIN_BODY_PX, maxHeight.value))));
 const valueNow = computed(() => shownHeight.value ?? Math.round(laidOut.value));
-const valueMax = computed(() => (Number.isFinite(maxHeight.value) ? Math.round(maxHeight.value) : undefined));
+const valueMax = computed(() => (Number.isFinite(room.value) ? Math.round(maxHeight.value) : undefined));
+/** The text is as tall as the user chose, or as its content up to what the tab allows (--readme-room, under the CSS cap) */
+const bodyStyle = computed(() => (shownHeight.value !== null
+    ? { height: `${shownHeight.value}px` }
+    : Number.isFinite(room.value) ? { '--readme-room': `${Math.round(maxHeight.value)}px` } : null));
 
-/** Measures the tab the panel is in: the text may take MAX_SHARE of it, less the bar and the handle */
+/** What the files above the panel need to show their rows, in px */
+function filesMinPx() {
+    return resolveLengthPx(`${FILES_HEADER_REM + FILES_MIN_ROWS * FILES_ROW_REM}rem`, null) ?? 0;
+}
+
+/** Measures the tab the panel is in: the text may take MAX_SHARE of it and what the rows of the files leave, less the bar and the handle */
 function measure() {
     const section = root.value;
     const tab = section?.parentElement;
     if (!section || !tab) return;
     const text = body.value?.offsetHeight ?? 0;
     laidOut.value = text;
-    maxHeight.value = tab.clientHeight > 0 ? Math.max(MIN_BODY_PX, tab.clientHeight * MAX_SHARE - (section.offsetHeight - text)) : Infinity;
+    room.value = tab.clientHeight > 0 ? Math.min(tab.clientHeight * MAX_SHARE, tab.clientHeight - filesMinPx()) - (section.offsetHeight - text) : Infinity;
 }
 onMounted(() => {
     measure();
@@ -220,6 +242,11 @@ function onKey(event) {
     transform: translate(-50%, -50%);
 }
 
+/* No room for the text: the handle keeps its place, so that the bar does not move, and does nothing */
+.readme-gutter.idle {
+    visibility: hidden;
+}
+
 .readme-gutter:hover,
 .readme-gutter:focus-visible {
     background: var(--ddb-border-separator);
@@ -246,7 +273,7 @@ function onKey(event) {
 /* The panel keeps a share of the tab: a long README scrolls in it, the files above keep their room. A height the user
    chose replaces that share (sized) */
 .readme-body {
-    max-height: min(40vh, 24rem);
+    max-height: min(40vh, 24rem, var(--readme-room, 24rem));
     min-height: 0;
     overflow: auto;
     padding: var(--ddb-spacing-xs) var(--ddb-spacing-lg) var(--ddb-spacing-md);
