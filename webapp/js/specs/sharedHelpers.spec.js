@@ -185,9 +185,10 @@ describe('useCopyText', () => {
 describe('escapeHtml + point popup', () => {
     it('escapes names and descriptions in the popup', async () => {
         const { pointPopupHtml } = await import('@/libs/map/pointPopup');
-        const html = pointPopupHtml({ lat: 45.5, lon: 9.25, name: '<b>x</b>', description: '"q"' });
+        const html = pointPopupHtml({ lat: 45.5, lon: 9.25, name: '<b>x</b>', description: '<i>"q"</i>' });
         expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
-        expect(html).toContain('&quot;q&quot;');
+        // The description is Markdown, whose raw HTML is text
+        expect(html).toContain('&lt;i&gt;"q"&lt;/i&gt;');
         // A point with a name or a description does not show its coordinates
         expect(html).not.toContain('ol-point-popup-coords');
         expect(html).not.toContain('ol-point-popup-actions');
