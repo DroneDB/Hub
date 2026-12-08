@@ -324,6 +324,22 @@ describe('a point cloud with a usable CRS, in a file that a model\'s measurement
     });
 });
 
+describe('a model\'s measurement saved in the model\'s own frame', () => {
+    const LOCAL = { type: 'LineString', coordinates: [[0, 0, 0], [30, 0, 0]] };
+    const document = () => write(null, VIEW.MODEL, [
+        mapFeature('v1', '1', 'distance', LOCAL, { frame: 'local', distance: 30, unit: 'm', name: 'Wall' }),
+        mapFeature('v2', '2', 'distance', LINE, { frame: 'wgs84', distance: 70, unit: 'm', name: 'Fence' })
+    ], { modelFile: 'site.glb' });
+
+    it('is on no map and its row says it is not georeferenced, as a point cloud\'s item with no place on the map; one in WGS84 has no note', () => {
+        const model = buildReportModel({ ...inputOf([]), sources: [{ file: 'a.geojson', document: document() }] });
+        expect(blocksOf(model, 'items', 'mapSnapshot').map(b => b.itemId)).toEqual(['v2']);
+        const rows = tableOf(model, 'lengths').rows;
+        expect(rows.find(r => r.itemId === 'v1')).toMatchObject({ note: 'Not georeferenced' });
+        expect(rows.find(r => r.itemId === 'v2').note).toBeNull();
+    });
+});
+
 describe('the 3D snapshot of an item', () => {
     const feature = (props = {}) => cloudFeature('c1', '1', 'distance', LINE, { distance: 3, unit: 'm', ...props });
     const capture = props => blocksOf(buildReportModel(inputOf([feature(props)])), 'items', 'capture3d')[0];

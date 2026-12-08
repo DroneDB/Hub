@@ -23,6 +23,7 @@ import { baseMethodName } from '@/libs/stockpileBase';
 import { KIND_ORDER, KIND_LABELS, KIND_SINGULAR, OWNER_TAGS } from '@/libs/reports/reportKinds';
 import { rowMarks } from '@/libs/reports/reportStyling';
 import { NO_VALUE } from '@/libs/reports/reportItems';
+import { VIEW } from '@/libs/map/measurementFormat';
 
 /** What the row of a 3D item says when it has no place on a map. */
 export const NOT_GEOREFERENCED = 'Not georeferenced';
@@ -167,8 +168,8 @@ const KIND_TABLES = {
 };
 
 /**
- * One table row of an item: its reference, name and type, the cells of its table, and the note a 3D item without a
- * place on the map carries.
+ * One table row of an item: its reference, name and type, the cells of its table, and the note an item of a 3D view
+ * without a place on the map carries.
  * @param {import('./reportItems').ReportItem} item
  * @param {Record<string, string>} cells
  * @returns {TableRow}
@@ -180,7 +181,9 @@ function rowOf(item, cells, ctx) {
         marks: rowMarks(item, ctx.schema),
         anchor: item.numbered ? `#item-${item.anchorId}` : null,
         cells: { ref: item.displayRef, name: item.name || NO_VALUE, type: OWNER_TAGS[item.owner], ...cells },
-        note: item.owner === 'pointCloud' && !item.georeferenced ? NOT_GEOREFERENCED : null
+        // An item of a 3D view with no place on the map (a point cloud's with no usable CRS, a model's in its own frame) says why
+        // it has no coordinates and no map; a map's always has one
+        note: item.owner !== VIEW.MAP && !item.georeferenced ? NOT_GEOREFERENCED : null
     };
 }
 
