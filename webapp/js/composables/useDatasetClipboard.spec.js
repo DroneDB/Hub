@@ -99,7 +99,7 @@ describe('Paste of a cut inside one dataset onto a name that exists', () => {
         expect(dataset.moveObj.mock.calls).toEqual([['src/a.tif', 'dest/a (3).tif'], ['src/b.tif', 'dest/b.tif']]);
         expect(listing.added.mock.calls[0][0].map(it => it.entry.path)).toEqual(['dest/a (3).tif', 'dest/b.tif']);
         expect(clipboard.isEmpty).toBe(true);
-        expect(notify.success).toHaveBeenCalledWith('2 items moved successfully', { summary: 'Paste' });
+        expect(notify.success).toHaveBeenCalledWith('2 files moved successfully', { summary: 'Paste' });
     });
 
     it('keeps a skipped item on the clipboard, and reports the paste once', async () => {

@@ -20,7 +20,7 @@ import { can } from '@/libs/datasetPermissions';
 import { itemFor } from '@/libs/dataset/explorerItems';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import { CONFIRM_RESCAN, CONFIRM_REBUILD, confirmRescanEntries, deleteFilesConfirmation } from '@/libs/dataset/confirmations';
-import { describeSelection, selectionSize } from '@/libs/dataset/selection';
+import { describeSelection, itemKindsText, itemsDoneText, selectionSize } from '@/libs/dataset/selection';
 import { transferModeOf, SOURCE_GONE_NOTICE } from '@/libs/dataset/transferMode';
 import { NESTED_DATASET_MOVE_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { formatAlignResult } from '@/libs/dataset/alignResult';
@@ -169,11 +169,10 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
                 const deleted = res.deleted || [];
                 if (deleted.length) {
                     listing.removed(deleted);
-                    // "2 files and 1 folder", from the types of the selection
-                    const gone = new Set(deleted);
-                    const folders = files.filter(f => gone.has(f.entry.path) && ddb.entry.isDirectory(f.entry)).length;
-                    const parts = [deleted.length - folders > 0 && countOf(deleted.length - folders, 'file'), folders > 0 && countOf(folders, 'folder')].filter(Boolean);
-                    notify.success(`${parts.join(' and ')} deleted successfully`, { summary: 'Deleted' });
+                    // "2 files and 1 folder", from the types of the selection; a path deleted that the selection does not
+                    // hold counts as a file
+                    const byPath = new Map(files.map(f => [f.entry.path, f]));
+                    notify.success(`${itemKindsText(deleted.map(path => byPath.get(path) ?? { entry: null }))} deleted successfully`, { summary: 'Deleted' });
                 }
                 if (res.failed && Object.keys(res.failed).length) dialogs.open(DeleteResultDialog, { deleted, failed: res.failed });
             } catch (e) {
@@ -211,7 +210,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
             }
             if (!silent) {
                 if (action === 'move') {
-                    notify.success('File moved successfully', { summary: 'Moved', action: { label: 'Undo', run: () => undoMove(item, oldPath) } });
+                    notify.success(itemsDoneText([file], 'moved'), { summary: 'Moved', action: { label: 'Undo', run: () => undoMove(item, oldPath) } });
                 } else if (action === 'undo') {
                     notify.success('The move was undone', { summary: 'Moved' });
                 } else {

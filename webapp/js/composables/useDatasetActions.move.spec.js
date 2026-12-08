@@ -67,6 +67,20 @@ describe('Undo of a drag move', () => {
         expect(notify.success.mock.calls[1]).toEqual(['The move was undone', { summary: 'Moved' }]);
     });
 
+    // The notice names what was moved: a folder is not a file
+    it('says that a folder was moved when a folder is dragged, and offers its Undo too', async () => {
+        dataset.moveObj.mockImplementation(async (from, to) => ({ path: to, type: T.DIRECTORY, size: 0 }));
+        await actions.move(item('photos', T.DIRECTORY), item('x', T.DIRECTORY));
+
+        expect(dataset.moveObj).toHaveBeenCalledWith('photos', 'x/photos');
+        const [text, options] = notify.success.mock.calls[0];
+        expect(text).toBe('Folder moved successfully');
+        expect(options.action.label).toBe('Undo');
+        await options.action.run();
+        expect(dataset.moveObj).toHaveBeenLastCalledWith('x/photos', 'photos');
+        expect(notify.success.mock.calls[1]).toEqual(['The move was undone', { summary: 'Moved' }]);
+    });
+
     it('brings the item to its new path before it leaves the old one, so a list that shows it alone is never empty', async () => {
         await actions.move(item('notes.txt', T.GENERIC), item('x', T.DIRECTORY));
 

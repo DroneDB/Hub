@@ -14,6 +14,7 @@ import { useNotify } from '@/composables/useNotify';
 import { freeName, namesClash } from '@/libs/nameRules';
 import { NESTED_DATASET_MOVE_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { outermostItems, sameNameGroups, sameNameMessage } from '@/libs/dataset/transferTargets';
+import { itemsDoneText } from '@/libs/dataset/selection';
 import { CUT_NEEDS_DELETE_NOTICE, canDeleteSource, sourcePermissionsOf } from '@/libs/dataset/transferMode';
 import PasteConflictDialog from '@/features/dataset/dialogs/PasteConflictDialog.vue';
 import PasteResultDialog from '@/features/dataset/dialogs/PasteResultDialog.vue';
@@ -208,12 +209,13 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, permissio
         }
 
         if (mode === 'cut' && sameDataset && result.succeeded.length) listing.removed(result.succeeded.map(s => s.source));
-        if (result.succeeded.length) listing.added(await pastedItems(result.succeeded, items));
+        const pasted = result.succeeded.length ? await pastedItems(result.succeeded, items) : [];
+        if (pasted.length) listing.added(pasted);
         // What a cut moved is used up; what it did not move (skipped, failed) stays on the clipboard, and a copy stays
         if (mode === 'cut') clipboard.removePaths(result.succeeded.map(s => s.source));
 
         if (!Object.keys(result.failed).length && !result.skipped.length) {
-            notify.success(`${countOf(result.succeeded.length, 'item')} ${mode === 'cut' ? 'moved' : 'copied'} successfully`, { summary: 'Paste' });
+            notify.success(itemsDoneText(pasted, mode === 'cut' ? 'moved' : 'copied'), { summary: 'Paste' });
         } else {
             dialogs.open(PasteResultDialog, { mode, succeeded: result.succeeded, failed: result.failed, skipped: result.skipped });
         }

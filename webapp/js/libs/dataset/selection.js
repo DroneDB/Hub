@@ -81,6 +81,30 @@ export function describeSelection(items = []) {
     };
 }
 
+/**
+ * What a list of items is, by kind, counted: "1 file", "2 folders", "3 files and 1 folder" ("0 items" for none).
+ * @param {Array<any>} items  explorer items
+ * @returns {string}
+ */
+export function itemKindsText(items) {
+    const { count, files, folders } = describeSelection(items);
+    if (!count) return countOf(0, 'item');
+    return [files > 0 && countOf(files, 'file'), folders > 0 && countOf(folders, 'folder')].filter(Boolean).join(' and ');
+}
+
+/**
+ * The notice of items an action was done to (moved, copied): one item is named by its kind ("Folder moved
+ * successfully", "File moved successfully"), several are counted by kind ("2 files and 1 folder moved successfully").
+ * @param {Array<any>} items  explorer items
+ * @param {string} done  what was done to them: 'moved', 'copied'
+ * @returns {string}
+ */
+export function itemsDoneText(items, done) {
+    const list = (items || []).filter(Boolean);
+    if (list.length === 1) return `${isFolder(list[0]) ? 'Folder' : 'File'} ${done} successfully`;
+    return `${itemKindsText(list)} ${done} successfully`;
+}
+
 /** The path a selected item has in the dataset. @param {any} item */
 const pathOf = item => String(item?.entry?.path ?? '');
 

@@ -5,7 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import ddb from 'ddb';
-import { describeSelection, selectionSize, LISTED_NAMES, CALCULATING, SEARCH_CONCURRENCY } from './selection';
+import { describeSelection, itemKindsText, itemsDoneText, selectionSize, LISTED_NAMES, CALCULATING, SEARCH_CONCURRENCY } from './selection';
 
 const T = ddb.entry.type;
 const item = (path, type, size = 0) => ({ path: `ddb://h/o/d/${path}`, label: path.split('/').pop(), entry: { path, type, size } });
@@ -48,6 +48,21 @@ describe('describeSelection', () => {
 
     it('has a text for a size that is being read', () => {
         expect(CALCULATING).toBe('Calculating size…');
+    });
+});
+
+describe('the notice of items moved or copied', () => {
+    it('names one item by its kind: a folder is not a file', () => {
+        expect(itemsDoneText([item('photos', T.DIRECTORY)], 'moved')).toBe('Folder moved successfully');
+        expect(itemsDoneText([item('notes.txt', T.GENERIC)], 'moved')).toBe('File moved successfully');
+        expect(itemsDoneText([item('a.jpg', T.GEOIMAGE)], 'copied')).toBe('File copied successfully');
+    });
+
+    it('counts several by kind', () => {
+        expect(itemsDoneText([item('a.jpg', T.GEOIMAGE), item('b.jpg', T.GEOIMAGE), item('x', T.DIRECTORY)], 'moved')).toBe('2 files and 1 folder moved successfully');
+        expect(itemsDoneText([item('x', T.DIRECTORY), item('y', T.DIRECTORY)], 'moved')).toBe('2 folders moved successfully');
+        expect(itemKindsText([item('a.jpg', T.GEOIMAGE), item('x', T.DIRECTORY)])).toBe('1 file and 1 folder');
+        expect(itemKindsText([])).toBe('0 items');
     });
 });
 
