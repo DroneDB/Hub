@@ -1,0 +1,38 @@
+// @ts-check
+/**
+ * The default bands of a raster as every drawer of its tiles reads them: the live map when it seeds its layers, and the
+ * drawers outside it (the maps of a report) for the layers of a stored view. Each applies them with withDefaultBands, so a
+ * raster whose red band is not the first one (a merged multispectral raster: Blue, Green, Red, ...) is drawn the same
+ * everywhere, and a style that chooses its own bands keeps them.
+ */
+import { isPlantHealthCapable } from '@/libs/entryTypes';
+import { defaultBandsParam, isPlainColourImage } from '@/libs/map/rgbBands';
+
+/**
+ * Whether the info of a raster is read for its default bands: a raster of several bands (one that Plant Health styles)
+ * that is no plain colour image, whose default is the first three bands without reading anything.
+ * @param {any} entry
+ */
+export function readsDefaultBands(entry) {
+    return !!entry && isPlantHealthCapable(entry) && !isPlainColourImage(entry.properties && entry.properties.bands);
+}
+
+/**
+ * The default bands of a raster (defaultBandsParam of its info), '' when it has none or needs no read
+ * (readsDefaultBands). A failed read is warned about and gives '': the tiles are drawn as they are with no default, and
+ * whatever draws them goes on.
+ * @param {{ getRasterInfo: (path: string) => Promise<any> }} dataset
+ * @param {string} path
+ * @param {any} entry  the entry of the raster
+ * @returns {Promise<string>}
+ */
+export async function readDefaultBands(dataset, path, entry) {
+    if (!readsDefaultBands(entry)) return '';
+    try {
+        const info = await dataset.getRasterInfo(path);
+        return defaultBandsParam(info && info.bands);
+    } catch (e) {
+        console.warn(`Failed to read the default bands of ${path}:`, e);
+        return '';
+    }
+}

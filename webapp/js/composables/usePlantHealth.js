@@ -11,10 +11,11 @@
 import { createRasterSource, sameVizParams, rasterLayerPath } from '@/libs/map/rasterLayers';
 import { FALLBACK_NATIVE_ZOOM } from '@/libs/map/rasterZoom';
 import { createFeatureScope } from '@/composables/featureScope';
-import { isRasterAnalysisCapable, isPlantHealthCapable } from '@/libs/entryTypes';
+import { isRasterAnalysisCapable } from '@/libs/entryTypes';
 import { defaultVizParams, hasDefaultRamp, layerStyleOf } from '@/libs/map/defaultVizParams';
 import { decodeVizParamsHash } from '@/libs/map/vizParamsHash';
-import { defaultBandsParam, withDefaultBands, withoutDefaultBands, isPlainColourImage } from '@/libs/map/rgbBands';
+import { withDefaultBands, withoutDefaultBands } from '@/libs/map/rgbBands';
+import { readsDefaultBands, readDefaultBands } from '@/libs/map/rasterDefaultBands';
 
 /** The value infos and raster infos the map reads at once to seed the default styles and bands */
 export const SEED_CONCURRENCY = 3;
@@ -211,16 +212,11 @@ const definition = {
                     console.warn(`Failed to read the default style of ${path}:`, e);
                 }
             };
-            const seedBands = async path => {
-                try {
-                    const info = await dataset.getRasterInfo(path);
-                    const bands = defaultBandsParam(info && info.bands);
-                    if (!bands) return;
-                    this._defaultBands = { ...this._defaultBands, [path]: bands };
-                    this.refreshRasterLayers();
-                } catch (e) {
-                    console.warn(`Failed to read the default bands of ${path}:`, e);
-                }
+            const seedBands = async (path, entry) => {
+                const bands = await readDefaultBands(dataset, path, entry);
+                if (!bands) return;
+                this._defaultBands = { ...this._defaultBands, [path]: bands };
+                this.refreshRasterLayers();
             };
             /** @type {(() => Promise<void>)[]} */
             const queue = [];
@@ -232,10 +228,9 @@ const definition = {
                     this._seededPaths.add(path);
                     queue.push(() => seedRamp(path));
                 }
-                if (isPlantHealthCapable(entry) && !isPlainColourImage(entry.properties && entry.properties.bands)
-                    && !this._bandsReadPaths.has(path)) {
+                if (readsDefaultBands(entry) && !this._bandsReadPaths.has(path)) {
                     this._bandsReadPaths.add(path);
-                    queue.push(() => seedBands(path));
+                    queue.push(() => seedBands(path, entry));
                 }
             });
             const worker = async () => {
