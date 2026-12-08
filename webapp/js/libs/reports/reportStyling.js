@@ -9,7 +9,7 @@
  * Pure: no DOM, no OpenLayers.
  */
 import { choiceLabel } from '@/libs/map/annotationIds';
-import { formatNumber } from '@/libs/format';
+import { formatNumber, formatPercent } from '@/libs/format';
 import { KIND_ORDER, KIND_SINGULAR, OWNER_TAGS } from '@/libs/reports/reportKinds';
 import { DARK_TEXT, readableTextOnChannels } from '@/libs/readableText';
 
@@ -192,6 +192,6 @@ export function reportKpis(items, schema) {
         { key: 'items', label: items.length === 1 ? 'Item' : 'Items', value: count(items.length), detail: `${count(withStatus.length)} with a status`, tone: 'neutral' },
         { key: 'open', label: 'Open', value: count(open), detail: open ? 'need action' : 'nothing open', tone: open ? 'info' : 'done' },
         { key: 'overdue', label: 'Overdue', value: count(overdue), detail: overdue ? 'past their due date' : 'none late', tone: overdue ? 'alert' : 'done' },
-        { key: 'closed', label: 'Closed', value: count(closed), detail: `${share} % of the items with a status`, tone: 'done' }
+        { key: 'closed', label: 'Closed', value: count(closed), detail: `${formatPercent(share)} of the items with a status`, tone: 'done' }
     ];
 }

@@ -2,7 +2,7 @@
  * The share of a count in its group, as the summary of a report writes it: a whole percentage that never says a part is
  * nothing or everything. And the totals of the items, by the viewer they were made in.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { computeTotals, shareText } from './reportTotals';
 
 /** An item of the report model that adds to the length or the area total. */
@@ -46,5 +46,23 @@ describe('the share of a count', () => {
 
     it('is 0% for a group with no items', () => {
         expect(shareText(0, 0)).toBe('0%');
+    });
+
+    describe('in the language of the browser', () => {
+        afterEach(() => vi.restoreAllMocks());
+        const inLocale = locale => vi.spyOn(navigator, 'language', 'get').mockReturnValue(locale);
+
+        it('is written as German writes a percentage, with a no-break space before the sign', () => {
+            inLocale('de-DE');
+            expect(shareText(5, 19)).toBe('26\u00a0%');
+            expect(shareText(1, 1000)).toBe('<1\u00a0%');
+            expect(shareText(0, 0)).toBe('0\u00a0%');
+        });
+
+        it('is written as Italian writes a percentage, with the sign right after the number', () => {
+            inLocale('it-IT');
+            expect(shareText(5, 19)).toBe('26%');
+            expect(shareText(1, 1000)).toBe('<1%');
+        });
     });
 });

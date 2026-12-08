@@ -15,8 +15,8 @@
  * @typedef {{ type: 'table', id: string, title: string, columns: TableColumn[], rows: TableRow[] }} TableBlock
  */
 import {
-    formatLength, formatArea, formatVolume, formatWeight, formatMoney, formatNumber, formatDate,
-    latLonText, normalizeCurrency
+    formatLength, formatArea, formatVolume, formatWeight, formatMoney, formatNumber, formatNumberList, formatDate,
+    LAT_LON_DECIMALS, normalizeCurrency
 } from '@/libs/format';
 import { choiceLabel } from '@/libs/map/annotationIds';
 import { baseMethodName } from '@/libs/stockpileBase';
@@ -75,9 +75,13 @@ const perimeterText = (item, ctx) => orRaw(item, 'perimeter', item.measured.peri
 /** @param {number | null | undefined} n */
 const isNumber = n => typeof n === 'number' && Number.isFinite(n);
 
+/** A coordinate is one number: no group separators, which would read as several ("437.115,26") */
+const COORDINATE = { grouping: false, placeholder: NO_VALUE };
+
 /**
  * Where a point is: its WGS84 coordinates ("latitude, longitude"), and in the CRS of the report layer when it is
- * projected; "Not georeferenced" for an item with no place on the map.
+ * projected; "Not georeferenced" for an item with no place on the map. The numbers are the locale's, as the
+ * properties of a file write them: "30.171778, -98.089840" in en, "30,171778; -98,089840" in it and de.
  * @param {import('./reportItems').ReportItem} item
  * @param {TextContext} ctx
  * @returns {{ coordinates: string, projected: string }}
@@ -87,8 +91,8 @@ export function locationText(item, ctx) {
     if (!item.georeferenced || !position) return { coordinates: NOT_GEOREFERENCED, projected: NOT_GEOREFERENCED };
     const projected = ctx.projection?.project([position[0], position[1]]);
     return {
-        coordinates: latLonText(position[1], position[0]),
-        projected: projected ? projected.slice(0, 2).map(v => formatNumber(v, 2, { grouping: false })).join(', ') : NO_VALUE
+        coordinates: formatNumberList([position[1], position[0]], LAT_LON_DECIMALS, COORDINATE),
+        projected: projected ? formatNumberList(projected.slice(0, 2), 2, COORDINATE) : NO_VALUE
     };
 }
 

@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { buildPdfDocument, CONTENTS_TITLE } from '@/libs/reports/pdf/pdfDocument';
 import { figureBox } from '@/libs/reports/pdf/pdfLayout';
 import { qrCode } from '@/libs/qr';
 import { ORIGIN, REPORT_URL, JPEG_URL, fullAssets, nodesOf, noAssets, options, pdfModel, textOf, textsOf, threeItems } from '@/libs/reports/pdf/pdfDocument.fixtures';
-import { definitionOf, mapFeature } from '@/libs/reports/reportModel.fixtures';
+import { definitionOf, fourPointsOneClosed, mapFeature } from '@/libs/reports/reportModel.fixtures';
+import { buildReportModel } from '@/libs/reports/reportModel';
 
 const build = (model, assets) => buildPdfDocument(model, options(model, assets));
 const headings = content => nodesOf(content).filter(n => ['h1', 'h2', 'h3', 'coverTitle', 'coverSubtitle', 'itemEntry'].includes(n.style));
@@ -490,5 +491,27 @@ describe('the text of the user', () => {
         const model = pdfModel({ templateExtra: { disclaimer: 'Not **legal** advice.' } });
         const paragraphs = nodesOf(build(model).content).filter(n => Array.isArray(n.text) && n.text.some(run => run.text === 'legal' && run.bold));
         expect(paragraphs.map(textOf)).toEqual(['Not legal advice.']);
+    });
+});
+
+describe('the numbers of the PDF in the language of the browser', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** The texts of the PDF of the report, built and laid out in a language */
+    const textsIn = locale => {
+        vi.spyOn(navigator, 'language', 'get').mockReturnValue(locale);
+        return textsOf(build(buildReportModel(fourPointsOneClosed())).content);
+    };
+
+    it.each([
+        ['it-IT', '30,171778; -98,089840', '437115,26; 3338287,50', '25% of the items with a status'],
+        ['de-DE', '30,171778; -98,089840', '437115,26; 3338287,50', '25\u00a0% of the items with a status'],
+        ['en-US', '30.171778, -98.089840', '437115.26, 3338287.50', '25% of the items with a status']
+    ])('in %s writes the coordinates and the share of the closed items with its signs', (locale, coordinates, projected, share) => {
+        const texts = textsIn(locale);
+        expect(texts).toContain(coordinates);
+        expect(texts).toContain(projected);
+        expect(texts).toContain(share);
+        expect(texts.filter(text => /NaN/.test(text))).toEqual([]);
     });
 });

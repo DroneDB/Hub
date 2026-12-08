@@ -4,7 +4,7 @@
  * kind adds to: reportKinds), kept apart by the viewer they were made in, and how many items there are by kind, category, status and
  * severity. Every number comes with the text the report shows, so that the page and the PDF write the same.
  */
-import { formatLength, formatArea, formatVolume, formatWeight, formatMoney, formatNumber, normalizeCurrency } from '@/libs/format';
+import { formatLength, formatArea, formatVolume, formatWeight, formatMoney, formatNumber, formatPercent, normalizeCurrency } from '@/libs/format';
 import { choiceLabel } from '@/libs/map/annotationIds';
 import { totalKeyOf, KIND_ORDER, KIND_LABELS, OWNER_TAGS } from '@/libs/reports/reportKinds';
 
@@ -153,13 +153,13 @@ export const itemCountText = count => `${formatNumber(count, 0)} ${count === 1 ?
 /**
  * A count as a share of its group, as a percentage without decimals: "<1%" for a count above zero too small to round to
  * 1%, and never "100%" for a share that is not the whole group ("99%"), so the share of a count never says more or less
- * than there is.
+ * than there is. The percentage is the locale's: "24%" in en, "24 %" in de.
  * @param {number} count @param {number} total
  */
 export function shareText(count, total) {
-    if (!total) return `${formatNumber(0, 0)}%`;
+    if (!total) return formatPercent(0);
     const percent = (count / total) * 100;
-    if (percent > 0 && percent < 0.5) return '<1%';
+    if (percent > 0 && percent < 0.5) return `<${formatPercent(1)}`;
     const rounded = count < total ? Math.min(99, Math.round(percent)) : 100;
-    return `${formatNumber(rounded, 0)}%`;
+    return formatPercent(rounded);
 }

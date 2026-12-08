@@ -97,3 +97,15 @@ export function inputOf(features, extra = {}) {
 
 /** The blocks of a section of a model, by type. */
 export const blocksOf = (model, kind, type) => model.sections.find(s => s.kind === kind)?.blocks.filter(b => !type || b.type === type) ?? [];
+
+/** The report layer of a report in UTM zone 14N: a point lands at the easting and northing given. */
+export const utm14n = (easting = 437115.26, northing = 3338287.5) => ({ name: 'WGS 84 / UTM zone 14N', project: () => [easting, northing, 0] });
+
+/**
+ * The input of a report of four points near Austin, one of them closed (a quarter of the items with a status), in UTM zone
+ * 14N: its coordinates and its percentage are the numbers a language writes its own way.
+ */
+export function fourPointsOneClosed() {
+    const at = (id, ref, status) => mapFeature(id, ref, 'point', { type: 'Point', coordinates: [-98.08984, 30.171778] }, { name: `Point ${ref}`, status });
+    return inputOf([at('p1', '1', 'resolved'), at('p2', '2', 'open'), at('p3', '3', 'open'), at('p4', '4', 'open')], { projection: utm14n() });
+}

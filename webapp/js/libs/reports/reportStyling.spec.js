@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { statusColour, choiceColour, itemBadges, rowMarks, reportKpis, kindLabel, kindShades, tint, shade, textOn, softBadge, CLOSED_COLOUR, OVERDUE_COLOUR, UNSET_COLOUR } from './reportStyling';
 import { KIND_ORDER } from './reportKinds';
 import { DEFAULT_SCHEMA } from './reportDefaults';
@@ -63,7 +63,7 @@ describe('the headline figures', () => {
             { key: 'items', label: 'Items', value: '4', detail: '3 with a status', tone: 'neutral' },
             { key: 'open', label: 'Open', value: '2', detail: 'need action', tone: 'info' },
             { key: 'overdue', label: 'Overdue', value: '1', detail: 'past their due date', tone: 'alert' },
-            { key: 'closed', label: 'Closed', value: '1', detail: '33 % of the items with a status', tone: 'done' }
+            { key: 'closed', label: 'Closed', value: '1', detail: '33% of the items with a status', tone: 'done' }
         ]);
     });
 
@@ -72,8 +72,23 @@ describe('the headline figures', () => {
         expect(items.label).toBe('Item');
         expect(open).toMatchObject({ value: '0', detail: 'nothing open', tone: 'done' });
         expect(overdue).toMatchObject({ value: '0', detail: 'none late', tone: 'done' });
-        expect(closed.detail).toBe('100 % of the items with a status');
-        expect(reportKpis([], schema)[3].detail).toBe('0 % of the items with a status');
+        expect(closed.detail).toBe('100% of the items with a status');
+        expect(reportKpis([], schema)[3].detail).toBe('0% of the items with a status');
+    });
+
+    it('write the share of the closed items as the language of the browser writes a percentage', () => {
+        const items = [{ status: 'resolved', overdue: false }, ...Array.from({ length: 3 }, () => ({ status: 'open', overdue: false }))];
+        const closedDetail = locale => {
+            vi.spyOn(navigator, 'language', 'get').mockReturnValue(locale);
+            return reportKpis(items, schema)[3].detail;
+        };
+        try {
+            expect(closedDetail('de-DE')).toBe('25\u00a0% of the items with a status');
+            expect(closedDetail('it-IT')).toBe('25% of the items with a status');
+            expect(closedDetail('en-US')).toBe('25% of the items with a status');
+        } finally {
+            vi.restoreAllMocks();
+        }
     });
 });
 

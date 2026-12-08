@@ -3,12 +3,12 @@
  * (a model of a later version), and each takes only the block as its data, so that a renderer that comes later (the
  * snapshots, the charts, the 3D captures) replaces the component of its type without touching the page.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { h } from 'vue';
 import { mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { buildReportModel } from '@/libs/reports/reportModel';
-import { cloudFeature, inputOf, mapFeature, settings, template } from '@/libs/reports/reportModel.fixtures';
+import { cloudFeature, fourPointsOneClosed, inputOf, mapFeature, settings, template } from '@/libs/reports/reportModel.fixtures';
 import { donutGeometry } from '@/libs/reports/donutChart';
 import ReportBlock from './ReportBlock.vue';
 import ReportSection from './ReportSection.vue';
@@ -140,5 +140,29 @@ describe('the logo of the cover', () => {
         await wrapper.find('img').trigger('error');
         expect(wrapper.find('img').exists()).toBe(false);
         expect(wrapper.find('[data-block="logo"]').exists()).toBe(true);
+    });
+});
+
+describe('the numbers of the live page in the language of the browser', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    /** The text of the headline figures and of the points table of the report, built and drawn in a language */
+    const pageIn = locale => {
+        vi.spyOn(navigator, 'language', 'get').mockReturnValue(locale);
+        const blocks = buildReportModel(fourPointsOneClosed()).sections.flatMap(s => s.blocks);
+        const textOf = block => mount(ReportBlock, { props: { block } }).text();
+        return { kpis: textOf(blocks.find(b => b.type === 'kpis')), points: textOf(blocks.find(b => b.type === 'table' && b.id === 'points')) };
+    };
+
+    it.each([
+        ['it-IT', '30,171778; -98,089840', '437115,26; 3338287,50', '25% of the items with a status'],
+        ['de-DE', '30,171778; -98,089840', '437115,26; 3338287,50', '25\u00a0% of the items with a status'],
+        ['en-US', '30.171778, -98.089840', '437115.26, 3338287.50', '25% of the items with a status']
+    ])('in %s writes the coordinates and the share of the closed items with its signs', (locale, coordinates, projected, share) => {
+        const { kpis, points } = pageIn(locale);
+        expect(points).toContain(coordinates);
+        expect(points).toContain(projected);
+        expect(kpis).toContain(share);
+        expect(`${kpis} ${points}`).not.toMatch(/NaN/);
     });
 });

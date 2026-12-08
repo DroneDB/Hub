@@ -224,6 +224,18 @@ export function formatNumberList(values, digits, options) {
     return joinNumberTexts(values.map(v => formatNumber(v, digits, options)));
 }
 
+/**
+ * A percentage in the browser's locale, with the percent sign where and how the locale writes it: "24%" in en and it,
+ * "24 %" (a no-break space) in de and fr. No number (null, undefined, NaN, Infinity) is the placeholder.
+ * @param {unknown} percent  0 to 100 for a whole
+ * @param {number|Quantity} [digits]  at most this many decimals
+ * @param {{ placeholder?: string }} [options]
+ */
+export function formatPercent(percent, digits = 0, { placeholder = EMPTY_CELL } = {}) {
+    if (typeof percent !== 'number' || !Number.isFinite(percent)) return placeholder;
+    return numberFormat({ style: 'percent', maximumFractionDigits: decimalsOf(digits) }).format(percent / 100);
+}
+
 // Grouped digits, "," standing for the group separator: groups of three ("1,234", "12,345,678"), or
 // the Indian grouping of en-IN and hi-IN, groups of two before the last three ("12,34,567")
 const groupedDigits = (/** @type {string} */ group) =>
@@ -482,6 +494,9 @@ export function toDms(degrees, axis) {
     return `${d}°${m < 10 ? '0' : ''}${m}'${s < 10 ? '0' : ''}${s.toFixed(2)}" ${dir}`;
 }
 
+/** The decimals of a latitude or a longitude in decimal degrees as a point is written to read (about 10 cm) */
+export const LAT_LON_DECIMALS = 6;
+
 /**
  * A point to read and to paste elsewhere: "latitude, longitude" in decimal degrees with six decimals
  * (about 10 cm). Latitude comes first, as Google Maps and the OpenStreetMap search read a pasted pair.
@@ -489,7 +504,7 @@ export function toDms(degrees, axis) {
  * @param {number} lon
  */
 export function latLonText(lat, lon) {
-    return `${lat.toFixed(6)}, ${lon.toFixed(6)}`;
+    return `${lat.toFixed(LAT_LON_DECIMALS)}, ${lon.toFixed(LAT_LON_DECIMALS)}`;
 }
 
 /**

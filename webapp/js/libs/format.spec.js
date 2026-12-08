@@ -6,7 +6,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
     bulkUnits, stockpileLabel, distinctLabels, middleEllipsis, splitNameEnd, countOf, currencyChoices, formatMoney, normalizeCurrency, pluralize,
-    formatNumber, formatNumberList, formatInputNumber, joinNumberTexts, decimalSeparator, localiseNumberText, parseNumber, formatBytes, formatDateTime, formatTime, formatTimeAgo, utcClockToLocal,
+    formatNumber, formatNumberList, formatPercent, formatInputNumber, joinNumberTexts, decimalSeparator, localiseNumberText, parseNumber, formatBytes, formatDateTime, formatTime, formatTimeAgo, utcClockToLocal,
     lengthParts, areaParts, fixedLengthParts, formatVolume, formatWeight, formatDensity, formatSpeed,
     PRECISION, UNKNOWN, EMPTY_CELL, displayLocale, latLonText, latLonDmsText, parseLatLon
 } from './format';
@@ -151,6 +151,28 @@ describe('parseNumber', () => {
         expect(parseNumber('\u200F\u22120,5')).toBe(-0.5);
         expect(parseNumber('\u061C-3')).toBe(-3);
         expect(parseNumber('\u2066-3\u2069')).toBe(-3);
+    });
+});
+
+describe('formatPercent', () => {
+    it('writes a percentage as the locale does: the sign after the number in en and it, after a no-break space in de', () => {
+        inLocale('en-US');
+        expect(formatPercent(24)).toBe('24%');
+        expect(formatPercent(12.5, 1)).toBe('12.5%');
+        inLocale('it-IT');
+        expect(formatPercent(24)).toBe('24%');
+        expect(formatPercent(12.5, 1)).toBe('12,5%');
+        inLocale('de-DE');
+        expect(formatPercent(24)).toBe('24\u00a0%');
+        expect(formatPercent(12.5, 1)).toBe('12,5\u00a0%');
+    });
+
+    it('rounds to the decimals asked for and writes no number as the placeholder, never NaN', () => {
+        inLocale('en-US');
+        expect(formatPercent(33.3333)).toBe('33%');
+        expect(formatPercent(100)).toBe('100%');
+        expect(formatPercent(NaN)).toBe(EMPTY_CELL);
+        expect(formatPercent(undefined, 0, { placeholder: '-' })).toBe('-');
     });
 });
 
