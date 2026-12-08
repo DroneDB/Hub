@@ -20,7 +20,7 @@ import { itemFor } from '@/libs/dataset/explorerItems';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import { CONFIRM_RESCAN, CONFIRM_REBUILD, confirmRescanEntries, deleteFilesConfirmation } from '@/libs/dataset/confirmations';
 import { describeSelection, selectionSize } from '@/libs/dataset/selection';
-import { transferModeFor } from '@/libs/dataset/transferMode';
+import { transferModeOf, SOURCE_GONE_NOTICE } from '@/libs/dataset/transferMode';
 import { NESTED_DATASET_MOVE_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { formatAlignResult } from '@/libs/dataset/alignResult';
 import { skippedSentence } from '@/libs/tasks/extractSummary';
@@ -344,21 +344,29 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
         }
     }
 
-    /** To another dataset: a move for a writer, a copy for a user who can only read this dataset. */
+    /**
+     * To another dataset: a copy; the dialog offers to delete the source too to a user who may delete here. The dialog
+     * closes with `sent`, what was sent, and whether the source was kept, also when it closes after a failure part-way, and with 'stale' when a file was
+     * gone from the folder: the list is read again and a notice says why.
+     */
     function transfer(files) {
         if (!files.length) return;
         if (hasNestedDataset(files)) {
-            notify.warn(NESTED_DATASET_MOVE_REASON, { summary: 'Transfer' });
+            notify.warn(NESTED_DATASET_MOVE_REASON, { summary: 'Copy' });
             return;
         }
-        const mode = transferModeFor(canWrite.value);
         dialogs.open(TransferDialog, {
-            files, sourceOrg: dataset.org, sourceDs: dataset.ds, keepSource: mode.keepSource,
-            // `sent` holds what was transferred, also when the dialog closes after a failure part-way
-            onClose: (id, sent) => {
-                if (id !== 'transferred' || !sent || !sent.length) return;
-                if (!mode.keepSource) listing.removed(sent.map(f => f.entry.path));
-                notify.success(`${countOf(sent.length, 'item')} ${mode.done} successfully`, { summary: mode.summary });
+            files, sourceOrg: dataset.org, sourceDs: dataset.ds,
+            onClose: (id, sent, keptSource) => {
+                if (sent && sent.length) {
+                    const mode = transferModeOf(keptSource !== false);
+                    if (!mode.keepSource) listing.removed(sent.map(f => f.entry.path));
+                    notify.success(`${countOf(sent.length, 'item')} ${mode.done} successfully`, { summary: mode.summary });
+                }
+                if (id === 'stale') {
+                    notify.warn(SOURCE_GONE_NOTICE, { summary: 'Copy' });
+                    refresh();
+                }
             }
         });
     }

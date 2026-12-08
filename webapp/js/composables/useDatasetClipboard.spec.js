@@ -15,10 +15,12 @@ import PasteConflictDialog from '@/features/dataset/dialogs/PasteConflictDialog.
 import PasteResultDialog from '@/features/dataset/dialogs/PasteResultDialog.vue';
 import { ApiError } from '@/libs/ddb/apiError';
 import { setPref, PREF } from '@/libs/preferences';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
+import { CUT_NEEDS_DELETE_NOTICE } from '@/libs/dataset/transferMode';
 
 const notify = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
 // The dataset a clipboard of another dataset was taken from: the transfer is sent through it
-const otherDataset = vi.hoisted(() => ({ transferObj: null }));
+const otherDataset = vi.hoisted(() => ({ transferObj: null, info: null }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
 // The clipboard store follows the signed-in user (the auth store reads the client's session)
 vi.mock('@/libs/api/sharedRegistry', () => ({
@@ -46,6 +48,8 @@ beforeEach(() => {
     setActivePinia(createPinia());
     Object.values(notify).forEach(fn => fn.mockClear());
     otherDataset.transferObj = vi.fn(async () => ({}));
+    // The user may delete in the dataset the clipboard was taken from, unless a test says otherwise
+    otherDataset.info = vi.fn(async () => [{ properties: { permissions: permissionsOfLevel(2) } }]);
     // The folder "dest" holds A.tif (a.tif in another letter case) and a (2).tif
     dataset = {
         org: 'o', ds: 'd',
@@ -211,6 +215,65 @@ describe('Paste of items that would land on one path', () => {
         expect(otherDataset.transferObj.mock.calls.map(c => [c[0], c[3]])).toEqual([['a', 'dest/a'], ['b.jpg', 'dest/b.jpg']]);
         // The moved folder takes its file off the clipboard too
         expect(clipboard.isEmpty).toBe(true);
+    });
+});
+
+describe('Paste of a cut into another dataset', () => {
+    const setLevel = level => { otherDataset.info = vi.fn(async () => [{ properties: { permissions: permissionsOfLevel(level) } }]); };
+
+    // A cut pasted into another dataset removes the items from the one it was cut from: the right to delete there
+    it.each([[0, false], [1, false], [2, true], [3, true]])('at level %i of the source dataset moves them: %s', async (level, moves) => {
+        dataset.list = vi.fn(async () => []);
+        setLevel(level);
+        clipboard.cut({ orgSlug: 'o', dsSlug: 'other', basePath: '' }, [item('a.jpg')]);
+
+        await paste();
+
+        expect(otherDataset.transferObj).toHaveBeenCalledTimes(moves ? 1 : 0);
+        if (moves) {
+            // Sent with the source removed
+            expect(otherDataset.transferObj.mock.calls[0][5]).toBe(false);
+            expect(clipboard.isEmpty).toBe(true);
+            expect(notify.warn).not.toHaveBeenCalled();
+        } else {
+            // Refused in words, before the conflicts are asked, and the clipboard keeps the cut
+            expect(notify.warn).toHaveBeenCalledWith(CUT_NEEDS_DELETE_NOTICE, { summary: 'Paste' });
+            expect(dialogs.stack.value).toHaveLength(0);
+            expect(clipboard.items.map(it => it.path)).toEqual(['a.jpg']);
+            expect(clipboard.mode).toBe('cut');
+        }
+    });
+
+    it('reads the rights of the dataset the cut was taken from, not of the one the paste is in', async () => {
+        dataset.list = vi.fn(async () => []);
+        clipboard.cut({ orgSlug: 'o', dsSlug: 'other', basePath: '' }, [item('a.jpg')]);
+        await paste();
+        expect(otherDataset.info).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask the rights for a cut inside one dataset, a move that needs no delete access, nor for a copy', async () => {
+        dataset.list = vi.fn(async () => []);
+        setLevel(0);
+        clipboard.cut({ orgSlug: 'o', dsSlug: 'd', basePath: 'src' }, [item('src/a.jpg')]);
+        await paste();
+        expect(dataset.moveObj).toHaveBeenCalled();
+        clipboard.copy({ orgSlug: 'o', dsSlug: 'other', basePath: '' }, [item('b.jpg')]);
+        await paste();
+        expect(otherDataset.transferObj.mock.calls.map(c => [c[0], c[5]])).toEqual([['b.jpg', true]]);
+        expect(otherDataset.info).not.toHaveBeenCalled();
+        expect(notify.warn).not.toHaveBeenCalled();
+    });
+
+    it('reports the failure to read the rights and sends nothing', async () => {
+        dataset.list = vi.fn(async () => []);
+        otherDataset.info = vi.fn(async () => { throw new Error('down'); });
+        const showError = vi.fn();
+        ({ paste } = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), canWrite: ref(true), showError }));
+        clipboard.cut({ orgSlug: 'o', dsSlug: 'other', basePath: '' }, [item('a.jpg')]);
+        await paste();
+        expect(showError).toHaveBeenCalledTimes(1);
+        expect(otherDataset.transferObj).not.toHaveBeenCalled();
+        expect(clipboard.items).toHaveLength(1);
     });
 });
 

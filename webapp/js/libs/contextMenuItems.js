@@ -14,7 +14,7 @@ import { TRAINING_EXPORT_TOOL, isTrainingExportFolder } from '@/features/viewers
 import { taskToolOffered } from '@/libs/tasks/taskTools';
 import { fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
 import { MAX_LAYERS } from '@/libs/views/viewState';
-import { transferModeFor } from '@/libs/dataset/transferMode';
+import { TRANSFER_MODES } from '@/libs/dataset/transferMode';
 import { can } from '@/libs/datasetPermissions';
 import { hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { VIEWERS } from '@/libs/openItemDefaults';
@@ -133,14 +133,14 @@ function buildItem(ctx) {
     };
 }
 
-// A move to another dataset for a writer, a copy for a user who can only read this one
+// A copy to another dataset, for every user who can read this one (the dialog offers to delete the source to who may)
 function transferItem(ctx) {
     return {
-        get label() { return transferModeFor(allowed(ctx, 'entry.move')).menuLabel; },
-        get icon() { return transferModeFor(allowed(ctx, 'entry.move')).confirmIcon; },
+        label: TRANSFER_MODES.copy.menuLabel,
+        icon: TRANSFER_MODES.copy.confirmIcon,
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return reg.isLoggedIn() && sel.length > 0 && !sel.some(f => ddb.entry.isDatasetRoot(f.entry));
+            return reg.isLoggedIn() && allowed(ctx, 'entry.copyToDataset') && sel.length > 0 && !sel.some(f => ddb.entry.isDatasetRoot(f.entry));
         },
         // The Registry does not transfer a nested dataset (nestedDatasets.js)
         isEnabled: () => {
@@ -258,7 +258,7 @@ function buildViewerMenuItems(ctx) {
 
 /**
  * Build the standard action context menu items.
- * These are Edit/Rename/Properties/Share/Download/Build/Transfer/Thumbnail items.
+ * These are Edit/Rename/Properties/Share/Download/Build/Copy to another dataset/Thumbnail items.
  */
 function mergeMultispectralItem(ctx) {
     return {

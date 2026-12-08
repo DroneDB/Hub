@@ -1,8 +1,9 @@
 // @ts-check
 /**
- * Sending files to another dataset: a move (the transfer) removes them from this dataset, so the
- * server asks for write access on it; reading it is enough for a copy. A user who can only read
- * the dataset gets the copy, with texts that say so; a writer moves the files.
+ * Sending files to another dataset: one action, "Copy to another dataset...", for every user who can read the source.
+ * The files stay in the source dataset, unless the user who may delete there ticks "Delete source": then the server
+ * removes them from the source after the copy (the same right a delete asks for, `entry.deleteSource` of the
+ * permission matrix). The words of both outcomes live here, so the dialog, the notice and the menu agree.
  *
  * @typedef {{
  *   keepSource: boolean, menuLabel: string, title: string, confirmLabel: string, confirmIcon: string,
@@ -10,22 +11,13 @@
  * }} TransferMode
  *   `keepSource` is the server's parameter: true leaves the files in this dataset
  */
+import ddb from 'ddb';
+import { can, permissionsOf } from '@/libs/datasetPermissions';
 
-/** @type {Readonly<{ move: TransferMode, copy: TransferMode }>} */
+const { pathutils } = ddb;
+
+/** @type {Readonly<{ copy: TransferMode, copyAndDelete: TransferMode }>} */
 export const TRANSFER_MODES = Object.freeze({
-    move: Object.freeze({
-        keepSource: false,
-        menuLabel: 'Transfer',
-        title: 'Transfer to Dataset',
-        // The button says what happens to the files
-        confirmLabel: 'Move to dataset',
-        confirmIcon: 'fa-solid fa-right-left',
-        working: 'Transferring',
-        done: 'transferred',
-        failed: 'Transfer failed',
-        summary: 'Transfer Complete',
-        note: 'The files move: they are removed from this dataset.'
-    }),
     copy: Object.freeze({
         keepSource: true,
         menuLabel: 'Copy to another dataset...',
@@ -36,18 +28,21 @@ export const TRANSFER_MODES = Object.freeze({
         done: 'copied',
         failed: 'Copy failed',
         summary: 'Copy Complete',
-        note: 'You can only read this dataset, so the files are copied: they stay here too.'
+        note: 'The files are copied: they stay in this dataset too.'
+    }),
+    copyAndDelete: Object.freeze({
+        keepSource: false,
+        menuLabel: 'Copy to another dataset...',
+        title: 'Copy to Another Dataset',
+        confirmLabel: 'Copy to dataset',
+        confirmIcon: 'fa-solid fa-copy',
+        working: 'Copying and deleting source:',
+        done: 'copied, source deleted',
+        failed: 'Copy and delete source failed',
+        summary: 'Copy Complete, Source Deleted',
+        note: 'The files are removed from this dataset after the copy.'
     })
 });
-
-/**
- * The transfer a user gets from a dataset: a move when they can write it, else a copy.
- * @param {boolean} canWrite  the user can write the source dataset
- * @returns {TransferMode}
- */
-export function transferModeFor(canWrite) {
-    return canWrite ? TRANSFER_MODES.move : TRANSFER_MODES.copy;
-}
 
 /**
  * The mode of a transfer from the server's parameter.
@@ -55,5 +50,49 @@ export function transferModeFor(canWrite) {
  * @returns {TransferMode}
  */
 export function transferModeOf(keepSource) {
-    return keepSource ? TRANSFER_MODES.copy : TRANSFER_MODES.move;
+    return keepSource ? TRANSFER_MODES.copy : TRANSFER_MODES.copyAndDelete;
+}
+
+/** The notice of a transfer that found its source entry gone (the file moved or was deleted after the list loaded). */
+export const SOURCE_GONE_NOTICE = 'These files were moved or deleted after the list loaded: they are no longer in this folder. The list was refreshed.';
+
+/** The refusal of a cut pasted into another dataset by a user who may not delete in the dataset it was cut from. */
+export const CUT_NEEDS_DELETE_NOTICE = 'You cannot move these items to another dataset: moving removes them from the dataset they were cut from, and you do not have delete access there. Copy them instead.';
+
+/**
+ * What the signed-in user may do in a dataset, read from the server now (the source of a cut can be another dataset
+ * than the one on show, and a right may have changed since the page loaded).
+ * @param {{ info: () => Promise<any[]> }} dataset
+ * @returns {Promise<import('@/libs/datasetPermissions').Permissions>}
+ */
+export async function sourcePermissionsOf(dataset) {
+    const info = await dataset.info();
+    return permissionsOf(Array.isArray(info) ? info[0] : null);
+}
+
+/**
+ * Whether the user may remove the files they send from the source dataset: the rule the server applies to a transfer
+ * that does not keep its source.
+ * @param {import('@/libs/datasetPermissions').Permissions | null | undefined} permissions  those of the source dataset
+ */
+export const canDeleteSource = permissions => can('entry.deleteSource', permissions);
+
+/**
+ * Whether the entry is no longer in its folder of the source dataset. The server answers a transfer with 404 both for a
+ * source entry that is gone and for a destination that is gone, with nothing in the answer that tells them apart, so a
+ * 404 is explained as a source that moved only after the folder is read again and the entry is not in it. A folder that
+ * cannot be read says nothing: false.
+ * @param {{ list: (path?: string) => Promise<{ path: string }[]> }} dataset  the source dataset
+ * @param {string} path  the path of the entry in it
+ * @returns {Promise<boolean>}
+ */
+export async function sourceEntryIsGone(dataset, path) {
+    try {
+        const folder = pathutils.getParentFolder(path);
+        const entries = (await dataset.list(folder || undefined)) || [];
+        return !entries.some(e => e.path === path);
+    } catch (e) {
+        console.warn(`Could not read the folder of "${path}" to see whether it is gone:`, e);
+        return false;
+    }
 }

@@ -33,13 +33,12 @@ const CAPABILITY_READS = [
 ];
 
 // The files that still read the capability booleans off the server's permissions and are not converted yet: the viewers,
-// the map, the reports, the upload, the transfer dialog and the shared state of the viewers, where the booleans decide
+// the map, the reports, the upload and the shared state of the viewers, where the booleans decide
 // what the tools of a viewer show. Delete a file from this list when it is converted: the lists only shrink
 const PERMISSION_READERS = [
     'webapp/js/components/VisibilityButton.vue',
     'webapp/js/composables/useSavedView.js',
     'webapp/js/composables/useViewerEntry.js',
-    'webapp/js/features/dataset/dialogs/TransferDialog.vue',
     'webapp/js/features/reports/ReportPage.vue',
     'webapp/js/features/reports/useReport.js',
     'webapp/js/features/viewers/map/MapViewerPage.vue',

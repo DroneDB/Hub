@@ -37,7 +37,7 @@ const visible = item => !!item && (item.isVisible === undefined || item.isVisibl
 describe('the context menu of a dataset the user can only read', () => {
     beforeEach(() => setActivePinia(createPinia()));
 
-    it('offers a copy to another dataset instead of a transfer, and the same action opens it', () => {
+    it('offers the copy to another dataset, with no Transfer item, and the action opens the dialog', () => {
         const { byLabel, emit } = menu(false);
         expect(byLabel('Transfer')).toBeUndefined();
         const copy = byLabel('Copy to another dataset...');
@@ -70,28 +70,28 @@ describe('the context menu of a dataset the user can write', () => {
         expect(visible(menu(true).byLabel('Build'))).toBe(false);
     });
 
-    it('offers the transfer, which moves the files, and Cut', () => {
+    it('offers the same copy to another dataset (the dialog offers Delete source) and Cut, with no Transfer item', () => {
         const { byLabel } = menu(true);
-        expect(byLabel('Copy to another dataset...')).toBeUndefined();
-        expect(visible(byLabel('Transfer'))).toBe(true);
-        expect(byLabel('Transfer').icon).toBe('fa-solid fa-right-left');
+        expect(byLabel('Transfer')).toBeUndefined();
+        expect(visible(byLabel('Copy to another dataset...'))).toBe(true);
+        expect(byLabel('Copy to another dataset...').icon).toBe('fa-solid fa-copy');
         expect(visible(byLabel('Cut'))).toBe(true);
     });
 });
 
-describe('the transfer of a nested dataset', () => {
+describe('the copy of a nested dataset to another dataset', () => {
     beforeEach(() => setActivePinia(createPinia()));
     const root = { path: 'ddb://h/org/ds', entry: { path: '', type: ddb.entry.type.DRONEDB } };
     const nested = { path: 'ddb://h/org/ds/test', entry: { path: 'test', type: ddb.entry.type.DRONEDB } };
 
     // The Registry refuses a DroneDB entry (the dataset or a nested one): the dataset has no item, a nested one has it off
     it('is not offered for the dataset itself and is off for a nested dataset, alone or in a selection', () => {
-        expect(visible(menu(true, [root]).byLabel('Transfer'))).toBe(false);
-        const alone = menu(true, [nested]).byLabel('Transfer');
+        expect(visible(menu(true, [root]).byLabel('Copy to another dataset...'))).toBe(false);
+        const alone = menu(true, [nested]).byLabel('Copy to another dataset...');
         expect(visible(alone)).toBe(true);
         expect(alone.isEnabled()).toBe(false);
-        expect(menu(true, [...selection, nested]).byLabel('Transfer').isEnabled()).toBe(false);
-        expect(menu(true, selection).byLabel('Transfer').isEnabled()).toBe(true);
+        expect(menu(true, [...selection, nested]).byLabel('Copy to another dataset...').isEnabled()).toBe(false);
+        expect(menu(true, selection).byLabel('Copy to another dataset...').isEnabled()).toBe(true);
     });
 });
 
@@ -350,11 +350,19 @@ describe('the items of the menu at each level of the user', () => {
             expect(visible(byLabel('Delete'))).toBe(allows('entry.delete'));
         });
 
-        it('shows the move to another dataset to a writer and the copy to a reader, as before', () => {
+        it('shows the one copy to another dataset to everyone who can read the dataset, and no Transfer item', () => {
             const { byLabel } = menu(level);
-            expect(visible(byLabel('Transfer'))).toBe(level >= 1);
-            expect(visible(byLabel('Copy to another dataset...'))).toBe(level === 0);
+            expect(visible(byLabel('Copy to another dataset...'))).toBe(allows('entry.copyToDataset'));
+            expect(visible(byLabel('Copy to another dataset...'))).toBe(true);
+            expect(byLabel('Transfer')).toBeUndefined();
         });
+    });
+
+    it('offers no copy to another dataset to a context that has no right to read the dataset', () => {
+        const emit = vi.fn();
+        const items = buildStandardContextMenu({ getSelectedEntries: () => selection, dataset: null, emit });
+        const all = items.flatMap(i => (i.items ? [i, ...i.items] : [i]));
+        expect(visible(all.find(i => i.label === 'Copy to another dataset...'))).toBe(false);
     });
 
     it('shows nothing that is guarded to a context without permissions', () => {

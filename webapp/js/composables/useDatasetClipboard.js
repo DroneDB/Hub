@@ -13,6 +13,7 @@ import { useNotify } from '@/composables/useNotify';
 import { freeName, namesClash } from '@/libs/nameRules';
 import { NESTED_DATASET_MOVE_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { outermostItems, sameNameGroups, sameNameMessage } from '@/libs/dataset/transferTargets';
+import { CUT_NEEDS_DELETE_NOTICE, canDeleteSource, sourcePermissionsOf } from '@/libs/dataset/transferMode';
 import PasteConflictDialog from '@/features/dataset/dialogs/PasteConflictDialog.vue';
 import PasteResultDialog from '@/features/dataset/dialogs/PasteResultDialog.vue';
 
@@ -162,6 +163,18 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite,
             strategy = resolvePasteStrategy(source, mode, target);
         } catch (e) {
             return showError(e, 'Paste');
+        }
+        // A cut pasted into another dataset removes the items from the one they were cut from (a copy with its source
+        // deleted): it takes the right to delete there, which the cut (a move inside that dataset) did not ask for. The
+        // refusal leaves the clipboard as it is
+        if (mode === 'cut' && !sameDataset) {
+            try {
+                if (!canDeleteSource(await sourcePermissionsOf(reg.Organization(source.orgSlug).Dataset(source.dsSlug)))) {
+                    return notify.warn(CUT_NEEDS_DELETE_NOTICE, { summary: 'Paste' });
+                }
+            } catch (e) {
+                return showError(e, 'Paste');
+            }
         }
         const existing = [...await namesIn(target.basePath)];
         // Names in a folder are compared as the Registry compares them (letter case ignored)

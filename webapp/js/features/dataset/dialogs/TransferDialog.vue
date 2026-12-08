@@ -50,6 +50,14 @@
                     </div>
                 </div>
 
+                <!-- Delete source: only for a user who may delete in the source dataset -->
+                <div v-if="mayDeleteSource" class="mb-3" data-delete-source>
+                    <div class="d-flex align-items-center gap-2">
+                        <Checkbox v-model="deleteSource" :binary="true" input-id="deleteSourceCheckbox" :disabled="deleteSourceLocked" />
+                        <label for="deleteSourceCheckbox">Delete source</label>
+                    </div>
+                </div>
+
                 <!-- Progress Bar -->
                 <div v-if="isTransferring" class="progress-section">
                     <ProgressBar :value="progress" :show-value="true" />
@@ -78,7 +86,9 @@ import Checkbox from 'primevue/checkbox';
 import ProgressBar from 'primevue/progressbar';
 import reg from '@/libs/api/sharedRegistry';
 import { useTimerGroup } from '@/composables/useTimers';
-import { transferModeOf } from '@/libs/dataset/transferMode';
+import { transferModeOf, canDeleteSource, sourcePermissionsOf, sourceEntryIsGone } from '@/libs/dataset/transferMode';
+import { can } from '@/libs/datasetPermissions';
+import { isNotFound } from '@/libs/ddb/apiError';
 import { destFor } from '@/composables/usePasteStrategy';
 import { outermostItems, sameNameGroups, sameNameMessage } from '@/libs/dataset/transferTargets';
 
@@ -101,11 +111,6 @@ export default {
             type: String,
             required: true
         },
-        // true copies the files (the user can only read the source), false moves them
-        keepSource: {
-            type: Boolean,
-            default: false
-        }
     },
     emits: ['close'],
 
@@ -120,6 +125,10 @@ export default {
             destDs: null,
             destPath: "",
             overwrite: false,
+            // Whether the files are removed from the source after the copy: unchecked each time the dialog opens
+            deleteSource: false,
+            // What the user may do in the source dataset, read when the dialog opens (none until then)
+            sourcePermissions: null,
             isTransferring: false,
             progress: 0,
             statusMessage: "",
@@ -131,6 +140,25 @@ export default {
     },
 
     computed: {
+        sourceDataset: function () {
+            return reg.Organization(this.sourceOrg).Dataset(this.sourceDs);
+        },
+
+        // The checkbox is for a user who may delete in the source dataset: the rule the server applies to the transfer
+        mayDeleteSource: function () {
+            return canDeleteSource(this.sourcePermissions);
+        },
+
+        // What is sent: the files are removed from the source only when the user chose it and may
+        keepSource: function () {
+            return !(this.deleteSource && this.mayDeleteSource);
+        },
+
+        // Once part of the files went, the choice is kept: the rest follows the same rule
+        deleteSourceLocked: function () {
+            return this.isTransferring || this.sent.length > 0;
+        },
+
         mode: function () {
             return transferModeOf(this.keepSource);
         },
@@ -181,6 +209,7 @@ export default {
     mounted: async function () {
         this.destOrg = this.sourceOrg;
         const datasets = this.loadDatasets(this.sourceOrg);
+        this.loadSourcePermissions();
         try {
             // Load organizations - getOrganizations returns Organization instances
             const orgInstances = await reg.orgs.getOrganizations();
@@ -188,7 +217,7 @@ export default {
             // are destinations: the list also holds the Public ones they can only read
             this.organizations = orgInstances
                 .map(orgInstance => orgInstance.org)
-                .filter(org => org.permissions?.canWrite === true);
+                .filter(org => can('dataset.create', org.permissions));
             if (this.destOrg === this.sourceOrg && !this.organizations.some(org => org.slug === this.sourceOrg)) {
                 this.destOrg = null;
                 this.destDs = null;
@@ -202,6 +231,15 @@ export default {
     },
 
     methods: {
+        // Without the answer the files are copied and stay: Delete source is not offered
+        async loadSourcePermissions() {
+            try {
+                this.sourcePermissions = await sourcePermissionsOf(this.sourceDataset);
+            } catch (e) {
+                console.warn("Could not read the permissions of the source dataset:", e);
+            }
+        },
+
         async onOrgChange() {
             this.destDs = null;
             this.datasets = [];
@@ -241,15 +279,20 @@ export default {
             this.transferredCount = this.sent.length;
             this.errorMessage = null;
 
-            const sourceDataset = reg.Organization(this.sourceOrg).Dataset(this.sourceDs);
+            const sourceDataset = this.sourceDataset;
+            const keepSource = this.keepSource;
+            const mode = this.mode;
+            /** @type {{ entry: { path: string } } | null} */
+            let current = null;
 
             try {
                 // A retry after a partial failure sends only what is still to go: the files that moved are gone
                 // from the source (and the ones that were copied are already there)
                 for (const file of this.toSend.filter(f => !this.sent.includes(f))) {
                     const sourcePath = file.entry.path;
+                    current = file;
 
-                    this.statusMessage = `${this.mode.working} ${sourcePath}...`;
+                    this.statusMessage = `${mode.working} ${sourcePath}...`;
 
                     await sourceDataset.transferObj(
                         sourcePath,
@@ -257,7 +300,7 @@ export default {
                         this.destDs,
                         this.destPathOf(sourcePath),
                         this.overwrite,
-                        this.mode.keepSource
+                        keepSource
                     );
 
                     this.sent.push(file);
@@ -265,16 +308,22 @@ export default {
                     this.progress = Math.round((this.transferredCount / this.toSend.length) * 100);
                 }
 
-                this.statusMessage = this.mode.summary;
+                this.statusMessage = mode.summary;
 
                 // Close dialog after a short delay
-                this.later(() => this.$emit('close', 'transferred', this.sent), 1500);
+                this.later(() => this.$emit('close', 'transferred', this.sent, keepSource), 1500);
 
             } catch (e) {
-                console.error(`${this.mode.failed}:`, e);
-                this.errorMessage = `${this.mode.failed}: ${e.message}`;
+                console.error(`${mode.failed}:`, e);
                 this.isTransferring = false;
-                this.statusMessage = this.mode.failed;
+                // A file that is gone from its folder moved or was deleted after the list loaded (a second tab, another
+                // user): the page says so and shows the folder as it is; the raw answer of the server would not help
+                if (current && isNotFound(e) && await sourceEntryIsGone(sourceDataset, current.entry.path)) {
+                    this.$emit('close', 'stale', this.sent, keepSource);
+                    return;
+                }
+                this.errorMessage = `${mode.failed}: ${e.message}`;
+                this.statusMessage = mode.failed;
             }
         },
 
@@ -294,7 +343,7 @@ export default {
         close: function (buttonId) {
             if (this.isTransferring) return; // Prevent closing during transfer
             // What moved before a failure is reported too: the source list must not keep it
-            this.$emit('close', this.sent.length ? 'transferred' : buttonId, this.sent);
+            this.$emit('close', this.sent.length ? 'transferred' : buttonId, this.sent, this.keepSource);
         }
     }
 }
