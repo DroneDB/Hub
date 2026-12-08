@@ -5,13 +5,14 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-    read, write, writeNumbered, parse, sectionOf, ownerOf, VIEW, FORMAT_VERSION, APPLICATION_ID, MeasurementFileError, LEGACY_GEOMETRY
+    read, write, writeNumbered, parse, sectionOf, ownerOf, VIEW, FORMAT_VERSION, APPLICATION_ID, MeasurementFileError, LEGACY_GEOMETRY,
+    isFeatureGeoreferenced, isPointCloudGeoreferenced, savedPositions
 } from './measurementFormat';
 import {
     mapFile10, mapFile11, pointCloudFile10, pointCloudFile11, pointCloudFileNoSrs, mixedFile,
     legacyStockpileFile, orthophotoStockpileFile, cloudCoordinateSystem, CLOUD, GROUPS, CREATED, MODIFIED, UTM_18N_WKT
 } from './measurementFormat.fixtures';
-import { WGS84_WKT } from './crs.fixtures';
+import { WGS84_WKT, UTM_33N_WKT } from './crs.fixtures';
 
 afterEach(() => vi.useRealTimers());
 
@@ -418,6 +419,55 @@ describe('the 3D viewer of models: its features are marked by their frame', () =
         // And it comes back when the local feature goes
         const mixed = write(null, VIEW.MODEL, [model('point', 'b', 'local', [1, 2, 3])]);
         expect(write(mixed, VIEW.MODEL, [model('point', 'a', 'wgs84')]).crs).toBeDefined();
+    });
+
+    it('a write of any view keeps the georeferencing of each view: the point cloud\'s and the map\'s features keep theirs beside a model\'s in its own frame', () => {
+        // The point cloud's annotation, saved with the cloud's CRS (UTM 33N), the map's point, and a model's measurement in its own frame
+        const tower = { type: 'Feature', geometry: { type: 'Point', coordinates: [13.8401234, 46.6801234, 600.5] }, properties: { id: 'c1', measurementType: 'annotation', localCoordinates: [[411295.168136401, 5170271.64613447, 600.5]] } };
+        const base = write(write(null, VIEW.MAP, [mapFeature('m1')], { groups: [{ id: 'g1' }] }), VIEW.POINT_CLOUD, [tower], { pointCloudFile: 'cloud.laz', coordinateSystem: { srs: UTM_33N_WKT } });
+        const all = write(base, VIEW.MODEL, [model('distance', 'v1', 'local', [0.4, -1, 0.5])], { modelFile: 'model.obj' });
+        const georeferencing = doc => Object.fromEntries(doc.features.map(f => [f.properties.id, isFeatureGeoreferenced(doc, f)]));
+        expect(all.crs).toBeUndefined();
+        expect(georeferencing(all)).toEqual({ v1: false, m1: true, c1: true });
+        expect(isPointCloudGeoreferenced(all)).toBe(true);
+
+        const own = (doc, view) => doc.features.filter(f => ownerOf(f) === view);
+        for (const view of [VIEW.MAP, VIEW.POINT_CLOUD, VIEW.MODEL]) {
+            const saved = write(read(JSON.parse(JSON.stringify(all))), view, own(all, view), sectionOf(all, view));
+            for (const other of Object.values(VIEW).filter(v => v !== view)) {
+                expect(JSON.stringify(own(saved, other))).toBe(JSON.stringify(own(all, other)));
+                expect(sectionOf(saved, other)).toEqual(sectionOf(all, other));
+            }
+            expect(georeferencing(saved)).toEqual(georeferencing(all));
+            expect(saved.crs).toBeUndefined();
+        }
+    });
+
+    it('a model\'s feature in WGS84 is georeferenced beside a point cloud\'s in local coordinates, which is not', () => {
+        const local = write(null, VIEW.POINT_CLOUD, [cloudFeature('c1')], { pointCloudFile: 'cloud.laz' });
+        const all = write(local, VIEW.MODEL, [model('point', 'v1', 'wgs84')], { modelFile: 'model.obj' });
+        expect(all.crs).toBeUndefined();
+        expect(isFeatureGeoreferenced(all, all.features.find(f => f.properties.id === 'v1'))).toBe(true);
+        expect(isFeatureGeoreferenced(all, all.features.find(f => f.properties.id === 'c1'))).toBe(false);
+        expect(isPointCloudGeoreferenced(all)).toBe(false);
+    });
+
+    it('a point cloud\'s features are placed in a COPC built again in another CRS beside a model\'s in its own frame, those without local coordinates too', () => {
+        // Saved on a COPC in longitude and latitude; the COPC is in UTM 33N now: the points GDAL gives there
+        const A = { geo: [13.8401234, 46.6801234, 600.5], utm: [411295.168136401, 5170271.64613447, 600.5] };
+        const B = { geo: [13.8412345, 46.6812345, 610.25], utm: [411381.958876673, 5170393.85921773, 610.25] };
+        const located = { type: 'Feature', geometry: { type: 'Point', coordinates: A.geo }, properties: { id: 'c1', measurementType: 'annotation', localCoordinates: [A.geo] } };
+        const fromGeometry = { type: 'Feature', geometry: { type: 'LineString', coordinates: [A.geo, B.geo] }, properties: { id: 'c2', measurementType: 'distance' } };
+        const cloud = write(null, VIEW.POINT_CLOUD, [located, fromGeometry], { pointCloudFile: 'cloud.laz', coordinateSystem: { srs: WGS84_WKT } });
+        const all = read(JSON.parse(JSON.stringify(write(cloud, VIEW.MODEL, [model('point', 'v1', 'local', [1, 2, 3])], { modelFile: 'model.obj' }))));
+        expect(all.crs).toBeUndefined();
+        const positionsOf = savedPositions(all, { srs: UTM_33N_WKT });
+        const near = (actual, expected) => actual.forEach((p, i) => {
+            expect(Math.hypot(p[0] - expected[i][0], p[1] - expected[i][1])).toBeLessThan(0.01);
+            expect(Math.abs(p[2] - expected[i][2])).toBeLessThan(0.01);
+        });
+        near(positionsOf(all.features.find(f => f.properties.id === 'c1')), [A.utm]);
+        near(positionsOf(all.features.find(f => f.properties.id === 'c2')), [A.utm, B.utm]);
     });
 
     it('a read of a file with the three views gives every feature its id and keeps the model\'s as written', () => {

@@ -5,6 +5,8 @@
 import { describe, it, expect } from 'vitest';
 import { buildItems, compareRefs, isOverdue, isGeoreferenced, localDateKey, NO_REF } from './reportItems';
 import { mapFeature, cloudFeature, documentOf, definitionOf } from './reportModel.fixtures';
+import { write, VIEW } from '@/libs/map/measurementFormat';
+import { UTM_33N_WKT } from '@/libs/map/crs.fixtures';
 
 const POINT = { type: 'Point', coordinates: [9.2, 45.1] };
 const schema = { statuses: [{ id: 'open', closed: false }, { id: 'done', closed: true }] };
@@ -41,11 +43,45 @@ describe('isOverdue', () => {
 
 describe('isGeoreferenced', () => {
     it('is always so for a 2D item, and for a 3D one when its file has a CRS and the geometry is not the old one', () => {
-        expect(isGeoreferenced(documentOf([], { crs: false }), 'map')).toBe(true);
-        expect(isGeoreferenced(documentOf([]), 'pointCloud')).toBe(true);
-        expect(isGeoreferenced(documentOf([], { crs: false }), 'pointCloud')).toBe(false);
-        expect(isGeoreferenced(documentOf([], { legacyGeometry: true }), 'pointCloud')).toBe(false);
+        const cloud = [cloudFeature('c', '1', 'point', POINT)];
+        expect(isGeoreferenced(documentOf(cloud, { crs: false }), 'map')).toBe(true);
+        expect(isGeoreferenced(documentOf(cloud), 'pointCloud')).toBe(true);
+        // No crs member, and a cloud whose local coordinates are in no CRS proj4 can use
+        expect(isGeoreferenced(documentOf(cloud, { crs: false }), 'pointCloud')).toBe(false);
+        expect(isGeoreferenced(documentOf(cloud, { legacyGeometry: true }), 'pointCloud')).toBe(false);
         expect(isGeoreferenced(null, 'pointCloud')).toBe(false);
+    });
+
+    it('is so for a 3D one in a file without a crs member when the point cloud states a CRS proj4 can use', () => {
+        const document = documentOf([cloudFeature('c', '1', 'point', POINT)], { crs: false });
+        document.metadata.views.pointCloud.coordinateSystem = { srs: UTM_33N_WKT };
+        expect(isGeoreferenced(document, 'pointCloud')).toBe(true);
+    });
+});
+
+describe('a file with the measurements of the point cloud and of a model', () => {
+    const LOCAL = { type: 'LineString', coordinates: [[0.44, -1, 0.56], [0.35, -0.58, 0]] };
+    const TOWER = { type: 'Point', coordinates: [13.8401234, 46.6801234, 600.5] };
+    const cloudSaved = coordinateSystem => write(null, VIEW.POINT_CLOUD,
+        [cloudFeature('c1', '1', 'point', TOWER, { name: 'Tower', localCoordinates: [[411295.168136401, 5170271.64613447, 600.5]] })],
+        { pointCloudFile: 'cloud.laz', coordinateSystem });
+    const itemsOf = document => Object.fromEntries(buildItems(definitionOf(['a.geojson']), [{ file: 'a.geojson', document }], schema, '2026-11-15').items.map(i => [i.id, i]));
+
+    it('keeps the point cloud\'s items georeferenced, with their geometry, when a model\'s measurement is in the model\'s own frame', () => {
+        const document = write(cloudSaved({ srs: UTM_33N_WKT }), VIEW.MODEL, [mapFeature('m1', '2', 'distance', LOCAL, { frame: 'local', distance: 0.7, unit: 'm' })], { modelFile: 'site.glb' });
+        expect(document.crs).toBeUndefined();
+        const items = itemsOf(document);
+        expect(items.c1).toMatchObject({ owner: 'pointCloud', georeferenced: true, geometry: TOWER });
+        expect(items.m1).toMatchObject({ owner: 'model', georeferenced: false, geometry: null });
+    });
+
+    it('judges each by its own data: a model\'s measurement in WGS84 is georeferenced, the point cloud\'s in local coordinates are not', () => {
+        const LINE = { type: 'LineString', coordinates: [[13.84, 46.68, 600], [13.8401, 46.6801, 600]] };
+        const document = write(cloudSaved({}), VIEW.MODEL, [mapFeature('m1', '2', 'distance', LINE, { frame: 'wgs84', distance: 13.6, unit: 'm' })], { modelFile: 'site.glb' });
+        expect(document.crs).toBeUndefined();
+        const items = itemsOf(document);
+        expect(items.m1).toMatchObject({ georeferenced: true, geometry: LINE });
+        expect(items.c1).toMatchObject({ georeferenced: false, geometry: null });
     });
 });
 

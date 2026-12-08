@@ -12,6 +12,8 @@ import { DEFAULT_TEMPLATE, DEFAULT_SCHEMA, cloneSettings } from './reportSetting
 import { formatArea, formatLength, formatDate } from '@/libs/format';
 import { NO_REF, NO_VALUE } from '@/libs/reports/reportItems';
 import { geodesicArea } from '@/libs/map/geodesic';
+import { write, VIEW } from '@/libs/map/measurementFormat';
+import { UTM_33N_WKT } from '@/libs/map/crs.fixtures';
 import {
     square, mapFeature, cloudFeature, documentOf, template, settings, definitionOf, coverState, inputOf, blocksOf, NOW, DSM_INFO, ORTHO_INFO
 } from './reportModel.fixtures';
@@ -301,6 +303,24 @@ describe('a point cloud without a usable CRS', () => {
         const model = buildReportModel({ ...inputOf([]), sources: [{ file: 'a.geojson', document: documentOf(features, { crs: true }) }] });
         expect(model.items.every(i => i.georeferenced)).toBe(true);
         expect(blocksOf(model, 'overview', 'mapSnapshot')[0].items.map(i => i.id)).toEqual(['m1', 'c1', 'c2']);
+    });
+});
+
+describe('a point cloud with a usable CRS, in a file that a model\'s measurement in its own frame was saved into', () => {
+    const TOWER = { type: 'Point', coordinates: [13.8401234, 46.6801234, 600.5] };
+    const document = () => {
+        const cloud = write(null, VIEW.POINT_CLOUD, [cloudFeature('c1', '1', 'point', TOWER, { name: 'Tower', localCoordinates: [[411295.168136401, 5170271.64613447, 600.5]] })],
+            { pointCloudFile: 'cloud.laz', coordinateSystem: { srs: UTM_33N_WKT } });
+        return write(cloud, VIEW.MODEL, [mapFeature('v1', '2', 'distance', { type: 'LineString', coordinates: [[0, 0, 0], [30, 0, 0]] }, { frame: 'local', distance: 30, unit: 'm' })], { modelFile: 'site.glb' });
+    };
+
+    it('keeps the point cloud\'s item on the map: its snapshot, its coordinates and no note', () => {
+        const model = buildReportModel({ ...inputOf([]), sources: [{ file: 'a.geojson', document: document() }] });
+        expect(model.items.find(i => i.id === 'c1')).toMatchObject({ georeferenced: true, geometry: TOWER });
+        expect(blocksOf(model, 'items', 'mapSnapshot').map(b => b.itemId)).toEqual(['c1']);
+        const row = tableOf(model, 'points').rows.find(r => r.itemId === 'c1');
+        expect(row.note).toBeNull();
+        expect(row.cells.coordinates).not.toBe('Not georeferenced');
     });
 });
 

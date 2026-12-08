@@ -40,7 +40,7 @@
  */
 import { passesFilter } from '@/libs/reports/reportDefinition';
 import { idOf, refOf, inCreationOrder, duplicateRefs } from '@/libs/map/annotationIds';
-import { VIEW, MODEL_FRAME, sectionOf, LEGACY_GEOMETRY } from '@/libs/map/measurementFormat';
+import { VIEW, sectionOf, isFeatureGeoreferenced } from '@/libs/map/measurementFormat';
 import { kindOfFeature, measuredOf, pointCloudMeasures } from '@/libs/reports/reportKinds';
 
 /** What a report writes for a value that is not there: a hyphen (a report writes no long dash). */
@@ -74,19 +74,15 @@ export function isOverdue(item, schema, today) {
 }
 
 /**
- * Whether the geometry of a feature is in WGS84. A 2D feature always is. A 3D one is when its file has a `crs`
- * member and does not say that its geometry is still the old one (`legacyGeometry`): otherwise its geometry holds
- * the local coordinates of its cloud and means nothing on a map. A feature of the 3D viewer of models says its frame:
- * it is in WGS84 when the frame is.
+ * Whether the geometry of a feature is in WGS84, by the rule of its own view (measurementFormat.isFeatureGeoreferenced):
+ * a 2D feature always is; a feature of the 3D viewer of models when its frame is; a point cloud's when its file says
+ * every geometry is, or what the point cloud records puts it in WGS84, and its geometry is not the old one
+ * (`legacyGeometry`): otherwise its geometry holds the local coordinates of its cloud and means nothing on a map.
  * @param {any} document  as measurementFormat reads it
  * @param {string} owner
  * @param {any} [feature]  the feature (its frame, for a model's)
  */
-export function isGeoreferenced(document, owner, feature) {
-    if (owner === VIEW.MAP) return true;
-    if (owner === VIEW.MODEL) return feature?.properties?.frame === MODEL_FRAME.WGS84;
-    return !!document?.crs && !sectionOf(document, VIEW.POINT_CLOUD)[LEGACY_GEOMETRY];
-}
+export const isGeoreferenced = (document, owner, feature) => isFeatureGeoreferenced(document, feature, owner);
 
 /** @param {unknown} v @returns {string | null} */
 const textOrNull = v => (typeof v === 'string' && v !== '' ? v : null);

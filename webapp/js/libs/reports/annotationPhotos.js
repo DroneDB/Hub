@@ -13,7 +13,7 @@ import GeoJSON from 'ol/format/GeoJSON';
 import pathutils from '@/libs/ddb/pathutils';
 import { EPSG } from '@/libs/constants';
 import { FIELD_LIMITS, idOf } from '@/libs/map/annotationIds';
-import { LEGACY_GEOMETRY, VIEW, sectionOf } from '@/libs/map/measurementFormat';
+import { isFeatureGeoreferenced } from '@/libs/map/measurementFormat';
 import { isPixel } from '@/libs/reports/photoMarker';
 
 /** How a photo came to the annotation. */
@@ -181,15 +181,6 @@ export function nextUploadPath(measurementPath, id, extension, taken = []) {
 }
 
 /**
- * Whether the annotations of a measurement document have a place on the earth: the document states its CRS and its
- * 3D features were not left with the geometry of an older writer (the cloud had no CRS to work them out with).
- * @param {any} document  as measurementFormat reads or writes it
- */
-export function isGeoreferenced(document) {
-    return !!document?.crs && !sectionOf(document, VIEW.POINT_CLOUD)[LEGACY_GEOMETRY];
-}
-
-/**
  * The geometry to send to the coverage query: the WGS84 Point, LineString or Polygon of an annotation, or null when
  * it has none that can be asked (it is not georeferenced, or it is a kind the query does not take).
  * @param {any} geometry  a GeoJSON geometry in EPSG:4326
@@ -217,12 +208,13 @@ export function mapFeatureGeometry(feature) {
 }
 
 /**
- * The coverage geometry of an annotation of a measurement document, by its id: null when the document is not
- * georeferenced (a point cloud with no usable CRS: its items are not sent to the query) or has no such feature.
+ * The coverage geometry of an annotation of a measurement document, by its id: null when the document has no such
+ * feature or the feature is not georeferenced by the rule of its own view (measurementFormat.isFeatureGeoreferenced: a
+ * point cloud's with no usable CRS, or a model's in its own frame, is not sent to the query).
  * @param {any} document
  * @param {string} id
  */
 export function documentFeatureGeometry(document, id) {
     const feature = (Array.isArray(document?.features) ? document.features : []).find((/** @type {any} */ f) => idOf(f) === id);
-    return coverageGeometry(feature?.geometry, { georeferenced: isGeoreferenced(document) });
+    return feature ? coverageGeometry(feature.geometry, { georeferenced: isFeatureGeoreferenced(document, feature) }) : null;
 }

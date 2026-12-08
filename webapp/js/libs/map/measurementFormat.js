@@ -12,8 +12,15 @@
  * The 3D viewer of models and 3D Tiles keeps its features in `frame` 'wgs84' (longitude, latitude and ellipsoidal
  * height of the model's own georeference, as the model is placed on the Earth, without the shift the viewer
  * gives it to rest on the ground) or 'local' (x, y, z of the model's own coordinates: a model that has no place on
- * the Earth, or one saved in its own frame). The marker is how the feature is told from the other views' (ownerOf),
- * and a document with a local feature has no `crs` member: its geometry is not all WGS84.
+ * the Earth, or one saved in its own frame). The marker is how the feature is told from the other views' (ownerOf).
+ *
+ * Georeferencing: the `crs` member (EPSG:4326) says what a plain GeoJSON reader takes it to say, that every geometry
+ * of the file is WGS84, and a write gives it only then (withCrs). Whether the features of one view have a place on
+ * the Earth is decided from that view's own data, never from the other views' (isFeatureGeoreferenced): a map's always
+ * have; a model's when its frame is 'wgs84'; a point cloud's when the file has the member or, without it, when what
+ * the point cloud records puts them in WGS84 (pointCloudRecordsWgs84), and never while their geometry is still an
+ * older writer's. A model's feature in its own frame so takes the member from the file and leaves the point cloud's
+ * features as georeferenced as they were.
  *
  * Version 3.0 is 2.0 plus the `id` and `ref` of every feature and the inspection fields: a Hub that reads only
  * major version 2 refuses a 3.0 file instead of saving it without them. The next ref is worked out from the refs
@@ -144,20 +151,66 @@ function versionOf(value) {
 /** @param {any} feature */
 const isLocated = feature => ownerOf(feature) === VIEW.POINT_CLOUD && !!localPointsOf(feature);
 
-/** Whether a feature of the 3D viewer of models has its own coordinates for geometry, not WGS84. @param {any} feature */
-const isModelLocal = feature => ownerOf(feature) === VIEW.MODEL && feature.properties.frame === MODEL_FRAME.LOCAL;
+/** Whether the `crs` member of a document says that every geometry in it is WGS84 (see withCrs). @param {any} doc */
+const isWgs84Document = doc => doc?.crs?.properties?.name === EPSG.WGS84;
 
 /**
- * The document with the `crs` member it deserves: WGS84 when every geometry in it is, none when a
- * point-cloud feature holds local coordinates, or the geometry of a writer before 2.0, because no CRS
- * proj4 can use is known for the cloud, or when a model's feature is in the model's own frame.
+ * Whether what the point cloud's part of a document records puts the geometry of its features in WGS84: none of it is
+ * still the geometry of a writer before 2.0 (LEGACY_GEOMETRY), and when a feature holds local coordinates, the
+ * coordinate system its section states (the one the geometry was worked out with) is one proj4 can use. Only the
+ * point cloud's features and section are read.
+ * @param {any} doc
+ */
+function pointCloudRecordsWgs84(doc) {
+    const section = sectionOf(doc, VIEW.POINT_CLOUD);
+    if (section[LEGACY_GEOMETRY]) return false;
+    const features = Array.isArray(doc?.features) ? doc.features : [];
+    return !features.some(isLocated) || projectorFor(section.coordinateSystem).usable;
+}
+
+/**
+ * Whether the geometry of a feature is in WGS84 by the rule of its own view: a map's always is, a model's when its
+ * frame is, a point cloud's when `pointCloud` says the point cloud's are.
+ * @param {any} feature @param {string} owner  its VIEW @param {boolean} pointCloud
+ */
+function inWgs84(feature, owner, pointCloud) {
+    if (owner === VIEW.MODEL) return feature?.properties?.frame === MODEL_FRAME.WGS84;
+    return owner === VIEW.POINT_CLOUD ? pointCloud : true;
+}
+
+/**
+ * Whether the point cloud's features of a document are georeferenced (their geometry is WGS84): the file says that
+ * every geometry in it is (its `crs` member), or, when it does not, what the point cloud records puts them in WGS84
+ * (a model's feature in its own frame takes the member away and says nothing of the point cloud's). Never while their
+ * geometry is still the one of a writer before 2.0.
+ * @param {any} doc  the document (`read`, `write` or the storage's `load`)
+ */
+export function isPointCloudGeoreferenced(doc) {
+    if (!doc || !Array.isArray(doc.features) || sectionOf(doc, VIEW.POINT_CLOUD)[LEGACY_GEOMETRY]) return false;
+    return isWgs84Document(doc) || pointCloudRecordsWgs84(doc);
+}
+
+/**
+ * Whether a feature of a document has a place on the map (its geometry is WGS84), by the rule of its own view only
+ * (see the comment of the module).
+ * @param {any} doc  the document it is in
+ * @param {any} feature
+ * @param {string} [owner]  its view, when the caller has it (ownerOf)
+ */
+export function isFeatureGeoreferenced(doc, feature, owner = ownerOf(feature)) {
+    return inWgs84(feature, owner, owner === VIEW.POINT_CLOUD && isPointCloudGeoreferenced(doc));
+}
+
+/**
+ * The document with the `crs` member it deserves: WGS84 when every geometry in it is, each by the rule of its view
+ * (none when a point-cloud feature holds local coordinates, or the geometry of a writer before 2.0, because no CRS
+ * proj4 can use is known for the cloud, or when a model's feature is in the model's own frame).
  * @param {Record<string, any>} doc
  */
 function withCrs(doc) {
     const rest = without(doc, ['crs']);
-    const unreferenced = (doc.features.some(isLocated) && !projectorFor(sectionOf(doc, VIEW.POINT_CLOUD).coordinateSystem).usable)
-        || doc.features.some(isModelLocal);
-    if (unreferenced) return rest;
+    const pointCloud = pointCloudRecordsWgs84(doc);
+    if (!doc.features.every((/** @type {any} */ f) => inWgs84(f, ownerOf(f), pointCloud))) return rest;
     const { type, ...others } = rest;
     return { type, crs: { type: 'name', properties: { name: EPSG.WGS84 } }, ...others };
 }
@@ -278,9 +331,6 @@ function migrate(json, metadata, ctx) {
     });
 }
 
-/** Whether every geometry of a document is in WGS84 (its `crs` member says so: see withCrs). @param {any} doc */
-const isWgs84Document = doc => doc?.crs?.properties?.name === EPSG.WGS84;
-
 /**
  * The points of a feature's geometry ([longitude, latitude, height] in a WGS84 file), or null when it has none.
  * @param {any} feature
@@ -329,7 +379,8 @@ export function savedPositions(doc, coordinateSystem) {
     const current = projectorFor(coordinateSystem);
     const stated = projectorFor(saved);
     const statesCrs = !!srsDefinitionOf(saved);
-    const wgs84 = isWgs84Document(doc);
+    // The geometry of the point cloud's features is WGS84, whatever the other views' features are in
+    const wgs84 = isPointCloudGeoreferenced(doc);
     const features = Array.isArray(doc?.features) ? doc.features : [];
     const sample = features.map(localPointsOf).find(Boolean)?.[0] ?? null;
     // Two CRSs proj4 cannot use cannot be compared, and no build reprojects into one: the coordinates are the COPC's

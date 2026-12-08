@@ -10,9 +10,11 @@ import Polygon from 'ol/geom/Polygon';
 import { fromLonLat } from 'ol/proj';
 import {
     MAX_CAPTION, MAX_PHOTOS, addBlockReason, annotationsFolder, applyPhotos, coverageGeometry, documentFeatureGeometry, isDatasetPath,
-    isGeoreferenced, mapFeatureGeometry, nextUploadPath, photoAlt, photoIssue, storedPhoto, storedPhotos, uploadExtension,
+    mapFeatureGeometry, nextUploadPath, photoAlt, photoIssue, storedPhoto, storedPhotos, uploadExtension,
     withPhoto
 } from './annotationPhotos';
+import { write, VIEW } from '@/libs/map/measurementFormat';
+import { UTM_33N_WKT } from '@/libs/map/crs.fixtures';
 
 describe('isDatasetPath', () => {
     it.each(['a.jpg', 'images/DJI_0412.JPG', 'a b/c d.jpg', 'dir/sub.folder/x.png', 'caf\u00e9/\u00fc.jpg'])('accepts %s', path => {
@@ -164,29 +166,48 @@ describe('the geometry of the coverage query', () => {
     });
 
     describe('of an item of a measurement document', () => {
-        const feature = { type: 'Feature', properties: { id: 'a1' }, geometry: point };
+        // An annotation of the point-cloud viewer: its local coordinates and the geometry worked out from them
+        const feature = { type: 'Feature', properties: { id: 'a1', measurementType: 'annotation', localCoordinates: [[411295.168, 5170271.646, 600.5]] }, geometry: point };
         const georeferenced = { crs: { type: 'name', properties: { name: 'EPSG:4326' } }, metadata: {}, features: [feature] };
 
         it('is the item\'s geometry when the document has a crs', () => {
-            expect(isGeoreferenced(georeferenced)).toBe(true);
             expect(documentFeatureGeometry(georeferenced, 'a1')).toEqual(point);
         });
 
-        it('is null when the document has no crs member (a point cloud with no usable CRS)', () => {
+        it('is null when the document has no crs member and the point cloud states no CRS proj4 can use', () => {
             const unreferenced = { metadata: {}, features: [feature] };
-            expect(isGeoreferenced(unreferenced)).toBe(false);
             expect(documentFeatureGeometry(unreferenced, 'a1')).toBeNull();
         });
 
         it('is null when the 3D geometry is still the one of an older writer (legacyGeometry)', () => {
             const legacy = { ...georeferenced, metadata: { views: { pointCloud: { legacyGeometry: true } } } };
-            expect(isGeoreferenced(legacy)).toBe(false);
             expect(documentFeatureGeometry(legacy, 'a1')).toBeNull();
         });
 
         it('is null for an id the document does not have', () => {
             expect(documentFeatureGeometry(georeferenced, 'nope')).toBeNull();
             expect(documentFeatureGeometry(null, 'a1')).toBeNull();
+        });
+    });
+
+    describe('of an item of a file that the 3D viewer of models saved into too', () => {
+        const cloudAnnotation = { type: 'Feature', geometry: point, properties: { id: 'a1', measurementType: 'annotation', localCoordinates: [[411295.168, 5170271.646, 600.5]] } };
+        const model = (id, frame, coordinates) => ({ type: 'Feature', geometry: { type: 'Point', coordinates }, properties: { id, measurementType: 'point', frame } });
+        const cloudSaved = coordinateSystem => write(null, VIEW.POINT_CLOUD, [cloudAnnotation], { pointCloudFile: 'cloud.laz', coordinateSystem });
+
+        it('of the point cloud is still its geometry when the model\'s measurement is in the model\'s own frame', () => {
+            const mixed = write(cloudSaved({ srs: UTM_33N_WKT }), VIEW.MODEL, [model('m1', 'local', [0.4, -1, 0.5])], { modelFile: 'model.glb' });
+            // The file no longer says that all its geometry is WGS84: the model's is not
+            expect(mixed.crs).toBeUndefined();
+            expect(documentFeatureGeometry(mixed, 'a1')).toEqual(point);
+            expect(documentFeatureGeometry(mixed, 'm1')).toBeNull();
+        });
+
+        it('of the model is its geometry when it is in WGS84, and the point cloud\'s, in local coordinates, is not', () => {
+            const mixed = write(cloudSaved({}), VIEW.MODEL, [model('m1', 'wgs84', [11.2, 45.1, 10])], { modelFile: 'model.glb' });
+            expect(mixed.crs).toBeUndefined();
+            expect(documentFeatureGeometry(mixed, 'm1')).toEqual({ type: 'Point', coordinates: [11.2, 45.1, 10] });
+            expect(documentFeatureGeometry(mixed, 'a1')).toBeNull();
         });
     });
 });
