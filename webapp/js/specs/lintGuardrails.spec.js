@@ -23,7 +23,7 @@ describe('lint and build guardrails', () => {
 
     it('guard rules exist for mixins, $parent, raw storage and raw fetch in components', async () => {
         const { GUARDS } = await import(path.join(ROOT, 'eslint-rules', 'guards.mjs'));
-        expect(GUARDS.map(g => g.id)).toEqual(expect.arrayContaining(['mixins', '$parent', 'template-$parent', 'storage', 'network']));
+        expect(GUARDS.map(g => g.id)).toEqual(expect.arrayContaining(['mixins', '$parent', 'template-$parent', 'storage', 'network', 'permissions', 'template-permissions']));
     });
 
     it('build tools are devDependencies only', () => {
@@ -94,9 +94,91 @@ describe('guard rules reject what they name', () => {
         expect(await guardsHit(code, 'webapp/js/composables/useSample.spec.js')).toEqual([]);
     });
 
+    it('keeps the guards of the components on a composable, next to those that cover every script', async () => {
+        const mixin = 'export const f = app => app.mixin({});\n';
+        expect(await guardsHit(mixin, 'webapp/js/composables/useSample.js')).toHaveLength(1);
+        const both = "export const f = app => { app.mixin({}); return globalThis.localStorage; };\nexport const g = p => p.canWrite;\n";
+        expect(await guardsHit(both, 'webapp/js/composables/useSample.js')).toHaveLength(3);
+    });
+
     it('lets a component that stays clear of them through', async () => {
         const code = component("import { ref } from 'vue';\nexport default { setup() { return { n: ref(0) }; } };", '<p>{{ n }}</p>');
         expect(await guardsHit(code)).toEqual([]);
+    });
+});
+
+// What a script may read to show or hide an action: can(action, permissions), not the booleans of the server's permissions
+describe('the permissions guard', () => {
+    const eslint = new ESLint({ cwd: ROOT });
+    const MESSAGE = /can\(action, permissions\)/;
+
+    async function hits(code, file) {
+        const [result] = await eslint.lintText(code, { filePath: path.join(ROOT, file) });
+        return result.messages.filter(m => /no-restricted-syntax$/.test(m.ruleId) && MESSAGE.test(m.message));
+    }
+    const component = (script, template = '<div />') => `<template>${template}</template>\n<script>\n${script}\n</script>\n`;
+    const COMPONENT = 'webapp/js/features/sample/Sample.vue';
+
+    it.each([
+        ['permissions.canDelete', 'export const f = permissions => permissions.canDelete;'],
+        ['this.permissions.canDelete', 'export default { computed: { c() { return this.permissions.canDelete; } } };'],
+        ['an optional org.permissions?.canWrite', 'export const f = org => !!org.permissions?.canWrite;'],
+        ['canAdmin', 'export const f = p => p.canAdmin;'],
+        ['canManageMembers', 'export const f = org => org.permissions.canManageMembers || false;'],
+        ['canRead', 'export const f = p => p.canRead;'],
+        ['a computed key', "export const f = p => p['canWrite'];"],
+        ['a destructured boolean', 'export const f = permissions => { const { canWrite } = permissions; return canWrite; };'],
+        ['a read of a call', 'export const f = root => permissionsOf(root).canWrite;'],
+        ['a level of the registry class', 'export const f = reg => reg.OrganizationPermissions.Admin;']
+    ])('rejects %s in a component, a composable, a lib and a script of a feature', async (_name, script) => {
+        expect(await hits(component(script), COMPONENT)).toHaveLength(1);
+        expect(await hits(script, 'webapp/js/composables/useSample.js')).toHaveLength(1);
+        expect(await hits(script, 'webapp/js/libs/sample.js')).toHaveLength(1);
+        expect(await hits(script, 'webapp/js/features/sample/useSample.js')).toHaveLength(1);
+    });
+
+    it('rejects a read in the template of a component, in an expression and in an event handler', async () => {
+        for (const template of ['<button v-if="permissions.canDelete" />', '<p :title="org.permissions.canWrite" />', '<button @click="ok = p.canAdmin" />']) {
+            expect(await hits(component('export default {};', template), COMPONENT), template).toHaveLength(1);
+        }
+    });
+
+    it('lets through a boolean that is passed on: a prop, a ref, a bare name, a property written into an object', async () => {
+        const passing = [
+            'export default { props: { canWrite: Boolean }, computed: { c() { return this.canWrite; } } };',
+            'export default { setup(props) { return { ok: props.canWrite }; } };',
+            'export default { setup(props) { const { canWrite } = props; return { canWrite }; } };',
+            "import { can } from '@/libs/datasetPermissions';\nexport default { setup(p) { return { canWrite: can('entry.edit', p.permissions) }; } };",
+            'export const f = (canWrite, canDelete) => ({ canWrite, canDelete: !!canDelete });',
+            'export const f = ({ canWrite }) => canWrite;'
+        ];
+        for (const script of passing) expect(await hits(component(script), COMPONENT), script).toEqual([]);
+        for (const template of ['<button v-if="canWrite" />', '<Child :can-write="canWrite" :can-delete="canAllowed" />']) {
+            expect(await hits(component('export default { props: { canWrite: Boolean } };', template), COMPONENT), template).toEqual([]);
+        }
+    });
+
+    it('is not asked of the helper that maps the booleans, nor of a spec', async () => {
+        const read = 'export const f = p => p.canWrite;';
+        expect(await hits(read, 'webapp/js/libs/datasetPermissions.js')).toEqual([]);
+        expect(await hits(read, 'webapp/js/libs/sample.spec.js')).toEqual([]);
+        expect(await hits(read, 'webapp/js/composables/useSample.spec.js')).toEqual([]);
+    });
+
+    it('lists only files that exist, that are in the scope of the rule and that still read the booleans (the list only shrinks)', async () => {
+        const { GUARDS } = await import(path.join(ROOT, 'eslint-rules', 'guards.mjs'));
+        const guard = GUARDS.find(g => g.id === 'permissions');
+        expect(guard.allow.length).toBeGreaterThan(0);
+        expect(new Set(guard.allow).size).toBe(guard.allow.length);
+        expect(GUARDS.find(g => g.id === 'template-permissions').allow).toEqual(guard.allow);
+        for (const file of guard.allow) {
+            expect(fs.existsSync(path.join(ROOT, file)), file).toBe(true);
+            // The file as if it were not on the list: a neutral name in the same place of the tree
+            const neutral = file.endsWith('.vue') ? COMPONENT
+                : file.startsWith('webapp/js/composables/') ? 'webapp/js/composables/useSample.js' : 'webapp/js/libs/sample.js';
+            const code = fs.readFileSync(path.join(ROOT, file), 'utf8');
+            expect((await hits(code, neutral)).length, `${file} no longer reads the booleans: delete it from the allow-list`).toBeGreaterThan(0);
+        }
     });
 });
 
