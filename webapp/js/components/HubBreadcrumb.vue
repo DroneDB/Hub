@@ -32,6 +32,8 @@
  * one-organization install the organization is home, so there is no Organizations crumb either.
  *
  * The crumb of an organization that has a logo shows it (crumb.image, from the same look-up), small, before the name.
+ * A write that changes the organization shown (Edit organization: its name, its logo) is told by the client
+ * (ORGANIZATION_CHANGED): the crumb reads it again at once, as the page does, not at the next visit.
  *
  * The `after` slot follows the trail, outside the part that is cut with an ellipsis (the header puts the visibility of
  * the dataset there).
@@ -40,10 +42,11 @@
  *       <template #after><VisibilityButton ... /></template>
  *   </HubBreadcrumb>
  */
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
 import { isForbidden, isUnauthorized } from '@/libs/ddb/apiError';
+import { ORGANIZATION_CHANGED } from '@/libs/ddb/organizationsApi';
 import { homeLocation } from '@/libs/authRoutes';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 import OrgLogo from '@/components/OrgLogo.vue';
@@ -67,11 +70,14 @@ const orgLogoUrl = ref(null);
 const orgDenied = ref(false);
 let request = 0;
 
-watch(() => props.org, async org => {
+// Reads the organization; `keep` leaves what is shown until the answer comes (the same organization, read again)
+async function loadOrganization(org, keep = false) {
     const mine = ++request;
-    orgName.value = '';
-    orgLogoUrl.value = null;
-    orgDenied.value = false;
+    if (!keep) {
+        orgName.value = '';
+        orgLogoUrl.value = null;
+        orgDenied.value = false;
+    }
     if (!org) return;
     try {
         const info = await reg.Organization(org).info({ skipUnauthorized: true });
@@ -84,7 +90,16 @@ watch(() => props.org, async org => {
         // failure: the slug too, the page may still open
         if (mine === request) orgDenied.value = isUnauthorized(e) || isForbidden(e);
     }
-}, { immediate: true });
+}
+
+watch(() => props.org, org => loadOrganization(org), { immediate: true });
+
+// The organization shown was changed (saved, its logo sent or removed): its new name and logo
+const onOrganizationChanged = slug => {
+    if (props.org && slug === props.org) loadOrganization(props.org, true);
+};
+reg.addEventListener(ORGANIZATION_CHANGED, onOrganizationChanged);
+onBeforeUnmount(() => reg.removeEventListener(ORGANIZATION_CHANGED, onOrganizationChanged));
 
 // The name of the dataset as the tree shows it, from the page's root entry
 const datasetName = computed(() => (session.rootEntry && !session.unavailable ? ddb.utils.entryLabel(session.rootEntry) : ''));

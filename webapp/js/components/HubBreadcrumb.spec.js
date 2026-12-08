@@ -9,15 +9,25 @@ import path from 'node:path';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 
-const h = vi.hoisted(() => ({ info: null, Organization: null }));
+const h = vi.hoisted(() => ({ info: null, Organization: null, listeners: {} }));
 vi.mock('@/libs/api/sharedRegistry', () => {
     h.Organization = vi.fn(() => ({ info: (...args) => h.info(...args) }));
-    return { default: { Organization: (...args) => h.Organization(...args) } };
+    // The events of the client, as Registry keeps them
+    const listeners = h.listeners;
+    return {
+        default: {
+            Organization: (...args) => h.Organization(...args),
+            addEventListener: (event, cb) => { (listeners[event] ??= []).push(cb); },
+            removeEventListener: (event, cb) => { listeners[event] = (listeners[event] ?? []).filter(l => l !== cb); },
+            emit: (event, ...params) => (listeners[event] ?? []).forEach(l => l(...params))
+        }
+    };
 });
 
 const { default: HubBreadcrumb } = await import('./HubBreadcrumb.vue');
 const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 const { ApiError } = await import('@/libs/ddb/apiError');
+const { default: reg } = await import('@/libs/api/sharedRegistry');
 
 let wrapper;
 async function render(props) {
@@ -168,6 +178,45 @@ describe('HubBreadcrumb organization look-up', () => {
         await render({ org: 'acme', ds: 'site' });
         expect(crumbs()).toEqual(['Organizations', 'acme', 'site']);
         expect(links()).toEqual([{ name: 'Organizations' }, { name: 'Datasets', params: { org: 'acme' } }]);
+    });
+});
+
+describe('HubBreadcrumb after the organization is changed', () => {
+    it('shows the name and the logo saved in Edit organization at once, with no reload', async () => {
+        h.info = vi.fn(() => Promise.resolve({ name: 'Acme', logoUrl: null }));
+        await render({ org: 'acme', homeInNav: true });
+        expect(crumbs()).toEqual(['Acme']);
+        h.info = vi.fn(() => Promise.resolve({ name: 'Acme Survey', logoUrl: '/orgs/acme/logo?v=2' }));
+        reg.emit('organizationChanged', 'acme');
+        await flushPromises();
+        expect(crumbs()).toEqual(['Acme Survey']);
+        expect(wrapper.find('li img').attributes('src')).toBe('/orgs/acme/logo?v=2');
+    });
+
+    it('drops a removed logo and keeps the old name on screen while the new one is read', async () => {
+        h.info = vi.fn(() => Promise.resolve({ name: 'Acme', logoUrl: '/orgs/acme/logo?v=1' }));
+        await render({ org: 'acme', homeInNav: true });
+        let answer;
+        h.info = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+        reg.emit('organizationChanged', 'acme');
+        await flushPromises();
+        expect(crumbs()).toEqual(['Acme']);
+        answer({ name: 'Acme', logoUrl: null });
+        await flushPromises();
+        expect(wrapper.find('img').exists()).toBe(false);
+    });
+
+    it('ignores another organization, and stops listening once it is gone', async () => {
+        await render({ org: 'acme', homeInNav: true });
+        h.info.mockClear();
+        reg.emit('organizationChanged', 'other');
+        await flushPromises();
+        expect(h.info).not.toHaveBeenCalled();
+        wrapper.unmount();
+        wrapper = null;
+        reg.emit('organizationChanged', 'acme');
+        await flushPromises();
+        expect(h.info).not.toHaveBeenCalled();
     });
 });
 

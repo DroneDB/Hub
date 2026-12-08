@@ -15,6 +15,13 @@ export const ORG_LOGO_BYTES = 256 * 1024;
  */
 export const orgLogoProblem = file => logoProblem(file, ORG_LOGO_BYTES);
 
+/**
+ * Event of the Registry client (addEventListener) after a write changed what an organization shows (its name,
+ * description, visibility or logo), with its slug: what shows the organization outside the page that changed it (the
+ * breadcrumb of the header) reads it again. The write has dropped the cached answers, so that read is the new one.
+ */
+export const ORGANIZATION_CHANGED = 'organizationChanged';
+
 export default class OrganizationsApi {
     /** @param {import('./registry').default} registry */
     constructor(registry) {
@@ -54,7 +61,14 @@ export default class OrganizationsApi {
         if (name !== undefined) formData.append('name', name);
         if (description !== undefined) formData.append('description', description);
         if (isPublic !== undefined) formData.append('isPublic', isPublic);
-        return await this.registry.putFormData(`/orgs/${slug}`, formData);
+        const answer = await this.registry.putFormData(`/orgs/${slug}`, formData);
+        this._changed(slug);
+        return answer;
+    }
+
+    /** Tells the listeners of ORGANIZATION_CHANGED that a write to the organization went through. */
+    _changed(slug) {
+        this.registry.emit(ORGANIZATION_CHANGED, slug);
     }
 
     async getOrganizations(ownedOnly = false) {
@@ -145,7 +159,9 @@ export default class OrganizationsApi {
 
         const formData = new FormData();
         formData.append('file', file);
-        return await this.registry.putFormData(`/orgs/${encodeURIComponent(orgSlug)}/logo`, formData);
+        const answer = await this.registry.putFormData(`/orgs/${encodeURIComponent(orgSlug)}/logo`, formData);
+        this._changed(orgSlug);
+        return answer;
     }
 
     /**
@@ -157,6 +173,7 @@ export default class OrganizationsApi {
         if (!this.registry.ensureLoggedIn())
             throw new Error("not logged in");
 
-        return await this.registry.deleteRequest(`/orgs/${encodeURIComponent(orgSlug)}/logo`);
+        await this.registry.deleteRequest(`/orgs/${encodeURIComponent(orgSlug)}/logo`);
+        this._changed(orgSlug);
     }
 }

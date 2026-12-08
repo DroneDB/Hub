@@ -23,6 +23,9 @@ vi.mock('@/libs/api/sharedRegistry', () => {
         getUsername: () => 'admin',
         features: { get: () => false, value: () => null },
         Organization: () => ({ info: () => Promise.resolve({ isPublic: true }) }),
+        // The breadcrumb follows the changes of the organization it shows
+        addEventListener: () => {},
+        removeEventListener: () => {},
         storageInfo: () => Promise.resolve(null),
         notificationStatus: () => Promise.resolve({ canReceiveEmail: true, reason: null }),
         sys: { updateInfo: null }

@@ -3,11 +3,11 @@
  * the removal is DELETE of the same address, each only for a signed-in user; a refusal of the Registry reaches the caller.
  */
 import { describe, it, expect, vi } from 'vitest';
-import OrganizationsApi, { ORG_LOGO_BYTES, orgLogoProblem } from './organizationsApi';
+import OrganizationsApi, { ORG_LOGO_BYTES, ORGANIZATION_CHANGED, orgLogoProblem } from './organizationsApi';
 import { ApiError } from './apiError';
 
 const api = (registry = {}) => {
-    const reg = { ensureLoggedIn: () => true, ...registry };
+    const reg = { ensureLoggedIn: () => true, emit: vi.fn(), ...registry };
     return new OrganizationsApi(/** @type {any} */ (reg));
 };
 
@@ -50,6 +50,34 @@ describe('OrganizationsApi.deleteLogo', () => {
         const deleteRequest = vi.fn();
         await expect(api({ deleteRequest, ensureLoggedIn: () => false }).deleteLogo('acme')).rejects.toThrow('not logged in');
         expect(deleteRequest).not.toHaveBeenCalled();
+    });
+});
+
+describe('OrganizationsApi: a write tells that the organization changed', () => {
+    it('after the name, the description or the visibility is saved', async () => {
+        const emit = vi.fn();
+        const putFormData = vi.fn(async () => ({ slug: 'acme', name: 'Acme Survey' }));
+        expect(await api({ putFormData, emit }).updateOrganization('acme', 'Acme Survey', '', false)).toEqual({ slug: 'acme', name: 'Acme Survey' });
+        expect(ORGANIZATION_CHANGED).toBe('organizationChanged');
+        expect(emit).toHaveBeenCalledWith(ORGANIZATION_CHANGED, 'acme');
+        // Told once the write is done, not before
+        expect(putFormData.mock.invocationCallOrder[0]).toBeLessThan(emit.mock.invocationCallOrder[0]);
+    });
+
+    it('after the logo is sent or removed', async () => {
+        const emit = vi.fn();
+        await api({ putFormData: vi.fn(async () => ({ logoUrl: '/orgs/acme/logo?v=2' })), emit }).uploadLogo('acme', new File(['x'], 'l.png'));
+        await api({ deleteRequest: vi.fn(async () => undefined), emit }).deleteLogo('acme');
+        expect(emit.mock.calls).toEqual([[ORGANIZATION_CHANGED, 'acme'], [ORGANIZATION_CHANGED, 'acme']]);
+    });
+
+    it('tells nothing when the write is refused', async () => {
+        const emit = vi.fn();
+        const refuse = vi.fn(async () => { throw new ApiError('Forbidden', 403); });
+        await expect(api({ putFormData: refuse, emit }).updateOrganization('acme', 'X')).rejects.toMatchObject({ status: 403 });
+        await expect(api({ putFormData: refuse, emit }).uploadLogo('acme', new File(['x'], 'l.png'))).rejects.toMatchObject({ status: 403 });
+        await expect(api({ deleteRequest: refuse, emit }).deleteLogo('acme')).rejects.toMatchObject({ status: 403 });
+        expect(emit).not.toHaveBeenCalled();
     });
 });
 
