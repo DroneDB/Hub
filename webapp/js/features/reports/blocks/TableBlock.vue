@@ -81,6 +81,13 @@ td {
     border-bottom: var(--ddb-border-width) solid var(--ddb-border);
     text-align: left;
     vertical-align: top;
+}
+
+/* A cell wraps, so every column of a table of nine fits the page of a report at any window (the table scrolls inside its
+   region only where the columns cannot be narrower than their longest word, as on a phone); the reference of a row and the
+   numbers stay on one line */
+tbody th,
+.align-right {
     white-space: nowrap;
 }
 
