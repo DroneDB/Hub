@@ -13,6 +13,10 @@
  * a validator cannot tell a vector base with layers from a georaster base with the same
  * layers; the callers that know the type use `defaultState` and `buildEntryState`.)
  *
+ * A base that is not a georaster but is drawn as a raster (a GeoImage) has no layer to hold its
+ * style, so the base keeps it: `base.vizParams`, optional like the style of a layer. A state
+ * without it (every view saved before it existed) draws the base with its plain tiles.
+ *
  * A state read from the dataset meta or from the browser history is validated before use: other
  * users write the meta and a history entry can be edited.
  */
@@ -25,7 +29,7 @@ export const MAX_VIEW_BYTES = 16 * 1024;
 export const MAX_VIEWS = 100;
 
 /** @typedef {{ path: string, hash: string, opacity: number, visible: boolean, vizParams: Record<string, any>|null }} Layer */
-/** @typedef {{ path: string, hash: string }} BaseFile */
+/** @typedef {{ path: string, hash: string, vizParams?: Record<string, any> }} BaseFile  `vizParams`: the style of a base that is no layer, only when it has one */
 /** @typedef {{ center: number[], zoom: number, rotation: number }} MapPosition */
 /**
  * @typedef {{ v: number, base: BaseFile, layers: Layer[], split: { enabled: boolean, positions: number[] },
@@ -121,6 +125,25 @@ const isNumber = /** @param {unknown} x */ x => typeof x === 'number' && Number.
 const isObject = /** @param {unknown} x */ x => !!x && typeof x === 'object' && !Array.isArray(x);
 
 /**
+ * Whether a style draws anything: an object with at least one setting.
+ * @param {unknown} vizParams
+ * @returns {vizParams is Record<string, any>}
+ */
+const hasStyle = vizParams => isObject(vizParams) && Object.keys(vizParams).length > 0;
+
+/**
+ * The base file with the style it is drawn with; a style that draws nothing is no style, so the
+ * base of a file nobody styled is the same whether the state came from a saved view or a map.
+ * @param {BaseFile} base @param {Record<string, any>|null|undefined} vizParams
+ * @returns {BaseFile}
+ */
+export function baseWithStyle(base, vizParams) {
+    /** @type {BaseFile} */
+    const file = { path: base.path, hash: base.hash };
+    return hasStyle(vizParams) ? { ...file, vizParams: { ...vizParams } } : file;
+}
+
+/**
  * Why `state` is not a valid view, or null when it is. A state of a later version is not
  * checked further: `newerVersion` says so.
  * @param {any} state
@@ -135,6 +158,7 @@ export function validateState(state) {
     const { base, layers, split, view, display, analysis } = state;
     if (!isObject(base) || !isSafeLayerPath(base.path)) return fail('the base file path is not valid');
     if (typeof base.hash !== 'string') return fail('the base file hash is not valid');
+    if (base.vizParams !== undefined && base.vizParams !== null && !isObject(base.vizParams)) return fail('the base file style is not valid');
 
     if (!Array.isArray(layers) || layers.length > MAX_LAYERS) return fail(`at most ${MAX_LAYERS} layers`);
     const paths = new Set();
@@ -184,14 +208,15 @@ function rounded(value) {
 
 /**
  * Whether two states show the same view: the map position and the audit fields do not count,
- * numbers count to 3 decimals, and a state without a basemap matches any (it uses the basemap
- * the user prefers, which the map then shows and reports).
+ * numbers count to 3 decimals, a state without a basemap matches any (it uses the basemap
+ * the user prefers, which the map then shows and reports), and a base file without a style is the
+ * same as one whose style draws nothing.
  * @param {ViewState} a @param {ViewState} b
  */
 export function sameView(a, b) {
     const anyBasemap = !a.display?.basemap || !b.display?.basemap;
     /** @param {ViewState} s */
-    const strip = s => rounded({ ...workingState(s), view: null, display: anyBasemap ? null : s.display });
+    const strip = s => rounded({ ...workingState(s), base: baseWithStyle(s.base, s.base.vizParams), view: null, display: anyBasemap ? null : s.display });
     return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
 }
 

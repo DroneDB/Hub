@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     isSafeLayerPath, equalPositions, newLayer, defaultState, buildEntryState, validateState, workingState,
-    sameView, samePosition, MAX_LAYERS, VIEW_VERSION
+    sameView, samePosition, baseWithStyle, MAX_LAYERS, VIEW_VERSION
 } from './viewState';
 
 const base = { path: 'odm_dem/dsm.tif', hash: 'h-dsm' };
@@ -118,6 +118,22 @@ describe('validateState', () => {
         expect(validateState(s).error).toBeNull();
     });
 
+    it('accepts the style of a base that is no layer, and a state without one (a view saved before it existed)', () => {
+        const image = { path: 'bands/merged.tif', hash: 'h-m' };
+        const plain = defaultState(image, { baseIsGeoraster: false });
+        expect(validateState(plain).error).toBeNull();
+        expect(validateState({ ...plain, base: { ...image, vizParams: { formula: 'NDVI', colormap: 'rdylgn', rescale: '-0.062,0.353' } } }).error).toBeNull();
+        expect(validateState({ ...plain, base: { ...image, vizParams: null } }).error).toBeNull();
+    });
+
+    it('rejects a base style that is not an object', () => {
+        const image = { path: 'bands/merged.tif', hash: 'h-m' };
+        for (const vizParams of ['NDVI', 3, true, ['NDVI']]) {
+            const state = { ...defaultState(image, { baseIsGeoraster: false }), base: { ...image, vizParams } };
+            expect(validateState(state).error, JSON.stringify(vizParams)).toBe('the base file style is not valid');
+        }
+    });
+
     it('rejects broken states', () => {
         const cases = [
             s => { s.base = null; },
@@ -206,6 +222,18 @@ describe('sameView', () => {
         }
     });
 
+    it('counts the style of a base that is no layer, and not a style that draws nothing', () => {
+        const image = { path: 'bands/merged.tif', hash: 'h-m' };
+        const plain = defaultState(image, { baseIsGeoraster: false });
+        const styled = { ...plain, base: { ...image, vizParams: { formula: 'NDVI', colormap: 'rdylgn' } } };
+        expect(sameView(plain, styled)).toBe(false);
+        expect(sameView(styled, { ...plain, base: { ...image, vizParams: { formula: 'VARI', colormap: 'rdylgn' } } })).toBe(false);
+        expect(sameView(styled, { ...plain, base: { ...image, vizParams: { colormap: 'rdylgn', formula: 'NDVI' } } })).toBe(true);
+        // A view saved without a style, and a map that has none to report, are the same view
+        expect(sameView(plain, { ...plain, base: { ...image, vizParams: {} } })).toBe(true);
+        expect(sameView(plain, { ...plain, base: { ...image, vizParams: null } })).toBe(true);
+    });
+
     it('treats a state without a basemap as matching any basemap', () => {
         const b = twoLayers();
         b.display.basemap = 'satellite';
@@ -214,6 +242,23 @@ describe('sameView', () => {
         c.display.basemap = 'osm';
         expect(sameView(c, b)).toBe(false);
         expect(sameView(c, { ...c, display: { basemap: 'osm' } })).toBe(true);
+    });
+});
+
+describe('baseWithStyle', () => {
+    const image = { path: 'bands/merged.tif', hash: 'h-m' };
+
+    it('adds the style only when it draws something, and copies it', () => {
+        const style = { formula: 'NDVI' };
+        const styled = baseWithStyle(image, style);
+        expect(styled).toEqual({ ...image, vizParams: { formula: 'NDVI' } });
+        expect(styled.vizParams).not.toBe(style);
+        for (const none of [null, undefined, {}]) expect(baseWithStyle(image, none)).toEqual(image);
+    });
+
+    it('replaces the style of the base it is given', () => {
+        expect(baseWithStyle({ ...image, vizParams: { formula: 'NDVI' } }, null)).toEqual(image);
+        expect(baseWithStyle({ ...image, vizParams: { formula: 'NDVI' } }, { bands: '3,2,1' }).vizParams).toEqual({ bands: '3,2,1' });
     });
 });
 

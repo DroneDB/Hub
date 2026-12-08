@@ -556,6 +556,64 @@ describe('useSavedView dirty and the link note', () => {
     });
 });
 
+// A GeoImage is the base of its view and no layer of it: its style and the map position are kept with the base
+describe('useSavedView a base that is drawn as a raster and is no layer', () => {
+    const IMAGE = 'bands/merged.tif';
+    const NDVI = { formula: 'NDVI', colormap: 'rdylgn', rescale: '-0.062,0.353' };
+    const POSITION = { center: [1200, 3400], zoom: 19, rotation: 0.25 };
+    const geoImage = path => ({ path, type: T.GEOIMAGE, hash: `h-${path}`, polygon_geom: {}, properties: {} });
+    const imageDataset = (items = []) => {
+        const dataset = fakeDataset({ items });
+        dataset.listOne.mockImplementation(async path => geoImage(path));
+        return dataset;
+    };
+    const withStyle = state => ({ ...state, base: { ...state.base, vizParams: NDVI }, view: POSITION });
+
+    it('saves the style and the position of the map with the view, and opens them again', async () => {
+        const dataset = imageDataset();
+        const { view } = await open(fileUrl(IMAGE), { dataset });
+        view.setState(withStyle(view.state.value));
+        dialogs.open.mockResolvedValue('NDVI of the bands');
+        await view.save();
+
+        const stored = dataset.metaAdd.mock.calls[0][1];
+        expect(stored.base).toEqual({ path: IMAGE, hash: `h-${IMAGE}`, vizParams: NDVI });
+        expect(stored.view).toEqual(POSITION);
+        expect(stored.layers).toEqual([]);
+        expect(stored.v).toBe(1);
+
+        scope.stop();
+        const reopened = await open(viewUrl(stored.uid), { dataset });
+        expect(reopened.view.state.value.base.vizParams).toEqual(NDVI);
+        expect(reopened.view.state.value.view).toEqual(POSITION);
+        expect(reopened.view.dirty.value).toBe(false);
+    });
+
+    it('is dirty after a change of the style, and not after a change of the position', async () => {
+        const item = savedItem('v_1', 'S', withStyle(defaultState(base(IMAGE), { baseIsGeoraster: false })));
+        const { view } = await open(viewUrl('v_1'), { dataset: imageDataset([item]) });
+        expect(view.dirty.value).toBe(false);
+        const original = view.state.value;
+        view.setState({ ...original, view: { center: [9, 9], zoom: 3, rotation: 0 } });
+        expect(view.dirty.value).toBe(false);
+        view.setState({ ...original, base: { ...original.base, vizParams: { ...NDVI, formula: 'VARI' } } });
+        expect(view.dirty.value).toBe(true);
+        view.setState({ ...original, base: base(IMAGE) });
+        expect(view.dirty.value).toBe(true);
+        view.setState(original);
+        expect(view.dirty.value).toBe(false);
+    });
+
+    it('opens a view saved without a style or a position with the plain tiles and the fitted extent, and no error', async () => {
+        const item = savedItem('v_1', 'Old', defaultState(base(IMAGE), { baseIsGeoraster: false }));
+        const { view } = await open(viewUrl('v_1'), { dataset: imageDataset([item]) });
+        expect(view.error.value).toBe('');
+        expect(view.state.value.base).toEqual(base(IMAGE));
+        expect(view.state.value.view).toBeNull();
+        expect(view.dirty.value).toBe(false);
+    });
+});
+
 describe('useSavedView save on a new view', () => {
     it('asks for a name, creates the view, moves the page to it and says so', async () => {
         const { view, dataset } = await open(fileUrl('f/a.tif', '', '#h=1'));

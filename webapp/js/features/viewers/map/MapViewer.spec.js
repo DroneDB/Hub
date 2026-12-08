@@ -264,6 +264,14 @@ describe('MapViewer on a saved view', () => {
         await open('/r/acme/site/views/v_k3j9x2ab', { dataset: saved() });
         expect(mapProps().savedLayers).toEqual(['f/a.tif', 'f/b.tif']);
     });
+
+    // A base that is drawn as a raster and is no layer (a GeoImage) has its style in the base: the map keeps it as the user's
+    it('names a base that is no layer too, so the map gives it no default style over the one the view records', async () => {
+        const state = defaultState(base('f/photo.tif'), { baseIsGeoraster: false });
+        const dataset = fakeDataset({ items: [savedItem('v_k3j9x2ab', 'Photo', state)] });
+        await open('/r/acme/site/views/v_k3j9x2ab', { dataset });
+        expect(mapProps().savedLayers).toEqual(['f/photo.tif']);
+    });
 });
 
 // ---- Viewer only -------------------------------------------------------------------------------

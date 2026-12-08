@@ -90,8 +90,14 @@ const onMapUpdate = next => setState(JSON.parse(JSON.stringify(next)));
 // The view on show, for a report made from the map: its saved view as it is, or its state saved as a new view
 const viewInfo = computed(() => ({ uid: saved.value?.uid ?? '', name: name.value, dirty: !!dirty.value }));
 
-// The layers of the saved view: the map keeps the style it records for them, none included
-const savedLayers = computed(() => (saved.value ? saved.value.data.layers.map(l => l.path) : []));
+// The layers of the saved view: the map keeps the style it records for them, none included. A base that is drawn as a raster
+// and is no layer (a GeoImage) has its style in the base: it is one of them too
+const savedLayers = computed(() => {
+    if (!saved.value) return [];
+    const { base, layers } = saved.value.data;
+    const paths = layers.map(l => l.path);
+    return paths.includes(base.path) ? paths : [...paths, base.path];
+});
 
 // "Compare to": the picker opens once, as soon as the map shows
 function pickOnMount() {
