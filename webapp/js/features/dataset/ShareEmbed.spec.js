@@ -188,6 +188,19 @@ describe('ShareEmbed', () => {
             expect(viewerOnlyBox()).toBeNull();
         });
 
+        it('says under the embed code that the page with it must be served over http or https, and that a file opened from disk shows no embed', async () => {
+            await open(ortho);
+            expect(document.body.querySelector('[data-testid="share-embed-help"]')).toBeNull();
+            await chooseMode('embed');
+            const help = document.body.querySelector('[data-testid="share-embed-help"]');
+            expect(help.textContent).toBe('The page with this code must be served over http or https. A page opened as a file from your disk does not show the embed.');
+            // Under the code: after the textarea and its copy button
+            expect(help.previousElementSibling.querySelector('textarea[aria-label="Embed code"]')).not.toBeNull();
+            // Only the Embed method says it
+            await chooseMode('link');
+            expect(document.body.querySelector('[data-testid="share-embed-help"]')).toBeNull();
+        });
+
         it('is off again when the window is opened again', async () => {
             await open(ortho);
             viewerOnlyBox().click();

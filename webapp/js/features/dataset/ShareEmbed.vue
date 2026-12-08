@@ -62,12 +62,15 @@
                 <div v-else-if="shareMode === 'link' || shareMode === 'tms' || shareMode === 'embed'" class="mt-3">
                     <MakeUnlistedPrompt v-if="needsAuth" @make-unlisted="makeUnlisted" />
                     <template v-else-if="legacyUrl">
-                        <div v-if="shareMode === 'embed'" class="share-embed-row">
-                            <Textarea readonly :model-value="legacyUrl" aria-label="Embed code"
-                                      class="share-textarea" @click="copyToClipboard(legacyUrl)" />
-                            <Button title="Copy to clipboard" aria-label="Copy to clipboard" :icon="copyIcon"
-                                    text @click="copyToClipboard(legacyUrl)" />
-                        </div>
+                        <template v-if="shareMode === 'embed'">
+                            <div class="share-embed-row">
+                                <Textarea readonly :model-value="legacyUrl" aria-label="Embed code"
+                                          class="share-textarea" @click="copyToClipboard(legacyUrl)" />
+                                <Button title="Copy to clipboard" aria-label="Copy to clipboard" :icon="copyIcon"
+                                        text @click="copyToClipboard(legacyUrl)" />
+                            </div>
+                            <div class="embed-help" data-testid="share-embed-help">{{ EMBED_HELP }}</div>
+                        </template>
                         <template v-else>
                             <UrlRow :value="legacyUrl" label="Share link" :copy-icon="copyIcon" @copy="copyToClipboard(legacyUrl)" />
                             <div v-if="canViewerOnly" class="viewer-only-option">
@@ -130,6 +133,10 @@ import { useVisibilityChange } from '@/composables/useVisibilityChange';
 import UrlRow from './ShareUrlRow.vue';
 import { useCopyText } from '@/composables/useCopyText';
 
+// Under the embed code: where the code works. A page with the code that is saved and opened as a file (file://) is
+// not a page served over http(s), and its frame stays empty
+const EMBED_HELP = 'The page with this code must be served over http or https. A page opened as a file from your disk does not show the embed.';
+
 const LEGACY_MODES = [
     { value: 'link',  label: 'Link' },
     { value: 'embed', label: 'Embed' },
@@ -178,7 +185,7 @@ export default {
         // Making the dataset Unlisted asks first and goes through the one visibility change of the Hub
         const dialogs = useDialogs();
         const changeVisibility = useVisibilityChange(useConfirm(dialogs));
-        return { copy, copied, VIEWER_ONLY_HELP, dialogs, changeVisibility };
+        return { copy, copied, VIEWER_ONLY_HELP, EMBED_HELP, dialogs, changeVisibility };
     },
     data() {
         return {
@@ -403,6 +410,7 @@ label { font-weight: bold; }
 .viewer-only-option { margin-top: 0.5rem; }
 .viewer-only-label { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; cursor: pointer; }
 .viewer-only-help { margin-top: 0.15rem; font-size: var(--ddb-font-size-sm); color: var(--ddb-text-secondary); }
+.embed-help { margin-top: 0.25rem; font-size: var(--ddb-font-size-sm); color: var(--ddb-text-secondary); }
 /* Under a greyed-out method (or its group): why this file or folder cannot use it */
 .share-mode-reason {
     max-width: 24rem;
