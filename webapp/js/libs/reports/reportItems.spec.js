@@ -49,6 +49,60 @@ describe('isGeoreferenced', () => {
     });
 });
 
+describe('isGeoreferenced for the 3D viewer of models', () => {
+    it('is so for a feature in WGS84, whatever the file says, and not for one in the model\'s own frame', () => {
+        expect(isGeoreferenced(documentOf([], { crs: false }), 'model', { properties: { frame: 'wgs84' } })).toBe(true);
+        expect(isGeoreferenced(documentOf([]), 'model', { properties: { frame: 'local' } })).toBe(false);
+        expect(isGeoreferenced(documentOf([]), 'model')).toBe(false);
+    });
+});
+
+describe('items of the 3D viewer of models', () => {
+    const LINE = { type: 'LineString', coordinates: [[-81.7, 41.3, 210], [-81.6999, 41.3001, 210]] };
+    const LOCAL_LINE = { type: 'LineString', coordinates: [[0, 0, 0], [30, 0, 0]] };
+    const modelFeature = (id, ref, type, geometry, frame, props = {}) => mapFeature(id, ref, type, geometry, { frame, ...props });
+    // A cloud with a CRS the 3D measures are worked out in, in the same file
+    const document = () => ({
+        ...documentOf([
+            modelFeature('w', '1', 'distance', LINE, 'wgs84', { distance: 14.3, unit: 'm' }),
+            modelFeature('l', '2', 'distance', LOCAL_LINE, 'local', { distance: 30, unit: 'm', name: 'Wall' }),
+            modelFeature('a', '3', 'area', { type: 'Polygon', coordinates: [[[0, 0, 0], [30, 0, 0], [30, 40, 0], [0, 0, 0]]] }, 'local', { area: 600, perimeter: 120, unit: 'm²' }),
+            modelFeature('p', '4', 'point', POINT, 'wgs84'),
+            cloudFeature('c', '5', 'distance', LINE, { distance: 5, unit: 'm', snapshot: { path: 's.webp' } })
+        ]),
+        crs: undefined
+    });
+
+    it('are listed as 3D items with the values they were saved with, and georeferenced only when saved in WGS84', () => {
+        const { items, skipped } = buildItems(definitionOf(['a.geojson']), [{ file: 'a.geojson', document: { ...document(), crs: { type: 'name', properties: { name: 'EPSG:4326' } } } }], schema, '2026-11-15');
+        expect(skipped).toBe(0);
+        const byId = Object.fromEntries(items.map(i => [i.id, i]));
+        expect(byId.w).toMatchObject({ owner: 'model', kind: 'length', georeferenced: true, geometry: LINE });
+        expect(byId.w.measured.length).toBe(14.3);
+        expect(byId.l).toMatchObject({ owner: 'model', kind: 'length', name: 'Wall', georeferenced: false, geometry: null });
+        expect(byId.l.measured.length).toBe(30);
+        expect(byId.a).toMatchObject({ kind: 'area', georeferenced: false, geometry: null });
+        expect(byId.a.measured).toMatchObject({ area: 600, perimeter: 120 });
+        expect(byId.p).toMatchObject({ kind: 'point', georeferenced: true });
+    });
+
+    it('have no capture and no point cloud, and keep their values: the cloud\'s recomputation is not theirs', () => {
+        const { items } = buildItems(definitionOf(['a.geojson']), [{ file: 'a.geojson', document: document() }], schema, '2026-11-15');
+        const byId = Object.fromEntries(items.map(i => [i.id, i]));
+        expect(byId.w).toMatchObject({ snapshot: null, pointCloudFile: null });
+        expect(byId.w.properties).toMatchObject({ distance: 14.3, unit: 'm', frame: 'wgs84' });
+        // The point cloud's own item in the same file keeps its capture and its file
+        expect(byId.c).toMatchObject({ owner: 'pointCloud', pointCloudFile: 'cloud.laz', snapshot: { path: 's.webp' } });
+    });
+
+    it('are told from the others by the filter on where they were made', () => {
+        const definition = definitionOf(['a.geojson']);
+        definition.filter.owners = ['model'];
+        const { items } = buildItems(definition, [{ file: 'a.geojson', document: document() }], schema, '2026-11-15');
+        expect(items.map(i => i.id).sort()).toEqual(['a', 'l', 'p', 'w']);
+    });
+});
+
 describe('buildItems', () => {
     it('gives each item its fields, group name, photos and the point cloud of its file', () => {
         const document = documentOf([

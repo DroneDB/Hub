@@ -7,7 +7,7 @@ import { Vector as VectorSource } from 'ol/source';
 import { MeasurementStorage, MeasurementOwner, MeasurementNotLoadedError, MeasurementNotPlacedError, ownerOf, saveResultMessage, copyMeasurements } from './measurementStorage';
 import { exportMeasurements as exportMap, importMeasurements as importMap } from './olMeasurementConverter';
 import { exportMeasurements as exportCloud } from './potreeMeasurementConverter';
-import { sectionOf } from './measurementFormat';
+import { sectionOf, MODEL_FRAME } from './measurementFormat';
 import {
     mapFile11, pointCloudFile10, mixedFile, cloudCoordinateSystem, CLOUD, GROUPS, UTM_18N_WKT
 } from './measurementFormat.fixtures';
@@ -19,7 +19,7 @@ import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/download', () => ({ downloadText: vi.fn() }));
 
-const { MAP, POINT_CLOUD } = MeasurementOwner;
+const { MAP, POINT_CLOUD, MODEL } = MeasurementOwner;
 const feature = (measurementType, id, extra = {}) => ({ type: 'Feature', geometry: null, properties: { id, measurementType, ...extra } });
 // What the 3D viewer writes: its local coordinates with every feature
 const cloud = (measurementType, id) => feature(measurementType, id, { localCoordinates: [[1, 2, 3]] });
@@ -55,6 +55,18 @@ describe('ownerOf', () => {
         expect(ownerOf(feature('point', 'p'))).toBe(MAP);
         expect(ownerOf(feature('stockpile', 's'))).toBe(MAP);
         expect(ownerOf({ type: 'Feature', properties: {} })).toBe(MAP);
+    });
+
+    it('gives the 3D viewer of models what it marks with a frame, before the other rules', () => {
+        // Its distances look like the point-cloud viewer's and its points and areas like the map's; its local features
+        // have local coordinates of their own too
+        expect(ownerOf(feature('distance', 'd', { frame: 'wgs84' }))).toBe(MODEL);
+        expect(ownerOf(feature('point', 'p', { frame: 'local' }))).toBe(MODEL);
+        expect(ownerOf(feature('area', 'a', { frame: 'wgs84' }))).toBe(MODEL);
+        expect(ownerOf(feature('distance', 'd', { frame: 'local', localCoordinates: [[1, 2, 3]] }))).toBe(MODEL);
+        // What is not a frame of the viewer is no mark
+        expect(ownerOf(feature('point', 'p', { frame: 'other' }))).toBe(MAP);
+        expect(ownerOf(feature('distance', 'd', { frame: null }))).toBe(POINT_CLOUD);
     });
 });
 
@@ -148,7 +160,7 @@ describe('MeasurementStorage.save', () => {
         const result = await storage.save(collection([]));
         expect(dataset.writeObj).not.toHaveBeenCalled();
         expect(dataset.deleteObj).toHaveBeenCalledWith('cloud_measurements.geojson');
-        expect(result).toEqual({ path: 'cloud_measurements.geojson', fileName: 'cloud_measurements.geojson', count: 0, deleted: true, emptied: false, owner: MAP, refs: {}, renumbered: [], keptFromOthers: 0 });
+        expect(result).toEqual({ path: 'cloud_measurements.geojson', fileName: 'cloud_measurements.geojson', count: 0, deleted: true, emptied: false, owner: MAP, refs: {}, renumbered: [], keptFromOthers: 0, otherOwners: [] });
     });
 
     it('an empty save without a file neither writes nor fails when the delete finds nothing', async () => {
@@ -251,6 +263,16 @@ describe('MeasurementStorage.deleteSaved', () => {
 
 describe('saveResultMessage', () => {
     const result = (count, deleted, owner = MAP) => ({ fileName: 'm.geojson', count, deleted, owner });
+    it('names the views whose measurements stay, as many as the file has of them', () => {
+        const staying = (owner, otherOwners) => saveResultMessage({ ...result(0, false, owner), otherOwners });
+        expect(staying(MODEL, [MAP])).toBe('Removed the 3D model measurements from "m.geojson" (the 2D map ones stay)');
+        expect(staying(MODEL, [MAP, POINT_CLOUD])).toBe('Removed the 3D model measurements from "m.geojson" (the 2D map and 3D viewer ones stay)');
+        expect(staying(MAP, [MODEL])).toBe('Removed the 2D map measurements from "m.geojson" (the 3D model ones stay)');
+        expect(staying(POINT_CLOUD, [MAP, MODEL])).toBe('Removed the 3D viewer measurements from "m.geojson" (the 2D map and 3D model ones stay)');
+        // A result that does not say names the other of the two views a file had before the viewer of models
+        expect(saveResultMessage(result(0, false, MODEL))).toBe('Removed the 3D model measurements from "m.geojson" (the 2D map ones stay)');
+    });
+
     it('says what the file holds now', () => {
         expect(saveResultMessage(result(1, false))).toBe('Saved 1 measurement to "m.geojson"');
         expect(saveResultMessage(result(3, false))).toBe('Saved 3 measurements to "m.geojson"');
@@ -914,5 +936,85 @@ describe('a save keeps what another session saved after this view read the file'
         const { dataset, file } = memoryDataset(JSON.stringify(collection([line('l1'), line('l2')])));
         await storageFor(dataset, MAP).save(collection([line('l9')]));
         expect(ids(file())).toEqual(['l9']);
+    });
+});
+
+
+// ---------------------------------------------------------------------------------------------
+// The third view: the 3D viewer of models and 3D Tiles sets
+// ---------------------------------------------------------------------------------------------
+
+describe('the 3D viewer of models in a file the other views write too', () => {
+    // What it writes: a frame with every feature, and no local coordinates
+    const model = (measurementType, id, frame = 'wgs84') => feature(measurementType, id, { frame });
+    const mixed = () => [feature('length', 'l1'), feature('point', 'p1'), cloud('point', 'c1'), cloud('distance', 'c2'),
+        model('distance', 'm1'), model('area', 'm2', 'local')];
+
+    it('each view loads its own measurements only', async () => {
+        expect(ids(await storageWith(mixed(), MAP).storage.load())).toEqual(['l1', 'p1']);
+        expect(ids(await storageWith(mixed(), POINT_CLOUD).storage.load())).toEqual(['c1', 'c2']);
+        expect(ids(await storageWith(mixed(), MODEL).storage.load())).toEqual(['m1', 'm2']);
+    });
+
+    it('is null when the file has no measurement of the 3D viewer of models', async () => {
+        expect(await storageWith([feature('length', 'l1'), cloud('distance', 'c2')], MODEL).storage.load()).toBeNull();
+    });
+
+    it.each([
+        [MAP, ['l1', 'p1'], () => [feature('point', 'new')]],
+        [POINT_CLOUD, ['c1', 'c2'], () => [cloud('height', 'new')]],
+        [MODEL, ['m1', 'm2'], () => [model('point', 'new')]]
+    ])('a save of the %s view replaces its measurements and nothing else: the features and sections of the others stay as they were', async (owner, replaced, replacement) => {
+        const sections = { map: { groups: [{ id: 'g1', name: 'Fence' }] }, pointCloud: { pointCloudFile: 'cloud.laz' }, model: { modelFile: 'model.obj' } };
+        const { storage, written } = storageWith(mixed(), owner, { views: sections });
+        await storage.load();
+        await storage.save(withSection(replacement(), owner, sections[owner]));
+        const file = await written();
+        const before = mixed().filter(f => !replaced.includes(f.properties.id));
+        // What stays is the same, feature by feature (the first save gives the refs); what is new is the view's
+        const byId = list => Object.fromEntries(list.map(f => [f.properties.id, { ...f, properties: omit(f.properties, ['ref']) }]));
+        expect(byId(file.features.filter(f => f.properties.id !== 'new'))).toEqual(byId(before));
+        expect(ids(file)).toContain('new');
+        // (a cloud with no CRS known is marked by the migration of the file, whoever saves)
+        expect(file.metadata.views).toMatchObject(sections);
+        expect(file.metadata.views.map).toEqual(sections.map);
+        expect(file.metadata.views.model).toEqual(sections.model);
+    });
+
+    it('a view that removes its measurements leaves the others and its message names them', async () => {
+        const { storage, dataset } = storageWith(mixed(), MODEL);
+        await storage.load();
+        const result = await storage.deleteSaved();
+        const file = JSON.parse(await dataset.writeObj.mock.calls[0][1].text());
+        expect(ids(file)).toEqual(['l1', 'p1', 'c1', 'c2']);
+        expect(result.otherOwners.sort()).toEqual([MAP, POINT_CLOUD].sort());
+        expect(saveResultMessage(result)).toBe('Removed the 3D model measurements from "cloud_measurements.geojson" (the 2D map and 3D viewer ones stay)');
+    });
+
+    it('a document with a feature in the model\'s own frame has no crs member, and one in WGS84 only has it', async () => {
+        const local = storageWith([], MODEL);
+        await local.storage.save(collection([model('point', 'm1', MODEL_FRAME.LOCAL)]));
+        expect((await local.written()).crs).toBeUndefined();
+        const wgs84 = storageWith([], MODEL);
+        await wgs84.storage.save(collection([model('point', 'm1', MODEL_FRAME.WGS84)]));
+        expect((await wgs84.written()).crs).toEqual({ type: 'name', properties: { name: 'EPSG:4326' } });
+    });
+
+    it('refuses a save while saved measurements are not shown, and says "this model"', async () => {
+        const { storage, dataset } = storageWith(mixed(), MODEL);
+        await storage.load();
+        storage.keepUnplaced(2);
+        const refusal = storage.saveRefusal;
+        expect(refusal).toBeInstanceOf(MeasurementNotPlacedError);
+        expect(refusal.message).toContain('2 saved measurements are in another coordinate system than this model and cannot be converted to it');
+        await expect(storage.save(collection([model('point', 'x')]))).rejects.toMatchObject({ name: 'MeasurementNotPlacedError', count: 2, message: refusal.message });
+        expect(dataset.writeObj).not.toHaveBeenCalled();
+    });
+
+    it('keeps saying "this point cloud" for the point-cloud viewer', () => {
+        expect(new MeasurementNotPlacedError(1).message).toContain('1 saved measurement is in another coordinate system than this point cloud and');
+        const { storage } = storageWith([], POINT_CLOUD);
+        storage.keepUnplaced(1);
+        expect(storage.saveRefusal.message).toContain('than this point cloud and');
     });
 });

@@ -20,7 +20,7 @@ export function isMeasurementFile(path) {
 }
 
 /**
- * The views that keep measurements in the same file: the 2D map and the 3D point-cloud viewer
+ * The views that keep measurements in the same file: the 2D map, the 3D point-cloud viewer and the 3D viewer of models
  * (the map of a folder with a point cloud saves next to it, like the 3D viewer does).
  */
 export const MeasurementOwner = VIEW;
@@ -38,18 +38,37 @@ export function numberMeasurementFile(dataset, path) {
     return new MeasurementStorage(dataset, { path }).numberUnnumbered();
 }
 
-const OWNER_LABEL = Object.freeze({ [MeasurementOwner.MAP]: '2D map', [MeasurementOwner.POINT_CLOUD]: '3D viewer' });
+const OWNER_LABEL = Object.freeze({
+    [MeasurementOwner.MAP]: '2D map', [MeasurementOwner.POINT_CLOUD]: '3D viewer', [MeasurementOwner.MODEL]: '3D model'
+});
+
+// What the view looks at, for the notice that some saved measurements cannot be shown in it
+const OWNER_SUBJECT = Object.freeze({
+    [MeasurementOwner.MAP]: 'this map', [MeasurementOwner.POINT_CLOUD]: 'this point cloud', [MeasurementOwner.MODEL]: 'this model'
+});
 
 /**
- * What a save or a delete did, for the message of either view.
- * @param {{ fileName: string, count: number, deleted: boolean, emptied?: boolean, owner: string }} result
+ * The views whose measurements stay in the file when one view removes its own. A result that does not say which
+ * (`otherOwners`) names the other view of the two the file had before the 3D viewer of models: the map's and the
+ * point-cloud viewer's.
+ * @param {{ owner: string, otherOwners?: string[] }} result
+ * @returns {string[]}
+ */
+function ownersThatStay(result) {
+    if (result.otherOwners?.length) return result.otherOwners;
+    return [result.owner === MeasurementOwner.MAP ? MeasurementOwner.POINT_CLOUD : MeasurementOwner.MAP];
+}
+
+/**
+ * What a save or a delete did, for the message of any view.
+ * @param {{ fileName: string, count: number, deleted: boolean, emptied?: boolean, owner: string, otherOwners?: string[] }} result
  */
 export function saveResultMessage(result) {
     if (result.count) return `Saved ${result.count} measurement${result.count > 1 ? 's' : ''} to "${result.fileName}"`;
     if (result.deleted) return `Removed "${result.fileName}": no measurements left`;
     if (result.emptied) return `Saved "${result.fileName}" with no measurements left: the file stays, since removing it needs delete access to the dataset`;
-    const other = OWNER_LABEL[result.owner === MeasurementOwner.MAP ? MeasurementOwner.POINT_CLOUD : MeasurementOwner.MAP];
-    return `Removed the ${OWNER_LABEL[result.owner]} measurements from "${result.fileName}" (the ${other} ones stay)`;
+    const staying = ownersThatStay(result).map(owner => OWNER_LABEL[owner] ?? owner).join(' and ');
+    return `Removed the ${OWNER_LABEL[result.owner] ?? result.owner} measurements from "${result.fileName}" (the ${staying} ones stay)`;
 }
 
 /**
@@ -76,15 +95,19 @@ export class MeasurementNotLoadedError extends Error {
 }
 
 /**
- * A save that would lose saved measurements the view cannot show: they are in another coordinate system than the point
- * cloud now has, which they cannot be converted to (measurementFormat's savedPositions). The view leaves them out; a
- * save would write what it shows, and the file would lose them (or label them with a CRS they are not in).
+ * A save that would lose saved measurements the view cannot show: they are in another coordinate system than what the
+ * view shows now (the point cloud, or the model), which they cannot be converted to (measurementFormat's savedPositions,
+ * or the frame of the model). The view leaves them out; a save would write what it shows, and the file would lose them
+ * (or label them with a CRS they are not in).
  */
 export class MeasurementNotPlacedError extends Error {
-    /** @param {number} count  the saved measurements that are not shown */
-    constructor(count) {
+    /**
+     * @param {number} count  the saved measurements that are not shown
+     * @param {string} [subject]  what the view shows, as the notice says it ("this point cloud")
+     */
+    constructor(count, subject = OWNER_SUBJECT[MeasurementOwner.POINT_CLOUD]) {
         super(`${count === 1 ? '1 saved measurement is' : `${count} saved measurements are`} in another coordinate system than `
-            + 'this point cloud and cannot be converted to it, so they are not shown. Saving is turned off so that the file keeps them.');
+            + `${subject} and cannot be converted to it, so they are not shown. Saving is turned off so that the file keeps them.`);
         this.name = 'MeasurementNotPlacedError';
         this.count = count;
     }
@@ -191,7 +214,7 @@ export class MeasurementStorage {
      */
     get saveRefusal() {
         if (this.loadState === 'pending' || this.loadState === 'failed') return new MeasurementNotLoadedError(this.loadState);
-        return this.unplaced ? new MeasurementNotPlacedError(this.unplaced) : null;
+        return this.unplaced ? new MeasurementNotPlacedError(this.unplaced, OWNER_SUBJECT[this.owner]) : null;
     }
 
     /**
@@ -246,9 +269,9 @@ export class MeasurementStorage {
      *
      * @param {Object} geojsonData - GeoJSON FeatureCollection of this view's measurements (the converter's
      *   document: its features and its section in `metadata.views`)
-     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, emptied: boolean, owner: string}>}
+     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, emptied: boolean, owner: string, otherOwners: string[]}>}
      *   `count` measurements of this view are in the file; `deleted` when the file was removed; `emptied` when nothing
-     *   is left in it and it stays.
+     *   is left in it and it stays; `otherOwners`: the other views that have measurements in it now.
      * @throws {MeasurementNotLoadedError} when the last read of the file is in flight or failed (nothing is written)
      * @throws {MeasurementNotPlacedError} when the view could not show some of the saved measurements (nothing is written)
      * @throws when the file cannot be read or written
@@ -291,7 +314,8 @@ export class MeasurementStorage {
             const { document, refs, renumbered } = writeNumbered(previous, this.owner, own, sectionOf(geojsonData, this.owner));
             const result = {
                 path: this.measurementPath, fileName: this._fileName(), count: own.length, owner: this.owner, refs, renumbered,
-                keptFromOthers: unseen.length
+                keptFromOthers: unseen.length,
+                otherOwners: [...new Set(document.features.map(ownerOf))].filter(owner => owner !== this.owner)
             };
             if (!document.features.length) {
                 // The file goes with its last measurement: a delete, which the user may not have. Without it the file stays,
@@ -349,7 +373,7 @@ export class MeasurementStorage {
     /**
      * Removes this view's measurements from the file (the file goes when nothing is left). A user who asks for
      * this has chosen to lose them, so it is not refused after a failed read (it reads the file itself).
-     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, emptied: boolean, owner: string}>}
+     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, emptied: boolean, owner: string, otherOwners: string[]}>}
      */
     deleteSaved() {
         return this._write({ type: 'FeatureCollection', features: [] }, { replaceAll: true, failure: 'Failed to delete measurements' });

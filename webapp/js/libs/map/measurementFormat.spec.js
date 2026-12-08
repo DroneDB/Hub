@@ -377,3 +377,54 @@ describe('write', () => {
         expect(normalized(second)).toEqual(normalized(first));
     });
 });
+
+
+describe('the 3D viewer of models: its features are marked by their frame', () => {
+    const model = (measurementType, id, frame, coordinates = [10, 45, 100]) => ({
+        type: 'Feature', geometry: { type: 'Point', coordinates }, properties: { id, measurementType, frame }
+    });
+    const cloudFeature = id => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [9, 45, 1] }, properties: { id, measurementType: 'distance', localCoordinates: [[1, 2, 3]] } });
+    const mapFeature = id => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [9, 45] }, properties: { id, measurementType: 'point' } });
+
+    it('is the owner before the point cloud\'s and the map\'s rules: its distance is not a cloud\'s, its point is not the map\'s', () => {
+        expect(VIEW.MODEL).toBe('model');
+        expect(ownerOf(model('distance', 'a', 'wgs84'))).toBe(VIEW.MODEL);
+        expect(ownerOf(model('point', 'b', 'local'))).toBe(VIEW.MODEL);
+        // Even with the local coordinates that make a feature the point cloud's otherwise
+        expect(ownerOf({ ...model('area', 'c', 'local'), properties: { ...model('area', 'c', 'local').properties, localCoordinates: [[1, 2, 3]] } })).toBe(VIEW.MODEL);
+        expect(ownerOf(cloudFeature('d'))).toBe(VIEW.POINT_CLOUD);
+        expect(ownerOf(mapFeature('e'))).toBe(VIEW.MAP);
+    });
+
+    it('a write of one view keeps the features and the sections of the other two, byte for byte', () => {
+        const base = write(null, VIEW.MAP, [mapFeature('m1')], { groups: [{ id: 'g1' }] });
+        const withCloud = write(base, VIEW.POINT_CLOUD, [cloudFeature('c1')], { pointCloudFile: 'cloud.laz' });
+        const all = write(withCloud, VIEW.MODEL, [model('distance', 'v1', 'wgs84')], { modelFile: 'model.obj' });
+        expect(all.metadata.views).toEqual({ map: { groups: [{ id: 'g1' }] }, pointCloud: { pointCloudFile: 'cloud.laz' }, model: { modelFile: 'model.obj' } });
+        const others = doc => JSON.stringify(doc.features.filter(f => ownerOf(f) !== VIEW.MODEL));
+        expect(others(all)).toBe(others(withCloud));
+
+        const again = write(all, VIEW.MODEL, [model('point', 'v2', 'wgs84')], { modelFile: 'model.obj' });
+        expect(JSON.stringify(again.features.filter(f => ownerOf(f) !== VIEW.MODEL))).toBe(others(all));
+        expect(again.metadata.views.map).toEqual(all.metadata.views.map);
+        expect(again.metadata.views.pointCloud).toEqual(all.metadata.views.pointCloud);
+        // The one view's write takes the other views' features out of its own list
+        expect(write(all, VIEW.MAP, [], {}).features.map(f => f.properties.id).sort()).toEqual(['c1', 'v1']);
+    });
+
+    it('the crs member is WGS84 when every geometry is, and absent when a model feature is in its own frame', () => {
+        expect(write(null, VIEW.MODEL, [model('point', 'a', 'wgs84')]).crs).toEqual({ type: 'name', properties: { name: 'EPSG:4326' } });
+        expect(write(null, VIEW.MODEL, [model('point', 'a', 'wgs84'), model('point', 'b', 'local', [1, 2, 3])]).crs).toBeUndefined();
+        // And it comes back when the local feature goes
+        const mixed = write(null, VIEW.MODEL, [model('point', 'b', 'local', [1, 2, 3])]);
+        expect(write(mixed, VIEW.MODEL, [model('point', 'a', 'wgs84')]).crs).toBeDefined();
+    });
+
+    it('a read of a file with the three views gives every feature its id and keeps the model\'s as written', () => {
+        const file = write(null, VIEW.MODEL, [{ ...model('distance', 'v1', 'wgs84'), properties: { measurementType: 'distance', frame: 'wgs84' } }], { modelFile: 'model.obj' });
+        const doc = read(file);
+        expect(ownerOf(doc.features[0])).toBe(VIEW.MODEL);
+        expect(doc.features[0].properties.id).toMatch(/^[0-9a-f]{64}$/);
+        expect(sectionOf(doc, VIEW.MODEL)).toEqual({ modelFile: 'model.obj' });
+    });
+});

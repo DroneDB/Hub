@@ -11,6 +11,8 @@ import { US_FOOT_WKT } from '@/libs/map/crs.fixtures';
 const POINT = { type: 'Point', coordinates: [9.2, 45.1] };
 const LINE = { type: 'LineString', coordinates: [[9.2, 45.1], [9.2005, 45.1005]] };
 const POLYGON = square(9.2, 45.1, 10);
+// A feature of the 3D viewer of models: its frame says whose it is (it has no local coordinates)
+const modelFeature = (id, ref, type, geometry, props = {}) => mapFeature(id, ref, type, geometry, { frame: 'wgs84', ...props });
 
 describe('the kind of an annotation', () => {
     it.each([
@@ -25,9 +27,12 @@ describe('the kind of an annotation', () => {
         ['pointCloud', 'height', LINE, 'length'],
         ['pointCloud', 'area', POLYGON, 'area'],
         ['pointCloud', 'circle', POINT, 'measure3d'],
-        ['pointCloud', 'angle', POINT, 'measure3d']
+        ['pointCloud', 'angle', POINT, 'measure3d'],
+        ['model', 'point', POINT, 'point'],
+        ['model', 'distance', LINE, 'length'],
+        ['model', 'area', POLYGON, 'area']
     ])('is as the table says: %s %s is %s', (owner, type, geometry, kind) => {
-        const make = owner === 'map' ? mapFeature : cloudFeature;
+        const make = { map: mapFeature, pointCloud: cloudFeature, model: modelFeature }[owner];
         expect(kindOfFeature(make('x', '1', type, geometry))).toMatchObject({ owner, kind, measurementType: type });
     });
 
@@ -35,6 +40,12 @@ describe('the kind of an annotation', () => {
         expect(kindOfFeature(mapFeature('x', '1', undefined, POINT)).kind).toBe('point');
         expect(kindOfFeature(mapFeature('x', '1', 'unknown', LINE)).kind).toBe('length');
         expect(kindOfFeature(mapFeature('x', '1', 'whatever', POLYGON)).kind).toBe('area');
+    });
+
+    it('does not fail for a feature of the 3D viewer of models, whatever its type: its geometry says the kind', () => {
+        expect(kindOfFeature(modelFeature('x', '1', 'height', LINE))).toMatchObject({ owner: 'model', kind: 'length' });
+        expect(kindOfFeature(modelFeature('x', '1', undefined, POLYGON, { frame: 'local' }))).toMatchObject({ owner: 'model', kind: 'area' });
+        expect(kindOfFeature(modelFeature('x', '1', 'distance', null))).toMatchObject({ owner: 'model', kind: 'length' });
     });
 
     it('is none for a contour line, which is no annotation', () => {
@@ -102,6 +113,15 @@ describe('what an item measures', () => {
         expect(measuredOf({ owner: 'pointCloud', kind: 'measure3d' }, circle)).toMatchObject({ radius: 2, circumference: 12.5, area: 12.5 });
         const angle = cloudFeature('x', '1', 'angle', POINT, { angle: 45, unit: 'degrees' });
         expect(measuredOf({ owner: 'pointCloud', kind: 'measure3d' }, angle).angle).toBe(45);
+    });
+
+    it('is, for an item of the 3D viewer of models, what it was saved with in metres, whichever frame its geometry is in', () => {
+        const distance = modelFeature('x', '1', 'distance', LINE, { distance: 12.5, unit: 'm' });
+        expect(measuredOf({ owner: 'model', kind: 'length' }, distance).length).toBe(12.5);
+        // The geometry of a feature in the model's own frame is no longitude and latitude: it is not measured
+        const local = modelFeature('x', '1', 'area', { type: 'Polygon', coordinates: [[[0, 0, 0], [30, 0, 0], [30, 40, 0], [0, 0, 0]]] }, { frame: 'local', area: 600, perimeter: 120, unit: 'm²' });
+        expect(measuredOf({ owner: 'model', kind: 'area' }, local)).toMatchObject({ area: 600, perimeter: 120 });
+        expect(measuredOf({ owner: 'model', kind: 'point' }, modelFeature('x', '1', 'point', POINT)).length).toBeNull();
     });
 
     it('is nothing for a point and a stockpile (it has its own figures), and says when a unit cannot be converted', () => {

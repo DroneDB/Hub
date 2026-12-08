@@ -1,13 +1,19 @@
 // @ts-check
 /**
  * The format of the measurements file (`<name>_measurements.geojson`): the one place that reads and
- * writes it, for the 2D map, the 3D point-cloud viewer and the stockpile panel.
+ * writes it, for the 2D map, the 3D point-cloud viewer, the 3D viewer of models and the stockpile panel.
  *
  * A file is a GeoJSON FeatureCollection whose `metadata` holds the format version (3.0; the writers
  * before it wrote 1.0, 1.1 and 2.0), the application ('DroneDB Registry'), `createdAt` (kept by every save),
  * `modifiedAt` (set by every save) and `views`: what belongs to one view only, under the view's key (`views.map`: groups, unitPreference,
- * orthophotoFile; `views.pointCloud`: pointCloudFile, coordinateSystem). The features of the two views are
- * in the same list (see ownerOf), and each has an `id` and a `ref` (annotationIds).
+ * orthophotoFile; `views.pointCloud`: pointCloudFile, coordinateSystem; `views.model`: modelFile). The features of
+ * the views are in the same list (see ownerOf), and each has an `id` and a `ref` (annotationIds).
+ *
+ * The 3D viewer of models and 3D Tiles keeps its features in `frame` 'wgs84' (longitude, latitude and ellipsoidal
+ * height of the model's own georeference, as the model is placed on the Earth, without the shift the viewer
+ * gives it to rest on the ground) or 'local' (x, y, z of the model's own coordinates: a model that has no place on
+ * the Earth, or one saved in its own frame). The marker is how the feature is told from the other views' (ownerOf),
+ * and a document with a local feature has no `crs` member: its geometry is not all WGS84.
  *
  * Version 3.0 is 2.0 plus the `id` and `ref` of every feature and the inspection fields: a Hub that reads only
  * major version 2 refuses a 3.0 file instead of saving it without them. The next ref is worked out from the refs
@@ -54,8 +60,15 @@ export const APPLICATION_ID = 'DroneDB Registry';
 /** What the files of the earlier writers say in `metadata.application`: the 3D viewer, the stockpile and orthophoto panels. */
 const ACCEPTED_APPLICATIONS = new Set([APPLICATION_ID, 'Registry-Potree', 'Registry-Stockpile', 'Registry-Orthophoto']);
 
-/** The views that keep measurements in the same file: the 2D map and the 3D point-cloud viewer. */
-export const VIEW = Object.freeze({ MAP: 'map', POINT_CLOUD: 'pointCloud' });
+/** The views that keep measurements in the same file: the 2D map, the 3D point-cloud viewer and the 3D viewer of models. */
+export const VIEW = Object.freeze({ MAP: 'map', POINT_CLOUD: 'pointCloud', MODEL: 'model' });
+
+/**
+ * The frame the geometry of a 3D model viewer's feature is in (`properties.frame`): the one marker of that viewer's
+ * features.
+ */
+export const MODEL_FRAME = Object.freeze({ WGS84: 'wgs84', LOCAL: 'local' });
+const MODEL_FRAMES = new Set(Object.values(MODEL_FRAME));
 
 // Types that only the 3D viewer writes
 const POINT_CLOUD_TYPES = new Set(['distance', 'height', 'circle', 'angle', 'annotation']);
@@ -98,13 +111,16 @@ const without = (object, names) => Object.fromEntries(Object.entries(object).fil
 const isObject = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /**
- * The view a saved feature belongs to. The 3D viewer writes the local coordinates of every
- * feature (points and areas included, which the map also has); everything else is the map's.
+ * The view a saved feature belongs to. The 3D viewer of models marks its features with their frame, before any
+ * other rule (its distances and areas look like the point-cloud viewer's, and its points and areas like the map's).
+ * The point-cloud viewer writes the local coordinates of every feature (points and areas included, which the map
+ * also has); everything else is the map's.
  * @param {any} feature  GeoJSON feature
  * @returns {string} a VIEW
  */
 export function ownerOf(feature) {
     const props = (feature && feature.properties) || {};
+    if (MODEL_FRAMES.has(props.frame)) return VIEW.MODEL;
     return props.localCoordinates || POINT_CLOUD_TYPES.has(props.measurementType) ? VIEW.POINT_CLOUD : VIEW.MAP;
 }
 
@@ -128,15 +144,19 @@ function versionOf(value) {
 /** @param {any} feature */
 const isLocated = feature => ownerOf(feature) === VIEW.POINT_CLOUD && !!localPointsOf(feature);
 
+/** Whether a feature of the 3D viewer of models has its own coordinates for geometry, not WGS84. @param {any} feature */
+const isModelLocal = feature => ownerOf(feature) === VIEW.MODEL && feature.properties.frame === MODEL_FRAME.LOCAL;
+
 /**
  * The document with the `crs` member it deserves: WGS84 when every geometry in it is, none when a
  * point-cloud feature holds local coordinates, or the geometry of a writer before 2.0, because no CRS
- * proj4 can use is known for the cloud.
+ * proj4 can use is known for the cloud, or when a model's feature is in the model's own frame.
  * @param {Record<string, any>} doc
  */
 function withCrs(doc) {
     const rest = without(doc, ['crs']);
-    const unreferenced = doc.features.some(isLocated) && !projectorFor(sectionOf(doc, VIEW.POINT_CLOUD).coordinateSystem).usable;
+    const unreferenced = (doc.features.some(isLocated) && !projectorFor(sectionOf(doc, VIEW.POINT_CLOUD).coordinateSystem).usable)
+        || doc.features.some(isModelLocal);
     if (unreferenced) return rest;
     const { type, ...others } = rest;
     return { type, crs: { type: 'name', properties: { name: EPSG.WGS84 } }, ...others };

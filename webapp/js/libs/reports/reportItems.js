@@ -15,7 +15,7 @@
  * @property {number} sourceIndex
  * @property {string} file  the measurements file
  * @property {number} index  its position in the file
- * @property {string} owner  'map' or 'pointCloud'
+ * @property {string} owner  'map', 'pointCloud' or 'model'
  * @property {import('./reportKinds').MeasurementKind} kind
  * @property {string} measurementType
  * @property {string} name
@@ -29,18 +29,18 @@
  * @property {string | null} dueDate  YYYY-MM-DD
  * @property {boolean} overdue
  * @property {string | null} createdAt
- * @property {boolean} georeferenced  it has a geometry in WGS84
+ * @property {boolean} georeferenced  it has a geometry in WGS84 (a 3D model's feature saved in the model's own frame has not)
  * @property {any} geometry  GeoJSON in WGS84 when georeferenced, else null
  * @property {{ path: string, source?: string, pixel?: number[], caption?: string }[]} photos
- * @property {{ path: string, camera?: any, capturedAt: string | null } | null} snapshot  the capture of a 3D item
- * @property {string | null} pointCloudFile  the point cloud of the file of a 3D item
+ * @property {{ path: string, camera?: any, capturedAt: string | null } | null} snapshot  the capture of a point cloud's 3D item
+ * @property {string | null} pointCloudFile  the point cloud of the file of a 3D item (none for a model's)
  * @property {import('./reportKinds').Measured} measured
  * @property {Record<string, any>} properties  as the file stores them; a 3D measure with the values worked out from its
  *   points (reportKinds' pointCloudMeasures) in place of the stored ones
  */
 import { passesFilter } from '@/libs/reports/reportDefinition';
 import { idOf, refOf, inCreationOrder, duplicateRefs } from '@/libs/map/annotationIds';
-import { VIEW, sectionOf, LEGACY_GEOMETRY } from '@/libs/map/measurementFormat';
+import { VIEW, MODEL_FRAME, sectionOf, LEGACY_GEOMETRY } from '@/libs/map/measurementFormat';
 import { kindOfFeature, measuredOf, pointCloudMeasures } from '@/libs/reports/reportKinds';
 
 /** What a report writes for a value that is not there: a hyphen (a report writes no long dash). */
@@ -76,12 +76,15 @@ export function isOverdue(item, schema, today) {
 /**
  * Whether the geometry of a feature is in WGS84. A 2D feature always is. A 3D one is when its file has a `crs`
  * member and does not say that its geometry is still the old one (`legacyGeometry`): otherwise its geometry holds
- * the local coordinates of its cloud and means nothing on a map.
+ * the local coordinates of its cloud and means nothing on a map. A feature of the 3D viewer of models says its frame:
+ * it is in WGS84 when the frame is.
  * @param {any} document  as measurementFormat reads it
  * @param {string} owner
+ * @param {any} [feature]  the feature (its frame, for a model's)
  */
-export function isGeoreferenced(document, owner) {
+export function isGeoreferenced(document, owner, feature) {
     if (owner === VIEW.MAP) return true;
+    if (owner === VIEW.MODEL) return feature?.properties?.frame === MODEL_FRAME.WGS84;
     return !!document?.crs && !sectionOf(document, VIEW.POINT_CLOUD)[LEGACY_GEOMETRY];
 }
 
@@ -163,7 +166,7 @@ export function buildItems(definition, loaded, schema, today) {
             const values = info.owner === VIEW.POINT_CLOUD ? measuresOf(feature) : null;
             const props = values ? { ...stored, ...values } : stored;
             const ref = refOf(feature);
-            const georeferenced = isGeoreferenced(document, info.owner) && !!feature.geometry;
+            const georeferenced = isGeoreferenced(document, info.owner, feature) && !!feature.geometry;
             const group = textOrNull(props.groupId);
             const item = /** @type {ReportItem} */ ({
                 id: idOf(feature) || `${source.label}:${index}`,

@@ -19,6 +19,9 @@
  * | pointCloud | height               | length    | (a vertical difference)       |
  * | pointCloud | area                 | area      | area                          |
  * | pointCloud | circle, angle        | measure3d |                               |
+ * | model      | point                | point     |                               |
+ * | model      | distance             | length    | length                        |
+ * | model      | area                 | area      | area                          |
  *
  * A 2D annotation is measured on its geometry (geodesic: libs/map/geodesicCore, the numbers of the map,
  * without the map library the model must not load);
@@ -26,6 +29,7 @@
  * the 3D viewer measures them (pointCloudMeasures): the values a file stores can be stale (a file of an older Hub
  * labels feet as metres, a measure saved while the COPC was in degrees has a distance of 0). Only a measure without
  * points, or one that cannot be placed in a CRS that measures lengths, keeps the values it was saved with.
+ * A 3D model's one has no cloud and no CRS to measure in: it keeps the metric values it was saved with.
  */
 import { lonLatLength, lonLatArea } from '@/libs/map/geodesicCore';
 import { VIEW, ownerOf, savedPositions, sectionOf } from '@/libs/map/measurementFormat';
@@ -60,13 +64,14 @@ export const KIND_SINGULAR = Object.freeze(/** @type {Record<MeasurementKind, st
     measure3d: '3D measurement'
 }));
 
-/** The tag of the owner of an item: the 2D map or the point cloud viewer. */
-export const OWNER_TAGS = Object.freeze({ [VIEW.MAP]: '2D', [VIEW.POINT_CLOUD]: '3D' });
+/** The tag of the owner of an item: the 2D map, or the point cloud and model viewers. */
+export const OWNER_TAGS = Object.freeze({ [VIEW.MAP]: '2D', [VIEW.POINT_CLOUD]: '3D', [VIEW.MODEL]: '3D' });
 
 /** @type {Record<string, Record<string, MeasurementKind>>} */
 const KIND_BY_TYPE = {
     [VIEW.MAP]: { point: 'point', length: 'length', area: 'area', profile: 'profile', stockpile: 'volume' },
-    [VIEW.POINT_CLOUD]: { point: 'point', annotation: 'point', distance: 'length', height: 'length', area: 'area', circle: 'measure3d', angle: 'measure3d' }
+    [VIEW.POINT_CLOUD]: { point: 'point', annotation: 'point', distance: 'length', height: 'length', area: 'area', circle: 'measure3d', angle: 'measure3d' },
+    [VIEW.MODEL]: { point: 'point', distance: 'length', area: 'area' }
 };
 
 /** @type {Record<string, MeasurementKind>} */
@@ -83,7 +88,7 @@ export function kindOfFeature(feature) {
     if (!feature || typeof feature !== 'object' || !isAnnotation(feature)) return null;
     const owner = ownerOf(feature);
     const type = typeof feature.properties?.measurementType === 'string' ? feature.properties.measurementType : '';
-    const kind = KIND_BY_TYPE[owner][type] ?? KIND_BY_GEOMETRY[feature.geometry?.type];
+    const kind = KIND_BY_TYPE[owner]?.[type] ?? KIND_BY_GEOMETRY[feature.geometry?.type];
     return kind ? { owner, kind, measurementType: type || (kind === 'point' ? 'point' : kind) } : null;
 }
 
@@ -179,7 +184,7 @@ const POINTS_TO_MEASURE = Object.freeze(/** @type {Record<string, number>} */ ({
 
 /**
  * What a 3D feature measures: its values (pointCloudMeasures, or the ones it was saved with), converted from the unit of
- * its cloud to metres.
+ * its cloud (a model's are in metres) to metres.
  * @param {Record<string, any>} properties
  * @returns {Measured}
  */
@@ -210,5 +215,7 @@ function measuredFromProperties(properties) {
  */
 export function measuredOf(item, feature) {
     if (item.kind === 'volume' || item.kind === 'point') return noMeasure();
-    return item.owner === VIEW.POINT_CLOUD ? measuredFromProperties(feature.properties ?? {}) : measuredFromGeometry(feature.geometry);
+    // A model's feature may be in the model's own frame: the values it was saved with are the ones that can be told
+    return item.owner === VIEW.POINT_CLOUD || item.owner === VIEW.MODEL
+        ? measuredFromProperties(feature.properties ?? {}) : measuredFromGeometry(feature.geometry);
 }
