@@ -5,7 +5,7 @@
  */
 import { formatTimeAgo, formatDateTime, formatDuration } from '@/libs/format';
 import { describePendingBuild } from '@/libs/build/pendingBuild';
-import { isActiveState } from '@/libs/tasks/taskStates';
+import { isActiveState, WAITING_STATE } from '@/libs/tasks/taskStates';
 
 /** @typedef {{ id: string, title?: string, resultExtension?: string, producesArtifact?: boolean, hidden?: boolean, disabled?: boolean }} TaskTool */
 /** @typedef {{ value: string, terminal: boolean }} TaskState */
@@ -19,6 +19,7 @@ export function tagSeverity(state) {
         case 'Succeeded': return 'success';
         case 'Failed': return 'danger';
         case 'Processing':
+        case WAITING_STATE:
         case 'Enqueued':
         case 'Scheduled':
         case 'Awaiting':
@@ -34,6 +35,7 @@ export function stateIcon(state) {
         case 'Failed': return 'fa-solid fa-xmark';
         case 'Processing': return 'fa-solid fa-gear fa-spin';
         case 'Deleted': return 'fa-solid fa-ban';
+        case WAITING_STATE: return 'fa-regular fa-clock';
         default: return 'fa-regular fa-clock';
     }
 }
@@ -52,6 +54,16 @@ export const isWaitingForFiles = task => task?.state === 'Succeeded' && task.wai
  * @param {{ state?: string, waitingForNode?: boolean } | null | undefined} task
  */
 export const isWaitingForNode = task => task?.waitingForNode === true && isActiveState(task.state ?? '');
+
+/** What a task in the Waiting state waits for, said as the tooltip of its state. */
+export const WAITING_EXPLANATION = 'Waiting: it waits for another task of the user to end';
+
+/**
+ * Whether the task was accepted over the limit of tasks the user runs at once: the server starts it when another
+ * task of the user ends, and the user can cancel it meanwhile.
+ * @param {{ state?: string } | null | undefined} task
+ */
+export const isWaitingForSlot = task => task?.state === WAITING_STATE;
 
 /**
  * Whether a user cancelled the task: the stored state of a cancelled task stays Deleted, and the server names
@@ -99,7 +111,8 @@ export function matchesStateFilter(task, state) {
 /**
  * The state tag of a task: its state's, except for a task that waits for files, which is a warning (yellow) with the
  * words of a deferred build (libs/build/pendingBuild), the same the file list shows for its entry; a task queued on
- * a processing node, which waits (clock); and a task a user cancelled, which says who (stateLabel).
+ * a processing node, which waits (clock); a task that waits for another of its user to end (Waiting, clock, the
+ * brand blue); and a task a user cancelled, which says who (stateLabel).
  * @param {{ state: string, waitingForFiles?: boolean, missingFiles?: string[] | null, waitingForNode?: boolean, cancelledBy?: string | null }} task
  * @returns {TaskStateTag}
  */
@@ -110,6 +123,8 @@ export function stateTag(task) {
     }
     if (isWaitingForNode(task))
         return { severity: 'info', icon: 'fa-regular fa-clock', label: stateLabel(task), title: 'Queued on node: it starts when the processing node is free', files: [] };
+    if (isWaitingForSlot(task))
+        return { severity: tagSeverity(task.state), icon: stateIcon(task.state), label: stateLabel(task), title: WAITING_EXPLANATION, files: [] };
     if (isCancelled(task))
         return { severity: 'secondary', icon: stateIcon(task.state), label: stateLabel(task), title: `Cancelled by ${task.cancelledBy}`, files: [] };
     return { severity: tagSeverity(task.state), icon: stateIcon(task.state), label: task.state, title: task.state, files: [] };
@@ -139,12 +154,12 @@ export const taskDateTime = value => formatDateTime(value, { seconds: true });
 export const taskTimeAgo = value => (value ? formatTimeAgo(new Date(value).getTime()) : '');
 
 /**
- * Elapsed time of a task in flight; "waiting" while a processing node keeps it queued, as its processing starts
- * when the node starts it (startedAt).
+ * Elapsed time of a task in flight; "waiting" while a processing node keeps it queued or the task waits for another
+ * of its user to end, as its processing starts then (startedAt).
  * @param {{ startedAt?: string, createdAt?: string, state?: string, waitingForNode?: boolean }} task @param {number} now
  */
 export function runningTime(task, now) {
-    if (isWaitingForNode(task)) return 'waiting';
+    if (isWaitingForNode(task) || isWaitingForSlot(task)) return 'waiting';
     const start = task.startedAt || task.createdAt;
     return start ? formatDuration(now - new Date(start).getTime()) : '';
 }

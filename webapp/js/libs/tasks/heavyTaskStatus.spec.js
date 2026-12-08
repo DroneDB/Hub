@@ -31,6 +31,13 @@ describe('describeHeavyTask', () => {
         expect(describeHeavyTask({ state, percent: 0 })).toMatchObject({ kind: 'queued', text: 'Queued…', percent: '', value: null, title: '' });
     });
 
+    it('shows a task that waits for another of its user to end as queued, saying so', () => {
+        expect(describeHeavyTask({ state: 'Waiting', percent: 0 })).toMatchObject({
+            kind: 'queued', text: 'Waiting…', percent: '', value: null
+        });
+        expect(describeHeavyTask({ state: 'Waiting' }).title).toContain('waits for another task of the user to end');
+    });
+
     it('shows a task that a processing node holds as queued, with the reason, even when its state is Processing', () => {
         expect(describeHeavyTask({ state: 'Processing', waitingForNode: true, percent: 0 })).toMatchObject({
             kind: 'queued', text: 'Queued…', title: 'Queued on node: it starts when the processing node is free'

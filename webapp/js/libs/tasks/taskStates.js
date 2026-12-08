@@ -5,8 +5,11 @@
  * has one answer. Mirrors the server's TaskStateCatalog.
  */
 
+/** The state of a task accepted over the limit of running tasks of its user: it starts when another one of the user ends. */
+export const WAITING_STATE = 'Waiting';
+
 /** States a task is still in progress in (TaskStateCatalog.Active). */
-export const ACTIVE_STATES = Object.freeze(['Awaiting', 'Created', 'Indexing', 'Enqueued', 'Processing', 'Scheduled', 'Reused']);
+export const ACTIVE_STATES = Object.freeze(['Awaiting', 'Created', 'Indexing', WAITING_STATE, 'Enqueued', 'Processing', 'Scheduled', 'Reused']);
 
 /** States a task ends in. */
 export const TERMINAL_STATES = Object.freeze(['Succeeded', 'Failed', 'Deleted']);

@@ -107,6 +107,36 @@ describe('taskFormat, cancelled and node-queued tasks', () => {
 });
 
 
+describe('taskFormat, a task that waits for another of its user to end', () => {
+    const waiting = { state: 'Waiting', createdAt: '2026-10-20T10:00:00Z' };
+
+    it('is the brand blue with a clock, labelled Waiting, and says what it waits for', () => {
+        expect(f.tagSeverity('Waiting')).toBe('info');
+        expect(f.stateIcon('Waiting')).toBe('fa-regular fa-clock');
+        expect(f.isWaitingForSlot(waiting)).toBe(true);
+        expect(f.isWaitingForSlot({ state: 'Enqueued' })).toBe(false);
+        expect(f.stateTag(waiting)).toMatchObject({ severity: 'info', icon: 'fa-regular fa-clock', label: 'Waiting', files: [] });
+        expect(f.stateTag(waiting).title).toContain('waits for another task of the user to end');
+    });
+
+    it('has no running time: its processing starts when another task of the user ends', () => {
+        expect(f.runningTime(waiting, Date.parse('2026-10-20T10:05:00Z'))).toBe('waiting');
+    });
+
+    it('is selected by its own state filter and by no other', () => {
+        expect(f.matchesStateFilter(waiting, 'Waiting')).toBe(true);
+        expect(f.matchesStateFilter(waiting, 'Enqueued')).toBe(false);
+        expect(f.matchesStateFilter({ state: 'Enqueued' }, 'Waiting')).toBe(false);
+        expect(f.stateFilterLabel('Waiting')).toBe('Waiting');
+    });
+
+    it('keeps a state it does not know as active, as a Waiting task is', () => {
+        const states = [{ value: 'Waiting', terminal: false }, { value: 'Succeeded', terminal: true }];
+        expect(f.isActiveTaskState('Waiting', states)).toBe(true);
+        expect(f.isActiveTaskState('AStateOfTheFuture', states)).toBe(true);
+    });
+});
+
 describe('nodeLoad', () => {
     it('splits the queue count of a node into the tasks it runs and the ones that wait', () => {
         expect(f.nodeLoad({ taskQueueCount: 1, maxParallelTasks: 1 })).toEqual({ running: 1, waiting: 0 });

@@ -6,7 +6,7 @@
  * same thing. The states come from libs/tasks/taskStates and the labels from libs/tasks/taskFormat.
  */
 import { isTerminalState } from '@/libs/tasks/taskStates';
-import { isWaitingForNode, stateLabel } from '@/libs/tasks/taskFormat';
+import { isWaitingForNode, isWaitingForSlot, stateLabel, WAITING_EXPLANATION } from '@/libs/tasks/taskFormat';
 import { formatNumber } from '@/libs/format';
 
 /** @typedef {'queued' | 'running' | 'done' | 'failed' | 'cancelled'} HeavyTaskKind */
@@ -15,7 +15,7 @@ import { formatNumber } from '@/libs/format';
  * @typedef {object} HeavyTaskView
  * @property {HeavyTaskKind} kind
  * @property {string} icon  Font Awesome icon
- * @property {string} text  the state in words ("Queued…", the phase, "Done", "Failed")
+ * @property {string} text  the state in words ("Queued…", "Waiting…", the phase, "Done", "Failed")
  * @property {string} percent  "42%" while it runs, else ''
  * @property {number | null} value  the percent as a number while it runs, else null
  * @property {string} error  the reason it failed, else ''
@@ -61,6 +61,10 @@ export function describeHeavyTask(task, { error = null, phases = {} } = {}) {
     // gave a reason it stopped: a failure, never a spinner
     if (task.datasetGone || error) {
         return { kind: 'failed', icon: 'fa-solid fa-xmark', text: 'Failed', percent: '', value: null, error: error || task.error || FAILED_WITHOUT_MESSAGE, title: '' };
+    }
+    // A task over the limit of its user's running tasks waits for another to end, and can be cancelled meanwhile
+    if (isWaitingForSlot({ state })) {
+        return { kind: 'queued', icon: 'fa-regular fa-clock', text: 'Waiting…', percent: '', value: null, error: '', title: WAITING_EXPLANATION };
     }
     // A task a processing node keeps queued waits too, whatever its state says
     const waitingForNode = isWaitingForNode({ state, waitingForNode: task.waitingForNode });

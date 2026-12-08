@@ -230,7 +230,7 @@ export default {
          * what it waits for. A failed task shows a red Failed tag and why it failed (the
          * task's error), never a bar. A task a user cancelled says so, with the percent it
          * had reached. A task a processing node keeps queued says so.
-         * Only Processing and Succeeded (100%) render a bar. A task that has not started (Created, Enqueued, Scheduled,
+         * Only Processing and Succeeded (100%) render a bar. A task that has not started (Created, Waiting, Enqueued, Scheduled,
          * Reused, Awaiting) shows its state's label, 'queued'; a Deleted task nobody cancelled shows a muted
          * placeholder.
          */
