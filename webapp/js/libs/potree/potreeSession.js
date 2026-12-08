@@ -27,6 +27,7 @@
  *   the replacement too, or jQuery would keep them, and the closed viewer with them, for the life of the page;
  * - disposes the quad that three.js shares between all sprites (labels) and drops the cached label class: both outlive
  *   the viewer otherwise and keep its renderer, its WebGL context and the viewer itself reachable;
+ * - lets jsTree's plugins go of the scene tree of the menu, which they inherit from until the next tree is made;
  * - tells once, through `onReadRefused`, that the server refused a read of the COPC for good (a 401 or a 404), which
  *   Potree then never asks for again;
  * - reads the COPC files of its viewer through the Hub's range transport (Potree.createCopcGetter,
@@ -272,10 +273,11 @@ function nonRetainingReady($, doc) {
 }
 
 // What Potree puts outside the container after the viewer is created: the profile window (profile.html) with its own
-// WebGL renderer, the colour pickers of the sidebar, and the handlers bound with jQuery on window (the profile window's
-// resize handler keeps the whole viewer reachable). Safe to run more than once.
+// WebGL renderer, the colour pickers of the sidebar, the handlers bound with jQuery on window (the profile window's
+// resize handler keeps the whole viewer reachable) and the tree its scene tree leaves in jsTree. Safe to run more than once.
 function releaseGuiLeftovers(win, $, viewer, bodyBefore, windowHandlersBefore) {
     releaseRenderer(viewer?.profileWindow?.renderer);
+    releaseTreePlugins($);
     const body = win?.document?.body;
     if (body && bodyBefore) {
         for (const node of Array.from(body.children)) {
@@ -288,6 +290,17 @@ function releaseGuiLeftovers(win, $, viewer, bodyBefore, windowHandlersBefore) {
         for (const h of jqueryWindowHandlers($, win)) {
             if (!windowHandlersBefore.has(h.handler)) $(win).off(h.type, h.handler);
         }
+    }
+}
+
+// jsTree, which draws the scene tree of Potree's menu, makes each plugin of a tree (checkbox, state) inherit from that
+// tree: `$.jstree.plugins[name].prototype = tree` when the tree is made, kept until the next tree. The tree's data
+// holds a jQuery copy of its first items, which reaches the menu it was made in, so the menu of the closed viewer (its
+// DOM, about 1100 nodes, and its jQuery data) stayed reachable through the plugins. Each plugin gets a prototype of its
+// own again: jsTree sets it anew for every tree it makes, before making the plugin.
+function releaseTreePlugins($) {
+    for (const plugin of Object.values($?.jstree?.plugins ?? {})) {
+        if (typeof plugin === 'function') plugin.prototype = {};
     }
 }
 

@@ -378,6 +378,44 @@ describe('PotreeSession, the cached label class', () => {
     });
 });
 
+// jsTree makes the plugins of a tree inherit from it until the next tree: the scene tree of the closed viewer's menu, and
+// the menu with it, stayed reachable through them
+describe('PotreeSession, the scene tree of the menu', () => {
+    // The jsTree that PotreeViewer.vue loads (public/potree), on the jQuery of the page
+    function vendoredJsTree($) {
+        const src = fs.readFileSync(path.resolve(__dirname, '../../../public/potree/libs/jstree/jstree.min.js'), 'utf8');
+        new Function('jQuery', src)($);
+    }
+    // The tree as Potree's menu makes it, with its plugins
+    const sceneTree = ($, parent) => $('<div id="jstree_scene"></div>').appendTo(parent)
+        .jstree({ plugins: ['checkbox', 'state'], core: { check_callback: true, worker: false } });
+    const pluginsKeepATree = $ => Object.values($.jstree.plugins).some(plugin => plugin.prototype?._data !== undefined);
+
+    it('is let go by jsTree\'s plugins when the viewer closes, and the next viewer makes its tree as before', () => {
+        const $ = vendoredJQuery();
+        window.$ = window.jQuery = $;
+        vendoredJsTree($);
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        sceneTree($, container);
+        expect(pluginsKeepATree($)).toBe(true);
+        const session = new PotreeSession({ window });
+        session.attach(fakeViewer(), container);
+
+        session.dispose();
+
+        expect(pluginsKeepATree($)).toBe(false);
+        expect(container.children.length).toBe(0);
+        const next = $(sceneTree($, container)).jstree(true);
+        expect(typeof next.check_node).toBe('function');   // checkbox
+        expect(typeof next.save_state).toBe('function');   // state
+
+        container.remove();
+        delete window.$;
+        delete window.jQuery;
+    });
+});
+
 describe('PotreeSession, jQuery ready callbacks', () => {
     it('runs $(fn) after the page is ready without keeping fn, the way jQuery would run it', async () => {
         const $ = vendoredJQuery();
