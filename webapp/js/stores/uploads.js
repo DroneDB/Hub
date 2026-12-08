@@ -38,7 +38,7 @@ import reg from '@/libs/api/sharedRegistry';
 import emitter from '@/libs/eventBus';
 import { notify } from '@/libs/notify';
 import { countOf } from '@/libs/format';
-import { noticeUploadStopped } from '@/libs/upload/cancelQuestion';
+import { noticeUploadStopped, uploadStopping } from '@/libs/upload/cancelQuestion';
 import { isNotFound } from '@/libs/ddb/apiError';
 import { useUploadQueue } from '@/composables/useUploadQueue';
 import { createUploadRequests } from '@/libs/upload/uploadRequests';
@@ -123,7 +123,9 @@ export const useUploadsStore = defineStore('uploads', () => {
             totalBytes: bytes,
             progress: bytes > 0 ? Math.min(100, ((s?.bytesSent ?? 0) / bytes) * 100) : 0,
             paused: s?.paused === true,
-            speed: s?.speed ?? 0
+            speed: s?.speed ?? 0,
+            // After Stop upload, until the files being sent have finished: the "Stopping…" state, else null
+            stopping: uploadStopping(s)
         };
     }));
 

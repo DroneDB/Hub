@@ -276,6 +276,38 @@ describe('UploadPage cancel', () => {
         expect(wrapper.find('form').exists()).toBe(true);
     });
 
+    it('shows that it is stopping while the file in flight finishes, and Stop now aborts it: the batch is rolled back once, with one notice', async () => {
+        const aborted = [];
+        mocks.send.mockImplementation((job, hooks) => new Promise(resolve => {
+            hooks?.signal?.addEventListener('abort', () => { aborted.push(job.items[0].path); resolve([]); });
+        }));
+        await started();
+        expect(wrapper.find('[data-upload-stopping]').exists()).toBe(false);
+
+        await clickCancel();
+        await answer('[data-confirm]');
+
+        const stopping = wrapper.find('[data-upload-stopping]');
+        expect(stopping.isVisible()).toBe(true);
+        expect(stopping.text()).toBe('Stopping… The upload is stopping: it waits for the 1 file being sent to finish.');
+        // Cancel became Stop now, which works while the batch is being cancelled
+        const stopNow = wrapper.find('[data-stop-now]');
+        expect(stopNow.text()).toBe('Stop now');
+        expect(stopNow.attributes('disabled')).toBeUndefined();
+        expect(wrapper.findAll('button').some(b => b.text() === 'Cancel')).toBe(false);
+        expect(mocks.reg.share.rollback).not.toHaveBeenCalled();
+
+        await stopNow.trigger('click');
+        await flushPromises();
+
+        expect(aborted).toEqual(['DJI_0025.JPG']);
+        expect(question()).toBeNull();
+        expect(mocks.reg.share.rollback).toHaveBeenCalledTimes(1);
+        expect(mocks.notify.info).toHaveBeenCalledTimes(1);
+        expect(mocks.notify.info).toHaveBeenCalledWith('The upload was stopped: the dataset was deleted.', expect.objectContaining({ summary: 'Upload cancelled' }));
+        expect(wrapper.find('form').exists()).toBe(true);
+    });
+
     it('says so when the Registry could not discard the batch (it removes it after 24 hours)', async () => {
         mocks.reg.share.rollback.mockRejectedValue(new ApiError('Server Error', 500));
         await started();

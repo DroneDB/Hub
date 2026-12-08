@@ -23,7 +23,8 @@
  * (the pump checks it before it plans a job, so no slot is taken), and the requests in flight go on and finish.
  * `staying()` is then the number of files that will be in the dataset whatever the answer: the done ones and those
  * in flight. `unhold()` goes back to sending. `finishAndStop()` is the answer "stop": the files that wait are dropped, the
- * requests in flight finish (a file is never half added), and the queue then stops for good (`cancelAll()`). A second
+ * requests in flight finish (a file is never half added), and the queue then stops for good (`cancelAll()`). Meanwhile
+ * the queue is stopping (`isStopping()`, `stopping` in the snapshot), which can last minutes for big files. A second
  * `finishAndStop()` while the first waits, and `cancelAll()`, abort the requests in flight: the way out of one that does not end.
  *
  * No DOM, no HTTP: `send(job, hooks)` performs the request(s) of a job (see uploadRequests).
@@ -462,7 +463,14 @@ export function createUploadScheduler(opts) {
      * flight, which finish. Read from the live counts, not from a snapshot, which can be up to `throttleMs` old.
      */
     function staying() {
+        // Assumes the requests in flight succeed: one that fails meanwhile is dropped by the stop, so fewer files may stay
+        // (the notice after the stop reads the files that are done, the true count)
         return counts.done + counts.uploading + counts.processing;
+    }
+
+    /** Whether the answer was "stop" and the queue waits for the requests in flight before it stops for good. */
+    function isStopping() {
+        return draining && !stopped;
     }
 
     /**
@@ -486,6 +494,8 @@ export function createUploadScheduler(opts) {
         connectionWaits.clear();
         drained = new Promise(resolve => {
             onDrained = resolve;
+            // The user sees at once that the queue stops (and what it waits for), not at the next change of a file
+            notify(true);
             endDrainIfSettled();
         });
         return drained;
@@ -528,6 +538,8 @@ export function createUploadScheduler(opts) {
             done: isIdle(),
             paused,
             held,
+            // The answer was "stop": the queue waits for the files in flight (counts.uploading + counts.processing)
+            stopping: isStopping(),
             startedAt,
             endedAt,
             items
@@ -569,6 +581,7 @@ export function createUploadScheduler(opts) {
         hold,
         unhold,
         staying,
+        isStopping,
         finishAndStop,
         snapshot
     };

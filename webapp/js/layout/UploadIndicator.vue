@@ -16,7 +16,10 @@
                                     @click="panel.hide()">
                             {{ u.org }}/{{ u.ds }}
                         </RouterLink>
-                        <span class="upload-row-state">
+                        <span v-if="u.stopping" class="upload-row-state" role="status" data-upload-stopping>
+                            <strong>{{ u.stopping.label }}</strong> {{ u.stopping.message }}
+                        </span>
+                        <span v-else class="upload-row-state">
                             {{ countOf(u.left, 'file') }} left, {{ wholePercent(u.progress) }}<template v-if="u.paused">, paused</template>
                         </span>
                     </div>
@@ -25,11 +28,16 @@
                         <div class="upload-row-fill" :style="{ width: u.progress + '%' }" />
                     </div>
                     <div class="upload-row-actions">
-                        <Button size="small" severity="secondary" text
-                                :icon="u.paused ? 'fa-solid fa-play' : 'fa-solid fa-pause'" :label="u.paused ? 'Resume' : 'Pause'"
-                                @click="togglePause(u)" />
-                        <Button size="small" severity="danger" text icon="fa-regular fa-circle-stop" label="Cancel"
-                                @click="cancel(u)" />
+                        <!-- Stopping: the files being sent finish first; Stop now aborts them -->
+                        <Button v-if="u.stopping" size="small" severity="danger" text icon="fa-regular fa-circle-stop"
+                                :label="u.stopping.stopNowLabel" :title="u.stopping.stopNowTitle" data-stop-now @click="stopNow(u)" />
+                        <template v-else>
+                            <Button size="small" severity="secondary" text
+                                    :icon="u.paused ? 'fa-solid fa-play' : 'fa-solid fa-pause'" :label="u.paused ? 'Resume' : 'Pause'"
+                                    @click="togglePause(u)" />
+                            <Button size="small" severity="danger" text icon="fa-regular fa-circle-stop" label="Cancel"
+                                    @click="cancel(u)" />
+                        </template>
                     </div>
                 </div>
             </div>
@@ -43,7 +51,8 @@
  * UploadIndicator - the header's view of the uploads of the dataset page. While an upload runs it shows the
  * number of files left and the total progress; it opens the upload list, a row for each dataset that is uploading, with
  * Pause/Resume and Cancel. An upload goes on when the user opens another page of the Hub, so the indicator is where
- * it stays visible; Cancel keeps the files already sent.
+ * it stays visible; Cancel keeps the files already sent. After Stop upload the row says it is stopping and what it waits
+ * for, and Cancel becomes Stop now, which aborts the files being sent.
  *
  * The page-unload warning is here too: an upload that is not settled is unsaved work for a reload or a
  * closed tab, and never for a route change (`ignore` is always true: the guard asks nothing on a route change).
@@ -96,6 +105,11 @@ function cancel(u) {
     return uploads.cancel(u.org, u.ds, {
         confirm: ({ staying }) => confirm(cancelUploadQuestion({ sent: staying, discardsBatch: false }))
     });
+}
+
+// A cancel of a stopping queue aborts the files being sent; the cancel that began the stop tells how it ended
+function stopNow(u) {
+    return uploads.cancel(u.org, u.ds);
 }
 </script>
 

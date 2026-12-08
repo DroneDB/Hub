@@ -205,17 +205,81 @@ describe('useUploadQueue.cancel holds the queue while the user is asked', () => 
         expect(started.length).toBeGreaterThan(inFlight);
     });
 
-    it('a second stop while the first waits for a request that does not end aborts it', async () => {
+    it('a second stop while the first waits for a request that does not end aborts it, asks nothing, and leaves the report to the first', async () => {
         const { queue, started, aborted } = controlledQueue();
         await flush();
         const first = queue.cancel({ confirm: async () => true });
         await flush();
         expect(aborted).toEqual([]);
+        expect(queue.state.value.stopping).toBe(true);
 
-        const second = queue.cancel({ confirm: async () => true });
-        await Promise.all([first, second]);
+        const asked = vi.fn(async () => true);
+        const cleanup = vi.fn();
+        const second = queue.cancel({ confirm: asked, cleanup });
+        const [firstResult, secondResult] = await Promise.all([first, second]);
 
         expect(aborted.length).toBe(started.length);
+        expect(asked).not.toHaveBeenCalled();
+        expect(cleanup).not.toHaveBeenCalled();
+        expect(firstResult).toMatchObject({ cancelled: true });
+        expect(secondResult).toEqual({ cancelled: false, cleanupError: null, uploaded: 0 });
+    });
+
+    it('a cancel without a question while the queue stops (the page left, the session ended) aborts the files being sent', async () => {
+        const { queue, started, aborted } = controlledQueue();
+        await flush();
+        const cleanup = vi.fn();
+        const first = queue.cancel({ confirm: async () => true, cleanup });
+        await flush();
+
+        await queue.cancel();
+        const result = await first;
+
+        expect(aborted.length).toBe(started.length);
+        // The cancel that began the stop still undoes what the upload left
+        expect(cleanup).toHaveBeenCalledTimes(1);
+        expect(result.cancelled).toBe(true);
+    });
+
+    it('a confirmed cancel that finds the queue stopped by another one meanwhile leaves the report to that one', async () => {
+        const { queue, aborted } = controlledQueue();
+        await flush();
+        let answerSecond;
+        const second = queue.cancel({ confirm: () => new Promise(resolve => { answerSecond = resolve; }) });
+        const first = queue.cancel({ confirm: async () => true });
+        await flush();
+        answerSecond(true);
+        expect(await second).toMatchObject({ cancelled: false });
+        // It did not abort the files the first stop waits for
+        expect(aborted).toEqual([]);
+        await queue.cancel();
+        expect(await first).toMatchObject({ cancelled: true });
+    });
+
+    it('tells the true number of files uploaded when a file in flight fails while the user is asked', async () => {
+        const ends = [];
+        const send = vi.fn((job) => new Promise(resolve => {
+            const item = job.items[0];
+            ends.push(ok => resolve([ok ? { id: item.id, ok: true, entry: { path: item.path } } : { id: item.id, ok: false, status: 503, error: 'busy' }]));
+        }));
+        const queue = useUploadQueue({ send, plan: ready => ({ kind: 'single', items: [ready[0]] }) });
+        queue.add(Array.from({ length: 8 }, (_, i) => ({ file: { size: 2 * 1024 * 1024 }, path: `f${i}.txt` })));
+        await flush();
+        const inFlight = ends.length;
+        expect(inFlight).toBeGreaterThan(1);
+        let staying = -1;
+        let answer;
+        const cancelling = queue.cancel({ confirm: held => { staying = held.staying; return new Promise(resolve => { answer = resolve; }); } });
+        // The question counted every file in flight; one of them fails before the answer
+        ends[0](false);
+        ends.slice(1).forEach(end => end(true));
+        await flush();
+        answer(true);
+        const result = await cancelling;
+
+        expect(staying).toBe(inFlight);
+        expect(result.uploaded).toBe(inFlight - 1);
+        expect(queue.state.value.counts.done).toBe(inFlight - 1);
     });
 });
 

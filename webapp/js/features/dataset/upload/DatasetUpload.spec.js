@@ -388,6 +388,40 @@ describe('DatasetUpload', () => {
             expect(server.toasts).toContainEqual(['info', 'The upload was stopped: 1 file uploaded.', expect.objectContaining({ summary: 'Upload cancelled' })]);
         });
 
+        it('after Stop upload shows that it is stopping and what it waits for; Stop now aborts the file being sent, with one notice', async () => {
+            server.hold = true;
+            mountUpload({ filesToUpload: [new File(['a'], 'a.txt'), new File(['b'], 'b.txt')] });
+            await flush();
+            expect(wrapper.find('[data-upload-stopping]').exists()).toBe(false);
+
+            await button('Cancel Upload').trigger('click');
+            await flush();
+            document.querySelector('#confirmDialog [data-confirm]').click();
+            await flush();
+
+            // Visible while the file in flight finishes: the state, what it waits for, and Stop now in place of Cancel
+            const stopping = wrapper.find('[data-upload-stopping]');
+            expect(stopping.isVisible()).toBe(true);
+            // The two small files go in one request
+            expect(stopping.text()).toBe('Stopping… The upload is stopping: it waits for the 2 files being sent to finish.');
+            expect(button('Cancel Upload')).toBeUndefined();
+            expect(button('Pause')).toBeUndefined();
+            const stopNow = wrapper.find('[data-stop-now]');
+            expect(stopNow.text()).toBe('Stop now');
+            expect(wrapper.emitted('close')).toBeUndefined();
+
+            await stopNow.trigger('click');
+            await flush();
+
+            // No second question, the request was aborted, the dialog closed once, and one notice says what was uploaded
+            expect(document.querySelector('#confirmDialog')).toBeNull();
+            expect(wrapper.emitted('close')).toHaveLength(1);
+            expect(server.toasts.filter(t => t[2]?.summary === 'Upload cancelled')).toEqual([
+                ['info', 'The upload was stopped: no file was uploaded.', expect.objectContaining({ summary: 'Upload cancelled' })]
+            ]);
+            expect((await store()).active).toBe(false);
+        });
+
         it('"Keep uploading" in the question of Cancel leaves the upload and the dialog as they are', async () => {
             server.hold = true;
             mountUpload({ filesToUpload: [new File(['a'], 'a.txt')] });

@@ -58,6 +58,11 @@
 
             <UploadQueueView v-else v-model:filter="activeFilter" :snapshot="snapshot" :rows="filteredFiles" @retry="retryFile">
                 <template #footer>
+                    <!-- Cancel was answered: the files being sent finish first, which can take minutes -->
+                    <p v-if="stopping" class="upload-stopping" role="status" data-upload-stopping>
+                        <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true" />
+                        <strong>{{ stopping.label }}</strong> {{ stopping.message }}
+                    </p>
                     <div class="actions">
                         <Button v-if="canCommitAgain" severity="secondary" icon="fa-solid fa-rotate-right"
                                 label="Try again" @click="commitBatch" />
@@ -65,7 +70,9 @@
                                 label="Retry failed" @click="retryFailed" />
                         <Button v-if="canFinishWithoutFailed && !committing" severity="secondary" icon="fa-solid fa-flag-checkered"
                                 :label="finishWithoutLabel(failedCount)" @click="finishWithoutFailed" />
-                        <Button v-if="!committing" severity="danger" icon="fa-solid fa-circle-stop" label="Cancel"
+                        <Button v-if="stopping" severity="danger" icon="fa-solid fa-circle-stop" :label="stopping.stopNowLabel"
+                                :title="stopping.stopNowTitle" data-stop-now @click="stopNow" />
+                        <Button v-else-if="!committing" severity="danger" icon="fa-solid fa-circle-stop" label="Cancel"
                                 :disabled="cancelling" @click="handleCancel" />
                     </div>
                 </template>
@@ -88,7 +95,7 @@ import UploadQueueView from '@/features/dataset/upload/UploadQueueView.vue';
 import { bytesToSize } from '@/libs/utils';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialogs } from '@/composables/useDialogs';
-import { cancelUploadQuestion, noticeUploadStopped } from '@/libs/upload/cancelQuestion';
+import { cancelUploadQuestion, noticeUploadStopped, uploadStopping } from '@/libs/upload/cancelQuestion';
 import { finishWithoutLabel, finishWithoutQuestion } from '@/libs/upload/finishQuestion';
 import reg from '@/libs/api/sharedRegistry';
 import { notify } from '@/libs/notify';
@@ -177,6 +184,10 @@ export default {
         },
         snapshot() {
             return this.queue.state.value;
+        },
+        // After Cancel was answered: what the queue waits for before the batch is discarded (null otherwise)
+        stopping() {
+            return uploadStopping(this.snapshot);
         },
         failedCount() {
             return this.snapshot != null && this.snapshot.done ? this.snapshot.counts.error : 0;
@@ -433,6 +444,12 @@ export default {
             this.queue.retry(file.id);
         },
 
+        // The queue stops and waits for the files being sent: Stop now aborts them. The cancel that began the stop
+        // (handleCancel, still waiting) then discards the batch and tells how it ended; this one has nothing to tell
+        stopNow() {
+            if (this.stopping) void this.queue.cancel();
+        },
+
         // Cancel asks first (nothing is kept), then discards the batch: the Registry removes its files and the dataset
         // it created
         async handleCancel() {
@@ -557,6 +574,14 @@ export default {
         display: flex;
         justify-content: flex-end;
         gap: var(--ddb-spacing-md);
+    }
+
+    .upload-stopping {
+        margin: 0 0 var(--ddb-spacing-sm) 0;
+    }
+
+    .upload-stopping i {
+        margin-right: var(--ddb-spacing-xs);
     }
 }
 </style>

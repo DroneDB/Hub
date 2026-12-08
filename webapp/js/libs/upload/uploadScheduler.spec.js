@@ -598,6 +598,45 @@ describe('uploadScheduler hold and stop', () => {
         expect(scheduler.staying()).toBe(0);
     });
 
+    it('says at once that it is stopping, with the files being sent, until the last of them has settled', async () => {
+        const server = heldServer();
+        const onChange = vi.fn();
+        // A long throttle: the stopping state is shown at once all the same
+        const scheduler = createUploadScheduler({ send: server.send, maxConcurrency: () => 2, policy: policy(), onChange, throttleMs: 60000 });
+        scheduler.add(Array.from({ length: 4 }, (_, i) => file(i)));
+        await flush();
+        expect(scheduler.snapshot().stopping).toBe(false);
+        expect(scheduler.isStopping()).toBe(false);
+
+        const stopping = scheduler.finishAndStop();
+        expect(scheduler.isStopping()).toBe(true);
+        expect(onChange.mock.calls.at(-1)[0]).toMatchObject({ stopping: true, counts: { uploading: 2 } });
+
+        server.releaseNext(); await flush();
+        expect(scheduler.isStopping()).toBe(true);
+        server.releaseNext();
+        await stopping;
+        expect(scheduler.isStopping()).toBe(false);
+        expect(scheduler.snapshot().stopping).toBe(false);
+    });
+
+    it('a file in flight that fails while the user is asked is not uploaded: the count asked assumed it would be, the done count is true', async () => {
+        const { server, scheduler } = scheduleHeld(4, 2);
+        await flush();
+        scheduler.hold();
+        // Asked with two files in flight: they stay if they succeed
+        expect(scheduler.staying()).toBe(2);
+        // One fails meanwhile (a retry waits for its timer), the other is added
+        server.releaseNext({ status: 503, error: 'busy' });
+        server.releaseNext();
+        await flush();
+
+        await scheduler.finishAndStop();
+
+        expect(scheduler.snapshot().counts).toMatchObject({ done: 1, uploading: 0, processing: 0, error: 0 });
+        expect(server.started).toHaveLength(2);
+    });
+
     it('cancelAll ends the wait of a stop that was waiting for a request that does not end', async () => {
         const { server, scheduler } = scheduleHeld(3, 2);
         await flush();

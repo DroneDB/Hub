@@ -211,6 +211,37 @@ describe('the indicator holds the queue while Cancel asks', () => {
         expect(h.held).toHaveLength(inFlight);
         expect(uploads.active).toBe(false);
     });
+
+    it('shows the row as stopping while the files being sent finish, and its Stop now aborts them', async () => {
+        await render();
+        uploads.add('acme', 'site', ['a', 'b', 'c', 'd', 'e', 'f'].map(big));
+        await flush();
+        const inFlight = h.held.length;
+        await trigger().trigger('click');
+        await flush();
+        [...document.body.querySelectorAll('.upload-row-actions button')].find(b => b.textContent.includes('Cancel')).click();
+        await flush();
+        document.body.querySelector('#confirmDialog [data-confirm]').click();
+        await flush();
+
+        // The list may have closed with the click outside it: open it again
+        if (!document.body.querySelector('.upload-row')) {
+            await trigger().trigger('click');
+            await flush();
+        }
+        const state = document.body.querySelector('[data-upload-stopping]');
+        expect(state.textContent.replace(/\s+/g, ' ').trim()).toBe(`Stopping… The upload is stopping: it waits for the ${inFlight} files being sent to finish.`);
+        const buttons = [...document.body.querySelectorAll('.upload-row-actions button')].map(b => b.textContent.trim());
+        expect(buttons).toEqual(['Stop now']);
+
+        document.body.querySelector('[data-stop-now]').click();
+        await flush();
+
+        // No question: the requests in flight are aborted, and the upload is gone
+        expect(document.body.querySelector('#confirmDialog')).toBeNull();
+        expect(h.held.every(r => r.hooks.signal.aborted)).toBe(true);
+        expect(uploads.active).toBe(false);
+    });
 });
 
 describe('signing out', () => {

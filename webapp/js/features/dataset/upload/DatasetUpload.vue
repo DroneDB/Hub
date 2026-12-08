@@ -75,10 +75,18 @@
                         </p>
                     </div>
 
+                    <!-- Stop upload was answered: the files being sent finish first, which can take minutes -->
+                    <p v-if="uploading && stopping" class="upload-stopping" role="status" data-upload-stopping>
+                        <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true" />
+                        <strong>{{ stopping.label }}</strong> {{ stopping.message }}
+                    </p>
+
                     <div class="upload-actions">
-                        <Button v-if="uploading" severity="danger" icon="fa-regular fa-circle-stop" label="Cancel Upload" :title="counts.processing > 0 ? 'Files already sent are still added to the dataset by the server' : 'The files already sent stay in the dataset'"
+                        <Button v-if="uploading && stopping" severity="danger" icon="fa-regular fa-circle-stop" :label="stopping.stopNowLabel"
+                                :title="stopping.stopNowTitle" data-stop-now @click="stopNow" />
+                        <Button v-else-if="uploading" severity="danger" icon="fa-regular fa-circle-stop" label="Cancel Upload" :title="counts.processing > 0 ? 'Files already sent are still added to the dataset by the server' : 'The files already sent stay in the dataset'"
                                 @click="handleCancel" />
-                        <Button v-if="uploading" severity="secondary" :icon="paused ? 'fa-solid fa-play' : 'fa-solid fa-pause'"
+                        <Button v-if="uploading && !stopping" severity="secondary" :icon="paused ? 'fa-solid fa-play' : 'fa-solid fa-pause'"
                                 :label="paused ? 'Resume' : 'Pause'" @click="togglePause" />
                         <!-- The upload goes on while the user uses the rest of the Hub; the header shows it -->
                         <Button v-if="uploading" severity="secondary" icon="fa-solid fa-angles-down" label="Continue in background"
@@ -111,7 +119,7 @@ import Button from 'primevue/button';
 import { bytesToSize } from '@/libs/utils';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialogs } from '@/composables/useDialogs';
-import { cancelUploadQuestion } from '@/libs/upload/cancelQuestion';
+import { cancelUploadQuestion, uploadStopping } from '@/libs/upload/cancelQuestion';
 import { freeName, namesClash } from '@/libs/nameRules';
 import { orderCompanionsFirst } from '@/libs/uploadOrder';
 import { useUploadsStore } from '@/stores/uploads';
@@ -198,6 +206,10 @@ export default {
         },
         paused() {
             return this.snapshot?.paused === true;
+        },
+        // After Stop upload: what the queue waits for before it stops (null otherwise)
+        stopping() {
+            return uploadStopping(this.snapshot);
         },
         filteredFiles() {
             const filter = this.activeFilter;
@@ -507,6 +519,12 @@ export default {
             this.$emit('close');
         },
 
+        // The queue stops and waits for the files being sent: Stop now aborts them (the cancel that began the stop
+        // closes the dialog and tells how many files were uploaded)
+        stopNow() {
+            if (this.stopping) void useUploadsStore().cancel(this.organization, this.dataset);
+        },
+
         togglePause() {
             const uploads = useUploadsStore();
             if (this.paused) uploads.resume(this.organization, this.dataset);
@@ -600,6 +618,15 @@ export default {
     align-items: center;
     gap: 0.75rem;
     justify-content: flex-end;
+}
+
+.upload-stopping {
+    margin: 0 0 var(--ddb-spacing-sm) 0;
+    font-size: var(--ddb-font-size-base);
+}
+
+.upload-stopping i {
+    margin-right: var(--ddb-spacing-xs);
 }
 
 .upload-result {

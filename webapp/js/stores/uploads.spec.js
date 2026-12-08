@@ -398,6 +398,47 @@ describe('cancel', () => {
             expect(h.toasts).toEqual([['info', `The upload was stopped: ${h.held.length} files uploaded.`, expect.objectContaining({ summary: 'Upload cancelled' })]]);
         });
 
+        it('shows the queue as stopping while the files being sent finish, and Stop now aborts them with one notice', async () => {
+            uploads.add('o', 'd', eight());
+            await flush();
+            const inFlight = h.held.length;
+            const cancelling = uploads.cancel('o', 'd', { confirm: async () => true });
+            await flush();
+            expect(uploads.uploads[0].stopping).toEqual({
+                label: 'Stopping…',
+                message: `The upload is stopping: it waits for the ${inFlight} files being sent to finish.`,
+                stopNowLabel: 'Stop now',
+                stopNowTitle: 'Abort the files being sent now instead of waiting for them'
+            });
+            answerOk(h.held[0]);
+            await new Promise(r => setTimeout(r, 300));
+            expect(uploads.uploads[0].stopping.message).toBe(`The upload is stopping: it waits for the ${inFlight - 1} files being sent to finish.`);
+
+            // Stop now: no question, the requests in flight are aborted
+            const now = await uploads.cancel('o', 'd');
+            await cancelling;
+
+            expect(now.cancelled).toBe(false);
+            expect(h.held.slice(1).every(r => r.hooks.signal.aborted)).toBe(true);
+            expect(h.toasts).toEqual([['info', 'The upload was stopped: 1 file uploaded.', expect.objectContaining({ summary: 'Upload cancelled' })]]);
+            expect(uploads.uploads).toEqual([]);
+        });
+
+        it('a second Stop upload answered while the first waits gives one notice', async () => {
+            uploads.add('o', 'd', eight());
+            await flush();
+            let answerSecond;
+            const second = uploads.cancel('o', 'd', { confirm: () => new Promise(resolve => { answerSecond = resolve; }) });
+            const first = uploads.cancel('o', 'd', { confirm: async () => true });
+            await flush();
+            answerSecond(true);
+            await second;
+            h.held.forEach(answerOk);
+            await first;
+
+            expect(h.toasts.filter(t => t[2]?.summary === 'Upload cancelled')).toHaveLength(1);
+        });
+
         it('a cancel without a question (cancelAll) says nothing', async () => {
             uploads.add('o', 'd', files('a.txt'));
             await flush();
