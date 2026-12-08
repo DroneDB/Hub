@@ -11,7 +11,7 @@ import { createPinia, setActivePinia } from 'pinia';
 
 const h = vi.hoisted(() => ({ info: null, Organization: null, listeners: {} }));
 vi.mock('@/libs/api/sharedRegistry', () => {
-    h.Organization = vi.fn(() => ({ info: (...args) => h.info(...args) }));
+    h.Organization = vi.fn(() => ({ readableInfo: (...args) => h.info(...args) }));
     // The events of the client, as Registry keeps them
     const listeners = h.listeners;
     return {
@@ -163,6 +163,15 @@ describe('HubBreadcrumb organization look-up', () => {
         await render({ org: 'acme', ds: 'site' });
         expect(h.Organization).toHaveBeenCalledWith('acme');
         expect(h.info).toHaveBeenCalledWith({ skipUnauthorized: true });
+    });
+
+    // A visitor of a shared dataset, or a reader of a public dataset, in an organization they cannot read: no request for
+    // it (it would be refused, a 401 or 403 in the console), the slug as text
+    it('shows the slug, as text, of an organization the user cannot read', async () => {
+        h.info = vi.fn(() => Promise.resolve(null));
+        await render({ org: 'acme', ds: 'site' });
+        expect(crumbs()).toEqual(['Organizations', 'acme', 'site']);
+        expect(links()).toEqual([{ name: 'Organizations' }]);
     });
 
     it.each([401, 403])('a %i shows the slug, as text, and goes nowhere', async status => {

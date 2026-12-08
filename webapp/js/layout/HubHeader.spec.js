@@ -22,7 +22,7 @@ vi.mock('@/libs/api/sharedRegistry', () => {
         isLoggedIn: () => true,
         getUsername: () => 'admin',
         features: { get: () => false, value: () => null },
-        Organization: () => ({ info: () => Promise.resolve({ isPublic: true }) }),
+        Organization: () => ({ readableInfo: () => Promise.resolve({ isPublic: true }) }),
         // The breadcrumb follows the changes of the organization it shows
         addEventListener: () => {},
         removeEventListener: () => {},
@@ -626,7 +626,7 @@ describe('HubHeader dataset actions', () => {
         beforeEach(() => {
             h.download.mockClear();
             search = vi.fn(() => Promise.resolve([]));
-            h.reg.Organization = () => ({ info: () => Promise.resolve({ isPublic: true }), Dataset: () => ({ name: 'site', search }) });
+            h.reg.Organization = () => ({ readableInfo: () => Promise.resolve({ isPublic: true }), Dataset: () => ({ name: 'site', search }) });
         });
 
         it('starts at once, without a question, for one file', async () => {
@@ -732,7 +732,7 @@ describe('HubHeader organization look-up (breadcrumb)', () => {
     async function renderWith(info, { loggedIn = false } = {}) {
         h.auth.isLoggedIn = loggedIn;
         h.auth.isAdmin = false;
-        h.reg.Organization = vi.fn(() => ({ info }));
+        h.reg.Organization = vi.fn(() => ({ readableInfo: info }));
         h.reg.sys.updateInfo = vi.fn(() => Promise.resolve(AVAILABLE));
         const push = vi.fn();
         const replace = vi.fn();

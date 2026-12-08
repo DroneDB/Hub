@@ -14,7 +14,7 @@ const h_ = vi.hoisted(() => ({ dataset: null, listing: null, explorerAttrs: null
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ params: { org: 'acme', ds: 'site' } }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
     default: {
-        Organization: () => ({ Dataset: () => h_.dataset, datasets: (...args) => h_.datasets(...args) }),
+        Organization: () => ({ Dataset: () => h_.dataset, readableInfo: () => Promise.resolve(h_.readableOrg === undefined ? { slug: 'acme' } : h_.readableOrg), datasets: (...args) => h_.datasets(...args) }),
         isLoggedIn: () => true,
         getUsername: () => 'u',
         features: { value: () => null, get: () => false }
@@ -323,5 +323,18 @@ describe('ViewDataset creation date', () => {
         expect(h_.datasets).toHaveBeenCalledTimes(1);
         expect(h_.datasets).toHaveBeenCalledWith({ slugs: ['site'] });
         expect(useDatasetSessionStore().creationDate).toBe('2026-03-04T10:30:15Z');
+    });
+
+    // A visitor of a shared dataset in an organization they cannot read: the list would be refused (a 401 or 403 in the
+    // console), so it is not asked for and the page has no creation date
+    it('does not ask the dataset list of an organization the user cannot read', async () => {
+        h_.readableOrg = null;
+        try {
+            await open();
+            expect(h_.datasets).not.toHaveBeenCalled();
+            expect(useDatasetSessionStore().creationDate).toBeNull();
+        } finally {
+            h_.readableOrg = undefined;
+        }
     });
 });

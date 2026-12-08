@@ -39,6 +39,32 @@ describe('Organization', () => {
         expect(registry.getRequest).toHaveBeenCalledTimes(2);
     });
 
+    // An organization the user cannot read is not asked for: the list of those they may read says which (one request,
+    // shared by the request cache); its item is the organization's answer
+    describe('readableInfo', () => {
+        const ACME = { slug: 'acme', name: 'Acme', logoUrl: '/orgs/acme/logo?v=1' };
+        const registryWith = (loggedIn, list) => ({ getRequest: vi.fn(async () => list), isLoggedIn: vi.fn(() => loggedIn) });
+
+        it('gives the organization from the list of a signed-in user, with no request of its own', async () => {
+            const registry = registryWith(true, [{ slug: 'other' }, ACME]);
+            expect(await new Organization(registry, 'acme').readableInfo({ skipUnauthorized: true })).toEqual(ACME);
+            expect(registry.getRequest.mock.calls).toEqual([['/orgs', { skipUnauthorized: true }]]);
+        });
+
+        it('gives null, asking nothing more, for an organization the user cannot read', async () => {
+            const registry = registryWith(true, [{ slug: 'other' }]);
+            expect(await new Organization(registry, 'admin').readableInfo()).toBeNull();
+            expect(registry.getRequest.mock.calls.map(c => c[0])).toEqual(['/orgs']);
+        });
+
+        it('reads the public organizations for a visitor, who cannot read a private one', async () => {
+            const registry = registryWith(false, [ACME]);
+            expect(await new Organization(registry, 'acme').readableInfo()).toEqual(ACME);
+            expect(await new Organization(registry, 'private-org').readableInfo()).toBeNull();
+            expect(registry.getRequest.mock.calls.map(c => c[0])).toEqual(['/orgs/public', '/orgs/public']);
+        });
+    });
+
     describe('the organization "public", whose address the Registry answers with the list of the public organizations', () => {
         // GET /orgs/public: every public organization, with no permissions of the caller
         const publicList = [

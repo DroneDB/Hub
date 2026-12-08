@@ -18,7 +18,7 @@ vi.mock('@/libs/api/sharedRegistry', () => {
         isLoggedIn: () => true,
         getUsername: () => 'maria',
         features: { get: () => true, value: () => null },
-        Organization: () => ({ info: () => Promise.resolve({ name: 'T Orgs Bulk', isPublic: true }) }),
+        Organization: () => ({ readableInfo: () => Promise.resolve({ name: 'T Orgs Bulk', isPublic: true }) }),
         // The breadcrumb follows the changes of the organization it shows
         addEventListener: () => {},
         removeEventListener: () => {},

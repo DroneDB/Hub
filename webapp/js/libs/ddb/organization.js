@@ -88,9 +88,29 @@ export default class Organization {
      */
     async _fromList(publicList, opts) {
         const list = this.registry.isLoggedIn() ? await this.registry.getRequest('/orgs', opts) : publicList;
-        const found = Array.isArray(list) ? list.find(organization => organization?.slug === this.org) : undefined;
+        const found = this._findIn(list);
         if (!found) throw new ApiError('Organization not found', 404);
         return found;
+    }
+
+    /**
+     * The organization when the user may read it, else null, without asking for an organization the Registry would
+     * refuse: a page that can do without it (the breadcrumb, the creation date of a dataset shared with a visitor or a
+     * reader of a public dataset in an organization they cannot read) asks no request that fails in the console. The
+     * organizations the user may read are the list the Registry gives them (GET /orgs: their own, those they are a
+     * member of, the public ones, every one for an administrator; a visitor: the public ones, GET /orgs/public), one
+     * request the request cache shares; its item is the answer of the organization's own address.
+     * @param {object} [opts] request options (see Registry.makeRequest)
+     * @returns {Promise<any|null>}
+     */
+    async readableInfo(opts = {}) {
+        const list = await this.registry.getRequest(this.registry.isLoggedIn() ? '/orgs' : '/orgs/public', opts);
+        return this._findIn(list) ?? null;
+    }
+
+    /** This organization in a list of organizations, or undefined */
+    _findIn(list) {
+        return Array.isArray(list) ? list.find(organization => organization?.slug === this.org) : undefined;
     }
 
     Dataset(ds) {

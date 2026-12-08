@@ -80,10 +80,13 @@ async function loadOrganization(org, keep = false) {
     }
     if (!org) return;
     try {
-        const info = await reg.Organization(org).info({ skipUnauthorized: true });
+        // An organization the user cannot read (a visitor of a shared dataset of a private organization, a reader of a
+        // public dataset) is not asked for: the slug, and no link
+        const info = await reg.Organization(org).readableInfo({ skipUnauthorized: true });
         if (mine === request) {
             orgName.value = String(info?.name ?? '').trim();
             orgLogoUrl.value = info?.logoUrl ?? null;
+            orgDenied.value = !info;
         }
     } catch (e) {
         // No access (a visitor of a shared dataset of a private organization): the slug, and no link. Any other

@@ -844,7 +844,11 @@ onMounted(() => {
 /** When the dataset was created: the Registry's dataset list has it, the root entry does not. Read once. */
 async function loadCreationDate() {
     try {
-        const list = await reg.Organization(params.org).datasets({ slugs: [params.ds] });
+        // The list of the organization's datasets: only for a user who may read the organization (a visitor of a shared
+        // dataset cannot; the date is left out, and the request the Registry would refuse is not sent)
+        const organization = reg.Organization(params.org);
+        if (!await organization.readableInfo({ skipUnauthorized: true })) return;
+        const list = await organization.datasets({ slugs: [params.ds] });
         const mine = Array.isArray(list) ? list.find(d => d.slug === params.ds) : null;
         session.setCreationDate(mine?.creationDate ?? null);
     } catch (e) {

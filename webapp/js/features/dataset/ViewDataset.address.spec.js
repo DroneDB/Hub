@@ -22,7 +22,7 @@ vi.mock('vue-router', async importOriginal => ({
 }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
     default: {
-        Organization: () => ({ Dataset: () => h_.dataset, datasets: () => Promise.resolve([]) }),
+        Organization: () => ({ Dataset: () => h_.dataset, readableInfo: () => Promise.resolve(h_.readableOrg === undefined ? { slug: 'acme' } : h_.readableOrg), datasets: () => Promise.resolve([]) }),
         isLoggedIn: () => true,
         getUsername: () => 'u',
         features: { value: () => null, get: () => false }

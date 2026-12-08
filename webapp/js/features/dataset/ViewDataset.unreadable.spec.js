@@ -14,7 +14,7 @@ const h_ = vi.hoisted(() => ({ dataset: null, actions: null, treeAttrs: null, tr
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ params: { org: 'acme', ds: 'site' } }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
     default: {
-        Organization: () => ({ Dataset: () => h_.dataset, datasets: () => Promise.resolve([]) }),
+        Organization: () => ({ Dataset: () => h_.dataset, readableInfo: () => Promise.resolve(h_.readableOrg === undefined ? { slug: 'acme' } : h_.readableOrg), datasets: () => Promise.resolve([]) }),
         isLoggedIn: () => true,
         getUsername: () => 'u',
         features: { value: () => null, get: () => false }
