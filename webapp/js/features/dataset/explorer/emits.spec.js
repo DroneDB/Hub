@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -36,7 +37,7 @@ describe('the events of the explorer views', () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         const raster = { label: 'a.tif', path: 'ddb://h/o/d/a.tif', icon: 'fa-solid fa-file', selected: true, entry: { path: 'a.tif', type: ddb.entry.type.GENERIC, size: 10, mtime: 1, hash: 'h' } };
         const w = mount(component, {
-            props: { files: [raster], dataset: { org: 'o', ds: 'd' }, canWrite: true },
+            props: { files: [raster], dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(2) },
             global: { plugins: [PrimeVue], stubs: { ContextMenu: true, Toolbar: true, PathBreadcrumb: true } }
         });
         await flushPromises();

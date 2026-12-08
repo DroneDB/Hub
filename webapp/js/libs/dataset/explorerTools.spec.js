@@ -6,6 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import ddb from 'ddb';
 import { explorerTools, locationTools } from './explorerTools';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const T = ddb.entry.type;
 const file = (type, path = 'x') => ({ path: `ddb://h/o/d/${path}`, entry: { type, path } });
@@ -14,7 +15,7 @@ const byId = (tools, id) => tools.find(t => t.id === id);
 
 function context({ canWrite = true, files = [], selected = [], viewMode = 'grid', expandedGrid = false, tileSize = 's' } = {}) {
     return {
-        getSelectedEntries: () => selected, getFiles: () => files, canWrite, viewMode, expandedGrid, tileSize,
+        getSelectedEntries: () => selected, getFiles: () => files, permissions: permissionsOfLevel(canWrite ? 2 : 0), viewMode, expandedGrid, tileSize,
         selectAll: vi.fn(), emit: vi.fn(), clipboardEmpty: () => true
     };
 }

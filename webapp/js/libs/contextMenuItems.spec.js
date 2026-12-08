@@ -7,6 +7,7 @@ import { setActivePinia, createPinia } from 'pinia';
 import ddb from 'ddb';
 import { buildStandardContextMenu } from './contextMenuItems';
 import { RESCAN_ICON } from './glyphs';
+import { can, permissionsOfLevel } from './datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({ default: { getBuildState: () => null }, BUILD_STATES: {} }));
 vi.mock('@/libs/tasks/taskMonitor', () => ({ default: {}, RESCAN_ENTRIES_TOOL_ID: 'rescan-entries' }));
@@ -21,9 +22,11 @@ vi.mock('@/libs/build/buildHelpers', () => ({
 const raster = path => ({ path: `ddb://h/org/ds/${path}`, entry: { path, type: ddb.entry.type.GEORASTER } });
 const selection = [{ path: 'a.jpg', entry: { path: 'a.jpg', type: ddb.entry.type.IMAGE } }];
 
-function menu(canWrite, selected = selection) {
+// `access` is a level of the user (0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin), true for a writer, false for a reader
+function menu(access, selected = selection) {
     const emit = vi.fn();
-    const items = buildStandardContextMenu({ getSelectedEntries: () => selected, canWrite, dataset: null, emit });
+    const level = typeof access === 'number' ? access : (access ? 2 : 0);
+    const items = buildStandardContextMenu({ getSelectedEntries: () => selected, permissions: permissionsOfLevel(level), dataset: null, emit });
     const all = items.flatMap(i => (i.items ? [i, ...i.items] : [i]));
     const byLabel = label => all.find(i => i.label === label);
     return { emit, all, byLabel, tools: items.find(i => i.label === 'Tools') };
@@ -160,7 +163,7 @@ describe('the map entries of the context menu', () => {
 
     function mapMenu(paths, ds = dataset) {
         const selected = paths.map(raster);
-        const items = buildStandardContextMenu({ getSelectedEntries: () => selected, canWrite: true, dataset: ds, emit: vi.fn() });
+        const items = buildStandardContextMenu({ getSelectedEntries: () => selected, permissions: permissionsOfLevel(2), dataset: ds, emit: vi.fn() });
         const byLabel = label => items.find(i => i.label === label);
         return { compareTo: byLabel('Compare to'), compareInMap: byLabel('Compare in Map') };
     }
@@ -204,7 +207,7 @@ describe('the map entries of the context menu', () => {
 
     it('offers neither when a file of the selection is not a georaster', () => {
         const selected = [raster('a.tif'), { path: 'ddb://h/org/ds/b.jpg', entry: { path: 'b.jpg', type: ddb.entry.type.IMAGE } }];
-        const items = buildStandardContextMenu({ getSelectedEntries: () => selected, canWrite: true, dataset, emit: vi.fn() });
+        const items = buildStandardContextMenu({ getSelectedEntries: () => selected, permissions: permissionsOfLevel(2), dataset, emit: vi.fn() });
         expect(visible(items.find(i => i.label === 'Compare in Map'))).toBe(false);
     });
 });
@@ -214,7 +217,7 @@ describe('the Edit entry of the context menu', () => {
 
     function editOf(path) {
         const selected = [{ path: `ddb://h/org/ds/${path}`, entry: { path, type: ddb.entry.type.VECTOR, size: 1024 } }];
-        const items = buildStandardContextMenu({ getSelectedEntries: () => selected, canWrite: true, dataset: null, emit: vi.fn() });
+        const items = buildStandardContextMenu({ getSelectedEntries: () => selected, permissions: permissionsOfLevel(2), dataset: null, emit: vi.fn() });
         return items.flatMap(i => (i.items ? [i, ...i.items] : [i])).find(i => i.label === 'Edit');
     }
 
@@ -232,7 +235,7 @@ describe('the Open items of the context menu (the viewer table)', () => {
 
     const opens = (type, path) => {
         const selected = [{ path: `ddb://h/org/ds/${path}`, entry: { path, type } }];
-        return buildStandardContextMenu({ getSelectedEntries: () => selected, canWrite: true, dataset: null, emit: vi.fn() })
+        return buildStandardContextMenu({ getSelectedEntries: () => selected, permissions: permissionsOfLevel(2), dataset: null, emit: vi.fn() })
             .filter(i => visible(i) && /^Open\b/.test(i.label || ''));
     };
 
@@ -252,7 +255,7 @@ describe('the Open items of the context menu (the viewer table)', () => {
             expect(opens(type, 'f.x').map(i => i.label)).toContain('Open Map');
         }
         const local = [{ path: 'ddb://h/org/ds/site.dxf', entry: { path: 'site.dxf', type: ddb.entry.type.VECTOR, properties: { georeferenced: false } } }];
-        const items = buildStandardContextMenu({ getSelectedEntries: () => local, canWrite: true, dataset: null, emit: vi.fn() });
+        const items = buildStandardContextMenu({ getSelectedEntries: () => local, permissions: permissionsOfLevel(2), dataset: null, emit: vi.fn() });
         expect(items.filter(visible).map(i => i.label)).not.toContain('Open Map');
         expect(items.filter(visible).map(i => i.label)).toContain('Open');
     });
@@ -267,7 +270,7 @@ describe('the background menu (nothing selected)', () => {
 
     it('has the folder actions only: New folder, Upload, Select all, Refresh, and Paste with something to paste', () => {
         const emit = vi.fn();
-        const items = buildStandardContextMenu({ getSelectedEntries: () => [], canWrite: true, dataset: null, emit, clipboardEmpty: () => false })
+        const items = buildStandardContextMenu({ getSelectedEntries: () => [], permissions: permissionsOfLevel(2), dataset: null, emit, clipboardEmpty: () => false })
             .filter(i => (i.items ? i.items.some(visible) : visible(i)));
         expect(items.map(i => i.label)).toEqual(['Paste', 'New folder', 'Upload', 'Select all', 'Refresh']);
         items.find(i => i.label === 'Select all').click();
@@ -275,7 +278,7 @@ describe('the background menu (nothing selected)', () => {
     });
 
     it('offers a reader Select all and Refresh', () => {
-        const items = buildStandardContextMenu({ getSelectedEntries: () => [], canWrite: false, dataset: null, emit: vi.fn() })
+        const items = buildStandardContextMenu({ getSelectedEntries: () => [], permissions: permissionsOfLevel(0), dataset: null, emit: vi.fn() })
             .filter(i => (i.items ? i.items.some(visible) : visible(i)));
         expect(items.map(i => i.label)).toEqual(['Select all', 'Refresh']);
     });
@@ -287,7 +290,7 @@ describe('the folder actions in the menu of a selection', () => {
     it('offers New folder and Select all, which a full list leaves no empty area to reach', () => {
         const emit = vi.fn();
         const files = [...selection, { path: 'b.jpg', entry: { path: 'b.jpg', type: ddb.entry.type.IMAGE } }];
-        const items = buildStandardContextMenu({ getSelectedEntries: () => selection, getFiles: () => files, canWrite: true, dataset: null, emit });
+        const items = buildStandardContextMenu({ getSelectedEntries: () => selection, getFiles: () => files, permissions: permissionsOfLevel(2), dataset: null, emit });
         const labels = items.filter(visible).map(i => i.label);
         expect(labels).toContain('New folder');
         expect(labels).toContain('Select all');
@@ -298,7 +301,7 @@ describe('the folder actions in the menu of a selection', () => {
     });
 
     it('leaves New folder out for a reader', () => {
-        const items = buildStandardContextMenu({ getSelectedEntries: () => selection, canWrite: false, dataset: null, emit: vi.fn() });
+        const items = buildStandardContextMenu({ getSelectedEntries: () => selection, permissions: permissionsOfLevel(0), dataset: null, emit: vi.fn() });
         expect(items.filter(visible).map(i => i.label)).not.toContain('New folder');
     });
 });
@@ -308,11 +311,58 @@ describe('the order of the context menu', () => {
 
     it('goes Open, Edit, Share & download, Organize, the folder, Tools, and ends with Delete, marked as dangerous', () => {
         const { all } = menu(true);
-        const top = buildStandardContextMenu({ getSelectedEntries: () => selection, canWrite: true, dataset: null, emit: vi.fn() })
+        const top = buildStandardContextMenu({ getSelectedEntries: () => selection, permissions: permissionsOfLevel(2), dataset: null, emit: vi.fn() })
             .filter(i => (i.items ? i.items.some(visible) : visible(i)));
         const groups = top.map(i => i.group).filter((g, i, a) => a[i - 1] !== g);
         expect(groups).toEqual(['open', 'edit', 'share', 'organize', 'folder', 'tools', 'danger']);
         expect(top[top.length - 1]).toMatchObject({ label: 'Delete', danger: true });
         expect(all.filter(i => i.danger).map(i => i.label)).toEqual(['Delete']);
+    });
+});
+
+// Each guarded item is in the menu exactly when the permission matrix allows its row at the user's level
+describe('the items of the menu at each level of the user', () => {
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        canBuildFile.mockReturnValue(true);
+        taskToolOffered.mockReturnValue(true);
+    });
+    const LEVELS = [[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']];
+    const textFile = path => [{ path: `ddb://h/org/ds/${path}`, entry: { path, type: ddb.entry.type.GENERIC } }];
+
+    describe.each(LEVELS)('%s (%s)', (level, name) => {
+        const allows = action => can(action, permissionsOfLevel(level));
+
+        it.each(['track.gpx', 'area.geojson'])('shows Edit for %s exactly when the user may edit', path => {
+            const edit = menu(level, textFile(path)).byLabel('Edit');
+            expect(visible(edit), name).toBe(allows('entry.edit'));
+        });
+
+        it('shows Build exactly when the user may build', () => {
+            expect(visible(menu(level).byLabel('Build')), name).toBe(allows('entry.build'));
+        });
+
+        it('shows Rename, Cut, Upload, New folder and Delete exactly when their rows allow them', () => {
+            const { byLabel } = menu(level);
+            expect(visible(byLabel('Rename'))).toBe(allows('entry.move'));
+            expect(visible(byLabel('Cut'))).toBe(allows('entry.move'));
+            expect(visible(byLabel('New folder'))).toBe(allows('entry.createFolder'));
+            expect(visible(byLabel('Delete'))).toBe(allows('entry.delete'));
+        });
+
+        it('shows the move to another dataset to a writer and the copy to a reader, as before', () => {
+            const { byLabel } = menu(level);
+            expect(visible(byLabel('Transfer'))).toBe(level >= 1);
+            expect(visible(byLabel('Copy to another dataset...'))).toBe(level === 0);
+        });
+    });
+
+    it('shows nothing that is guarded to a context without permissions', () => {
+        const emit = vi.fn();
+        const items = buildStandardContextMenu({ getSelectedEntries: () => textFile('track.gpx'), dataset: null, emit });
+        const all = items.flatMap(i => (i.items ? [i, ...i.items] : [i]));
+        for (const label of ['Edit', 'Build', 'Rename', 'Cut', 'Delete', 'New folder']) {
+            expect(visible(all.find(i => i.label === label)), label).toBe(false);
+        }
     });
 });

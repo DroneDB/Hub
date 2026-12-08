@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { createPinia, setActivePinia } from 'pinia';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -51,7 +52,7 @@ describe('FolderEmptyState', () => {
 describe('the empty file list', () => {
     it('has the buttons in the grid, which run the dataset actions through its events', async () => {
         setActivePinia(createPinia());
-        w = mount(DatasetExplorer, { props: { files: [], dataset: { org: 'o', ds: 'd' }, canWrite: true }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
+        w = mount(DatasetExplorer, { props: { files: [], dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(1) }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
         await flushPromises();
         expect(buttons()).toEqual(['Upload', 'Import from URL']);
         await w.findAll('.empty-state-actions button')[1].trigger('click');
@@ -62,7 +63,7 @@ describe('the empty file list', () => {
 
     it('is not a listbox while the folder is empty, so its buttons are not inside one; files make it one again', async () => {
         setActivePinia(createPinia());
-        w = mount(DatasetExplorer, { props: { files: [], dataset: { org: 'o', ds: 'd' }, canWrite: true }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
+        w = mount(DatasetExplorer, { props: { files: [], dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(1) }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
         await flushPromises();
         const explorer = w.find('#explorer');
         expect(explorer.attributes('role')).toBeUndefined();
@@ -83,7 +84,7 @@ describe('the empty file list', () => {
 
     it('has the buttons in the table', async () => {
         setActivePinia(createPinia());
-        w = mount(TableView, { props: { files: [], dataset: { org: 'o', ds: 'd' }, canWrite: true }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
+        w = mount(TableView, { props: { files: [], dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(1) }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
         await flushPromises();
         expect(buttons()).toEqual(['Upload', 'Import from URL']);
         await w.findAll('.empty-state-actions button')[1].trigger('click');
@@ -92,12 +93,12 @@ describe('the empty file list', () => {
 
     it('has no buttons for a reader, in the grid and in the table', async () => {
         setActivePinia(createPinia());
-        w = mount(DatasetExplorer, { props: { files: [], dataset: { org: 'o', ds: 'd' }, canWrite: false }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
+        w = mount(DatasetExplorer, { props: { files: [], dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(0) }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
         await flushPromises();
         expect(w.find('.empty-state button').exists()).toBe(false);
         expect(w.find('.empty-state').text()).toBe('This folder is empty');
         w.unmount();
-        w = mount(TableView, { props: { files: [], dataset: { org: 'o', ds: 'd' }, canWrite: false }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
+        w = mount(TableView, { props: { files: [], dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(0) }, attachTo: document.body, global: { plugins: [PrimeVue], stubs } });
         await flushPromises();
         expect(w.find('.empty-state button').exists()).toBe(false);
     });

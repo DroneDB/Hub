@@ -2,14 +2,16 @@ import { describe, it, expect, vi } from 'vitest';
 import { effectScope, ref } from 'vue';
 import ddb from 'ddb';
 import { useDatasetShortcuts } from './useDatasetShortcuts';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
-function setup({ selected = [{ path: 'a.tif' }], canWrite = true, files = [{ path: 'a.tif' }, { path: 'b.tif' }] } = {}) {
+// `level` is the organization level of the user: 0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin
+function setup({ selected = [{ path: 'a.tif' }], level = 2, files = [{ path: 'a.tif' }, { path: 'b.tif' }] } = {}) {
     const actions = { remove: vi.fn(), upload: vi.fn(), importFromUrl: vi.fn(), rename: vi.fn() };
     const clipboard = { copy: vi.fn(), cut: vi.fn(), paste: vi.fn() };
     const selectAll = vi.fn();
     const scope = effectScope();
     scope.run(() => useDatasetShortcuts({
-        blocked: () => false, canWrite: ref(canWrite), selected: () => selected, files: () => files, selectAll, treeFor: () => null,
+        blocked: () => false, permissions: ref(permissionsOfLevel(level)), selected: () => selected, files: () => files, selectAll, treeFor: () => null,
         actions, clipboard
     }));
     return { actions, clipboard, selectAll, scope };
@@ -66,12 +68,43 @@ describe('useDatasetShortcuts', () => {
         expect(root.clipboard.copy).not.toHaveBeenCalled();
         root.scope.stop();
 
-        const reader = setup({ canWrite: false });
+        const reader = setup({ level: 0 });
         press('Delete');
         press('x', { ctrlKey: true });
         expect(reader.actions.remove).not.toHaveBeenCalled();
         expect(reader.clipboard.cut).not.toHaveBeenCalled();
         reader.scope.stop();
+    });
+
+    // The Delete key, Cut and Paste follow the permission matrix: a Read/Write member renames, cuts and pastes but cannot delete
+    describe.each([[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']])('at level %s (%s)', level => {
+        it('deletes on the Delete key only from a level that may delete', () => {
+            const { actions, scope } = setup({ level });
+            press('Delete');
+            expect(actions.remove).toHaveBeenCalledTimes(level >= 2 ? 1 : 0);
+            scope.stop();
+        });
+
+        it('cuts and renames from a level that may write, and always copies', () => {
+            const { clipboard, actions, scope } = setup({ level });
+            press('x', { ctrlKey: true });
+            press('F2');
+            press('c', { ctrlKey: true });
+            expect(clipboard.cut).toHaveBeenCalledTimes(level >= 1 ? 1 : 0);
+            expect(actions.rename).toHaveBeenCalledTimes(level >= 1 ? 1 : 0);
+            expect(clipboard.copy).toHaveBeenCalledTimes(1);
+            scope.stop();
+        });
+
+        it('pastes the clipboard and uploads the pasted files only from a level that may write', () => {
+            const { clipboard, actions, scope } = setup({ level });
+            const paste = new Event('paste', { bubbles: true });
+            Object.defineProperty(paste, 'clipboardData', { value: { files: [], items: [], getData: () => '' } });
+            document.body.dispatchEvent(paste);
+            expect(clipboard.paste).toHaveBeenCalledTimes(level >= 1 ? 1 : 0);
+            expect(actions.upload).not.toHaveBeenCalled();
+            scope.stop();
+        });
     });
 
     // Ctrl/Cmd+A and F2 are accelerators of the registry, bound here
@@ -138,7 +171,7 @@ describe('useDatasetShortcuts', () => {
             expect(two.actions.rename).not.toHaveBeenCalled();
             two.scope.stop();
 
-            const reader = setup({ canWrite: false });
+            const reader = setup({ level: 0 });
             dispatch(document.body, 'F2');
             expect(reader.actions.rename).not.toHaveBeenCalled();
             reader.scope.stop();

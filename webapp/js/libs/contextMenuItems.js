@@ -15,6 +15,7 @@ import { taskToolOffered } from '@/libs/tasks/taskTools';
 import { fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
 import { MAX_LAYERS } from '@/libs/views/viewState';
 import { transferModeFor } from '@/libs/dataset/transferMode';
+import { can } from '@/libs/datasetPermissions';
 import { hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { VIEWERS } from '@/libs/openItemDefaults';
 import { actionMenuItem } from '@/libs/dataset/explorerActions';
@@ -31,11 +32,15 @@ import { RESCAN_ENTRIES_TOOL_ID } from '@/libs/tasks/taskMonitor';
  * Context object interface:
  * {
  *   getSelectedEntries: () => [{ entry, path, ... }]  - returns array of selected file objects
- *   canWrite: boolean
+ *   permissions: the mapped permissions of the dataset (libs/datasetPermissions.js); every guarded item asks can()
  *   dataset: object | null
  *   emit: (event, ...args) => void
  * }
  */
+
+// The menu's tools that no row of the permission matrix names take the row of what they do to the dataset: a tool that
+// adds a file is an upload, one that changes a file is an edit
+const allowed = (ctx, action) => can(action, ctx.permissions);
 
 function openUnifiedItem(ctx) {
     const T = ddb.entry.type;
@@ -77,7 +82,8 @@ function editItem(ctx) {
         group: 'edit',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            if (sel.length !== 1) return false;
+            // The editor saves the file: a user who cannot write has no Edit (the file still opens in its viewer)
+            if (!allowed(ctx, 'entry.edit') || sel.length !== 1) return false;
             const entry = sel[0].entry;
             return !ddb.entry.isDirectory(entry) &&
                 canOpenAsText(entry) &&
@@ -106,7 +112,7 @@ function buildItem(ctx) {
         icon: 'fa-solid fa-gear',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return ctx.canWrite && sel.length === 1 && canBuildFile(ctx.dataset, sel[0]);
+            return allowed(ctx, 'entry.build') && sel.length === 1 && canBuildFile(ctx.dataset, sel[0]);
         },
         click: async () => {
             const sel = ctx.getSelectedEntries();
@@ -130,8 +136,8 @@ function buildItem(ctx) {
 // A move to another dataset for a writer, a copy for a user who can only read this one
 function transferItem(ctx) {
     return {
-        get label() { return transferModeFor(ctx.canWrite).menuLabel; },
-        get icon() { return transferModeFor(ctx.canWrite).confirmIcon; },
+        get label() { return transferModeFor(allowed(ctx, 'entry.move')).menuLabel; },
+        get icon() { return transferModeFor(allowed(ctx, 'entry.move')).confirmIcon; },
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
             return reg.isLoggedIn() && sel.length > 0 && !sel.some(f => ddb.entry.isDatasetRoot(f.entry));
@@ -155,7 +161,7 @@ function rescanItem(ctx) {
         icon: RESCAN_ICON,
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return ctx.canWrite && sel.length > 0 && !sel.some(f => ddb.entry.isDatasetRoot(f.entry)) &&
+            return allowed(ctx, 'entry.build') && sel.length > 0 && !sel.some(f => ddb.entry.isDatasetRoot(f.entry)) &&
                 taskToolOffered(RESCAN_ENTRIES_TOOL_ID);
         },
         click: () => ctx.emit('rescanEntries', ctx.getSelectedEntries())
@@ -169,7 +175,7 @@ function setThumbnailItem(ctx) {
         group: 'edit',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            if (!ctx.canWrite || sel.length !== 1) return false;
+            if (!allowed(ctx, 'dataset.edit') || sel.length !== 1) return false;
             const file = sel[0];
             const type = file.entry.type;
             if (!hasThumbnail(type)) return false;
@@ -260,7 +266,7 @@ function mergeMultispectralItem(ctx) {
         icon: 'fa-solid fa-layer-group',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            if (!ctx.canWrite || sel.length < 2) return false;
+            if (!allowed(ctx, 'entry.upload') || sel.length < 2) return false;
             return sel.every(f =>
                 (f.entry.type === ddb.entry.type.GEORASTER || f.entry.type === ddb.entry.type.GEOIMAGE) &&
                 f.entry.path.toLowerCase().match(/\.tiff?$/)
@@ -276,7 +282,7 @@ function maskBordersItem(ctx) {
         icon: 'fa-solid fa-eraser',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return ctx.canWrite &&
+            return allowed(ctx, 'entry.edit') &&
                 sel.length === 1 &&
                 sel[0].entry.type === ddb.entry.type.GEORASTER;
         },
@@ -290,7 +296,7 @@ function alignGeoRasterItem(ctx) {
         icon: 'fa-solid fa-crosshairs',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return ctx.canWrite &&
+            return allowed(ctx, 'entry.edit') &&
                 sel.length === 1 &&
                 sel[0].entry.type === ddb.entry.type.GEORASTER &&
                 /\.tiff?$/i.test(sel[0].entry.path);
@@ -305,7 +311,7 @@ function extractItem(ctx) {
         icon: 'fa-solid fa-box',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return ctx.canWrite && sel.length === 1 && isArchiveFile(sel[0].entry);
+            return allowed(ctx, 'entry.upload') && sel.length === 1 && isArchiveFile(sel[0].entry);
         },
         click: () => ctx.emit('extractItem', ctx.getSelectedEntries()[0])
     };
@@ -317,7 +323,7 @@ function setCoordinateSystemItem(ctx) {
         icon: 'fa-solid fa-earth-europe',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return ctx.canWrite && sel.length === 1 && isCadDrawing(sel[0].entry);
+            return allowed(ctx, 'entry.edit') && sel.length === 1 && isCadDrawing(sel[0].entry);
         },
         click: () => ctx.emit('setCrs', ctx.getSelectedEntries()[0])
     };

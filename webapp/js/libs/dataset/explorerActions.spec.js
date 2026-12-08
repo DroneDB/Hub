@@ -13,6 +13,7 @@ import {
 import { explorerTools } from './explorerTools';
 import { buildStandardContextMenu } from '@/libs/contextMenuItems';
 import { Features } from '@/libs/features';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 vi.mock('@/libs/build/buildManager', () => ({ default: { getBuildState: () => null }, BUILD_STATES: {} }));
@@ -26,9 +27,10 @@ vi.mock('@/libs/build/buildHelpers', () => ({
 const T = ddb.entry.type;
 const file = (type, path) => ({ path: `ddb://h/o/d/${path}`, entry: { type, path, size: 10 } });
 
-function context(selected, { canWrite = true, files = selected, clipboardEmpty = false } = {}) {
+// `level` is the organization level of the user (0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin)
+function context(selected, { level = 2, files = selected, clipboardEmpty = false } = {}) {
     return {
-        getSelectedEntries: () => selected, getFiles: () => files, canWrite, dataset: { org: 'o', ds: 'd' },
+        getSelectedEntries: () => selected, getFiles: () => files, permissions: permissionsOfLevel(level), dataset: { org: 'o', ds: 'd' },
         viewMode: 'table', expandedGrid: false, selectAll: vi.fn(), emit: vi.fn(), clipboardEmpty: () => clipboardEmpty
     };
 }
@@ -64,9 +66,9 @@ describe('the action registry', () => {
         for (const a of EXPLORER_ACTIONS) expect(ACTION_GROUPS).toContain(a.group);
     });
 
-    describe.each([true, false])('canWrite %s', canWrite => {
+    describe.each([2, 0])('at level %s', level => {
         it.each(Object.keys(SELECTIONS))('an action on the toolbar and in the menu has the same label and enabled state (%s)', name => {
-            const ctx = context(SELECTIONS[name], { canWrite, files: [...SELECTIONS[name], file(T.IMAGE, 'other.jpg')] });
+            const ctx = context(SELECTIONS[name], { level, files: [...SELECTIONS[name], file(T.IMAGE, 'other.jpg')] });
             const tools = explorerTools(ctx).filter(t => t.title);
             const items = menu(ctx).filter(i => i.id);
             let shared = 0;
@@ -109,7 +111,7 @@ describe('the action registry', () => {
     });
 
     it('a shortcut follows the rules of the menu: no Delete or Cut for a reader, nothing on the dataset itself', () => {
-        const reader = context([file(T.IMAGE, 'a.jpg')], { canWrite: false });
+        const reader = context([file(T.IMAGE, 'a.jpg')], { level: 0 });
         expect(runShortcut(key('Delete'), reader)).toBe(false);
         expect(runShortcut(key('x', { ctrlKey: true }), reader)).toBe(false);
         expect(runShortcut(key('c', { ctrlKey: true }), reader)).toBe(true);
@@ -119,6 +121,45 @@ describe('the action registry', () => {
         expect(runShortcut(key('c', { ctrlKey: true }), root)).toBe(false);
         expect(root.emit).not.toHaveBeenCalled();
         expect(runShortcut(key('Delete'), context([]))).toBe(false);
+    });
+
+    // Each guarded action is on every surface exactly when the permission matrix allows its row at the user's level
+    describe('the guarded actions at each level of the user', () => {
+        const LEVELS = [[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']];
+        const ROWS = {
+            rename: 'entry.move', cut: 'entry.move', paste: 'entry.upload', upload: 'entry.upload', 'new-folder': 'entry.createFolder', delete: 'entry.delete'
+        };
+        const image = () => [file(T.IMAGE, 'a.jpg')];
+
+        describe.each(LEVELS)('%s (%s)', (level, name) => {
+            it.each(Object.entries(ROWS))('%s is shown exactly when %s allows it, on each of its surfaces', (id, row) => {
+                const ctx = context(image(), { level });
+                const definition = EXPLORER_ACTIONS.find(a => a.id === id);
+                for (const surface of definition.surfaces) {
+                    expect(resolveAction(id, ctx, surface).visible, `${name}: ${id} on ${surface}`).toBe(can(row, permissionsOfLevel(level)));
+                }
+            });
+
+            it('runs the Delete key only from a level that may delete', () => {
+                const ctx = context(image(), { level });
+                expect(runShortcut(key('Delete'), ctx)).toBe(level >= 2);
+                expect(ctx.emit).toHaveBeenCalledTimes(level >= 2 ? 1 : 0);
+            });
+
+            it('has Delete in the menu and in the panel of a selection only from a level that may delete', () => {
+                const ctx = context([file(T.IMAGE, 'a.jpg'), file(T.IMAGE, 'b.jpg')], { level });
+                expect(menu(ctx).some(i => i.id === 'delete')).toBe(level >= 2);
+                expect(resolveAction('delete', ctx, 'panel').visible).toBe(level >= 2);
+                const tool = explorerTools(ctx).find(t => t.id === 'delete');
+                expect(!!tool).toBe(level >= 2);
+            });
+        });
+
+        it('shows none of them for a context without permissions', () => {
+            const ctx = { ...context(image()), permissions: undefined };
+            for (const id of Object.keys(ROWS)) expect(resolveAction(id, ctx, 'menu').visible, id).toBe(false);
+            expect(runShortcut(key('Delete'), ctx)).toBe(false);
+        });
     });
 
     it('on a Mac, Delete is the delete key (Backspace) or fn+delete, shown as ⌫', () => {
@@ -187,9 +228,9 @@ describe('the dataset actions of the header', () => {
         expect(EXPLORER_ACTIONS.filter(a => a.surfaces.includes('header')).map(a => a.id).sort()).toEqual([...HEADER_IDS].sort());
     });
 
-    describe.each([true, false])('canWrite %s', canWrite => {
+    describe.each([2, 0])('at level %s', level => {
         it.each(Object.keys(SELECTIONS).filter(n => n !== 'none'))('an action the header and another surface show has the same label and enabled state (%s)', name => {
-            const ctx = context(SELECTIONS[name], { canWrite });
+            const ctx = context(SELECTIONS[name], { level });
             const tools = explorerTools(ctx);
             for (const id of HEADER_IDS) {
                 const a = header(id, ctx);
@@ -226,7 +267,7 @@ describe('the dataset actions of the header', () => {
     });
 
     it('Settings is for a signed-in user, reader or writer', () => {
-        expect(header('settings', { ...context([], { canWrite: false }), signedIn: true }).visible).toBe(true);
+        expect(header('settings', { ...context([], { level: 0 }), signedIn: true }).visible).toBe(true);
         expect(header('settings', { ...context([]), signedIn: false }).visible).toBe(false);
         const ctx = { ...context([]), signedIn: true };
         header('settings', ctx).run();

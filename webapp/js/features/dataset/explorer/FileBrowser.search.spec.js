@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const ROOT = 'ddb://hub.test/org/ds';
 const rootNodes = async () => [{ path: ROOT, label: 'ds', entry: { path: '', type: ddb.entry.type.DRONEDB } }];
@@ -206,7 +207,7 @@ describe('FileBrowser saved views', () => {
     });
 
     it('has no group without views for a reader, or without a dataset to link them to', async () => {
-        const none = mountBrowser({ views: [], dataset, canWrite: false });
+        const none = mountBrowser({ views: [], dataset, permissions: permissionsOfLevel(0) });
         const noDataset = mountBrowser({ views });
         await flushPromises();
         expect(group(none).exists()).toBe(false);
@@ -216,7 +217,7 @@ describe('FileBrowser saved views', () => {
     });
 
     it('shows the group without views to a writer, who is told there how to make one', async () => {
-        const w = mountBrowser({ views: [], dataset, canWrite: true });
+        const w = mountBrowser({ views: [], dataset, permissions: permissionsOfLevel(1) });
         await flushPromises();
         expect(group(w).exists()).toBe(true);
         expect(group(w).props('canWrite')).toBe(true);
@@ -240,7 +241,7 @@ describe('FileBrowser saved views', () => {
     });
 
     it('passes the rename and delete of a view on to the page', async () => {
-        const w = mountBrowser({ views, dataset, canWrite: true });
+        const w = mountBrowser({ views, dataset, permissions: permissionsOfLevel(1) });
         await flushPromises();
         group(w).vm.$emit('rename', views[0]);
         group(w).vm.$emit('delete', views[0]);

@@ -9,6 +9,7 @@ import { reactive } from 'vue';
 import PrimeVue from 'primevue/config';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -30,7 +31,7 @@ let w;
 function mountTable(files) {
     setActivePinia(createPinia());
     w = mount(TableView, {
-        props: { files, dataset: { org: 'o', ds: 'd' }, canWrite: true },
+        props: { files, dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(2) },
         attachTo: document.body,
         global: { plugins: [PrimeVue], stubs: { ContextMenu: true, Toolbar: true, PathBreadcrumb: true } }
     });

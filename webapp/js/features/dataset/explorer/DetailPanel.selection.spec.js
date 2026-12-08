@@ -7,6 +7,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb from 'ddb';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -24,8 +25,9 @@ const T = ddb.entry.type;
 const file = (name, type, size) => ({ label: name, path: `ddb://h/o/d/${name}`, icon: 'fa-solid fa-file', entry: { path: name, type, size, mtime: 1, hash: 'h', meta: {}, properties: {} } });
 const four = [file('a.jpg', T.IMAGE, 2 * MB), file('b.jpg', T.IMAGE, 3 * MB), file('c.tif', T.GEORASTER, 4 * MB), file('notes.md', T.MARKDOWN, 0.3 * MB)];
 
+// The user is a Read/Write/Delete member unless a case says otherwise
 function mountPanel(props) {
-    return mount(DetailPanel, { props: { dataset: { org: 'o', ds: 'd' }, canWrite: true, ...props }, global: { plugins: [PrimeVue] } });
+    return mount(DetailPanel, { props: { dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(2), ...props }, global: { plugins: [PrimeVue] } });
 }
 const button = (w, label) => w.findAll('button').find(b => b.text() === label);
 
@@ -71,9 +73,15 @@ describe('DetailPanel with several items selected', () => {
         expect(w.emitted('deleteSelecteditems')).toHaveLength(1);
     });
 
-    it('has no Delete for a reader', async () => {
-        const w = mountPanel({ file: four[0], selection: four, canWrite: false });
+    it.each([[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']])('has Delete at level %s (%s) exactly when the user may delete', async level => {
+        const w = mountPanel({ file: four[0], selection: four, permissions: permissionsOfLevel(level) });
         expect(button(w, 'Download')).toBeDefined();
+        expect(button(w, 'Delete') !== undefined).toBe(can('entry.delete', permissionsOfLevel(level)));
+        expect(button(w, 'Delete') !== undefined).toBe(level >= 2);
+    });
+
+    it('has no Delete without permissions', async () => {
+        const w = mountPanel({ file: four[0], selection: four, permissions: undefined });
         expect(button(w, 'Delete')).toBeUndefined();
     });
 

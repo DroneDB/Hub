@@ -10,6 +10,7 @@
  * - a folder to open that the tree does not have (a search) opens the nearest folder above it
  */
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 import { isPathRemoved, liveSelectionEntries, selectionBasePath, nearestKnownChain } from './treeSelection';
 import { setActivePinia, createPinia } from 'pinia';
 import { useClipboardStore } from '@/stores/clipboard';
@@ -38,9 +39,10 @@ beforeAll(async () => {
     FileBrowser = (await import('./FileBrowser.vue')).default;
 });
 
-function fakeBrowser(selectedNodes, { canWrite = true } = {}) {
+// `level` is the organization level of the user: 0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin
+function fakeBrowser(selectedNodes, { level = 2 } = {}) {
     const vm = {
-        canWrite,
+        permissions: permissionsOfLevel(level),
         $refs: { treeView: { selectedNodes } },
         $emit: vi.fn(),
         latestSelection: useLatestOnly()
@@ -232,12 +234,19 @@ describe('FileBrowser.handleTreeKeyDown', () => {
     });
 
     it('does not cut or delete without write access', () => {
-        const vm = fakeBrowser([treeNode('f/a.jpg')], { canWrite: false });
+        const vm = fakeBrowser([treeNode('f/a.jpg')], { level: 0 });
 
         vm.handleTreeKeyDown(keyEvent('x', { ctrl: true }));
         vm.handleTreeKeyDown(keyEvent('Delete'));
 
         expect(vm.$emit).not.toHaveBeenCalled();
+    });
+
+    // Delete in the tree follows the delete capability: a Read/Write member can cut and rename but not delete
+    it.each([[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']])('runs the Delete key of the tree at level %s (%s) only from a level that may delete', level => {
+        const vm = fakeBrowser([treeNode('f/a.jpg')], { level });
+        vm.handleTreeKeyDown(keyEvent('Delete'));
+        expect(vm.$emit.mock.calls.some(([name]) => name === 'deleteSelecteditems')).toBe(level >= 2);
     });
 
     it('Delete opens the delete flow, but never for the dataset root', () => {

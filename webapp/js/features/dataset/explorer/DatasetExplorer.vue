@@ -19,13 +19,13 @@
                 <LoadingSpinner />
             </div>
             <div v-else-if="files.length === 0" class="explorer-notice text-center m-3">
-                <FolderEmptyState :can-write="canWrite" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
+                <FolderEmptyState :can-write="canUpload" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
             </div>
             <!-- Large folders: only the rows on screen are rendered -->
             <VirtualScroller v-else-if="virtualGrid" ref="grid" v-slot="{ item: row }" class="thumbnail-grid"
                              :items="gridRows" :item-size="gridRowHeight" :min-height="0">
                 <div class="thumbnail-row" :style="{ '--grid-columns': gridColumns }">
-                    <div v-for="{ file: f, idx } in row.cells" :key="'E,' + f.path" class="grid-cell" role="presentation" :draggable="canWrite" :class="{ 'drop-target': dropTargetPath !== null && dropTargetPath === f.entry.path }"
+                    <div v-for="{ file: f, idx } in row.cells" :key="'E,' + f.path" class="grid-cell" role="presentation" :draggable="canMove" :class="{ 'drop-target': dropTargetPath !== null && dropTargetPath === f.entry.path }"
                          @dragstart="startDrag($event, f)" @drop="onDrop($event, f)"
                          @dragenter="itemDragEnter($event, f)" @dragover="itemDragOver($event, f)"
                          @dragleave="itemDragLeave($event, f)">
@@ -35,7 +35,7 @@
                 </div>
             </VirtualScroller>
             <template v-else>
-                <div v-for="(f, idx) in files" :key="'E,' + f.path" class="grid-cell" role="presentation" :draggable="canWrite" :class="{ 'drop-target': dropTargetPath !== null && dropTargetPath === f.entry.path }"
+                <div v-for="(f, idx) in files" :key="'E,' + f.path" class="grid-cell" role="presentation" :draggable="canMove" :class="{ 'drop-target': dropTargetPath !== null && dropTargetPath === f.entry.path }"
                      @dragstart="startDrag($event, f)" @drop="onDrop($event, f)"
                      @dragenter="itemDragEnter($event, f)" @dragover="itemDragOver($event, f)"
                      @dragleave="itemDragLeave($event, f)">
@@ -68,6 +68,7 @@ import Keyboard from '@/libs/keyboard';
 import Mouse from '@/libs/mouse';
 import emitter from '@/libs/eventBus';
 import { buildStandardContextMenu } from '@/libs/contextMenuItems';
+import { NO_PERMISSIONS, can, dragDropProps } from '@/libs/datasetPermissions';
 import { isBuildableFile, hasActiveBuild } from '@/libs/build/buildHelpers';
 
 import ddb from 'ddb';
@@ -104,7 +105,8 @@ export default {
         // The actions on the folder shown, after its path (libs/dataset/explorerTools locationTools)
         locationTools: { type: Array, default: () => [] },
         dataset: { type: Object, required: true },
-        canWrite: { type: Boolean, default: false },
+        // What the user may do in the dataset (libs/datasetPermissions.js): the actions of the menu and the toolbar, the drags
+        permissions: { type: Object, default: () => NO_PERMISSIONS },
         isLoadingFiles: { type: Boolean, default: false },
         // The size of the thumbnails: 's' (128 px), 'm' (192) or 'l' (256)
         tileSize: { type: String, default: 's' }
@@ -122,7 +124,7 @@ export default {
             toggle: index => instance.proxy.toggleAt(index)
         });
         return {
-            ...useDragDrop(props, { selectedFiles: () => instance.proxy.selectedFiles }),
+            ...useDragDrop(dragDropProps(props), { selectedFiles: () => instance.proxy.selectedFiles }),
             selection: useFileSelection(() => props.files, f => f.path),
             nav,
             // Cut items are dimmed until they are pasted
@@ -133,7 +135,7 @@ export default {
         const self = this;
         const ctx = {
             getSelectedEntries: () => self.selectedFiles,
-            get canWrite() { return self.canWrite; },
+            get permissions() { return self.permissions; },
             get dataset() { return self.dataset; },
             get showBuildConfirm() { return self.showBuildConfirm; },
             emit: (...args) => self.$emit(...args),
@@ -157,6 +159,13 @@ export default {
         };
     },
     computed: {
+        // Moving a file by a drag, and uploading to an empty folder
+        canMove: function () {
+            return can('entry.move', this.permissions);
+        },
+        canUpload: function () {
+            return can('entry.upload', this.permissions);
+        },
         // A list of files is the one tab stop of the files; an empty folder is no listbox
         hasFiles: function () {
             return this.files.length > 0;

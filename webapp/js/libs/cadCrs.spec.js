@@ -5,6 +5,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import ddb from 'ddb';
 import { isCadDrawing, crsRequest, crsProblem } from './cadCrs';
+import { permissionsOfLevel } from './datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({ default: {}, BUILD_STATES: {} }));
 vi.mock('@/libs/tasks/taskMonitor', () => ({ default: {} }));
@@ -37,7 +38,7 @@ describe('Tools › Set Coordinate System', () => {
         const { setCoordinateSystemItem } = await import('./contextMenuItems');
         const emit = vi.fn();
         const drawing = { entry: { type: T.VECTOR, path: 'plan.dwg' } };
-        const ctx = (sel, canWrite = true) => ({ getSelectedEntries: () => sel, canWrite, dataset: null, emit });
+        const ctx = (sel, canWrite = true) => ({ getSelectedEntries: () => sel, permissions: permissionsOfLevel(canWrite ? 1 : 0), dataset: null, emit });
 
         expect(setCoordinateSystemItem(ctx([drawing])).isVisible()).toBe(true);
         expect(setCoordinateSystemItem(ctx([drawing], false)).isVisible()).toBe(false);

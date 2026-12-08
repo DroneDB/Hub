@@ -18,12 +18,12 @@
             {{ countOf(searchResultCount, 'result') }} for &ldquo;{{ filter }}&rdquo;
         </div>
         <TreeView v-show="!noResults" ref="treeView" :nodes="nodes" :get-children="getChildren"
-                  :can-write="canWrite" @selection-changed="handleSelectionChanged" @opened="handleOpen" />
-        <SavedViews v-if="(views.length || canWrite) && dataset && !loading && searchStaticPaths == null" :views="views"
-                    :dataset="dataset" :can-write="canWrite" @rename="v => $emit('renameView', v)"
+                  :can-write="canMove" @selection-changed="handleSelectionChanged" @opened="handleOpen" />
+        <SavedViews v-if="(views.length || canEditDataset) && dataset && !loading && searchStaticPaths == null" :views="views"
+                    :dataset="dataset" :can-write="canEditDataset" @rename="v => $emit('renameView', v)"
                     @delete="v => $emit('deleteView', v)" />
-        <ReportsList v-if="(reports.length || unreadableReports.length || canWrite) && dataset && !loading && searchStaticPaths == null"
-                     :reports="reports" :unreadable="unreadableReports" :dataset="dataset" :can-write="canWrite"
+        <ReportsList v-if="(reports.length || unreadableReports.length || canEditDataset) && dataset && !loading && searchStaticPaths == null"
+                     :reports="reports" :unreadable="unreadableReports" :dataset="dataset" :can-write="canEditDataset"
                      @new="$emit('newReport')" @edit="r => $emit('editReport', r)" @duplicate="r => $emit('duplicateReport', r)"
                      @delete="r => $emit('deleteReport', r)" />
         <LoadingSpinner v-if="loading" />
@@ -45,6 +45,7 @@ import icons from '@/libs/icons';
 import { clone, debounce } from '@/libs/utils';
 import { buildStandardContextMenu } from '@/libs/contextMenuItems';
 import { runShortcut } from '@/libs/dataset/explorerActions';
+import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { sortEntriesDirectoriesFirst } from '@/libs/entryTypes';
 import emitter from '@/libs/eventBus';
 import { isPathRemoved, liveSelectionEntries } from './treeSelection';
@@ -73,9 +74,10 @@ export default {
             type: Function,
             required: true
         },
-        canWrite: {
-            type: Boolean,
-            default: false
+        // What the user may do in the dataset (libs/datasetPermissions.js)
+        permissions: {
+            type: Object,
+            default: () => NO_PERMISSIONS
         },
         dataset: {
             type: Object,
@@ -113,7 +115,7 @@ export default {
         const self = this;
         const ctx = {
             getSelectedEntries: () => self.getTreeSelectionEntries(),
-            get canWrite() { return self.canWrite; },
+            get permissions() { return self.permissions; },
             get dataset() { return self.dataset; },
             get showBuildConfirm() { return self.showBuildConfirm; },
             emit: (event, ...args) => self.emitTreeAction(event, ...args),
@@ -137,6 +139,14 @@ export default {
         };
     },
     computed: {
+        // Moving a node of the tree by a drag
+        canMove: function () {
+            return can('entry.move', this.permissions);
+        },
+        // The saved views and the reports are kept in the dataset's meta
+        canEditDataset: function () {
+            return can('dataset.edit', this.permissions);
+        },
         // The entries the search found (searchEntries of the dataset root, folders and files)
         searchResultCount() {
             const found = this.searchStaticPaths ? Object.values(this.searchStaticPaths)[0] : null;
@@ -201,7 +211,7 @@ export default {
         handleTreeKeyDown: function (e) {
             runShortcut(e, {
                 getSelectedEntries: () => this.getTreeSelectionEntries(),
-                canWrite: this.canWrite,
+                permissions: this.permissions,
                 emit: (event, ...args) => this.emitTreeAction(event, ...args)
             });
         },

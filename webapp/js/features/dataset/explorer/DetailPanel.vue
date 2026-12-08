@@ -107,6 +107,7 @@ import BuildManager from '@/libs/build/buildManager';
 import { isBuildableType, hasThumbnail } from '@/libs/entryTypeCapabilities';
 import { isGeoraster as isGeorasterEntry } from '@/libs/entryTypes';
 import { openPresentation, resolveAction } from '@/libs/dataset/explorerActions';
+import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { describeSelection } from '@/libs/dataset/selection';
 import { canBuildFile, isFileBuilt } from '@/libs/build/buildHelpers';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
@@ -155,9 +156,10 @@ export default {
             type: Array,
             default: () => []
         },
-        canWrite: {
-            type: Boolean,
-            default: false
+        // What the user may do in the dataset (libs/datasetPermissions.js): Delete, Build
+        permissions: {
+            type: Object,
+            default: () => NO_PERMISSIONS
         }
     },
     emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems'],
@@ -187,7 +189,7 @@ export default {
         selectionActions() {
             const ctx = {
                 getSelectedEntries: () => this.selection,
-                canWrite: this.canWrite,
+                permissions: this.permissions,
                 emit: (event, ...args) => this.$emit(event, ...args)
             };
             return ['download', 'delete'].map(id => resolveAction(id, ctx, 'panel')).filter(a => a.visible);
@@ -224,8 +226,9 @@ export default {
         buildActiveInManager() {
             return !!(this.dataset && this.file && BuildManager.hasActiveBuild(this.dataset, this.file.entry.path));
         },
+        // A user who may not build (a reader, a visitor of a public dataset) has no Build, whatever the file
         canBuild() {
-            if (!this.file || !this.dataset) return false;
+            if (!this.file || !this.dataset || !can('entry.build', this.permissions)) return false;
             return canBuildFile(this.dataset, this.file);
         },
         // Effective badge status: the job gives progress and failure, the entry says whether the

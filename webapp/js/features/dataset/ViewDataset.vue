@@ -38,7 +38,7 @@
                                     <TableView v-else ref="explorer" v-bind="explorerProps" :expanded-grid="expandedGrid" v-on="fileEvents" />
                                 </div>
                                 <div v-if="showDetail" id="dataset-detail-side" ref="detailSide" class="detail-side">
-                                    <DetailPanel :file="shownFile" :selection="listing.selected.value" :can-write="canWrite" :dataset="dataset" :views="views" v-on="detailEvents" />
+                                    <DetailPanel :file="shownFile" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
                                 </div>
                                 <!-- Below lg, the drawer the user closed comes back from here, not with the next selection -->
                                 <Button v-if="detailReopenable" ref="detailReopen" class="detail-reopen" icon="fa-solid fa-circle-info" label="Details"
@@ -52,7 +52,7 @@
                         <TaskHistory v-if="openedTabs.tasks" :dataset="dataset" :can-write="canWrite" />
                     </template>
                     <template v-if="phoneLayout" #properties>
-                        <DetailPanel :file="shownFile" :selection="listing.selected.value" :can-write="canWrite" :dataset="dataset" :views="views" v-on="detailEvents" />
+                        <DetailPanel :file="shownFile" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
                     </template>
                 </TabSwitcher>
             </template>
@@ -83,7 +83,7 @@ import { lazyComponent } from '@/libs/lazyComponent';
 import { Features } from '@/libs/features';
 import { PREF } from '@/libs/preferences';
 import { sameDatasetPage } from '@/libs/dataset/datasetLinks';
-import { permissionsOf } from '@/libs/datasetPermissions';
+import { can, permissionsOf } from '@/libs/datasetPermissions';
 import { NESTED_DATASET_DOWNLOAD_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { loadErrorKind, datasetBusyOf, LoadErrorKind } from '@/libs/ddb/apiError';
 import { isFileBuilt } from '@/libs/build/buildHelpers';
@@ -211,8 +211,10 @@ const detailReopenable = computed(() => drawerMode.value && drawerClosed.value &
 // Permissions are on the dataset's root entry
 const rootEntry = ref(null);
 const permissions = computed(() => permissionsOf(rootEntry.value));
-const canWrite = computed(() => permissions.value.canWrite);
-const canDelete = computed(() => permissions.value.canDelete);
+// The surfaces of the explorer take `permissions` and ask can() for each action. The booleans below go to the consumers that
+// take a flag (the map, the task list and the composables of the page): what can() answers for the dataset's write and delete
+const canWrite = computed(() => can('entry.edit', permissions.value));
+const canDelete = computed(() => can('entry.delete', permissions.value));
 // The saved views of the dataset, sorted by name (read with meta/get/views, not from the info)
 const views = ref([]);
 // The reports of the dataset (sorted by name), and the stored items that cannot be read as one (meta key `reports`)
@@ -351,7 +353,7 @@ const { openItem } = useOpenItem({
 // the keys; a non-modal one (the draggable map popup) leaves them to the page
 useDatasetShortcuts({
     blocked: () => dialogs.stack.value.length > 0 || hasOpenModalOverlay(),
-    canWrite,
+    permissions,
     selected: () => listing.selected.value,
     files: () => listing.files.value,
     selectAll: on => selectAll(on),
@@ -746,7 +748,7 @@ const detailEvents = {
     buildStarted: handleBuildStarted, buildError: handleBuildError
 };
 
-const treeProps = computed(() => ({ rootNodes, walkTarget: address.walkTarget, canWrite: canWrite.value, dataset, views: views.value, reports: reports.value, unreadableReports: unreadableReports.value }));
+const treeProps = computed(() => ({ rootNodes, walkTarget: address.walkTarget, permissions: permissions.value, dataset, views: views.value, reports: reports.value, unreadableReports: unreadableReports.value }));
 // The toolbar runs the actions of the registry with the handlers of the file list
 const toolbarEvents = {
     ...fileEvents,
@@ -761,7 +763,7 @@ const toolbarEvents = {
 const toolbarContext = {
     getSelectedEntries: () => listing.selected.value,
     getFiles: () => listing.files.value,
-    get canWrite() { return canWrite.value; },
+    get permissions() { return permissions.value; },
     dataset,
     get viewMode() { return viewMode.value; },
     get expandedGrid() { return expandedGrid.value; },
@@ -773,7 +775,7 @@ const tools = computed(() => explorerTools(toolbarContext));
 const folderTools = computed(() => locationTools(toolbarContext));
 const explorerProps = computed(() => ({
     files: listing.files.value, tools: tools.value, locationTools: folderTools.value, currentPath: listing.currentPath.value, dataset,
-    canWrite: canWrite.value, isLoadingFiles: listing.isLoading.value
+    permissions: permissions.value, isLoadingFiles: listing.isLoading.value
 }));
 
 // ---- Session and lifecycle -------------------------------------------------------------

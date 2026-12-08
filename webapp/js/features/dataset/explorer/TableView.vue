@@ -69,7 +69,7 @@
                 <template #empty>
                     <LoadingSpinner v-if="isLoadingFiles" />
                     <div v-else class="text-center p-4">
-                        <FolderEmptyState :can-write="canWrite" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
+                        <FolderEmptyState :can-write="canUpload" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
                     </div>
                 </template>
             </DataTable>
@@ -85,6 +85,7 @@ import Keyboard from '@/libs/keyboard';
 import { getFileSizeDisplay, formatModifiedDate, formatModifiedTimeAgo } from '@/libs/propertiesUtils';
 import emitter from '@/libs/eventBus';
 import { buildStandardContextMenu } from '@/libs/contextMenuItems';
+import { NO_PERMISSIONS, can, dragDropProps } from '@/libs/datasetPermissions';
 import { isBuildableFile, hasActiveBuild, isBuildLoading, getBuildBadge, getBuildBadgeTooltip } from '@/libs/build/buildHelpers';
 import { getTypeDisplayName } from '@/libs/entryTypes';
 import { sortFileRows, nextSort } from '@/libs/dataset/fileSort';
@@ -130,7 +131,8 @@ export default {
         locationTools: { type: Array, default: () => [] },
         dataset: { type: Object, required: true },
         expandedGrid: { type: Boolean, default: false },
-        canWrite: { type: Boolean, default: false },
+        // What the user may do in the dataset (libs/datasetPermissions.js): the actions of the menu and the toolbar, the drags
+        permissions: { type: Object, default: () => NO_PERMISSIONS },
         isLoadingFiles: { type: Boolean, default: false }
     },
     emits: ['upload', 'importFromUrl', 'refresh', 'openItem', 'openAsText', 'moveSelectedItems', 'openProperties', 'shareEmbed', 'downloadItems', 'transferSelectedItems', 'setAsCover', 'createFolder', 'deleteSelecteditems', 'selectionChanged', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'alignGeoRaster', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadBuildArtifact', 'downloadSplat', 'exportSplatTrainingData'],
@@ -146,7 +148,7 @@ export default {
             toggle: index => instance.proxy.toggleAt(index)
         });
         return {
-            ...useDragDrop(props, { selectedFiles: () => instance.proxy.selectedFiles }),
+            ...useDragDrop(dragDropProps(props), { selectedFiles: () => instance.proxy.selectedFiles }),
             // Ranges follow the rows as sorted on screen
             selection: useFileSelection(() => instance.proxy.sortedFiles, f => f.path),
             nav,
@@ -158,7 +160,7 @@ export default {
         const self = this;
         const ctx = {
             getSelectedEntries: () => self.selectedFiles,
-            get canWrite() { return self.canWrite; },
+            get permissions() { return self.permissions; },
             get dataset() { return self.dataset; },
             get showBuildConfirm() { return self.showBuildConfirm; },
             emit: (...args) => self.$emit(...args),
@@ -182,6 +184,13 @@ export default {
         };
     },
     computed: {
+        // Moving a file by a drag, and uploading to an empty folder
+        canMove: function () {
+            return can('entry.move', this.permissions);
+        },
+        canUpload: function () {
+            return can('entry.upload', this.permissions);
+        },
         selectedFiles: function () {
             return this.files.filter(f => f.selected);
         },
@@ -245,7 +254,7 @@ export default {
                     const file = fileOf(e);
                     if (file) this.itemDragLeave(e, file);
                 },
-                draggable: this.canWrite
+                draggable: this.canMove
             });
         }
     },

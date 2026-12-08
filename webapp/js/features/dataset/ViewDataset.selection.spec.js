@@ -9,6 +9,7 @@ import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import { ref, h, defineComponent, onMounted } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb from 'ddb';
+import { can } from '@/libs/datasetPermissions';
 
 const h_ = vi.hoisted(() => ({ dataset: null, selected: null, dialog: null, open: null, download: null, remove: null, explorerAttrs: null, panelProps: null }));
 
@@ -134,14 +135,14 @@ describe('ViewDataset detail panel and root entry', () => {
         expect(useDatasetSessionStore().rootEntry).toEqual(ROOT);
     });
 
-    it('gives the open detail panel the live selection and the write permission', async () => {
+    it('gives the open detail panel the live selection and the permissions', async () => {
         await open();
         const [a, b, c] = [file('a.jpg', T.IMAGE, MB), file('b.jpg', T.IMAGE, MB), file('c.jpg', T.IMAGE, MB)];
         h_.selected.value = [a, b, c];
         h_.explorerAttrs.onSelectionChanged(c);
         await vi.waitFor(() => expect(wrapper.find('.panel-stub').exists()).toBe(true));
         expect(h_.panelProps.selection).toEqual([a, b, c]);
-        expect(h_.panelProps['can-write']).toBe(true);
+        expect(h_.panelProps.permissions).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false });
         // It follows the selection as it changes, with no event
         h_.selected.value = [a];
         await flushPromises();
@@ -156,6 +157,36 @@ describe('ViewDataset detail panel and root entry', () => {
         await vi.waitFor(() => expect(wrapper.find('.panel-stub').exists()).toBe(true));
         h_.panelProps.onDeleteSelecteditems();
         expect(h_.remove).toHaveBeenCalledWith([a, b]);
+    });
+});
+
+// Every builder of the explorer's action context gets the permissions of the dataset: the list, the detail panel, the tree,
+// the toolbar and the keys. One that missed them would hide Delete from a writer or show it to a reader
+describe('ViewDataset passes the permissions of the dataset to every surface of the explorer', () => {
+    const LEVELS = [[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']];
+    const rootAt = level => ({ ...ROOT, properties: { ...ROOT.properties, permissions: { canRead: true, canWrite: level >= 1, canDelete: level >= 2 } } });
+
+    describe.each(LEVELS)('at level %s (%s)', (level, name) => {
+        it('gives the list, the panel and the keys the permissions, and the toolbar its Delete only to a user who may delete', async () => {
+            const { useDatasetShortcuts } = await import('@/composables/useDatasetShortcuts');
+            h_.dataset = { baseApi: 'acme/site', info: vi.fn(() => Promise.resolve([rootAt(level)])), metaGet: vi.fn(() => Promise.resolve([])) };
+            document.body.insertAdjacentHTML('beforeend', '<div id="app"></div>');
+            wrapper = mount(ViewDataset, { global: { stubs, plugins: [createPinia()] } });
+            await flushPromises();
+            const expected = { canRead: true, canWrite: level >= 1, canDelete: level >= 2, canAdmin: false };
+
+            expect(h_.explorerAttrs.permissions, name).toEqual(expected);
+            h_.selected.value = [file('a.jpg', T.IMAGE, MB)];
+            h_.explorerAttrs.onSelectionChanged(h_.selected.value[0]);
+            await vi.waitFor(() => expect(wrapper.find('.panel-stub').exists()).toBe(true));
+            expect(h_.panelProps.permissions).toEqual(expected);
+            expect(useDatasetShortcuts.mock.calls.at(-1)[0].permissions.value).toEqual(expected);
+            await flushPromises();
+            const toolIds = h_.explorerAttrs.tools.map(t => t.id);
+            expect(toolIds.includes('delete')).toBe(can('entry.delete', expected));
+            expect(toolIds.includes('upload')).toBe(can('entry.upload', expected));
+            expect(toolIds.includes('rename')).toBe(can('entry.move', expected));
+        });
     });
 });
 

@@ -8,6 +8,7 @@ import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import { ref, h, defineComponent, onMounted, effectScope } from 'vue';
 import PrimeVue from 'primevue/config';
 import { createPinia, setActivePinia } from 'pinia';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const h_ = vi.hoisted(() => ({ dataset: null, showError: null, importFromUrl: null, loggedIn: true, gone: null, uploads: null, uploaded: null }));
 
@@ -178,7 +179,7 @@ describe('ViewDataset keyboard shortcuts', () => {
         const clipboard = { copy: vi.fn(), cut: vi.fn(), paste: vi.fn() };
         const scope = effectScope();
         scope.run(() => realShortcuts({
-            blocked, canWrite: ref(true), selected: () => [{ path: 'a.jpg', entry: { path: 'a.jpg', type: 6 } }], treeFor: () => null, actions, clipboard
+            blocked, permissions: ref(permissionsOfLevel(2)), selected: () => [{ path: 'a.jpg', entry: { path: 'a.jpg', type: 6 } }], treeFor: () => null, actions, clipboard
         }));
         expect(blocked()).toBe(false);
 
@@ -213,7 +214,7 @@ describe('ViewDataset keyboard shortcuts', () => {
         const clipboard = { copy: vi.fn(), cut: vi.fn(), paste: vi.fn() };
         const scope = effectScope();
         scope.run(() => realShortcuts({
-            blocked, canWrite: ref(true), selected: () => [{ path: 'a.txt', entry: { path: 'a.txt', type: 2 } }], treeFor: () => null, actions, clipboard
+            blocked, permissions: ref(permissionsOfLevel(2)), selected: () => [{ path: 'a.txt', entry: { path: 'a.txt', type: 2 } }], treeFor: () => null, actions, clipboard
         }));
 
         // The draggable popup of a file on the map, shown: an overlay, but not a modal one

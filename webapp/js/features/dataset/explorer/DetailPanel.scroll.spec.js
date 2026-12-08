@@ -8,6 +8,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb, { thumbs } from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -56,7 +57,7 @@ describe('DetailPanel scroll position', () => {
         const content = w.find('.detail-content').element;
         content.scrollTop = 240;
 
-        await w.setProps({ canWrite: true });
+        await w.setProps({ permissions: permissionsOfLevel(2) });
         await flushPromises();
 
         expect(w.find('.detail-content').element.scrollTop).toBe(240);

@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import { reactive } from 'vue';
 import ddb from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 import { readSource } from '@/specs/cssSource';
 
 const h = vi.hoisted(() => ({
@@ -566,7 +567,7 @@ describe('HubHeader dataset actions', () => {
     describe.each([['writer', true], ['reader', false]])('for a %s', (_, canWrite) => {
         it('has the labels, icons, permissions and enabled state of the toolbar and the menu', async () => {
             await onDataset({ canWrite });
-            const ctx = { getSelectedEntries: () => [tif], canWrite, emit: vi.fn() };
+            const ctx = { getSelectedEntries: () => [tif], permissions: permissionsOfLevel(canWrite ? 2 : 0), emit: vi.fn() };
             const share = explorerTools(ctx).find(t => t.id === 'share-embed');
             expect(share).toBeDefined();
             expect(button(share.title).exists()).toBe(true);
@@ -583,7 +584,7 @@ describe('HubHeader dataset actions', () => {
 
     it('shows Share/Embed only for one item, like the menu, and counts the files Download takes', async () => {
         const session = await onDataset({ selected: [tif, jpg] });
-        const ctx = { getSelectedEntries: () => [tif, jpg], canWrite: true, emit: vi.fn() };
+        const ctx = { getSelectedEntries: () => [tif, jpg], permissions: permissionsOfLevel(2), emit: vi.fn() };
         expect(actionMenuItem('share-embed', ctx).isVisible()).toBe(false);
         expect(button('Share/Embed').exists()).toBe(false);
         expect(button('Download').find('.ms-1').text()).toBe('2');

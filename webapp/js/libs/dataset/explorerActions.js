@@ -13,7 +13,8 @@
  *     like a menu shows only what applies, 'panel' for the actions of the detail panel's summary of a
  *     selection of several items, 'location' for the actions on the folder shown, at the end of its
  *     path above the list);
- *   - `permitted(ctx)`: false hides it on every surface (a reader has no Delete);
+ *   - `permitted(ctx)`: false hides it on every surface (a reader has no Delete); a guarded action asks
+ *     can(action, ctx.permissions) with its id of the permission matrix;
  *   - `applies(ctx)`: whether it applies to the selection. The menus show only the actions that
  *     apply; the toolbar keeps a fixed list and disables the others, with `reason(ctx)`;
  *   - `enabled(ctx)`: false disables an action that applies (both surfaces alike);
@@ -30,13 +31,15 @@ import { VIEWERS, defaultViewerFor } from '@/libs/openItemDefaults';
 import { isBulkBlocked } from '@/libs/datasetDownloads';
 import { useClipboardStore } from '@/stores/clipboard';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
+import { can } from '@/libs/datasetPermissions';
 
 /**
  * @typedef {'toolbar'|'menu'|'background'|'shortcut'|'header'|'panel'|'location'} Surface
  *
  * @typedef {object} ActionContext
  * @property {() => any[]} getSelectedEntries   the explorer items acted on
- * @property {boolean} canWrite
+ * @property {import('@/libs/datasetPermissions').Permissions} [permissions]  what the user may do in the dataset (the mapped
+ *   permissions of its root entry); none when absent, so an action that is guarded is hidden
  * @property {any} [dataset]
  * @property {(event: string, ...args: any[]) => void} emit   runs the page's handler of `event`
  * @property {() => any[]} [getFiles]           the items on show (Select all)
@@ -96,7 +99,8 @@ const single = (/** @type {ActionContext} */ c) => { const s = sel(c); return s.
 const hasDataset = (/** @type {any[]} */ s) => s.some(f => ddb.entry.isDatasetRoot(f?.entry));
 const noNestedDataset = (/** @type {ActionContext} */ c) => !hasNestedDataset(sel(c));
 const clipboardEmpty = (/** @type {ActionContext} */ c) => (c.clipboardEmpty ? c.clipboardEmpty() : useClipboardStore().isEmpty);
-const writer = (/** @type {ActionContext} */ c) => !!c.canWrite;
+// The context's permissions allow the action of the permission matrix
+const allowed = (/** @type {string} */ action) => (/** @type {ActionContext} */ c) => can(action, c.permissions);
 const filesOnly = (/** @type {ActionContext} */ c) => sel(c).length > 0 && !hasDataset(sel(c));
 // A dataset that did not load (ResourceState) offers no action on it
 const available = (/** @type {ActionContext} */ c) => !c.unavailable;
@@ -179,7 +183,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         accelerator: 'F2',
         surfaces: ['toolbar', 'menu', 'shortcut'],
         priority: 2,
-        permitted: writer,
+        permitted: allowed('entry.move'),
         applies: c => !!single(c),
         enabled: noNestedDataset,
         reason: c => (hasNestedDataset(sel(c)) ? NESTED_DATASET_MOVE_REASON : 'Select one file to rename'),
@@ -243,7 +247,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         icon: 'fa-solid fa-scissors',
         accelerator: 'CmdOrCtrl+X',
         surfaces: ['menu', 'shortcut'],
-        permitted: writer,
+        permitted: allowed('entry.move'),
         applies: filesOnly,
         enabled: noNestedDataset,
         reason: () => NESTED_DATASET_MOVE_REASON,
@@ -258,7 +262,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         accelerator: 'CmdOrCtrl+V',
         pasteEvent: true,
         surfaces: ['menu', 'background', 'shortcut'],
-        permitted: writer,
+        permitted: allowed('entry.upload'),
         applies: c => !clipboardEmpty(c),
         run: c => c.emit('pasteFromClipboard')
     },
@@ -270,7 +274,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         surfaces: ['toolbar', 'background'],
         priority: 1,
         showLabel: true,
-        permitted: writer,
+        permitted: allowed('entry.upload'),
         run: c => c.emit('upload')
     },
     {
@@ -282,7 +286,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         surfaces: ['toolbar', 'menu', 'background'],
         priority: 1,
         showLabel: true,
-        permitted: writer,
+        permitted: allowed('entry.createFolder'),
         run: c => c.emit('createFolder')
     },
     {
@@ -329,7 +333,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         accelerator: 'Delete',
         surfaces: ['toolbar', 'menu', 'shortcut', 'panel'],
         priority: 2,
-        permitted: writer,
+        permitted: allowed('entry.delete'),
         applies: filesOnly,
         reason: c => (sel(c).length ? 'The dataset itself cannot be deleted' : 'Select the files to delete'),
         run: c => c.emit('deleteSelecteditems')
@@ -496,6 +500,6 @@ export function runShortcut(e, ctx, mac = isMac()) {
 
 /** The label and icon of the Open action for one file (the detail panel's Open button). */
 export function openPresentation(file) {
-    const { label, icon } = resolveAction('open', { getSelectedEntries: () => (file ? [file] : []), canWrite: false, emit: () => {} }, 'toolbar');
+    const { label, icon } = resolveAction('open', { getSelectedEntries: () => (file ? [file] : []), emit: () => {} }, 'toolbar');
     return { label, icon };
 }

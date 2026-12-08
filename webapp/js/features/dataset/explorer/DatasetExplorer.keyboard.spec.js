@@ -8,6 +8,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { reactive } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -30,7 +31,7 @@ let w;
 function mountGrid(files) {
     setActivePinia(createPinia());
     w = mount(DatasetExplorer, {
-        props: { files, dataset: { org: 'o', ds: 'd' }, canWrite: true },
+        props: { files, dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(2) },
         attachTo: document.body,
         global: { stubs: { ContextMenu: true, Toolbar: true, PathBreadcrumb: true } }
     });

@@ -155,6 +155,7 @@ import { currentLocation, currentPath } from '@/libs/routeQuery';
 import { downloadFromDataset, notifyDownloadError, needsConfirm, confirmMessage } from '@/libs/datasetDownloads';
 import { describeSelection, selectionSize } from '@/libs/dataset/selection';
 import { resolveAction } from '@/libs/dataset/explorerActions';
+import { permissionsOf } from '@/libs/datasetPermissions';
 import { userMenuItems, primaryNavItems } from '@/libs/userMenuItems';
 import { headerLogos } from '@/libs/hubBranding';
 
@@ -246,13 +247,13 @@ export default {
         },
         ...mapState(useAuthStore, { username: 'username', loggedIn: 'isLoggedIn', isAdmin: 'isAdmin', featuresVersion: 'featuresVersion' }),
         // `unavailable`: the dataset did not load (ResourceState), so it has no Download, Share or Settings
-        ...mapState(useDatasetSessionStore, ['selectedFiles', 'activeTab', 'activeBulkDownload', 'unavailable', 'canWrite', 'rootEntry']),
+        ...mapState(useDatasetSessionStore, ['selectedFiles', 'activeTab', 'activeBulkDownload', 'unavailable', 'rootEntry']),
         // Download, Share/Embed and Settings as the registry resolves them for the dataset and the
         // selection (the 'header' surface: shown where they apply, Download disabled with its reason)
         datasetActions: function () {
             const ctx = {
                 getSelectedEntries: () => this.selectedFiles,
-                canWrite: this.canWrite,
+                permissions: permissionsOf(this.rootEntry),
                 signedIn: this.loggedIn,
                 unavailable: this.unavailable,
                 downloadInProgress: () => this.isDownloading || this.activeBulkDownload,

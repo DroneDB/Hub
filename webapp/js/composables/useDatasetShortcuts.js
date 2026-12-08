@@ -11,6 +11,7 @@
 import { getFilesFromClipboard, isHttpUrl } from '@/libs/dragDropUtils';
 import { useEventListener } from '@/composables/useEventListener';
 import { runShortcut } from '@/libs/dataset/explorerActions';
+import { can } from '@/libs/datasetPermissions';
 
 const isTyping = t => t instanceof Element && (t.closest('input, textarea') || t.isContentEditable);
 // The file list: the grid (a listbox) or the table (a grid) holds the focus of its items
@@ -21,7 +22,7 @@ const notForFiles = t => t instanceof Element && !!t.closest('[data-no-file-shor
 /**
  * @param {object} ctx
  * @param {() => boolean} ctx.blocked      a dialog is open
- * @param {import('vue').Ref<boolean>} ctx.canWrite
+ * @param {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} ctx.permissions  what the user may do in the dataset
  * @param {() => any[]} ctx.selected      the explorer selection
  * @param {() => any[]} [ctx.files]        the items on show (Select all)
  * @param {(on: boolean) => void} [ctx.selectAll]  selects all items, or none
@@ -29,7 +30,7 @@ const notForFiles = t => t instanceof Element && !!t.closest('[data-no-file-shor
  * @param {{ remove: Function, upload: Function, importFromUrl: Function, rename?: Function }} ctx.actions
  * @param {{ copy: Function, cut: Function, paste: Function }} ctx.clipboard
  */
-export function useDatasetShortcuts({ blocked, canWrite, selected, files, selectAll, treeFor, actions, clipboard }) {
+export function useDatasetShortcuts({ blocked, permissions, selected, files, selectAll, treeFor, actions, clipboard }) {
     // The registry's actions run through the page's handlers of their events
     const handlers = {
         copySelectedItems: () => clipboard.copy(),
@@ -39,7 +40,7 @@ export function useDatasetShortcuts({ blocked, canWrite, selected, files, select
     };
     const context = {
         getSelectedEntries: selected,
-        get canWrite() { return canWrite.value; },
+        get permissions() { return permissions.value; },
         getFiles: files,
         selectAll,
         emit: event => handlers[event]?.()
@@ -61,7 +62,7 @@ export function useDatasetShortcuts({ blocked, canWrite, selected, files, select
     });
 
     useEventListener(document, 'paste', e => {
-        if (isTyping(e.target) || blocked() || !canWrite.value) return;
+        if (isTyping(e.target) || blocked() || !can('entry.upload', permissions.value)) return;
         const files = getFilesFromClipboard(e);
         if (files.length) {
             e.preventDefault();

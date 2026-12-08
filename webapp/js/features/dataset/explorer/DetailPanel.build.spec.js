@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const buildManager = vi.hoisted(() => ({ getBuildState: vi.fn(() => null), hasActiveBuild: vi.fn(() => false), on: vi.fn(), off: vi.fn() }));
 vi.mock('@/libs/build/buildManager', () => ({ default: buildManager, BUILD_STATES: {} }));
@@ -21,8 +22,9 @@ const model = build => ({
 });
 const WAITING = { buildStatus: 'pending', buildMissingDependencies: ['site/model.jpg'], buildAwaitingFiles: true };
 
-async function panel(file) {
-    const w = mount(DetailPanel, { props: { dataset, file }, global: { plugins: [PrimeVue] } });
+// `level` is the organization level of the user: 0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin
+async function panel(file, level = 1) {
+    const w = mount(DetailPanel, { props: { dataset, file, permissions: permissionsOfLevel(level) }, global: { plugins: [PrimeVue] } });
     await flushPromises();
     return w;
 }
@@ -38,6 +40,21 @@ describe('the Build button of the details panel', () => {
     it('is offered for a buildable file that was never built, that is built, or whose build failed', async () => {
         for (const build of [{}, { artifacts: [{ role: 'model.bm3d', url: '/orgs/org/ds/ds/build/h/bm3d/model.bm3d' }] }, { buildStatus: 'failed' }]) {
             expect(hasButton(await panel(model(build)), 'Build')).toBe(true);
+        }
+    });
+
+    it.each([[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']])('is offered at level %s (%s) exactly when the user may build', async (level) => {
+        const w = await panel(model({}), level);
+        expect(hasButton(w, 'Build')).toBe(can('entry.build', permissionsOfLevel(level)));
+        expect(hasButton(w, 'Build')).toBe(level >= 1);
+    });
+
+    // A visitor of a public dataset the owner did not list has no permissions on it
+    it('is not offered to a user without permissions, a built file or not', async () => {
+        for (const build of [{}, { artifacts: [{ role: 'model.bm3d', url: '/orgs/org/ds/ds/build/h/bm3d/model.bm3d' }] }, { buildStatus: 'failed' }]) {
+            const w = mount(DetailPanel, { props: { dataset, file: model(build) }, global: { plugins: [PrimeVue] } });
+            await flushPromises();
+            expect(hasButton(w, 'Build')).toBe(false);
         }
     });
 
