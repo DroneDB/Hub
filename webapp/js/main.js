@@ -57,14 +57,14 @@ window.addEventListener('load', function () {
 
     // The features, the update check and the session (libs/appBoot.js says why in that order), then the app
     async function boot() {
-        const { reloading, features, updateNotice, hadSession } = await bootSession(reg, { embed, isProduction });
+        const { reloading, features, updateNotice, hadSession, sessionEnded } = await bootSession(reg, { embed, isProduction });
         // A reload is in progress: stop the bootstrap to avoid mounting the SPA against a soon-to-be-replaced document
         if (reloading) return;
 
         // The session ended: a private page goes to Login with the notice, any other page shows
         // it (an embedded view has no sign-in to offer). Before the router is made: it reads the
         // address then.
-        markStaleSession({ hadSession, isLoggedIn: reg.isLoggedIn(), embed });
+        markStaleSession({ hadSession, isLoggedIn: reg.isLoggedIn(), embed, ended: sessionEnded });
         const router = createAppRouter(embed);
 
         const versions = {
@@ -84,7 +84,7 @@ window.addEventListener('load', function () {
 
         // The server rejected the session or a private page needs one: one place
         // decides - end the session and sign in, then come back here
-        reg.onUnauthorized(() => handleUnauthorized(router, useAuthStore(pinia)));
+        reg.onUnauthorized(error => handleUnauthorized(router, useAuthStore(pinia), error));
         // A sign-out in another tab: this one says so and offers Sign in
         useAuthStore(pinia).bindRouter(router);
         // An import that runs in the background says when it ends, on any page

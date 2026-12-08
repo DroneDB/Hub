@@ -40,6 +40,12 @@ describe('LoginPage notice', () => {
         expect(message.text()).toBe('Your session has expired. Please sign in again.');
     });
 
+    it('says the session has ended when the server ended it', async () => {
+        globalThis.HubOptions = {};
+        await render({ redirect: '/r/acme', notice: 'ended' });
+        expect(wrapper.find('.login-notice').text()).toBe('The session has ended. Please sign in again.');
+    });
+
     it('says nothing without the notice, or for another notice', async () => {
         globalThis.HubOptions = {};
         await render({ redirect: '/account' });

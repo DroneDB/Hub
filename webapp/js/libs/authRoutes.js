@@ -2,6 +2,7 @@
 /** Route decisions that depend on the session; shared by the router, Login and the 401 handler. */
 import { applyQueryUpdates, currentPath, replaceQueryKeys } from './routeQuery';
 import { notify } from './notify';
+import { SESSION_ENDED_TEXT, isSessionEnded } from './ddb/apiError';
 
 /**
  * The query that opens the Preferences window on any page, on the tab it names
@@ -21,6 +22,8 @@ export const NOTICE_QUERY = 'notice';
 export const Notice = Object.freeze({
     /** A session the server no longer accepts was ended: sign in again */
     EXPIRED: 'expired',
+    /** The server ended the session (an administrator disabled the account): sign in again, on the sign-in page */
+    ENDED: 'ended',
     /** A non-admin opened an admin page */
     DENIED: 'denied',
     /** The session was ended in another tab */
@@ -29,6 +32,10 @@ export const Notice = Object.freeze({
 
 export const EXPIRED_TEXT = 'Your session has expired. Please sign in again.';
 export const SIGNED_OUT_TEXT = 'You signed out in another tab.';
+export const ENDED_TEXT = `${SESSION_ENDED_TEXT}. Please sign in again.`;
+
+/** The notices the sign-in page shows itself: why the user has to sign in again */
+const SIGN_IN_NOTICES = [Notice.EXPIRED, Notice.ENDED];
 
 /**
  * Where "home" is, for everyone, signed in or not: the Organizations page, or the datasets of
@@ -63,8 +70,11 @@ export function deniedLocation(routeName) {
 export function guard(to, auth) {
     const needsAdmin = to.matched.some(r => r.meta.requiresAdmin);
     const needsAuth = needsAdmin || to.matched.some(r => r.meta.requiresAuth) || Object.hasOwn(to.query ?? {}, PREFERENCES_QUERY);
-    if (needsAuth && !auth.isLoggedIn) {
-        return loginLocation(to.fullPath, to.query?.[NOTICE_QUERY] === Notice.EXPIRED ? Notice.EXPIRED : undefined);
+    const signInNotice = SIGN_IN_NOTICES.find(n => n === to.query?.[NOTICE_QUERY]);
+    if (needsAuth && !auth.isLoggedIn) return loginLocation(to.fullPath, signInNotice);
+    // A session the server ended goes to the sign-in page from any page, saying so (boot ended it: markStaleSession)
+    if (signInNotice === Notice.ENDED && !auth.isLoggedIn && to.name !== 'Login' && to.name !== 'LoginHome') {
+        return loginLocation(to.fullPath, Notice.ENDED);
     }
     if (needsAdmin && !auth.isAdmin) return deniedLocation(typeof to.name === 'string' ? to.name : undefined);
     return true;
@@ -107,7 +117,7 @@ export function isAppPath(path) {
  */
 export function parseNotice(value) {
     if (typeof value !== 'string') return null;
-    if (value === Notice.EXPIRED || value === Notice.SIGNED_OUT) return { kind: value };
+    if (value === Notice.EXPIRED || value === Notice.ENDED || value === Notice.SIGNED_OUT) return { kind: value };
     if (value === Notice.DENIED || value.startsWith(`${Notice.DENIED}:`)) {
         return { kind: Notice.DENIED, route: value.slice(Notice.DENIED.length + 1) };
     }
@@ -121,6 +131,7 @@ export function parseNotice(value) {
  */
 export function noticeText(notice, router) {
     if (notice.kind === Notice.EXPIRED) return EXPIRED_TEXT;
+    if (notice.kind === Notice.ENDED) return ENDED_TEXT;
     if (notice.kind === Notice.SIGNED_OUT) return SIGNED_OUT_TEXT;
     const title = notice.route && router?.getRoutes().find(r => r.name === notice.route)?.meta?.title;
     return `You need administrator rights to open ${typeof title === 'string' ? title : 'this page'}.`;
@@ -140,8 +151,9 @@ export function handleNotice(to, router) {
     if (!notice) return null;
     const onLogin = to.name === 'Login' || to.name === 'LoginHome';
     if (notice.kind === Notice.DENIED) notify.warn(noticeText(notice, router), { summary: 'No access' });
-    else if (!(onLogin && notice.kind === Notice.EXPIRED)) {
-        notify.info(noticeText(notice, router), { summary: notice.kind === Notice.EXPIRED ? 'Session expired' : 'Signed out' });
+    else if (!(onLogin && SIGN_IN_NOTICES.includes(notice.kind))) {
+        const summary = { [Notice.EXPIRED]: 'Session expired', [Notice.ENDED]: 'Session ended' }[notice.kind] ?? 'Signed out';
+        notify.info(noticeText(notice, router), { summary });
     }
     return notice;
 }
@@ -151,20 +163,21 @@ export function handleNotice(to, router) {
  * server no longer accepts (or whose token had expired). A page that needs a session sends the
  * user to Login with it (guard); any other page says so in a toast.
  */
-export function markSessionExpired() {
-    replaceQueryKeys({ [NOTICE_QUERY]: Notice.EXPIRED });
+export function markSessionExpired(notice = Notice.EXPIRED) {
+    replaceQueryKeys({ [NOTICE_QUERY]: notice });
 }
 
 /**
  * The boot decision (main.js, once the stored session was checked and refreshed): a session
  * that was stored and is gone now was ended by the app, so say why. An embedded view has no
  * sign-in to offer; no stored session, or one that is still good, says nothing.
- * @param {{ hadSession: boolean, isLoggedIn: boolean, embed: boolean }} boot
+ * @param {{ hadSession: boolean, isLoggedIn: boolean, embed: boolean, ended?: boolean }} boot  ended: the server ended the
+ *   session (the `ended` notice, which sends any page to Login: guard)
  * @returns {boolean}  whether the address was marked
  */
-export function markStaleSession({ hadSession, isLoggedIn, embed }) {
+export function markStaleSession({ hadSession, isLoggedIn, embed, ended = false }) {
     if (!hadSession || isLoggedIn || embed) return false;
-    markSessionExpired();
+    markSessionExpired(ended ? Notice.ENDED : Notice.EXPIRED);
     return true;
 }
 
@@ -176,13 +189,14 @@ export function markStaleSession({ hadSession, isLoggedIn, embed }) {
  * sends them to Login through the route guard. Nothing happens on the Login page itself.
  * @param {import('vue-router').Router} router
  * @param {{ isLoggedIn: boolean, logout: () => void }} auth
+ * @param {unknown} [error]  the refusal: one that says the session ended (isSessionEnded) gives the `ended` notice
  */
-export function handleUnauthorized(router, auth) {
+export function handleUnauthorized(router, auth, error) {
     const route = router.currentRoute.value;
     if (route.name === 'Login' || route.name === 'LoginHome') return;
     if (!auth.isLoggedIn) return;
     auth.logout();
     // The address as it is now: a map writes its layers without a navigation, so the route's
-    // fullPath may be the address the page opened with
-    router.push(loginLocation(currentPath(), Notice.EXPIRED)).catch(() => { });
+    // fullPath may be the address the page opened with. A session the server ended says so
+    router.push(loginLocation(currentPath(), isSessionEnded(error) ? Notice.ENDED : Notice.EXPIRED)).catch(() => { });
 }

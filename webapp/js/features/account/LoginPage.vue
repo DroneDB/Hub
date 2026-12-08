@@ -67,7 +67,7 @@ import { isBadRequest, isUnauthorized, isTooManyRequests } from '@/libs/ddb/apiE
 import { waitText } from '@/libs/http/retryAfter';
 import { mapStores } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
-import { EXPIRED_TEXT, NOTICE_QUERY, Notice, homeLocation, isAppPath, withoutNotice } from '@/libs/authRoutes';
+import { NOTICE_QUERY, Notice, homeLocation, isAppPath, noticeText, parseNotice, withoutNotice } from '@/libs/authRoutes';
 
 /**
  * A sign-in refused over a limit (too many attempts from this address, or a user name locked after wrong passwords):
@@ -112,7 +112,8 @@ export default {
         // The router's query keeps the notice that the shared handler removed from the address:
         // shown on this visit of the page, not after a reload
         noticeText: function () {
-            return this.$route.query[NOTICE_QUERY] === Notice.EXPIRED ? EXPIRED_TEXT : '';
+            const notice = parseNotice(this.$route.query[NOTICE_QUERY]);
+            return notice && (notice.kind === Notice.EXPIRED || notice.kind === Notice.ENDED) ? noticeText(notice) : '';
         }
     },
     beforeMount: function () {

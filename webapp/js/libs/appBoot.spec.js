@@ -74,6 +74,26 @@ async function openPage(bundle = BUNDLE, bundleAfterReload = bundle) {
     return { refreshes: server.refreshes - before.refreshes, reloads: reloads - before.reloads, updateNotice: result.updateNotice };
 }
 
+// An administrator disabled the account: the refresh of the page load answers that the session has ended
+describe('bootSession: a session the server ended', () => {
+    it('clears the stored session and says that the server ended it', async () => {
+        globalThis.fetch.mockImplementation(async url => {
+            const path = new URL(String(url)).pathname;
+            if (path === '/sys/features') return json({ hubVersion: server.hubVersion });
+            if (path === '/users/authenticate/refresh') {
+                return new Response(JSON.stringify({ title: 'Forbidden', status: 403, detail: 'The session has ended', sessionEnded: true }),
+                    { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+            }
+            return new Response(null, { status: 200 });
+        });
+        vi.spyOn(console, 'log').mockImplementation(() => { });
+        const result = await loadDocument(BUNDLE);
+        expect(result).toMatchObject({ hadSession: true, sessionEnded: true });
+        expect(localStorage.getItem(`${ORIGIN}_jwt_token`)).toBeNull();
+        expect(localStorage.getItem(`${ORIGIN}_username`)).toBeNull();
+    });
+});
+
 describe('bootSession: one session refresh per page load and per hour', () => {
     it('refreshes the session once at the page load and once at every hourly tick', async () => {
         expect(await openPage()).toEqual({ refreshes: 1, reloads: 0, updateNotice: null });

@@ -9,6 +9,7 @@
  */
 import { loadFeaturesAndBranding } from './hubBranding';
 import { checkAndHandleUpdate, consumePendingUpdateNotice } from './hubUpdateChecker';
+import { isSessionEnded } from './ddb/apiError';
 
 /**
  * @typedef {object} BootSession
@@ -16,6 +17,7 @@ import { checkAndHandleUpdate, consumePendingUpdateNotice } from './hubUpdateChe
  * @property {Record<string, any>|null} [features]  the /sys/features answer, null when it failed
  * @property {{from: string, to: string, at: string}|null} [updateNotice]  the update to tell the user about, once
  * @property {boolean} [hadSession]  a session was stored (its token may have expired since)
+ * @property {boolean} [sessionEnded]  the server ended it (its refresh answered that the session has ended)
  */
 
 /**
@@ -43,13 +45,16 @@ export async function bootSession(reg, { embed, isProduction }) {
     const updateNotice = consumePendingUpdateNotice(serverVersion);
 
     const hadSession = reg.getAuthTokenExpiration() !== null;
+    let sessionEnded = false;
     if (reg.ensureLoggedIn()) {
         try {
             await reg.refreshToken();
             reg.setAutoRefreshToken();
         } catch (e) {
             console.log(e.message);
-            if (e.status === 401) {
+            // The refusal of the refresh is the cause of the sign-out it ended in
+            sessionEnded = isSessionEnded(e) || isSessionEnded(e?.cause);
+            if (e.status === 401 || sessionEnded) {
                 reg.clearCredentials();
             }
         }
@@ -57,5 +62,5 @@ export async function bootSession(reg, { embed, isProduction }) {
         reg.clearCredentials();
     }
 
-    return { reloading: false, features, updateNotice, hadSession };
+    return { reloading: false, features, updateNotice, hadSession, sessionEnded };
 }

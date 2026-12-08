@@ -11,7 +11,7 @@
  * Every authenticated request goes through here, so the Authorization header is built
  * in one place.
  */
-import { ApiError, endsSession, isUnauthorized, sessionEndedError } from '../apiError';
+import { ApiError, endsSession, isSessionEnded, isUnauthorized, sessionEndedError } from '../apiError';
 import { parseRetryAfterSeconds } from '@/libs/http/retryAfter';
 
 const DEFAULT_TIMEOUT_MS = 300000;
@@ -264,7 +264,8 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
      * @param {boolean} [skip]
      */
     function reportEnd(error, endpoint, sentWith, skip = false) {
-        if (!isUnauthorized(error) || !unauthorizedHandler || skip) return;
+        // A session the server ended is told even for a request the user did not start: no other answer will be different
+        if (!isUnauthorized(error) || !unauthorizedHandler || (skip && !isSessionEnded(error))) return;
         if (endpoint.startsWith('/users/authenticate') || getToken() !== sentWith) return;
         unauthorizedHandler(/** @type {Error} */ (error));
     }

@@ -88,6 +88,16 @@ describe('guard', () => {
             .toEqual({ name: 'Organizations', query: { [NOTICE_QUERY]: 'denied:Users' } });
     });
 
+    // boot() ended a session the server ended (markStaleSession): any page goes to Login, saying so, and Login stays
+    it('sends any page that opens after the server ended the session to Login with the notice ended', () => {
+        const router = appRouter({ isLoggedIn: false, isAdmin: false });
+        expect(guard(router.resolve('/r/acme?notice=ended'), { isLoggedIn: false, isAdmin: false }))
+            .toEqual({ name: 'Login', query: { redirect: '/r/acme', notice: 'ended' } });
+        expect(guard(router.resolve('/login?notice=ended&redirect=%2Fr%2Facme'), { isLoggedIn: false, isAdmin: false })).toBe(true);
+        // An expired token on a page that needs no session stays there (a toast says it)
+        expect(guard(router.resolve('/r/acme?notice=expired'), { isLoggedIn: false, isAdmin: false })).toBe(true);
+    });
+
     it('carries an expired session to Login', () => {
         const router = appRouter({ isLoggedIn: false, isAdmin: false });
         expect(guard(router.resolve('/account?notice=expired'), { isLoggedIn: false, isAdmin: false }))
@@ -121,11 +131,22 @@ describe('a session-ended refusal from the HTTP client', () => {
     function wiredClient(router) {
         let token = 'tok';
         const auth = { isLoggedIn: true, logout: vi.fn(() => { auth.isLoggedIn = false; token = null; }) };
-        const http = createHttpClient({ baseUrl: 'http://http.test', getToken: () => token, onUnauthorized: () => handleUnauthorized(router, auth) });
+        const http = createHttpClient({ baseUrl: 'http://http.test', getToken: () => token, onUnauthorized: error => handleUnauthorized(router, auth, error) });
         return { auth, http };
     }
 
-    it('ends the session and goes to Login with the expired notice, once, for many requests that fail together', async () => {
+    it('ends the session for a request the user did not start too (skipUnauthorized), saying that it ended', async () => {
+        window.history.replaceState({}, '', '/r/acme/site');
+        const router = { currentRoute: { value: { name: 'ViewDataset' } }, push: vi.fn(() => Promise.resolve()) };
+        const { auth, http } = wiredClient(router);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+            new Response(JSON.stringify(PROBLEM), { status: 403, headers: { 'Content-Type': 'application/problem+json' } }));
+        await http.send('/orgs', { skipUnauthorized: true }).catch(() => { });
+        expect(auth.logout).toHaveBeenCalledOnce();
+        expect(router.push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/r/acme/site', notice: 'ended' } });
+    });
+
+    it('ends the session and goes to Login with the ended notice, once, for many requests that fail together', async () => {
         window.history.replaceState({}, '', '/r/acme/site');
         const router = { currentRoute: { value: { name: 'ViewDataset' } }, push: vi.fn(() => Promise.resolve()) };
         const { auth, http } = wiredClient(router);
@@ -137,7 +158,7 @@ describe('a session-ended refusal from the HTTP client', () => {
 
         expect(auth.logout).toHaveBeenCalledOnce();
         expect(router.push).toHaveBeenCalledOnce();
-        expect(router.push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/r/acme/site', notice: 'expired' } });
+        expect(router.push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/r/acme/site', notice: 'ended' } });
         expect(errors.map(e => e.message)).toEqual(['The session has ended', 'The session has ended', 'The session has ended']);
     });
 

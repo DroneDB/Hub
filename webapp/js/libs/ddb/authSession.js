@@ -4,7 +4,7 @@
  * timer. `Registry` keeps the public methods (reg.login(), reg.getAuthToken(), ...) and
  * delegates here.
  */
-import { ApiError } from './apiError';
+import { ApiError, isUnauthorized } from './apiError';
 import { safeStorage as storage } from '../preferences';
 
 const refreshTimers = {};
@@ -134,7 +134,8 @@ export default class AuthSession {
         } catch (error) {
             if (ended()) throw new Error("logged out", { cause: error });
             if (renewedElsewhere()) return;
-            if (error.status === 401) {
+            // A 401, or the 403 of a session the server ended (a disabled account)
+            if (isUnauthorized(error)) {
                 this.endRefusedSession(error);
                 throw new Error("logged out", { cause: error });
             }

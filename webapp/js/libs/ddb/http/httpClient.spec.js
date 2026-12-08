@@ -250,10 +250,9 @@ describe('httpClient session end (a 403 that says the session has ended)', () =>
         expect(onUnauthorized).not.toHaveBeenCalled();
     });
 
-    it('keeps the guards of a 401: skipUnauthorized, the sign-in and the refresh, and a token that changed meanwhile', async () => {
+    it('keeps the guards of a 401 for the sign-in and the refresh, and a token that changed meanwhile', async () => {
         respondWith(403, PROBLEM, 'application/problem+json');
         const { onUnauthorized, http } = withHandler();
-        await http.send('/orgs/acme/', { skipUnauthorized: true }).catch(() => { });
         await http.send('/users/authenticate', { method: 'POST' }).catch(() => { });
         await http.send('/users/authenticate/refresh', { method: 'POST' }).catch(() => { });
         expect(onUnauthorized).not.toHaveBeenCalled();
@@ -266,6 +265,15 @@ describe('httpClient session end (a 403 that says the session has ended)', () =>
         });
         await changed.http.send('/orgs/acme/').catch(() => { });
         expect(changed.onUnauthorized).not.toHaveBeenCalled();
+    });
+
+    // A look-up the user did not start (skipUnauthorized) is a 401 of a visitor the page handles; a session the server
+    // ended is ended whatever asked, as no other answer will be different
+    it('tells a session that ended for a request the user did not start too (skipUnauthorized)', async () => {
+        respondWith(403, PROBLEM, 'application/problem+json');
+        const { onUnauthorized, http } = withHandler();
+        await expect(http.send('/orgs/acme/', { skipUnauthorized: true })).rejects.toMatchObject({ status: 403, sessionEnded: true });
+        expect(onUnauthorized).toHaveBeenCalledTimes(1);
     });
 
     it('a raw request (blobs, probes) is told to the handler too, and its caller still gets the refusal', async () => {
