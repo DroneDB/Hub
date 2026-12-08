@@ -18,7 +18,7 @@
                 <FieldError :id="`${uid}-error`" :message="fileError" />
             </div>
         </div>
-        <div v-if="picking" :id="`${uid}-picker`" class="cover-picker">
+        <div v-if="picking" :id="`${uid}-picker`" ref="picker" class="cover-picker">
             <DatasetImagePicker :dataset="dataset" :id-prefix="`${uid}-pick`" :types="sourceTypes" :accepts="isSource" noun="images and rasters"
                                 action-label="Use" action-icon="fa-solid fa-check" :blocked-reason="busy ? 'Saving the thumbnail' : ''"
                                 @pick="onPick" />
@@ -36,7 +36,7 @@
  * (Edit dataset) or at once (Dataset Settings, which sets it back to null when it is done). Undo drops a change that is
  * not applied.
  */
-import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import Button from 'primevue/button';
 import FieldError from '@/components/FieldError.vue';
 import DatasetImagePicker from '@/components/DatasetImagePicker.vue';
@@ -70,6 +70,14 @@ const uid = useId();
 const mayRemove = computed(() => can('entry.delete', props.permissions));
 const fileInput = ref(/** @type {HTMLInputElement | null} */ (null));
 const picking = ref(false);
+const picker = ref(/** @type {HTMLElement | null} */ (null));
+// The list opens under the field, at the end of a long window (the Settings of a dataset): it is scrolled into view, its
+// top at the top of the content, so the list shows above the window's footer
+watch(picking, async open => {
+    if (!open) return;
+    await nextTick();
+    picker.value?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+});
 const fileError = ref('');
 // The upload is the change being applied (its button shows the spinner)
 const uploading = computed(() => !!props.modelValue && 'file' in props.modelValue);
@@ -185,6 +193,7 @@ function onPick(path) {
 
 .cover-picker {
     margin-top: var(--ddb-spacing-sm);
+    scroll-margin-top: var(--ddb-spacing-sm);
 }
 
 @media only screen and (max-width: 575.98px) {

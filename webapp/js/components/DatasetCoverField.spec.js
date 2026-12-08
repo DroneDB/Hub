@@ -92,6 +92,21 @@ describe('DatasetCoverField', () => {
         expect(wrapper.find('.field-error').text()).toBe('Choose a WebP, JPEG or PNG image');
     });
 
+    // The list opens at the end of a long window (the Settings of a dataset), under its footer: it is brought into view
+    it('Choose from dataset brings the list into view, at the top of the content', async () => {
+        const scrolled = vi.fn();
+        const original = HTMLElement.prototype.scrollIntoView;
+        HTMLElement.prototype.scrollIntoView = function (options) { scrolled(this.className, options); };
+        try {
+            await show();
+            await button('Choose from dataset').trigger('click');
+            await flushPromises();
+            expect(scrolled).toHaveBeenCalledWith('cover-picker', { block: 'start', behavior: 'smooth' });
+        } finally {
+            HTMLElement.prototype.scrollIntoView = original;
+        }
+    });
+
     it('Choose from dataset finds the images and rasters but not the cover files, and Use previews the thumbnail of the file', async () => {
         const dataset = await show();
 

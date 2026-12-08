@@ -84,18 +84,18 @@
             <!-- Error -->
             <div v-if="errorMsg" class="result-msg error">{{ errorMsg }}</div>
 
-            <!-- Actions -->
-            <div class="actions">
-                <Button label="Validate" icon="fa-solid fa-check" severity="secondary"
-                        :disabled="!selectedReference || validating || running" @click="validate" />
-                <Button label="Align" icon="fa-solid fa-crosshairs" severity="primary"
-                        :disabled="!canAlign" :loading="running" @click="startAlign" />
-                <Button v-if="done" label="Open on map" icon="fa-solid fa-map" severity="secondary"
-                        @click="$emit('close', 'map', { outputPath: writtenPath })" />
-                <Button label="Close" severity="secondary" :disabled="running" @click="$emit('close', 'close')" />
-            </div>
         </div>
         <DialogHost :dialogs="dialogs" />
+        <!-- The window's footer: it stays in view while a long result scrolls the content above it -->
+        <template #footer>
+            <Button label="Validate" icon="fa-solid fa-check" severity="secondary"
+                    :disabled="!selectedReference || validating || running" @click="validate" />
+            <Button label="Align" icon="fa-solid fa-crosshairs" severity="primary"
+                    :disabled="!canAlign" :loading="running" @click="startAlign" />
+            <Button v-if="done" label="Open on map" icon="fa-solid fa-map" severity="secondary"
+                    @click="$emit('close', 'map', { outputPath: writtenPath })" />
+            <Button label="Close" severity="secondary" :disabled="running" data-cancel @click="$emit('close', 'close')" />
+        </template>
     </Window>
 </template>
 
@@ -456,10 +456,4 @@ export default {
 .result-msg.warn  { background: var(--p-yellow-50); color: var(--p-yellow-900); }
 .result-msg.error { background: var(--p-red-50); color: var(--p-red-900); }
 
-.actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 0.5rem;
-    margin-top: 1rem;
-}
 </style>

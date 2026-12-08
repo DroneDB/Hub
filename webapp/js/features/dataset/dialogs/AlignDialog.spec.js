@@ -25,7 +25,8 @@ const confirmCancel = vi.fn();
 vi.mock('@/composables/useConfirm', () => ({ useConfirm: () => confirmCancel }));
 vi.mock('@/libs/tasks/taskMonitor', () => import('@/specs/taskMonitorMock'));
 
-const WindowStub = { props: ['busy'], template: '<div><slot /><slot name="footer" /></div>' };
+// The window's footer (HubWindow) stays in view while the content scrolls
+const WindowStub = { props: ['busy'], template: '<div><slot /><div class="window-footer"><slot name="footer" /></div></div>' };
 const SOURCE = 'align/sheffield_shifted.tif';
 const REFERENCE = 'align/sheffield_ref.tif';
 const raster = path => ({ entry: { path, type: ddb.entry.type.GEORASTER } });
@@ -52,6 +53,18 @@ const alignButton = w => w.findAll('button').find(b => b.text().includes('Align'
 const output = w => w.find('#align-dialog-output-file-name');
 const alignCalls = () => runHeavyTask.mock.calls.filter(c => c[1] === 'align-raster');
 const conflict = path => new ApiError(`A file or folder named '${path}' already exists in this folder`, 409, { conflictPath: path });
+
+describe('AlignDialog layout', () => {
+    // At 1400 x 1000 a long result pushed the buttons under the bottom of the screen: they are the window's footer, in view
+    // while the content scrolls
+    it('has Validate, Align and Close in the footer of the window, not in the content that scrolls', async () => {
+        const w = await open();
+        const footer = w.find('.window-footer');
+        expect(footer.findAll('button').map(b => b.text())).toEqual(['Validate', 'Align', 'Close']);
+        expect(w.find('.align-dialog').findAll('button').map(b => b.text())).not.toContain('Close');
+        w.unmount();
+    });
+});
 
 describe('AlignDialog submit', () => {
     beforeEach(() => {
