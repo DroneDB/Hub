@@ -51,6 +51,17 @@ describe('useBasemapChoice', () => {
         expect(editingCustom.value).toBe(false);
     });
 
+    // A reset to the default writes the value the selection already has: no watcher fires, so the reset ends the wait itself
+    it('a reset that writes the selection it already has ends the wait with cancelPending', () => {
+        const { choice, editingCustom, cancelPending } = useBasemapChoice(selected);
+        choice.value = 'custom';
+        selected.value = 'satellite';
+        expect(editingCustom.value).toBe(true);
+        cancelPending();
+        expect(editingCustom.value).toBe(false);
+        expect(choice.value).toBe('satellite');
+    });
+
     it('a selection made elsewhere (Reset section) ends the wait', () => {
         const { choice } = useBasemapChoice(selected);
         choice.value = 'custom';

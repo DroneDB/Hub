@@ -129,6 +129,31 @@ describe('PreferencesDialog', () => {
             expect(getPref(PREF.BASEMAP, '')).toBe('custom');
         });
 
+        it('Reset section after Custom with no source applied shows the default basemap and closes the editor', async () => {
+            await open();
+            await chooseBasemap('custom');
+            expect(urlInput()).not.toBeNull();
+            const panel = dom().findAll('[role="tabpanel"]').find(p => p.find('#pref-custom-basemap-url').exists());
+            await buttonWith('Reset section', panel).trigger('click');
+            await flushPromises();
+            expect(h.store.resetSection).toHaveBeenCalledWith('map');
+            expect(urlInput()).toBeNull();
+            expect(document.getElementById('pref-basemap').textContent).toContain('Satellite');
+            expect(getPref(PREF.BASEMAP, 'satellite')).toBe('satellite');
+        });
+
+        it('Reset all closes the editor of a custom source that was never applied too', async () => {
+            await open();
+            await chooseBasemap('custom');
+            expect(urlInput()).not.toBeNull();
+            await buttonWith('Reset all').trigger('click');
+            await flushPromises();
+            await buttonWith('Reset all', new DOMWrapper(confirmWindow())).trigger('click');
+            await flushPromises();
+            expect(h.store.resetAll).toHaveBeenCalled();
+            expect(urlInput()).toBeNull();
+        });
+
         it('shows the stored custom source in the editor and Clear returns to the default basemap', async () => {
             setPref(PREF.BASEMAP, 'custom');
             setPref(PREF.CUSTOM_BASEMAP, { sourceType: 'xyz', url: 'https://tiles.example.com/{z}/{x}/{y}.png' });

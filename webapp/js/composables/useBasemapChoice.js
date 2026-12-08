@@ -4,9 +4,10 @@
  *
  * "Custom" without a usable custom source waits in the window: the selection is written only when
  * the editor saves a source, so a map never switches to a basemap it cannot draw. Clearing the
- * source while "Custom" is selected returns the selection to the default basemap.
+ * source while "Custom" is selected returns the selection to the default basemap. A reset of the selection to its
+ * default writes the value the selection already has, which no watcher sees: the window calls `cancelPending` for it.
  *
- *   const { choice, editingCustom, onApplied, onCleared } = useBasemapChoice(selectedRef);
+ *   const { choice, editingCustom, onApplied, onCleared, cancelPending } = useBasemapChoice(selectedRef);
  */
 import { computed, ref, watch } from 'vue';
 import { getCustomBasemapConfig } from '@/libs/map/basemaps';
@@ -48,5 +49,10 @@ export function useBasemapChoice(selected) {
         if (selected.value === 'custom') selected.value = PREF_DEFAULTS[PREF.BASEMAP];
     }
 
-    return { choice, editingCustom, onApplied, onCleared };
+    /** The selection was reset to its default: the wait for a custom source ends, the editor closes. */
+    function cancelPending() {
+        pendingCustom.value = false;
+    }
+
+    return { choice, editingCustom, onApplied, onCleared, cancelPending };
 }

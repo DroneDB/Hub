@@ -205,7 +205,7 @@ const SORT_DIRECTION_OPTIONS = [{ value: 'asc', label: 'Ascending' }, { value: '
 const basemapOptions = Object.entries(Basemaps).map(([value, { label }]) => ({ value, label }));
 // "Custom" opens the editor of the custom source, and is stored once a source is saved
 const {
-    choice: basemapChoice, editingCustom, onApplied: onCustomApplied, onCleared: onCustomCleared
+    choice: basemapChoice, editingCustom, onApplied: onCustomApplied, onCleared: onCustomCleared, cancelPending: cancelCustomWait
 } = useBasemapChoice(usePreference(PREF.BASEMAP, PREF_DEFAULTS[PREF.BASEMAP]));
 
 // A stored value that is not a currency code shows as the default, which is what the views use
@@ -267,7 +267,8 @@ async function loadNotificationStatus() {
 
 /**
  * `sections` are the account sections the tab shows and `devicePrefs` the device-only preferences:
- * its "Reset section" returns them to the defaults. `shown`, when set, says whether the tab is there.
+ * its "Reset section" returns them to the defaults, then runs `onReset`, for what a tab keeps in the window. `shown`,
+ * when set, says whether the tab is there.
  */
 const TABS = [
     {
@@ -283,6 +284,8 @@ const TABS = [
     },
     {
         value: 'map', label: 'Map', icon: 'fa-solid fa-map', sections: ['map'],
+        // A reset writes the basemap it already has: a wait for a custom source ends here, not in a watcher
+        onReset: cancelCustomWait,
         groups: [{
             controls: [
                 select('basemap', 'Default basemap', basemapChoice, basemapOptions),
@@ -424,10 +427,11 @@ const STATUS = {
 const statusIcon = computed(() => STATUS[store.status].icon);
 const statusText = computed(() => STATUS[store.status].text);
 
-/** @param {{ sections: string[], devicePrefs?: string[] }} tab */
+/** @param {{ sections: string[], devicePrefs?: string[], onReset?: () => void }} tab */
 function resetTab(tab) {
     tab.sections.forEach(section => store.resetSection(section));
     tab.devicePrefs?.forEach(key => removePref(key));
+    tab.onReset?.();
 }
 
 async function resetAll() {
@@ -439,7 +443,10 @@ async function resetAll() {
     });
     if (!confirmed) return;
     store.resetAll();
-    TABS.forEach(tab => tab.devicePrefs?.forEach(key => removePref(key)));
+    TABS.forEach(tab => {
+        tab.devicePrefs?.forEach(key => removePref(key));
+        tab.onReset?.();
+    });
 }
 </script>
 
