@@ -16,6 +16,7 @@ import { taskTarget } from './taskFormat';
 import { notify } from '@/libs/notify';
 import { FAILED_WITHOUT_MESSAGE } from './heavyTaskStatus';
 import { DATASET_GONE_MESSAGE } from '@/composables/useHeavyTask';
+import { isTerminalState } from './taskStates';
 
 /**
  * @typedef {object} ImportEnd
@@ -25,6 +26,28 @@ import { DATASET_GONE_MESSAGE } from '@/composables/useHeavyTask';
  */
 
 /**
+ * How an import that the store says has ended ended, from its task as last listed: 'cancelled' only for a task that ended
+ * deleted (the cancel of a user); a task that failed, that is gone, or that the last list still showed in any state that
+ * is not an end (Waiting, Created, Processing, a state this Hub does not know...: its dataset went or the task was
+ * removed before it finished) did not finish: 'failed'.
+ * @param {ImportEnd['task']} task
+ * @returns {'succeeded' | 'failed' | 'cancelled'}
+ */
+export function importOutcome(task) {
+    const state = task?.state ?? '';
+    if (state === 'Succeeded') return 'succeeded';
+    if (!task || state === 'Failed' || !isTerminalState(state)) return 'failed';
+    return 'cancelled';
+}
+
+/**
+ * Why an import failed: the error of its task, else that its dataset was deleted, else the generic text.
+ * @param {ImportEnd['task']} task
+ * @param {boolean} gone
+ */
+const failureReason = (task, gone) => task?.error || (gone ? DATASET_GONE_MESSAGE : FAILED_WITHOUT_MESSAGE);
+
+/**
  * The toast of an import that ended.
  * @param {ImportEnd} end
  * @param {(dataset: { org: string, ds: string }) => void} open  goes to the dataset page
@@ -32,13 +55,11 @@ import { DATASET_GONE_MESSAGE } from '@/composables/useHeavyTask';
 export function noticeImportEnded({ dataset, task, gone }, open) {
     const slug = dataset.ds;
     const action = { label: 'Open dataset', run: () => open(dataset) };
-    const state = task?.state;
-    if (state === 'Succeeded') {
+    const outcome = importOutcome(task);
+    if (outcome === 'succeeded') {
         notify.success(`Dataset "${slug}" imported successfully`, { summary: 'Import complete', life: 'long', ...(gone ? {} : { action }) });
-    } else if (state === 'Failed' || !task || state === 'Processing' || state === 'Enqueued') {
-        // A task that is not terminal in the last list, and whose dataset is gone, did not finish either
-        const reason = task?.error || (gone ? DATASET_GONE_MESSAGE : FAILED_WITHOUT_MESSAGE);
-        notify.error(`${slug}: ${reason}`, { summary: 'Import failed', life: 'long', ...(gone ? {} : { action }) });
+    } else if (outcome === 'failed') {
+        notify.error(`${slug}: ${failureReason(task, gone)}`, { summary: 'Import failed', life: 'long', ...(gone ? {} : { action }) });
     } else {
         notify.info(`Import of "${slug}" was cancelled`, { summary: 'Import cancelled', life: 'normal' });
     }
@@ -50,13 +71,11 @@ export function noticeImportEnded({ dataset, task, gone }, open) {
  */
 export function noticeUrlImportEnded({ task, gone }) {
     const name = (task && taskTarget(task)) || 'The file';
-    const state = task?.state;
-    if (state === 'Succeeded') {
+    const outcome = importOutcome(task);
+    if (outcome === 'succeeded') {
         notify.success(`${name} imported`, { summary: 'Import complete', life: 'long' });
-    } else if (state === 'Failed' || !task || state === 'Processing' || state === 'Enqueued') {
-        // A task that is not terminal in the last list, and whose dataset is gone, did not finish either
-        const reason = task?.error || (gone ? DATASET_GONE_MESSAGE : FAILED_WITHOUT_MESSAGE);
-        notify.error(`${name}: ${reason}`, { summary: 'Import failed', life: 'long' });
+    } else if (outcome === 'failed') {
+        notify.error(`${name}: ${failureReason(task, gone)}`, { summary: 'Import failed', life: 'long' });
     } else {
         notify.info(`Import of ${name} was cancelled`, { summary: 'Import cancelled', life: 'normal' });
     }

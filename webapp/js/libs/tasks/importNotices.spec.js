@@ -5,9 +5,10 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import taskMonitor, { URL_IMPORT_KIND } from './taskMonitor';
-import { startImportNotices, noticeImportEnded } from './importNotices';
+import { startImportNotices, noticeImportEnded, noticeUrlImportEnded } from './importNotices';
 import { setToastService } from '@/libs/notify';
 import { ApiError } from '@/libs/ddb/apiError';
+import { useTaskActions } from '@/composables/useTaskActions';
 
 let seq = 0;
 let add;
@@ -98,6 +99,21 @@ describe('the notice of an import that ended', () => {
         expect(toast(2)).toMatchObject({ severity: 'info', summary: 'Import cancelled', detail: 'Import of "x" was cancelled' });
     });
 
+    it.each(['Waiting', 'Created', 'Scheduled', 'Awaiting', 'Indexing', 'Reused', 'Processing', 'Enqueued', 'SomeNewState'])(
+        'says an import last seen %s whose dataset went failed, not cancelled: "cancelled" is for a deleted task only', state => {
+            const dataset = { org: 'org', ds: 'x' };
+            noticeImportEnded({ dataset, task: { state }, gone: true }, open);
+            expect(toast(0)).toMatchObject({ severity: 'error', summary: 'Import failed', detail: 'x: The dataset was deleted.' });
+
+            noticeUrlImportEnded({ dataset, task: { state, toolId: 'import-file', targetLabel: 'a.tif' }, gone: true });
+            expect(toast(1)).toMatchObject({ severity: 'error', summary: 'Import failed', detail: 'a.tif: The dataset was deleted.' });
+        });
+
+    it('says a file imported from a URL whose task was deleted was cancelled', () => {
+        noticeUrlImportEnded({ dataset: { org: 'org', ds: 'x' }, task: { state: 'Deleted', toolId: 'import-file', targetLabel: 'a.tif' }, gone: false });
+        expect(toast(0)).toMatchObject({ severity: 'info', summary: 'Import cancelled', detail: 'Import of a.tif was cancelled' });
+    });
+
     it('says nothing when a rescan ends: only imports have a notice', async () => {
         const list = { tasks: [importTask({ taskId: 'r1', toolId: 'rescan-index' })] };
         const dataset = datasetWith(list);
@@ -179,6 +195,34 @@ describe('the notice of a file imported from a URL that ended after its dialog w
 
         expect(add).toHaveBeenCalledTimes(1);
         expect(toast(0)).toMatchObject({ severity: 'info', summary: 'Import cancelled' });
+    });
+
+    it('says "Import cancelled" alone when the user cancels it from the Tasks tab: no second "Task cancelled"', async () => {
+        const list = { tasks: [urlTask()] };
+        const dataset = await followed(list);
+        dataset.cancelTask = vi.fn(async () => { list.tasks = [urlTask({ state: 'Deleted' })]; return { deleted: true }; });
+        const actions = useTaskActions({
+            datasetOf: () => dataset, deleteTask: vi.fn(), refresh: () => taskMonitor.forceRefresh(dataset),
+            confirm: async () => true, toolTitle: () => 'Import from URL'
+        });
+
+        await actions.cancel(urlTask());
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(toast(0)).toMatchObject({ severity: 'info', summary: 'Import cancelled', detail: 'Import of a.tif was cancelled' });
+    });
+
+    it('keeps "Task cancelled" for an import from a URL that the store does not follow (its dialog is open elsewhere)', async () => {
+        const list = { tasks: [urlTask()] };
+        const dataset = datasetWith(list);
+        dataset.cancelTask = vi.fn(async () => ({ deleted: true }));
+        const actions = useTaskActions({
+            datasetOf: () => dataset, deleteTask: vi.fn(), refresh: async () => {}, confirm: async () => true, toolTitle: () => 'Import from URL'
+        });
+        await actions.cancel(urlTask());
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(toast(0)).toMatchObject({ summary: 'Task cancelled' });
     });
 
     it('says nothing for an import that nobody handed to the store (its dialog stayed open)', async () => {

@@ -585,12 +585,18 @@ const TaskMonitor = {
      * The user cancelled `task`, a task that keeps its dataset busy: it ends cancelled for the readers of 'busyEnded' and
      * 'importEnded' (the notice says "Import cancelled", also when the dataset is deleted before the task list says it
      * ended). The dataset of a cancelled import is deleted by the Registry: the store follows it until it is gone, getBusy
-     * says it is being deleted meanwhile, and 'datasetGone' tells when it is.
+     * says it is being deleted meanwhile, and 'datasetGone' tells when it is. An import of a file from a URL that the
+     * store follows (its dialog was closed, URL_IMPORT_KIND) ends cancelled the same way, and its own notice tells it.
      * @param {any} dataset
      * @param {{ taskId: string, toolId?: string | null }} task
      * @returns {boolean}  whether the import notice tells how the task ended (an import): the caller says nothing more
      */
     followCancelled(dataset, task) {
+        const track = busyTracks.get(datasetKey(dataset));
+        if (task?.taskId && track?.kinds.get(task.taskId) === URL_IMPORT_KIND) {
+            track.cancelled.add(task.taskId);
+            return true;
+        }
         const kind = BUSY_TOOLS[task?.toolId];
         if (!kind || !task.taskId) return false;
         TaskMonitor.trackBusy(dataset, task.taskId, kind);

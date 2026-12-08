@@ -89,7 +89,10 @@ describe('ImportFromUrlDialog closed while the import runs', () => {
         w.vm.close();
 
         expect(taskMonitor.trackBusy).toHaveBeenCalledWith(dataset, 't1', URL_IMPORT_KIND);
-        expect(w.emitted('close')).toEqual([['background', { taskId: 't1', folder: 'docs' }]]);
+        const [[id, handOver]] = w.emitted('close');
+        expect(id).toBe('background');
+        expect(handOver.folder).toBe('docs');
+        expect(await handOver.taskId).toBe('t1');
         w.unmount();
         expect(taskMonitor.trackBusy).toHaveBeenCalledTimes(1);
     });
@@ -104,19 +107,36 @@ describe('ImportFromUrlDialog closed while the import runs', () => {
         expect(taskMonitor.trackBusy).toHaveBeenCalledWith(dataset, 't1', URL_IMPORT_KIND);
     });
 
-    it('hands the task over when the dialog was closed before the Registry answered the submit, and closes with nothing else', async () => {
+    it('hands the task over when the dialog was closed before the Registry answered the submit, and tells the page its id first', async () => {
         let answer;
         const { w, dataset } = await mountDialog({ submit: () => new Promise(resolve => { answer = resolve; }) });
         w.vm.runImport();
         await vi.advanceTimersByTimeAsync(0);
         w.vm.close();
         expect(taskMonitor.trackBusy).not.toHaveBeenCalled();
-        expect(w.emitted('close')).toEqual([['close']]);
+        // The page is told to wait in the background, for a task whose id comes with the answer of the submit
+        const [[id, handOver]] = w.emitted('close');
+        expect(id).toBe('background');
+        expect(handOver.folder).toBe('docs');
 
         answer({ taskId: 't1' });
         await vi.advanceTimersByTimeAsync(0);
 
+        expect(await handOver.taskId).toBe('t1');
         expect(taskMonitor.trackBusy).toHaveBeenCalledWith(dataset, 't1', URL_IMPORT_KIND);
+        expect(w.emitted('close')).toHaveLength(1);
+    });
+
+    it('tells the page there is no task when the submit of a closed dialog fails', async () => {
+        let refuse;
+        const { w } = await mountDialog({ submit: () => new Promise((_resolve, reject) => { refuse = reject; }) });
+        w.vm.runImport();
+        await vi.advanceTimersByTimeAsync(0);
+        w.vm.close();
+        const [[, handOver]] = w.emitted('close');
+        refuse(new Error('Bad URL'));
+        expect(await handOver.taskId).toBeNull();
+        expect(taskMonitor.trackBusy).not.toHaveBeenCalled();
     });
 
     it('does not hand a task over while the dialog waits for it, and reports the import done as before', async () => {

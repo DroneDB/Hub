@@ -566,10 +566,16 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
     /**
      * The dialog was closed while the import of a file from a URL ran: the store of the app follows the task, and when it
      * ends well the folder is read again, as when the dialog stayed open. A failure is told by the app's notice.
+     * `taskId` is the promise of the id of the task: a dialog closed before the Registry answered the submit does not know
+     * it yet. The dialog resolves it before the store follows the task, so the id is known before its end can be told;
+     * a submit that failed (null) has nothing to wait for.
+     * @param {{ taskId: Promise<string | null>, folder: string }} handOver
      */
-    function reloadWhenImportEnds({ taskId, folder }) {
+    function reloadWhenImportEnds({ taskId: answer, folder }) {
+        /** @type {string | null} */
+        let taskId = null;
         const onEnded = end => {
-            if (end.kind !== URL_IMPORT_KIND || end.task?.taskId !== taskId) return;
+            if (end.kind !== URL_IMPORT_KIND || !taskId || end.task?.taskId !== taskId) return;
             stop();
             if (end.task.state === 'Succeeded') listing.reload(folder);
         };
@@ -579,6 +585,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
         };
         importWaits.add(stop);
         taskMonitor.on('busyEnded', onEnded);
+        answer.then(id => { if (id) taskId = id; else stop(); }, stop);
     }
 
     function importFromUrl(url = '') {

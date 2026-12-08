@@ -122,10 +122,12 @@
  *      the Tasks tab.
  *   5. On successful completion the parent is notified via close('imported') so
  *      it can refresh the file browser.
- *   6. Closed while the task runs, the dialog hands the task to the store of the app
- *      (libs/tasks/taskMonitor, which outlives it) and closes with 'background' and the
- *      task and folder: the page reads the folder again and the app says how the import
- *      ended when the store reports the end.
+ *   6. Closed while the import runs (also while the submit is still on its way), the dialog
+ *      hands the task to the store of the app (libs/tasks/taskMonitor, which outlives it)
+ *      and closes with 'background', { taskId, folder }: taskId is a promise of the id of
+ *      the task (null when the submit fails), resolved before the store follows the task,
+ *      so the page knows the id before the store can tell the end. The page reads the
+ *      folder again and the app says how the import ended when the store reports the end.
  */
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
@@ -185,6 +187,8 @@ export default {
             runningTaskId: null,
             // The dialog was closed (or taken away): what is still on its way, the submit, goes to the store of the app
             dialogClosed: false,
+            // The id of the task of the import that runs, once the Registry has answered its submit (null when it failed)
+            taskIdAnswer: /** @type {Promise<string | null> | null} */ (null),
 
             // Error
             errorMessage: null,
@@ -258,6 +262,9 @@ export default {
             this.importProgress = 0;
             this.importStatus = 'Submitting...';
             this.errorMessage = null;
+            /** @type {(taskId: string | null) => void} */
+            let answer = () => {};
+            this.taskIdAnswer = new Promise(resolve => { answer = resolve; });
 
             try {
                 const result = await this.dataset.importFromUrl({
@@ -271,6 +278,8 @@ export default {
                 });
 
                 const taskId = result.taskId;
+                // Told before the store follows the task: whoever waits for its end knows which task it is first
+                answer(taskId);
                 // The dialog was closed while the request was on its way: nothing here waits for the task, the store follows it
                 if (this.dialogClosed) {
                     this.followInStore(taskId);
@@ -298,6 +307,8 @@ export default {
                 this.$emit('close', 'imported', { folder: this.folder.trim() || '' });
 
             } catch (e) {
+                // A submit that failed has no task to wait for (a no-op once the id was told)
+                answer(null);
                 this.runningTaskId = null;
                 this.errorMessage = (e && e.message) ? e.message : String(e);
             } finally {
@@ -334,10 +345,12 @@ export default {
 
         close(id) {
             this.dialogClosed = true;
-            // Allow closing even while importing: the task goes on, and the page is told which one to wait for
-            if (this.runningTaskId) {
-                this.followInStore(this.runningTaskId);
-                this.$emit('close', 'background', { taskId: this.runningTaskId, folder: this.folder.trim() || '' });
+            // Allow closing even while importing: the task goes on, and the page is told which one to wait for. Before the
+            // submit has answered, the id is not known yet: the page gets the promise of it, and runImport hands the task
+            // to the store when the answer comes
+            if (this.importing && this.taskIdAnswer) {
+                if (this.runningTaskId) this.followInStore(this.runningTaskId);
+                this.$emit('close', 'background', { taskId: this.taskIdAnswer, folder: this.folder.trim() || '' });
                 return;
             }
             this.$emit('close', id || 'close');
