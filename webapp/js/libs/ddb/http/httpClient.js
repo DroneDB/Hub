@@ -245,7 +245,9 @@ function encodeBody(headers, body, contentType) {
  */
 
 /**
- * @param {{ baseUrl: string, getToken: () => (string|null), onUnauthorized?: (error: Error) => void, timeoutMs?: number }} config
+ * @param {{ baseUrl: string, getToken: () => (string|null), onUnauthorized?: (error: Error) => void, onSessionEnded?: () => unknown, timeoutMs?: number }} config
+ *   onSessionEnded: called for every answer that says the server ended the session (whoever holds the session now), but
+ *   the one of the sign-out that expires its cookie
  */
 export function createHttpClient({ baseUrl, getToken, onUnauthorized, onSessionEnded, timeoutMs = DEFAULT_TIMEOUT_MS }) {
     let unauthorizedHandler = onUnauthorized || null;
