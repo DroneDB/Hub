@@ -1,11 +1,12 @@
 /**
  * The label of a 3D measure (updateItemLabel) with the real Potree: a point with a name, a category, a severity or a
  * description shows them above it instead of its coordinates, at the screen size of Potree's labels; a point with none
- * of them keeps its coordinates; a label follows a new schema.
+ * of them keeps its coordinates; a label follows a new schema. On a phone an annotation is drawn as a pin or a card too.
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { loadPotree } from './potreeLibs.fixtures';
-import { updateItemLabel, removeItemLabel, measureAt, itemLabelAt, hideTooltips } from './measureLabels';
+import { updateItemLabel, removeItemLabel, measureAt, itemLabelAt, hideTooltips, updateAnnotationLabel, updateAnnotationTooltip } from './measureLabels';
+import { measureLabelFactor } from '@/libs/measureScale';
 import { ensureProperties } from '@/libs/map/potreeMeasurementConverter';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportDefaults';
 
@@ -275,6 +276,78 @@ describe('itemLabelAt', () => {
         updateItemLabel(open, { viewer, session, schema: () => DEFAULT_SCHEMA, pinned: m => m !== open });
         expect(parent.children).toEqual([other, open]);
         expect(open.parent).toBe(parent);
+    });
+});
+
+// On a phone an annotation is a pin as the measures are, or the open card, in the place of Potree's title (which the
+// viewer's stylesheet hides for the classes); a larger screen keeps Potree's title, and its description tooltip
+describe('updateAnnotationLabel', () => {
+    const annotation = (props = {}) => {
+        const created = new Potree.Annotation({ position: new globalThis.THREE.Vector3(0, 0, 0), title: 'West downpipe', description: 'Overflows at the corner', ...props });
+        Object.assign(ensureProperties(created), { ref: '6', category: 'defect', severity: 'medium' });
+        return created;
+    };
+    const elementOf = a => a.domElement[0];
+    const labelOf = a => [...elementOf(a).children].find(child => child.classList.contains('ddb-annotation-label')) ?? null;
+    /** The screen size of a label drawn `px` CSS px high on this view: Potree's (0.7 of the drawing) times the view's factor */
+    const onScreen = px => `${px * 0.7 * measureLabelFactor(800)}px`;
+    // What is written on the canvases (they share the spec's context)
+    const texts = [];
+    beforeAll(() => { context2d.fillText = text => texts.push(text); });
+
+    it('draws the pin of the annotation, its reference ringed in the colour of its severity, at the size of the pins of the measures', () => {
+        const { viewer } = setup();
+        const gate = annotation();
+        const pinned = vi.fn(() => true);
+        texts.length = 0;
+        updateAnnotationLabel(gate, { viewer, schema: () => DEFAULT_SCHEMA, pinned });
+
+        expect(pinned).toHaveBeenCalledWith(gate);
+        expect(texts).toEqual(['6']);
+        expect(context2d.strokeStyle).toBe(DEFAULT_SCHEMA.severities.find(s => s.id === 'medium').colour);
+        const el = elementOf(gate);
+        expect([...el.classList]).toEqual(['annotation', 'ddb-annotation--pinned']);
+        expect(labelOf(gate).tagName).toBe('CANVAS');
+        // 22 px and its 5 px tail, as the pin of a measure on the same view
+        expect(labelOf(gate).style.height).toBe(onScreen(27));
+        // Potree's title is still there, for a larger screen
+        expect(el.querySelector('.annotation-label').textContent).toBe('West downpipe');
+    });
+
+    it('draws the open card, and Potree\'s title again with no pins (a larger screen): one label at a time', () => {
+        const { viewer } = setup();
+        const gate = annotation();
+        updateAnnotationLabel(gate, { viewer, schema: () => DEFAULT_SCHEMA, pinned: () => true });
+        updateAnnotationLabel(gate, { viewer, schema: () => DEFAULT_SCHEMA, pinned: () => false });
+        const el = elementOf(gate);
+        expect([...el.classList]).toEqual(['annotation', 'ddb-annotation--card']);
+        expect(el.querySelectorAll('.ddb-annotation-label')).toHaveLength(1);
+        expect(texts.slice(-3)).toEqual(['West downpipe', 'Defect · Medium', 'Overflows at the corner']);
+        // Its name, its category and severity, and its description: three lines, taller than the pin
+        expect(parseFloat(labelOf(gate).style.height)).toBeGreaterThan(parseFloat(onScreen(27)));
+
+        updateAnnotationLabel(gate, { viewer, schema: () => DEFAULT_SCHEMA });
+        expect([...el.classList]).toEqual(['annotation']);
+        expect(labelOf(gate)).toBeNull();
+    });
+
+    it('shows the description tooltip over Potree\'s title, and not over the pin or the card of a phone', () => {
+        const { viewer, session } = setup();
+        const gate = annotation();
+        session.track.mockImplementation((target, type, fn) => target.addEventListener?.(type, fn));
+        updateAnnotationTooltip(gate, { session });
+        const enter = () => elementOf(gate).dispatchEvent(new MouseEvent('mouseenter', { clientX: 10, clientY: 10 }));
+
+        updateAnnotationLabel(gate, { viewer, schema: () => DEFAULT_SCHEMA, pinned: () => true });
+        enter();
+        expect(gate._descriptionTooltip.style.display).toBe('none');
+        updateAnnotationLabel(gate, { viewer, schema: () => DEFAULT_SCHEMA, pinned: () => false });
+        enter();
+        expect(gate._descriptionTooltip.style.display).toBe('none');
+
+        updateAnnotationLabel(gate, { viewer, schema: () => DEFAULT_SCHEMA });
+        enter();
+        expect(gate._descriptionTooltip.style.display).toBe('block');
     });
 });
 

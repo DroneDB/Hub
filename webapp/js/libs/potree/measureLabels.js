@@ -1,7 +1,7 @@
 /**
  * Picking and labels of Potree measurements: the measure under
  * the pointer, the label of a measure (its name, category, severity and description: itemLabel) that keeps its screen
- * size, and the description tooltips of measures and annotations. Listeners and body-level nodes go through the viewer's
+ * size, the pin or card of an annotation on a phone, and the description tooltips of measures and annotations. Listeners and body-level nodes go through the viewer's
  * PotreeSession, so they are released with the viewer. Names and descriptions come from
  * saved files: they are escaped before they reach innerHTML.
  */
@@ -9,7 +9,7 @@ import { escapeHtml, textToHtml, htmlToText } from '@/libs/sanitize';
 import { measureLabelFactor } from '@/libs/measureScale';
 import { annotationFieldsOf } from '@/libs/potree/measureStyle';
 import { refText } from '@/libs/map/annotationIds';
-import { itemLabelClass, itemLabelLines } from '@/libs/potree/itemLabel';
+import { itemLabelClass, itemLabelLines, drawItemLabel, drawItemPin } from '@/libs/potree/itemLabel';
 
 /** A raycaster from the camera through the pointer. */
 function pointerRaycaster(viewer, event) {
@@ -169,6 +169,13 @@ function labelScale(camera, distance, size) {
     return (POTREE_LABEL_SIZE / pixelsPerUnit(camera, distance, size)) * measureLabelFactor(size.height);
 }
 
+/**
+ * How many CSS px of the screen a CSS px of a label's drawing is, on this view: the sprite of a label is 0.01 a CSS px of
+ * its drawing (itemLabelClass), scaled by labelScale. A label drawn in the page (an annotation's) takes this size too.
+ * @param {{ width: number, height: number }} size
+ */
+const labelScreenRatio = size => (POTREE_LABEL_SIZE / 100) * measureLabelFactor(size.height);
+
 /** The middle one of a list (the first of the two middle ones of an even list). */
 const middleOf = list => list[Math.floor((list.length - 1) / 2)];
 
@@ -226,14 +233,19 @@ function middlePositionOf(points) {
 }
 
 /**
- * The text of an item of the viewer, as its label shows it: its name and description as text, and its category and
- * severity.
- * @param {any} measure
+ * The text of an item of the viewer, as its label shows it: its reference, its name and description as text, and its
+ * category and severity.
+ * @param {any} item  a Potree.Measure or Potree.Annotation
+ * @param {string} name  as text
+ * @param {string} description  as text
  */
-const labelItemOf = measure => {
-    const { ref, category, severity } = annotationFieldsOf(measure);
-    return { ref: refText(ref), name: htmlToText(measure.name), description: measure.description || '', category, severity };
+const labelItemOf = (item, name, description) => {
+    const { ref, category, severity } = annotationFieldsOf(item);
+    return { ref: refText(ref), name, description, category, severity };
 };
+const measureItemOf = measure => labelItemOf(measure, htmlToText(measure.name), measure.description || '');
+// Potree holds the title and the description of an annotation as HTML
+const annotationItemOf = annotation => labelItemOf(annotation, htmlToText(annotation.title), htmlToText(annotation.description));
 
 /**
  * (Re)draws the label of a measure (itemLabel: its name, its category and severity, its description) as a sprite of
@@ -250,7 +262,7 @@ const labelItemOf = measure => {
 export function updateItemLabel(measure, ctx) {
     const { viewer, session } = ctx;
     removeItemLabel(measure, ctx);
-    const item = labelItemOf(measure);
+    const item = measureItemOf(measure);
     const lines = itemLabelLines(item, ctx.schema?.());
     if (!lines.length || !measure.points || !measure.points.length) return;
 
@@ -318,8 +330,49 @@ export function hideTooltips(viewer) {
     viewer.scene.annotations?.traverse?.(annotation => hide(annotation._descriptionTooltip));
 }
 
+/** The classes of an annotation drawn as its pin or as its card (the stylesheet of the viewer hides Potree's title). */
+const ANNOTATION_PINNED = 'ddb-annotation--pinned';
+const ANNOTATION_CARD = 'ddb-annotation--card';
+const ANNOTATION_LABEL = 'ddb-annotation-label';
+
+/** Whether the annotation is drawn as its pin or its card (a phone), not as Potree's title. */
+const drawnAsLabel = el => el.classList.contains(ANNOTATION_PINNED) || el.classList.contains(ANNOTATION_CARD);
+
 /**
- * The description tooltip of an annotation (its title is Potree's own).
+ * (Re)draws an annotation for the screen. Where the measures are pins (`pinned`: a phone), the annotation is one too,
+ * drawn as theirs are, with its reference, and the open one is its card: its name, its category and severity, and its
+ * description. They take the place of Potree's title, which is larger than a pin and takes the taps on the pins it
+ * covers, and of Potree's description, which is wider than a phone. With no `pinned` (a larger screen) the annotation
+ * is Potree's title again.
+ * @param {any} annotation
+ * @param {{ viewer: any, schema?: () => any, pinned?: (item: any) => boolean }} ctx  as for updateItemLabel
+ */
+export function updateAnnotationLabel(annotation, ctx) {
+    const el = annotationElement(annotation);
+    if (!el) return;
+    [...el.children].find(child => child.classList.contains(ANNOTATION_LABEL))?.remove();
+    el.classList.remove(ANNOTATION_PINNED, ANNOTATION_CARD);
+    if (!ctx.pinned) return;
+
+    const item = annotationItemOf(annotation);
+    const lines = itemLabelLines(item, ctx.schema?.());
+    const pinned = ctx.pinned(annotation);
+    // The size of the pins and cards of the measures, drawn for the screen's pixels
+    const scale = labelScreenRatio(viewSize(ctx.viewer));
+    const ratio = (globalThis.devicePixelRatio || 1) * scale;
+    const { canvas, width, height } = pinned
+        ? drawItemPin({ text: item.ref, colour: lines.find(line => line.colour)?.colour }, ratio)
+        : drawItemLabel(lines.length ? lines : [{ text: 'Annotation', kind: 'name' }], ratio);
+    canvas.className = ANNOTATION_LABEL;
+    canvas.style.width = `${width * scale}px`;
+    canvas.style.height = `${height * scale}px`;
+    el.appendChild(canvas);
+    el.classList.add(pinned ? ANNOTATION_PINNED : ANNOTATION_CARD);
+}
+
+/**
+ * The description tooltip of an annotation shown as Potree's title, while the mouse is over it. An annotation drawn as
+ * its pin or card (a phone) has none: its card shows the description, and a finger's tap would show the tooltip too.
  * @param {any} annotation
  * @param {{ session: import('@/libs/potree/potreeSession').PotreeSession }} ctx
  */
@@ -336,7 +389,11 @@ export function updateAnnotationTooltip(annotation, { session }) {
     const tooltip = bodyTooltip(session, 'potree-annotation-tooltip', textToHtml(text));
     annotation._descriptionTooltip = tooltip;
     const handlers = [
-        [el, 'mouseenter', e => { placeAt(tooltip, e.clientX, e.clientY); tooltip.style.display = 'block'; }],
+        [el, 'mouseenter', e => {
+            if (drawnAsLabel(el)) return;
+            placeAt(tooltip, e.clientX, e.clientY);
+            tooltip.style.display = 'block';
+        }],
         [el, 'mousemove', e => placeAt(tooltip, e.clientX, e.clientY)],
         [el, 'mouseleave', () => { tooltip.style.display = 'none'; }]
     ];

@@ -5,7 +5,8 @@
  * On a phone (below `sm`, useStackedLayout) the cards of the measures would cover one another: each one is its pin
  * (its reference), and a tap on a pin opens its card, one card at a time; a tap elsewhere closes it. A double click on
  * the card edits the measure, and so does a tap of a finger on the open card (a touch sends no double click to the
- * viewer). Larger screens show the cards.
+ * viewer). The annotations are pins too, among the same open card, in place of Potree's titles. Larger screens show
+ * the cards, and Potree's titles.
  *
  * Like the 2D map, the viewer is a working copy of its measurements in the file: Save makes the file match the
  * viewer (also with nothing left to save), and Delete saved removes them from the file and the viewer. The map's
@@ -27,7 +28,7 @@ import { unstatedMeasurementCrs } from '@/libs/build/pointCloudCrs';
 import { createUndoStack } from '@/libs/undoStack';
 import { applyMeasureStyle, measureAsFeature, assignMeasureProperties } from '@/libs/potree/measureStyle';
 import { snapshotMeasure, restoreMeasure, matchesSnapshot } from '@/libs/potree/measureSnapshot';
-import { measureAt, itemLabelAt, annotationElement, updateItemLabel, removeItemLabel, updateAnnotationTooltip, hideTooltips } from '@/libs/potree/measureLabels';
+import { measureAt, itemLabelAt, annotationElement, updateItemLabel, removeItemLabel, updateAnnotationLabel, updateAnnotationTooltip, hideTooltips } from '@/libs/potree/measureLabels';
 import { trackTaps } from '@/libs/potree/taps';
 import { PotreeDeleteTool } from '@/libs/potree/deleteTool';
 import { focusItem as focusViewerItem } from '@/libs/potree/itemFocus';
@@ -93,22 +94,46 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     };
 
     // The labels name the category and the severity of an item from the organization's schema
-    // A phone shows the pins of the measures, and the card of one of them (openCard) at a time
+    // A phone shows the pins of the measures and of the annotations, and the card of one of them (openCard) at a time
     const phone = useStackedLayout();
     let openCard = null;
-    const labelCtx = () => ({ viewer, session, schema: () => annotationSchema, pinned: phone.value ? measure => measure !== openCard : undefined });
-    const redrawLabels = () => (viewer?.scene.measurements || []).forEach(measure => updateItemLabel(measure, labelCtx()));
+    const labelCtx = () => ({ viewer, session, schema: () => annotationSchema, pinned: phone.value ? item => item !== openCard : undefined });
+    // The annotations of the scene (its root, which Potree's traverse visits too, has no position)
+    const eachAnnotation = fn => viewer?.scene.annotations.traverse(a => { if (a && a.position) fn(a); });
+    const annotationsHave = annotation => {
+        let found = false;
+        eachAnnotation(a => { if (a === annotation) found = true; });
+        return found;
+    };
+    /** Draws the label of a measure or an annotation of the scene again (one that left it has none). */
+    function drawLabel(item) {
+        if (sceneHas(item)) updateItemLabel(item, labelCtx());
+        else if (annotationsHave(item)) updateAnnotationLabel(item, labelCtx());
+    }
+    /**
+     * The open card (null: none). The annotations lie over the view's canvas, where the cards of the measures are
+     * drawn: while a measure's card is open, the stylesheet fades the pins of the annotations and lets the taps on them
+     * through to the card they cover (the class on the render area).
+     */
+    function setOpenCard(item) {
+        openCard = item;
+        viewer?.renderArea?.classList?.toggle('ddb-measure-card-open', !!item && sceneHas(item));
+    }
+    const redrawLabels = () => {
+        (viewer?.scene.measurements || []).forEach(measure => updateItemLabel(measure, labelCtx()));
+        eachAnnotation(annotation => updateAnnotationLabel(annotation, labelCtx()));
+    };
     // The window turns from a phone to a larger screen (or back): its labels are drawn for it, and no card is open
     watch(phone, () => {
-        openCard = null;
+        setOpenCard(null);
         if (alive) redrawLabels();
     });
 
-    /** Opens the card of a measure on a phone (the card that was open is its pin again); null: closes it. */
-    function openCardOf(measure) {
+    /** Opens the card of a measure or an annotation on a phone (the card that was open is its pin again); null: closes it. */
+    function openCardOf(item) {
         const closed = openCard;
-        openCard = measure;
-        for (const changed of [closed, measure]) if (changed && sceneHas(changed)) updateItemLabel(changed, labelCtx());
+        setOpenCard(item);
+        for (const changed of [closed, item]) if (changed) drawLabel(changed);
     }
 
     /**
@@ -242,26 +267,38 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
                 if (properties.name !== undefined) annotation.title = textToHtml(properties.name);
                 if (properties.description !== undefined) annotation.description = textToHtml(properties.description);
                 updateAnnotationTooltip(annotation, labelCtx());
+                updateAnnotationLabel(annotation, labelCtx());
             },
             onDelete: () => {
                 viewer.scene.annotations.remove(annotation);
+                if (annotation === openCard) setOpenCard(null);
                 countMeasurements();
             }
         });
     }
 
-    // Double click on an annotation's title edits it
+    // Double click on an annotation (its title, or its pin or card on a phone) edits it. On a phone a tap on its pin opens
+    // its card, and a finger on the open card edits it, as for a measure. The annotation is not part of the canvas: its
+    // taps never reach onTap
     function listenToAnnotation(annotation) {
         const el = annotation && annotation.position && annotationElement(annotation);
         if (!el) return;
-        const title = el.querySelector('.annotation-titlebar') || el.querySelector('[id$="-titlebar"]') || el;
-        if (annotation._editHandler) session.untrack(title, 'dblclick', annotation._editHandler);
+        if (annotation._editHandler) session.untrack(el, 'dblclick', annotation._editHandler);
+        if (annotation._tapHandler) session.untrack(el, 'click', annotation._tapHandler);
         annotation._editHandler = event => {
             event.stopPropagation();
             event.preventDefault();
             editAnnotation(annotation);
         };
-        session.track(title, 'dblclick', annotation._editHandler);
+        annotation._tapHandler = event => {
+            if (!phone.value) return;
+            event.stopPropagation();
+            if (annotation !== openCard) openCardOf(annotation);
+            else if (event.pointerType !== 'mouse') editAnnotation(annotation);
+        };
+        session.track(el, 'dblclick', annotation._editHandler);
+        session.track(el, 'click', annotation._tapHandler);
+        updateAnnotationLabel(annotation, labelCtx());
     }
 
     // The scene tells every addition and removal, the delete tool's, Potree's own remove button's and a drawing's
@@ -370,9 +407,9 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     function attach(potreeViewer, potreeSession, crs) {
         viewer = potreeViewer;
         session = potreeSession;
-        openCard = null;
         coordinateSystem = crs;
         storage = null;
+        setOpenCard(null);
         const scene = viewer.scene;
 
         session.track(scene, 'measurement_added', e => {
@@ -385,7 +422,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             recordRemoved(e && e.measurement);
             // A measure that is gone has no label to follow the camera, nor a tooltip in the page
             if (e && e.measurement) removeItemLabel(e.measurement, labelCtx());
-            if (e && e.measurement === openCard) openCard = null;
+            if (e && e.measurement === openCard) setOpenCard(null);
         });
         session.track(scene.annotations, 'annotation_added', e => {
             countMeasurements();

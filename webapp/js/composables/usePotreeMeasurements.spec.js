@@ -20,9 +20,11 @@ const real = vi.hoisted(() => ({ import: false }));
 vi.mock('@/libs/potree/measureLabels', () => ({
     measureAt: vi.fn((...args) => (labels.measureAt ? labels.measureAt(...args) : null)),
     itemLabelAt: vi.fn((...args) => (labels.itemLabelAt ? labels.itemLabelAt(...args) : null)),
-    annotationElement: () => null,
+    // An annotation of these specs has its element as `el`
+    annotationElement: annotation => annotation?.el ?? null,
     updateItemLabel: vi.fn(),
     removeItemLabel: vi.fn(),
+    updateAnnotationLabel: vi.fn(),
     updateAnnotationTooltip: vi.fn(),
     hideTooltips: vi.fn()
 }));
@@ -66,7 +68,8 @@ vi.mock('@/libs/reports/reportSettings', async importOriginal => {
 });
 
 const { usePotreeMeasurements } = await import('./usePotreeMeasurements');
-const { updateItemLabel, removeItemLabel, hideTooltips } = await import('@/libs/potree/measureLabels');
+const { updateItemLabel, removeItemLabel, updateAnnotationLabel, hideTooltips } = await import('@/libs/potree/measureLabels');
+const { default: AnnotationPropertiesDialog } = await import('@/features/viewers/pointcloud/AnnotationPropertiesDialog.vue');
 
 // Minimal stand-ins for the THREE / Potree globals the viewer loads: a restored measure is a new
 // Potree.Measure, with Potree's defaults (maxMarkers has no limit)
@@ -101,15 +104,22 @@ let stored;
 let dataset;
 let viewer;
 
-// Listeners go through the session, as in the viewer; the scene fires Potree's events
+// Listeners go through the session, as in the viewer; the scene fires Potree's events. An element (an annotation's)
+// hears its own events
 const listeners = new Map();
-const session = { track: (target, type, fn) => { listeners.set(`${target === viewer?.scene ? 'scene' : 'other'}:${type}`, fn); }, untrack: () => {} };
+const session = {
+    track: (target, type, fn) => {
+        listeners.set(`${target === viewer?.scene ? 'scene' : 'other'}:${type}`, fn);
+        if (target instanceof HTMLElement) target.addEventListener(type, fn);
+    },
+    untrack: (target, type, fn) => { if (target instanceof HTMLElement) target.removeEventListener(type, fn); }
+};
 const fire = (type, event) => (listeners.get(`scene:${type}`) || (() => {}))(event);
 
 function fakeViewer() {
     const scene = {
         measurements: [],
-        annotations: { children: [], traverse(fn) { fn(this); this.children.forEach(fn); }, removeAllChildren() { this.children = []; } },
+        annotations: { children: [], traverse(fn) { fn(this); this.children.forEach(fn); }, removeAllChildren() { this.children = []; }, remove(a) { this.children = this.children.filter(x => x !== a); } },
         addMeasurement(m) { this.measurements.push(m); fire('measurement_added', { measurement: m }); },
         // Potree only tells about a measure it had
         removeMeasurement(m) {
@@ -119,7 +129,7 @@ function fakeViewer() {
         }
     };
     const LengthUnits = { METER: { code: 'm', unitspermeter: 1 } };
-    return { scene, renderer: { domElement: document.createElement('canvas') }, lengthUnit: LengthUnits.METER, lengthUnitDisplay: LengthUnits.METER };
+    return { scene, renderer: { domElement: document.createElement('canvas') }, renderArea: document.createElement('div'), lengthUnit: LengthUnits.METER, lengthUnitDisplay: LengthUnits.METER };
 }
 const removeAll = () => [...viewer.scene.measurements].forEach(x => viewer.scene.removeMeasurement(x));
 
@@ -150,6 +160,7 @@ const inFile = () => (PATH in stored ? JSON.parse(stored[PATH]).features.map(f =
 beforeEach(() => {
     flash.mockClear();
     updateItemLabel.mockClear();
+    updateAnnotationLabel.mockClear();
     labels.measureAt = null;
     labels.itemLabelAt = null;
     if (layout.phone) layout.phone.value = false;
@@ -985,6 +996,99 @@ describe('the pins of the measures on a phone', () => {
         expect(pinned(one)).toBe(true);
     });
 
+    // An annotation lies over the view, out of its canvas: Potree adds its element to the page, and the scene tells
+    const annotation = name => {
+        const added = { title: name, description: '', position: { x: 0, y: 0, z: 0 }, el: document.createElement('div') };
+        viewer.scene.annotations.children.push(added);
+        listeners.get('other:annotation_added')({ annotation: added });
+        return added;
+    };
+    /** A click on the element of an annotation: a tap of a finger, or of the mouse */
+    const tapAnnotation = (target, pointerType = 'touch') => {
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'pointerType', { value: pointerType });
+        target.el.dispatchEvent(event);
+    };
+    const cardOpenClass = () => viewer.renderArea.classList.contains('ddb-measure-card-open');
+
+    it('draws the annotations as pins too, among the same open card, and as Potree\'s titles on a larger window', async () => {
+        await open(true);
+        const one = finished('one');
+        const gate = annotation('Gate');
+        expect(updateAnnotationLabel).toHaveBeenCalledWith(gate, expect.anything());
+        expect(pinned(gate)).toBe(true);
+
+        tapAnnotation(gate);
+        expect(updateAnnotationLabel.mock.calls.at(-1)[0]).toBe(gate);
+        expect(pinned(gate)).toBe(false);
+        expect(pinned(one)).toBe(true);
+
+        // A pin of a measure opens its card, and the annotation is its pin again
+        updateAnnotationLabel.mockClear();
+        tap(one);
+        expect(pinned(one)).toBe(false);
+        expect(pinned(gate)).toBe(true);
+        expect(updateAnnotationLabel.mock.calls.map(([a]) => a)).toEqual([gate]);
+
+        tapAnnotation(gate);
+        tap(null);
+        expect(pinned(gate)).toBe(true);
+        expect(dialogs.open).not.toHaveBeenCalled();
+
+        updateAnnotationLabel.mockClear();
+        layout.phone.value = false;
+        await vi.waitFor(() => expect(updateAnnotationLabel.mock.calls.map(([a]) => a)).toEqual([gate]));
+        expect(updateAnnotationLabel.mock.calls.at(-1)[1].pinned).toBeUndefined();
+    });
+
+    it('edits an annotation with a tap of a finger on its open card, and with a double click, not with a click of the mouse', async () => {
+        await open(true);
+        const gate = annotation('Gate');
+        tapAnnotation(gate);
+        tapAnnotation(gate, 'mouse');
+        expect(dialogs.open).not.toHaveBeenCalled();
+        gate.el.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+        expect(dialogs.open).toHaveBeenCalledTimes(1);
+
+        tapAnnotation(gate);
+        expect(dialogs.open).toHaveBeenCalledTimes(2);
+        expect(dialogs.open.mock.calls.at(-1)[0]).toBe(AnnotationPropertiesDialog);
+        expect(dialogs.open.mock.calls.at(-1)[1].annotation).toBe(gate);
+    });
+
+    it('marks the view while the open card is a measure\'s, whose taps the pins of the annotations over it let through', async () => {
+        await open(true);
+        const one = finished('one');
+        const gate = annotation('Gate');
+        expect(cardOpenClass()).toBe(false);
+        tap(one);
+        expect(cardOpenClass()).toBe(true);
+        tapAnnotation(gate);
+        expect(cardOpenClass()).toBe(false);
+        tap(one);
+        tap(null);
+        expect(cardOpenClass()).toBe(false);
+        tap(one);
+        viewer.scene.removeMeasurement(one);
+        expect(cardOpenClass()).toBe(false);
+    });
+
+    it('closes the card of an annotation deleted from its dialog: the next tap on a pin opens that one alone', async () => {
+        await open(true);
+        const one = finished('one');
+        const gate = annotation('Gate');
+        tapAnnotation(gate);
+        tapAnnotation(gate);
+        dialogs.open.mock.calls.at(-1)[1].onDelete();
+        expect(viewer.scene.annotations.children).not.toContain(gate);
+
+        updateAnnotationLabel.mockClear();
+        tap(one);
+        expect(pinned(one)).toBe(false);
+        // The deleted annotation is not drawn again
+        expect(updateAnnotationLabel).not.toHaveBeenCalled();
+    });
+
     it('keeps the cards on a larger window, where a tap opens and edits nothing', async () => {
         await open(false);
         const one = finished('one');
@@ -993,6 +1097,10 @@ describe('the pins of the measures on a phone', () => {
         tap(one);
         tap(one);
         expect(updateItemLabel).not.toHaveBeenCalled();
+        const gate = annotation('Gate');
+        tapAnnotation(gate);
+        tapAnnotation(gate);
+        expect(updateAnnotationLabel.mock.calls.map(([a, ctx]) => [a, ctx.pinned])).toEqual([[gate, undefined]]);
         expect(dialogs.open).not.toHaveBeenCalled();
     });
 });

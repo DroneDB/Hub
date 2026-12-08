@@ -235,6 +235,42 @@
         }
     }
 
+    // The description of an annotation is the Hub's tooltip (updateAnnotationTooltip in libs/potree/measureLabels.js):
+    // Potree's own box, which it shows on hover and on a touch, would show it a second time, 500 px wide
+    .annotation > .annotation-description {
+        display: none !important;
+    }
+
+    // Where the measures are pins (a phone), an annotation is drawn as one too, or as its open card (updateAnnotationLabel
+    // in libs/potree/measureLabels.js), in place of Potree's title: the tip of the pin, or the bottom edge of the card,
+    // is on its point
+    .annotation.ddb-annotation--pinned,
+    .annotation.ddb-annotation--card {
+        padding: 0;
+        opacity: 1 !important;
+        transform: translate(-50%, -100%);
+        // Potree's layer of annotations takes no taps, and Potree lets its titles take them only from the end of the
+        // first move of the view (its controls' end event); a pin takes them from the start, and not during a move (the
+        // controls' start event sets none on the element)
+        pointer-events: auto;
+
+        > .annotation-titlebar {
+            display: none !important;
+        }
+
+        > .ddb-annotation-label {
+            display: block;
+            cursor: pointer;
+        }
+    }
+
+    // The open card of a measure is drawn in the view's canvas, under the annotations: their pins fade over it and let
+    // its taps through
+    .ddb-measure-card-open .annotation.ddb-annotation--pinned {
+        opacity: 0.35 !important;
+        pointer-events: none !important;
+    }
+
     /* Phones: the menu covers the view (below the menu button) instead of squeezing it to a strip */
     @media (max-width: 767.98px) {
         .potree-container {
