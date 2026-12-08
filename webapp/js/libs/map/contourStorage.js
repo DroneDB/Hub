@@ -12,6 +12,7 @@
 
 import { newId } from '@/libs/ids';
 import { formatRasterValue } from '@/libs/map/rasterUnit';
+import { formatNumber } from '@/libs/format';
 
 /**
  * What a contour has besides the properties of every measurement: its level, the unit of the level (the raster's,
@@ -129,9 +130,11 @@ export function buildContourFeature(geometry, elev, extra = {}) {
     const isMajor = !!extra.isMajor;
     const now = new Date().toISOString();
     const stroke = extra.stroke || rampColor(0.5);
-    // Format elevation with a sensible precision and add the unit if known.
+    // Format elevation with a sensible precision and add the unit if known. The level is a number of the browser's
+    // locale ("162,0" in Italian): the name is text for people, nothing reads the level back from it (the level is
+    // the `elev` property)
     const elevLabel = (typeof elev === 'number' && isFinite(elev))
-        ? (Math.abs(elev) >= 100 ? elev.toFixed(1) : elev.toFixed(2))
+        ? formatNumber(elev, Math.abs(elev) >= 100 ? 1 : 2)
         : String(elev);
     const unitSuffix = extra.unit ? ` ${extra.unit}` : '';
     const name = extra.name || `Contour ${elevLabel}${unitSuffix}`;

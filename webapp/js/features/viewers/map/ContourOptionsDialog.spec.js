@@ -52,6 +52,33 @@ describe('ContourOptionsDialog', () => {
         });
     }
 
+    describe('the spacing hint in the locale of the browser', () => {
+        const inLocale = locale => Object.defineProperty(navigator, 'language', { value: locale, configurable: true });
+        afterEach(() => { delete navigator.language; });
+        const hint = async () => {
+            const w = mount(ContourOptionsDialog, {
+                props: { visible: true, unit: 'm', rasterMin: 145, rasterMax: 402 },
+                attachTo: document.body,
+                global: { plugins: [PrimeVue], stubs: { transition: false } }
+            });
+            await flushPromises();
+            // 257 m over 20 levels is 12.85 m
+            await w.setData({ mode: 'count', count: 20 });
+            const text = document.querySelector('.form-hint').textContent.replace(/\s+/g, ' ').trim();
+            w.unmount();
+            return text;
+        };
+
+        it.each([
+            ['it-IT', 'Spacing ≈ 12,850 m'],
+            ['de-DE', 'Spacing ≈ 12,850 m'],
+            ['en-US', 'Spacing ≈ 12.850 m']
+        ])('%s: the decimal sign of the locale, with three decimals', async (locale, expected) => {
+            inLocale(locale);
+            expect(await hint()).toBe(expected);
+        });
+    });
+
     // A thermal mosaic is not an elevation model
     describe('wording', () => {
         const labels = () => [...document.querySelectorAll('.contour-dialog-body label.form-label')].map(l => l.textContent.trim());

@@ -118,6 +118,7 @@ import { useDialogs } from '@/composables/useDialogs';
 import { useConfirm } from '@/composables/useConfirm';
 import { useHeavyTaskCancel } from '@/composables/useHeavyTaskCancel';
 import { contourLevelsWarning, estimateContourLevels } from '@/libs/map/contourTask';
+import { formatNumber } from '@/libs/format';
 
 /**
  * ContourOptionsDialog - the options of the contour lines. Generate starts the task `raster-contours` (the host runs it,
@@ -188,7 +189,8 @@ export default {
             if (!this.count || this.count <= 0) return null;
             const r = this.rasterMax - this.rasterMin;
             if (!(r > 0)) return null;
-            return (r / this.count).toFixed(3);
+            // The decimal sign of the browser, with the three decimals the interval field takes
+            return formatNumber(r / this.count, 3);
         },
         validationError() {
             if (this.mode === 'interval') {
