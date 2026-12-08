@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
 import { loadPotree } from './potreeLibs.fixtures';
-import { localiseMeasureLabels, circleRadiusText } from './measureLabelText';
+import { localiseMeasureLabels, circleRadiusText, updateWithLabels } from './measureLabelText';
 
 // The sprites of the labels draw their text on a canvas: a context that takes everything and draws nothing (happy-dom
 // has no 2D context)
@@ -84,6 +84,16 @@ describe('the labels of a measure in the locale of the browser', () => {
         const update = Potree.Measure.prototype.update;
         localiseMeasureLabels(Potree);
         expect(Potree.Measure.prototype.update).toBe(update);
+    });
+
+    it('puts on Potree\'s Measure the function of the module, not one made in the scope of the call', () => {
+        // A function made in the call would keep, on Potree's prototype for the life of the page, the scope it was
+        // made in: the bundle inlines the call into the point cloud viewer, so the first viewer stayed reachable
+        expect(Potree.Measure.prototype.update).toBe(updateWithLabels);
+        const other = { Measure: class { update() { return 'potree'; } } };
+        localiseMeasureLabels(other);
+        expect(other.Measure.prototype.update).toBe(updateWithLabels);
+        expect(new other.Measure().update()).toBe('potree');
     });
 });
 

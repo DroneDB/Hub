@@ -16,7 +16,8 @@
 import { circumradius } from '@/libs/map/scaledGeometry';
 import { formatNumber, PRECISION } from '@/libs/format';
 
-const LABELLED = Symbol('measureLabelsLocalised');
+// Potree's own update of a Measure, on its prototype once localiseMeasureLabels has run
+const POTREE_UPDATE = Symbol('potreeMeasureUpdate');
 
 /** A measured value, trailing zeros dropped as the other viewers write their measures ("8,5 m", "12 m") */
 const measured = (/** @type {number} */ value, /** @type {number} */ decimals) => formatNumber(value, decimals, { trim: true });
@@ -111,19 +112,27 @@ export function writeMeasureLabels(measure) {
 }
 
 /**
+ * The `update` Potree's Measure has once localiseMeasureLabels has run: Potree's own (kept on the prototype under
+ * POTREE_UPDATE), then the labels written again. One function of this module for every Potree, made when the module
+ * loads: a function made inside the caller would stay on Potree's prototype for the life of the page with the scope it
+ * was made in, and the production bundle inlines a function called once into its caller, the point cloud viewer, so
+ * the first viewer that was opened (its Potree.Viewer, its scene and its WebGL context) stayed reachable after it closed.
+ * @this {any}
+ * @param {...any} args
+ */
+export function updateWithLabels(...args) {
+    const result = this[POTREE_UPDATE](...args);
+    writeMeasureLabels(this);
+    return result;
+}
+
+/**
  * Makes every Potree measure write its labels as above. Once per Potree: a second call does nothing.
  * @param {any} Potree  the global Potree
  */
 export function localiseMeasureLabels(Potree) {
     const prototype = Potree?.Measure?.prototype;
-    if (!prototype || typeof prototype.update !== 'function' || prototype.update[LABELLED]) return;
-    const update = prototype.update;
-    /** @this {any} */
-    function updateWithLabels(...args) {
-        const result = update.apply(this, args);
-        writeMeasureLabels(this);
-        return result;
-    }
-    updateWithLabels[LABELLED] = true;
+    if (!prototype || typeof prototype.update !== 'function' || prototype.update === updateWithLabels) return;
+    prototype[POTREE_UPDATE] = prototype.update;
     prototype.update = updateWithLabels;
 }
