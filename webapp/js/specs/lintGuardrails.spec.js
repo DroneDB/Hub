@@ -136,6 +136,9 @@ describe('the permissions guard', () => {
         ['a level that equals a number', 'export const f = org => org.permissions === 2;'],
         ['a number compared with an optional level', 'export const f = org => 3 <= org?.permissions;'],
         ['a level compared with the Admin level', "import { ADMIN_LEVEL } from '@/libs/datasetPermissions';\nexport const f = m => m.permissions !== ADMIN_LEVEL;"],
+        ['a level destructured in the parameters and compared with a number', 'export const f = ({ permissions }) => permissions >= 3;'],
+        ['a level destructured in the parameters and compared with the Admin level', "import { ADMIN_LEVEL } from '@/libs/datasetPermissions';\nexport const f = members => members.filter(({ permissions }) => permissions >= ADMIN_LEVEL);"],
+        ['a number compared with a level destructured in a declaration', 'export const f = member => { const { permissions } = member; return 2 === permissions; };'],
         ['a level of the registry class', 'export const f = reg => reg.OrganizationPermissions.Admin;']
     ])('rejects %s in a component, a composable, a lib and a script of a feature', async (_name, script) => {
         expect(await hits(component(script), COMPONENT)).toHaveLength(1);
@@ -146,7 +149,7 @@ describe('the permissions guard', () => {
 
     it('rejects a read in the template of a component, in an expression and in an event handler', async () => {
         for (const template of ['<button v-if="permissions.canDelete" />', '<p :title="org.permissions.canWrite" />', '<button @click="ok = p.canAdmin" />',
-            '<button v-if="member.permissions >= 3" />']) {
+            '<button v-if="member.permissions >= 3" />', '<button v-if="permissions >= 3" />']) {
             expect(await hits(component('export default {};', template), COMPONENT), template).toHaveLength(1);
         }
     });
@@ -162,7 +165,9 @@ describe('the permissions guard', () => {
             "import { can } from '@/libs/datasetPermissions';\nexport const f = ({ permissions }) => can('entry.delete', permissions);",
             // A level as data: its name in the members dialog, a new level set, a level that changed
             'export const name = (options, member) => options.find(o => o.value === member.permissions)?.label;',
-            'export const set = (member, value) => { member.permissions = value; return value !== member.permissions; };'
+            'export const set = (member, value) => { member.permissions = value; return value !== member.permissions; };',
+            'export const label = (options, { permissions }) => options.find(o => o.value === permissions)?.label;',
+            'export const changed = ({ permissions }, previous) => permissions !== previous;'
         ];
         for (const script of passing) expect(await hits(component(script), COMPONENT), script).toEqual([]);
         for (const template of ['<button v-if="canWrite" />', '<Child :can-write="canWrite" :can-delete="canAllowed" />',

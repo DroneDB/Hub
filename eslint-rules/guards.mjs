@@ -37,12 +37,16 @@ const CAPABILITY_READS = [
     "MemberExpression[property.name='OrganizationPermissions']"
 ];
 
-// A level value (`member.permissions`, `org?.permissions`: the number of a member's level) compared with a number or with a
-// level of the generated module, which decides by the level instead of by the matrix: `member.permissions >= 3`,
-// `org.permissions === ADMIN_LEVEL`. Not matched: a level compared with another value read as data, to show its name or
-// to edit it (`o.value === member.permissions` in the members dialog, the select of a level)
+// A level value (`member.permissions`, `org?.permissions`, or a bare `permissions` destructured out of a member: the number
+// of a member's level) compared with a number or with a level of the generated module, which decides by the level instead
+// of by the matrix: `member.permissions >= 3`, `org.permissions === ADMIN_LEVEL`, `({ permissions }) => permissions >= 3`.
+// Not matched: a level compared with another value read as data, to show its name or to edit it
+// (`o.value === member.permissions` in the members dialog, the select of a level). A level renamed as it is destructured
+// (`const { permissions: level } = member; level >= 3`) is not matched either: a selector sees the name of a value, not
+// where it comes from, and the dataset permissions (the booleans can() reads) are destructured and renamed the same way
 const COMPARISON = "BinaryExpression[operator=/^([<>]=?|[=!]==?)$/]";
-const LEVEL_SIDE = side => `:matches([${side}.property.name='permissions'], [${side}.expression.property.name='permissions'])`;
+const LEVEL_SIDE = side => `:matches([${side}.property.name='permissions'], [${side}.expression.property.name='permissions'], `
+    + `[${side}.type='Identifier'][${side}.name='permissions'])`;
 const NUMBER_SIDE = side => `:matches([${side}.value=type(number)], [${side}.name=/^(ADMIN_LEVEL|DEFAULT_PERMISSION_LEVEL)$/])`;
 const LEVEL_READS = [
     `${COMPARISON}${LEVEL_SIDE('left')}${NUMBER_SIDE('right')}`,
