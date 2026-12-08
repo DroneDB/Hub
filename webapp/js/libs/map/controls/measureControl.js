@@ -648,7 +648,7 @@ class MeasureControls extends Control {
     /**
      * A measurement as the measurement list shows it (and as the question before its delete names it)
      * @param {ol.Feature} f
-     * @returns {{ name: string, type: string, value: string, lat?: number, lon?: number, feature: ol.Feature, groupId: string, ref: string, category: string, categoryLabel: string, severity: string, severityLabel: string, status: string, statusLabel: string }}
+     * @returns {{ name: string, type: string, value: string, lat?: number, lon?: number, feature: ol.Feature, groupId: string, description: string, ref: string, category: string, categoryLabel: string, severity: string, severityLabel: string, status: string, statusLabel: string }}
      */
     measurementListItem(f) {
         const type = f.get('measurementType');
@@ -666,6 +666,7 @@ class MeasureControls extends Control {
         }
         return {
             name, type, value, ...(type === 'point' ? { lat, lon } : {}), feature: f, groupId: f.get('groupId') || '',
+            description: f.get('description') || '',
             ref: f.get('ref') ? String(f.get('ref')) : '',
             category: f.get('category') || '',
             categoryLabel: choiceLabel(this.annotationSchema.categories, f.get('category')),

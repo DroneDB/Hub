@@ -187,7 +187,7 @@ export default {
         },
         // Delete asks first, naming the annotation as it is saved (not the name being typed)
         askToDelete() {
-            const item = { name: htmlToText(this.annotation?.title || ''), type: 'point', value: this.coordsCopyText };
+            const item = { name: htmlToText(this.annotation?.title || ''), description: htmlToText(this.annotation?.description || ''), type: 'point', value: this.coordsCopyText };
             this.askDelete(measurementDeleteQuestion([item]), () => this.deleteAnnotation());
         },
         deleteAnnotation() {

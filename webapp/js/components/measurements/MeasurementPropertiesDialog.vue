@@ -352,6 +352,7 @@ export default {
             const feature = this.feature;
             const item = {
                 name: feature?.get?.('name') || feature?.get?.('title') || '',
+                description: feature?.get?.('description') || '',
                 type: this.isPoint ? 'point' : feature?.get?.('measurementType'),
                 value: this.pointText
             };

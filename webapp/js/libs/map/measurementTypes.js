@@ -5,6 +5,8 @@
  */
 import { AREA_ICON, LENGTH_ICON, POINT_ICON, STOCKPILE_ICON } from '@/libs/glyphs';
 import { compareText } from '@/libs/compareText';
+import { renderMarkdown } from '@/libs/markdown';
+import { htmlToText } from '@/libs/sanitize';
 
 /** @type {Record<string, { label: string, icon: string }>} */
 const TYPES = {
@@ -42,17 +44,37 @@ export function compareMeasurements(a, b) {
         || compareText(a.feature?.get?.('createdAt'), b.feature?.get?.('createdAt'));
 }
 
+/** The most characters of a description that name a measurement in a question (more end with "…") */
+const DESCRIPTION_NAME_LENGTH = 60;
+
+/**
+ * The first line of a description that has text, as it reads (its Markdown rendered as text), cut to
+ * DESCRIPTION_NAME_LENGTH characters; '' for none.
+ * @param {unknown} description
+ */
+export function descriptionFirstLine(description) {
+    const line = String(description ?? '').split(/\r?\n/).map(text => htmlToText(renderMarkdown(text, { allowImages: false })).trim()).find(Boolean) ?? '';
+    return line.length > DESCRIPTION_NAME_LENGTH ? `${line.slice(0, DESCRIPTION_NAME_LENGTH - 1).trimEnd()}…` : line;
+}
+
+/**
+ * What a measurement is called in the question asked before it is deleted: its name, else the first line of its
+ * description, else its kind ("Point", "Area").
+ * @param {{ name?: string, description?: string, type?: string }} item
+ */
+export const measurementDeleteName = item => item.name || descriptionFirstLine(item.description) || measurementTypeLabel(item.type);
+
 /**
  * The question asked before measurements are deleted, as libs/deleteConfirmation options: the same from the
- * measurement list, the delete button of a point's callout and the Delete of a properties dialog. Each item is named
- * as its row is (measurementName), with its value after it; one point is an "annotation", anything else a
- * "measurement" (several items are "<n> items" either way).
- * @param {{ name?: string, type?: string, value?: string }[]} items
+ * measurement list, the delete button of a point's callout and the Delete of a properties dialog, on the map and in the
+ * 3D viewers. Each item is named by measurementDeleteName, with its value after it; one point is an "annotation",
+ * anything else a "measurement" (several items are "<n> items" either way).
+ * @param {{ name?: string, description?: string, type?: string, value?: string }[]} items
  * @returns {{ kind: string, items: { name: string, note: string }[] }}
  */
 export function measurementDeleteQuestion(items) {
     return {
         kind: items.length === 1 && items[0].type === 'point' ? 'annotation' : 'measurement',
-        items: items.map(m => ({ name: measurementName(m), note: m.value ? `(${m.value})` : '' }))
+        items: items.map(m => ({ name: measurementDeleteName(m), note: m.value ? `(${m.value})` : '' }))
     };
 }

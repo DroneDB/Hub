@@ -114,6 +114,17 @@ describe('the popup of a saved point annotation', () => {
         expect(popups()).toHaveLength(0);
     });
 
+    // A point with no name is called by the first line of its description, as it reads, else by its kind
+    it('names a point with no name by the first line of its description, else by its kind', () => {
+        importSaved({ ...SAVED_POINT, properties: { ...SAVED_POINT.properties, description: '\n**Loose sections** at laydown C\nChock them' } });
+        button(popups()[0], 'delete').click();
+        expect(dialogs.at(-1).title).toBe('Delete annotation “Loose sections at laydown C”');
+        control.source.clear();
+        importSaved(SAVED_POINT);
+        button(popups().at(-1), 'delete').click();
+        expect(dialogs.at(-1).title).toBe('Delete annotation “Point”');
+    });
+
     it('kept when the question of its delete button is cancelled', async () => {
         importSaved(SAVED_POINT);
         button(popups()[0], 'delete').click();
