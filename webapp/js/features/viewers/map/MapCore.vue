@@ -155,6 +155,7 @@ import SettingsControl from '@/libs/map/controls/settingsControl';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
 import { createControlZones, moveToZone } from '@/libs/map/controlZones';
 import { FileLayers, createVectorFileLayer, mercatorExtent } from '@/libs/map/fileLayers';
+import { readsDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { featureAt, toggleSelectionAt, filesInPolygon } from '@/libs/map/fileSelection';
 import { ViewZoomCap, rasterFootprint } from '@/libs/map/rasterLayers';
 import { visibleBbox } from '@/libs/map/rasterExport';
@@ -535,7 +536,8 @@ export default {
             this.vectorLayers = [];
             // The canvas colours are tokens: draw again with the values of a new scheme
             this.stopColorScheme = onColorSchemeChange(() => this.restyleCanvas());
-            this.fileLayers = new FileLayers();
+            // A raster whose default bands are read asks for no tile before they are known (usePlantHealth gives it its source)
+            this.fileLayers = new FileLayers({ waitsForStyle: readsDefaultBands });
             this.fileLayers.setFlightPathVisible(this.showFlightPath);
             // Shared with the raster features (plant health, raster analysis)
             this.rasterLayer = this.fileLayers.rasters;

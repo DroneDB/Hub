@@ -6,7 +6,7 @@
  * everywhere, and a style that chooses its own bands keeps them.
  */
 import { isPlantHealthCapable } from '@/libs/entryTypes';
-import { defaultBandsParam, isPlainColourImage } from '@/libs/map/rgbBands';
+import { choosesBands, defaultBandsParam, isPlainColourImage } from '@/libs/map/rgbBands';
 
 /**
  * Whether the info of a raster is read for its default bands: a raster of several bands (one that Plant Health styles)
@@ -15,6 +15,19 @@ import { defaultBandsParam, isPlainColourImage } from '@/libs/map/rgbBands';
  */
 export function readsDefaultBands(entry) {
     return !!entry && isPlantHealthCapable(entry) && !isPlainColourImage(entry.properties && entry.properties.bands);
+}
+
+/**
+ * Whether the tiles of a raster wait for its default bands before any is asked for: they are read for it
+ * (readsDefaultBands), they are not known yet, and its style chooses none of its own (bands, a formula, a preset), so
+ * its tiles will be drawn with them. Asking for its tiles before would ask every tile twice, the plain ones (the first
+ * three bands, the wrong colours of a Blue, Green, Red raster) and then again with the default bands.
+ * @param {any} entry  the entry of the raster
+ * @param {Record<string, any>|null|undefined} style  the style kept for it
+ * @param {boolean} known  its default bands were read (or the read failed: it has none)
+ */
+export function awaitsDefaultBands(entry, style, known) {
+    return !known && readsDefaultBands(entry) && !choosesBands(style);
 }
 
 /**

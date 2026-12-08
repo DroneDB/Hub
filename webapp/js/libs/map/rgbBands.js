@@ -56,7 +56,7 @@ export function defaultBandsParam(bands) {
  * Whether a style chooses the bands its tiles draw: bands of its own, a formula, or a preset (which maps its own bands).
  * @param {Record<string, any>|null|undefined} style
  */
-const choosesBands = style => !!style && !!(style.bands || style.formula || style.preset);
+export const choosesBands = style => !!style && !!(style.bands || style.formula || style.preset);
 
 /**
  * The style the tiles of a raster are drawn with: the style kept for it, with the default bands of the raster

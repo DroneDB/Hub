@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import ddb from 'ddb';
-import { readsDefaultBands, readDefaultBands } from './rasterDefaultBands';
+import { awaitsDefaultBands, readsDefaultBands, readDefaultBands } from './rasterDefaultBands';
 
 const MERGED = ['Blue', 'Green', 'Red', 'NIR', 'Rededge'].map((name, i) => ({ index: i + 1, name }));
 const bandsOf = (type, ...colorInterps) => colorInterps.map(colorInterp => ({ type, colorInterp }));
@@ -34,5 +34,21 @@ describe('readDefaultBands', () => {
         await expect(readDefaultBands(dataset, 'r.tif', georaster(bandsOf('UInt16', 'Gray', 'Gray', 'Gray')))).resolves.toBe('');
         expect(warn).toHaveBeenCalledTimes(1);
         warn.mockRestore();
+    });
+});
+
+describe('awaitsDefaultBands', () => {
+    const merged = georaster(bandsOf('UInt16', 'Gray', 'Gray', 'Gray', 'Gray', 'Gray'));
+
+    it('holds the tiles of a raster whose default bands are read, until they are known', () => {
+        expect(awaitsDefaultBands(merged, undefined, false)).toBe(true);
+        expect(awaitsDefaultBands(merged, { colormap: 'viridis' }, false)).toBe(true);
+        expect(awaitsDefaultBands(merged, undefined, true)).toBe(false);
+    });
+
+    it('does not hold a style that chooses its own bands, nor a raster whose default bands are not read', () => {
+        for (const style of [{ bands: '4,3,1' }, { formula: 'NDVI' }, { preset: 'false-color-ir' }]) expect(awaitsDefaultBands(merged, style, false)).toBe(false);
+        expect(awaitsDefaultBands(georaster(bandsOf('Byte', 'Red', 'Green', 'Blue')), undefined, false)).toBe(false);
+        expect(awaitsDefaultBands(null, undefined, false)).toBe(false);
     });
 });

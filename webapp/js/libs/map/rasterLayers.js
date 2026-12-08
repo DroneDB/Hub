@@ -16,6 +16,8 @@ import { computeNativeZoom, sourceMaxZoom, viewMaxZoom, useRetinaTiles, SOURCE_M
 
 // The layer property that holds the footprint of the file (rasterFootprint)
 const FOOTPRINT = 'rasterFootprint';
+// The layer property that holds what its tile source is made of (createRasterSource's options, but the style)
+const TILES = 'rasterTiles';
 
 /** The size (px) of a tile of the grid the tiles are addressed on (a retina tile covers the same area with 512 px) */
 const TILE_SIZE = 256;
@@ -87,24 +89,43 @@ export function createRasterSource({ url, hash, native, retina, vizParams = null
  *   those that touch the footprint (its tile grid ends there): the server has no tile past it (it answers 404, and
  *   OpenLayers would draw a magnified coarser tile in place of a tile that failed), and a layer extent that is not set
  *   would leave the layer to go through every tile of the window at its coarsest zoom.
+ * A `held` layer has no source yet, so it asks for no tile: its tiles wait for a style that is read first (the default
+ * bands of its raster), and releaseRasterTiles gives it its source, with that style, when it is known.
  * @param {{ path: string, entry: object }} file
  * @param {number[]} footprint
- * @param {{ retina?: boolean, vizParams?: object|null }} [options]  the tiles' density (the screen's by default) and the
- *   style they are made with (the plain tiles by default): a snapshot asks for the cover view's
+ * @param {{ retina?: boolean, vizParams?: object|null, held?: boolean }} [options]  the tiles' density (the screen's by
+ *   default) and the style they are made with (the plain tiles by default): a snapshot asks for the cover view's
  */
-export function createRasterTileLayer(file, footprint, { retina = useRetinaTiles(), vizParams = null } = {}) {
+export function createRasterTileLayer(file, footprint, { retina = useRetinaTiles(), vizParams = null, held = false } = {}) {
     const native = computeNativeZoom(file.entry);
     const pointCloud = file.entry.type === ddb.entry.type.POINTCLOUD;
+    const tiles = { url: file.path, hash: file.entry.hash, native, retina, tileExtent: pointCloud ? footprint : null };
     const layer = new TileLayer({
         extent: pointCloud ? bufferExtent(footprint, POINT_CLOUD_EXTENT_PAD) : footprint,
-        source: createRasterSource({
-            url: file.path, hash: file.entry.hash, native, retina, vizParams, tileExtent: pointCloud ? footprint : null
-        })
+        source: held ? undefined : createRasterSource({ ...tiles, vizParams })
     });
     layer.set('rasterNativeZoom', native);
     layer.set(FOOTPRINT, footprint);
+    layer.set(TILES, tiles);
     layer.file = file;
     return layer;
+}
+
+/**
+ * Gives a held layer (createRasterTileLayer's `held`) its tile source, with the tiles of `vizParams`: from now on it asks
+ * for its tiles. A layer that has its source already keeps it. Returns the layer's source (null for a layer that was not
+ * made by createRasterTileLayer).
+ * @param {any} layer
+ * @param {object|null|undefined} vizParams
+ */
+export function releaseRasterTiles(layer, vizParams) {
+    const current = layer.getSource();
+    if (current) return current;
+    const tiles = layer.get(TILES);
+    if (!tiles) return null;
+    const source = createRasterSource({ ...tiles, vizParams: vizParams || null });
+    layer.setSource(source);
+    return source;
 }
 
 /**

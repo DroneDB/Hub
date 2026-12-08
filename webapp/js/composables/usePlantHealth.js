@@ -8,14 +8,14 @@
  * - Component must import and register PlantHealthPanel component
  * - Component must call `this.refreshRasterLayers()` when vizParams change
  */
-import { createRasterSource, sameVizParams, rasterLayerPath } from '@/libs/map/rasterLayers';
+import { createRasterSource, sameVizParams, rasterLayerPath, releaseRasterTiles } from '@/libs/map/rasterLayers';
 import { FALLBACK_NATIVE_ZOOM } from '@/libs/map/rasterZoom';
 import { createFeatureScope } from '@/composables/featureScope';
 import { isRasterAnalysisCapable } from '@/libs/entryTypes';
 import { defaultVizParams, hasDefaultRamp, layerStyleOf } from '@/libs/map/defaultVizParams';
 import { decodeVizParamsHash } from '@/libs/map/vizParamsHash';
 import { withDefaultBands, withoutDefaultBands } from '@/libs/map/rgbBands';
-import { readsDefaultBands, readDefaultBands } from '@/libs/map/rasterDefaultBands';
+import { awaitsDefaultBands, readsDefaultBands, readDefaultBands } from '@/libs/map/rasterDefaultBands';
 
 /** The value infos and raster infos the map reads at once to seed the default styles and bands */
 export const SEED_CONCURRENCY = 3;
@@ -39,8 +39,9 @@ const definition = {
             // The layers that were offered their default style: once each, so that a Reset, the Original
             // view or a style a user removed is not undone by the next load
             _seededPaths: new Set(),
-            // The default bands of each raster whose info was read (defaultBandsParam, '' for none): what its tiles are
-            // drawn with while its style chooses no bands. A fact of the raster, not a style: no view records it
+            // The default bands of each raster whose info was read (defaultBandsParam, '' for none or for a read that
+            // failed): what its tiles are drawn with while its style chooses no bands. A fact of the raster, not a style:
+            // no view records it. A raster that is not in it yet and whose info is read has no tile asked for meanwhile
             _defaultBands: {},
             // The rasters whose info was read for their default bands (or is being read): once each
             _bandsReadPaths: new Set(),
@@ -117,19 +118,31 @@ const definition = {
          * tiles (another layer's plant health, a closed panel, a rebuilt file list). The source is
          * restyled in place, so the layer keeps drawing its tiles until those of the new style have
          * loaded: a new source would blank it meanwhile.
+         * A layer built held (with no source: the map's FileLayers holds the rasters whose default bands are read) gets its
+         * source here, once what its tiles are drawn with is known: its default bands were read (or the read failed), or
+         * its style chooses its own bands (awaitsDefaultBands). Its first tiles are then those it keeps, asked once.
          */
         refreshRasterLayers() {
             if (!this.rasterLayer) return;
 
             this.rasterLayer.getLayers().forEach(layer => {
                 const layerPath = this._getLayerPath(layer);
-                const source = layer.getSource();
                 const url = this._getLayerUrl(layer);
-                if (!layerPath || !source || !url) return;
+                if (!layerPath || !url) return;
+                const style = this.vizParamsByPath && this.vizParamsByPath[layerPath];
+                const vizParams = withDefaultBands(style, this._defaultBands[layerPath]);
+
+                let source = layer.getSource();
+                if (!source) {
+                    // Without a dataset no info is read: there is nothing to wait for
+                    const known = !this.dataset || Object.hasOwn(this._defaultBands, layerPath);
+                    if (awaitsDefaultBands(layer.file && layer.file.entry, style, known)) return;
+                    source = releaseRasterTiles(layer, vizParams);
+                    if (!source) return;
+                }
 
                 this._watchFormulaTiles(source, layerPath);
 
-                const vizParams = withDefaultBands(this.vizParamsByPath && this.vizParamsByPath[layerPath], this._defaultBands[layerPath]);
                 if (sameVizParams(source.vizParams, vizParams)) return;
 
                 if (typeof source.setVizParams === 'function') {
@@ -227,9 +240,9 @@ const definition = {
                     console.warn(`Failed to read the default style of ${path}:`, e);
                 }
             };
+            // Kept also when it is none (a read that failed included): the layer held for it gets its plain tiles
             const seedBands = async (path, entry) => {
                 const bands = await readDefaultBands(dataset, path, entry);
-                if (!bands) return;
                 this._defaultBands = { ...this._defaultBands, [path]: bands };
                 this.refreshRasterLayers();
             };

@@ -34,7 +34,13 @@ const T = ddb.entry.type;
 export const mercatorExtent = geom => bboxExtent(bbox(geom));
 
 export class FileLayers {
-    constructor() {
+    /**
+     * @param {{ waitsForStyle?: (entry: any) => boolean }} [options]  `waitsForStyle`: the rasters whose tiles wait for a
+     *   style the map reads first (the default bands of a raster, rasterDefaultBands): their layers are built held, with no
+     *   source, so they ask for no tile before it is known; the map gives them their source (releaseRasterTiles)
+     */
+    constructor({ waitsForStyle = () => false } = {}) {
+        this.waitsForStyle = waitsForStyle;
         this.styles = createFileLayerStyles();
         this.rasters = new LayerGroup();
         // Raster layers by file and content, reused by the next build so their tiles stay loaded
@@ -107,7 +113,7 @@ export class FileLayers {
                 const key = `${f.path}\n${f.entry.hash || ''}`;
                 // A file listed twice would put one layer twice in the group
                 if (rasterCache.has(key)) continue;
-                const olLayer = this.rasterCache.get(key) || createRasterTileLayer(f, extent);
+                const olLayer = this.rasterCache.get(key) || createRasterTileLayer(f, extent, { held: this.waitsForStyle(f.entry) });
                 // The same file listed again (the explorer re-lists): the layer follows its item
                 olLayer.file = f;
                 rasterCache.set(key, olLayer);

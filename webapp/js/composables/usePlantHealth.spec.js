@@ -3,6 +3,8 @@ import ddb from 'ddb';
 import { effectScope, shallowRef } from 'vue';
 import { Group as LayerGroup, Tile as TileLayer } from 'ol/layer';
 import { createRasterSource } from '@/libs/map/rasterLayers';
+import { FileLayers } from '@/libs/map/fileLayers';
+import { readsDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { usePlantHealth } from './usePlantHealth';
 
 const layerFor = path => {
@@ -323,6 +325,100 @@ describe('usePlantHealth default bands', () => {
 
         await expect(seeding).resolves.toBeUndefined();
         expect(restyle).not.toHaveBeenCalled();
+    });
+});
+
+// A view opens with one set of tile requests: a raster whose default bands are read asks for its tiles once they are known
+describe('usePlantHealth the first tiles of a raster whose default bands are read', () => {
+    const MERGED = ['Blue', 'Green', 'Red', 'NIR', 'Rededge'].map((name, i) => ({ index: i + 1, name }));
+    const POLYGON = { type: 'Polygon', coordinates: [[[10, 45], [10.01, 45], [10.01, 45.01], [10, 45.01], [10, 45]]] };
+    const fileOf = entry => ({ path: `ddb://h/o/d/${entry.path}`, entry: { hash: 'h', polygon_geom: POLYGON, ...entry } });
+    const bandsOf = (type, ...colorInterps) => colorInterps.map(colorInterp => ({ type, colorInterp }));
+    const MERGED_RASTER = fileOf({ path: 'bands/merged.tif', type: ddb.entry.type.GEORASTER, properties: { bands: bandsOf('UInt16', 'Gray', 'Gray', 'Gray', 'Gray', 'Gray') } });
+    const MERGED_IMAGE = fileOf({ path: 'bands/IMG_0180_merged.tif', type: ddb.entry.type.GEOIMAGE, properties: {} });
+    const ORTHO = fileOf({ path: 'odm_orthophoto.tif', type: ddb.entry.type.GEORASTER, properties: { bands: bandsOf('Byte', 'Red', 'Green', 'Blue', 'Alpha') } });
+    // The 12 tiles a frame of the view shows
+    const COORDS = Array.from({ length: 12 }, (_, i) => [18, 140000 + (i % 4), 95000 + Math.floor(i / 4)]);
+
+    /**
+     * The map as MapCore builds it (FileLayers that holds the rasters whose default bands are read, then
+     * refreshRasterLayers in the same task), and the requests of its frames: a frame asks for the 12 tiles of each layer
+     * whose tiles changed (a new source, or a new key) since the frame before, as OpenLayers does.
+     */
+    function mapOf(files, { getRasterInfo = async () => ({ bands: MERGED }), standalone = false, styles = {} } = {}) {
+        const fl = new FileLayers({ waitsForStyle: readsDefaultBands });
+        fl.build(files, { standalone, shotStyle: 'shot' });
+        const dataset = { getRasterValueInfo: vi.fn(async () => { throw new Error('not single-band'); }), getRasterInfo: vi.fn(getRasterInfo) };
+        const ph = effectScope().run(() => usePlantHealth({ dataset: () => dataset, rasterLayer: shallowRef(fl.rasters), entry: () => null, savedLayers: () => [] }));
+        ph.vizParamsByPath.value = styles;
+        ph.refreshRasterLayers();
+        const requests = [];
+        const drawn = new Map();
+        const frame = () => fl.rasters.getLayers().forEach(layer => {
+            const source = layer.getSource();
+            if (!source || drawn.get(layer) === source.getKey()) return;
+            drawn.set(layer, source.getKey());
+            for (const tileCoord of COORDS) {
+                const image = {};
+                source.tileLoadFunction({ tileCoord, setState: () => {}, getImage: () => image });
+                requests.push(new URL(image.src, 'http://localhost'));
+            }
+        });
+        return { ph, dataset, frame, requests };
+    }
+    const styledWith = (requests, key) => requests.filter(url => url.pathname.includes('/tiles-ex/')).map(url => url.searchParams.get(key));
+    const plain = requests => requests.filter(url => !url.pathname.includes('/tiles-ex/'));
+
+    let warn;
+    afterEach(() => warn?.mockRestore());
+
+    it.each([
+        ['a georaster of named bands, as a layer', [MERGED_RASTER], false],
+        ['a GeoImage of named bands, as the base of the single-file map', [MERGED_IMAGE], true]
+    ])('%s: no tile before its default bands are known, then 12 with them', async (_, files, standalone) => {
+        const map = mapOf(files, { standalone });
+        // The first frames, while the info is read: nothing is asked (no plain tiles in the colours of bands 1, 2, 3)
+        map.frame();
+        expect(map.requests).toEqual([]);
+        await map.ph.seedRasterDefaults();
+        map.frame();
+        map.frame();
+        expect(map.requests).toHaveLength(12);
+        expect(styledWith(map.requests, 'bands')).toEqual(Array(12).fill('3,2,1'));
+    });
+
+    it('asks for the tiles of a plain colour image at once, and reads nothing for it', async () => {
+        const map = mapOf([ORTHO]);
+        map.frame();
+        expect(map.requests).toHaveLength(12);
+        expect(plain(map.requests)).toHaveLength(12);
+        await map.ph.seedRasterDefaults();
+        map.frame();
+        expect(map.dataset.getRasterInfo).not.toHaveBeenCalled();
+        expect(map.requests).toHaveLength(12);
+    });
+
+    it('asks for the plain tiles when the info cannot be read: the layer does not stay blank', async () => {
+        warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const map = mapOf([MERGED_RASTER], { getRasterInfo: async () => { throw new Error('502 Bad Gateway'); } });
+        map.frame();
+        expect(map.requests).toEqual([]);
+        await map.ph.seedRasterDefaults();
+        map.frame();
+        expect(map.requests).toHaveLength(12);
+        expect(plain(map.requests)).toHaveLength(12);
+    });
+
+    it('does not wait for a style of its own (bands, a formula, a preset): its tiles are asked at once, once', async () => {
+        for (const style of [{ bands: '4,3,1' }, { formula: 'NDVI', colormap: 'rdylgn' }, { preset: 'false-color-ir' }]) {
+            const map = mapOf([MERGED_RASTER], { styles: { 'bands/merged.tif': style } });
+            map.frame();
+            expect(map.requests).toHaveLength(12);
+            await map.ph.seedRasterDefaults();
+            map.frame();
+            expect(map.requests).toHaveLength(12);
+            expect(plain(map.requests)).toEqual([]);
+        }
     });
 });
 
