@@ -256,5 +256,8 @@ export function useFolderAddress({ route, router, dataset, walk, notify, reveal 
         walk(target.folder, CAUSE.NAVIGATION);
     });
 
-    return { walkTarget, treeLoadStarted, accepts, folderReported, walkEnded, show, reload, treeChanged, folderLeft, folder, addressLocation };
+    /** Whether a tree load or a walk is under way (the page follows it), rather than the page showing its folder. */
+    const following = () => !!target;
+
+    return { walkTarget, treeLoadStarted, accepts, folderReported, walkEnded, show, reload, treeChanged, folderLeft, folder, addressLocation, following };
 }

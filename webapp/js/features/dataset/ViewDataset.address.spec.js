@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
-import { h, defineComponent, reactive, nextTick } from 'vue';
+import { h, defineComponent, reactive, nextTick, ref, watch } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb from 'ddb';
 import { writeHistoryState, readHistoryState } from '@/libs/routeQuery';
@@ -455,6 +455,88 @@ describe('ViewDataset with two trees (the phone layout)', () => {
         await arrives(sidebar(), 'survey', [item('survey/a.jpg')]);
 
         expect(sidebar().props.walkTarget()).toEqual({ folder: 'survey', cause: 'reload' });
+    });
+});
+
+// HubPanel renders its first pane (the sidebar tree) the first time it is shown, and the Browser tab's tree goes and comes
+// back with the phone layout: a tree that mounts for the layout reads the folder again, which must not change the page
+describe('ViewDataset when a phone rotates across the layout', () => {
+    const LazyPanel = defineComponent({
+        props: { mobileCollapsed: { type: Boolean, default: false } },
+        setup(props, { slots }) {
+            const firstShown = ref(!props.mobileCollapsed);
+            watch(() => props.mobileCollapsed, collapsed => { if (!collapsed) firstShown.value = true; });
+            return () => h('div', [firstShown.value ? slots.first?.() : null, slots.second?.()]);
+        }
+    });
+    const picks = (tree, folder, files) => {
+        tree.attrs.onCurrentUriChanged(`ddb://h/acme/site/${folder}`, { origin: 'select' });
+        tree.attrs.onSelectionChanged(files, { selected: true, origin: 'select' });
+    };
+
+    it('keeps the file picked in the tree, and so the map, when the tree of the other layout mounts and reads the folder', async () => {
+        const browserWindow = resizableWindow(true);
+        const panel = stubs.Panel;
+        stubs.Panel = LazyPanel;
+        try {
+            await open('/r/acme/site/files/survey');
+            const [mobile] = h_.trees;
+            const files = [item('survey/a.jpg'), item('survey/ortho.tif')];
+            loadStarts(mobile, { cause: 'navigation', folder: 'survey' });
+            await arrives(mobile, 'survey', files);
+            picks(mobile, 'survey', [files[1]]);
+            await flushPromises();
+            expect(shown()).toEqual(['survey/ortho.tif']);
+
+            // Landscape: the sidebar tree mounts (its first time) and walks to the folder of the page
+            browserWindow.resize(false);
+            await flushPromises();
+            const side = h_.trees[1];
+            expect(h_.trees).toHaveLength(2);
+            loadStarts(side, { cause: 'reload', folder: 'survey' });
+            expect(explorerProps().isLoadingFiles).toBe(false);
+            await arrives(side, 'survey', [item('survey/a.jpg'), item('survey/ortho.tif')]);
+            expect(shown()).toEqual(['survey/ortho.tif']);
+
+            // Portrait again: the Browser tab's tree mounts again and walks to the folder
+            browserWindow.resize(true);
+            await flushPromises();
+            const again = h_.trees[2];
+            loadStarts(again, { cause: 'reload', folder: 'survey' });
+            await arrives(again, 'survey', [item('survey/a.jpg'), item('survey/ortho.tif')]);
+            expect(shown()).toEqual(['survey/ortho.tif']);
+            expect(h_.router.push).not.toHaveBeenCalled();
+
+            // What the user then does in it is the page's
+            picks(again, 'survey', [files[0]]);
+            await flushPromises();
+            expect(shown()).toEqual(['survey/a.jpg']);
+        } finally {
+            stubs.Panel = panel;
+        }
+    });
+
+    it('lets the user take over a tree that is still being adopted', async () => {
+        const browserWindow = resizableWindow(true);
+        const panel = stubs.Panel;
+        stubs.Panel = LazyPanel;
+        try {
+            await open('/r/acme/site/files/survey');
+            const [mobile] = h_.trees;
+            loadStarts(mobile, { cause: 'navigation', folder: 'survey' });
+            await arrives(mobile, 'survey', [item('survey/a.jpg')]);
+            browserWindow.resize(false);
+            await flushPromises();
+            const side = h_.trees[1];
+            loadStarts(side, { cause: 'reload', folder: 'survey' });
+            // A folder the user opens before the walk arrived
+            side.attrs.onCurrentUriChanged('ddb://h/acme/site/other', { origin: 'user' });
+            side.attrs.onSelectionChanged([item('other/b.jpg')], { origin: 'user' });
+            await flushPromises();
+            expect(shown()).toEqual(['other/b.jpg']);
+        } finally {
+            stubs.Panel = panel;
+        }
     });
 });
 

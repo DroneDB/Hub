@@ -274,11 +274,36 @@ const address = useFolderAddress({
 });
 const refresh = () => address.reload();
 // The layout changes while a walk is under way: the tree of the phone layout goes with the layout (its walk with it), the
-// sidebar's stays. A tree that is already there walks on for the page (one that mounts walks from its walkTarget); the
-// refs are read before the render that mounts or unmounts a tree
+// sidebar's stays once it is there. A tree that is already there walks on for the page (one that mounts walks from its
+// walkTarget); the refs are read before the render that mounts or unmounts a tree.
+// With no walk under way, a tree that mounts for the new layout (the Browser tab's on a phone, the sidebar's the first
+// time the window is wide: HubPanel renders its first pane once shown) reads again the folder the page shows: it is
+// adopted, and what its walk reports is not heard, so the list, its selection (a file picked in the other tree) and the
+// map stay as they are when a phone rotates. Its walk ends the adoption, or anything the user does in it.
+/** The layout of the tree being adopted (true: the phone's), or null. @type {boolean | null} */
+let adoptedTree = null;
 watch(phoneLayout, phone => {
+    adoptedTree = null;
     if (phone ? mobileFileBrowser.value : fileBrowser.value) address.treeChanged();
+    else if (!address.following()) adoptedTree = phone;
 });
+/**
+ * Whether a report of the tree of a layout is the walk of the tree being adopted (see above): its load and walk reports
+ * are not heard, and its end, or a report of anything else (the user's choice), ends the adoption.
+ * @param {boolean} phone  the layout of the tree
+ * @param {string} name  the event
+ * @param {any} details  its details ({ origin } of a report, { cause } of a load)
+ */
+function adoptionTakes(phone, name, details) {
+    if (adoptedTree !== phone) return false;
+    if (name === 'walkEnded') {
+        adoptedTree = null;
+        return true;
+    }
+    if (name === 'treeLoadStarted' ? details?.cause === CAUSE.RELOAD : [ORIGIN.WALK, ORIGIN.TREE].includes(details?.origin)) return true;
+    adoptedTree = null;
+    return false;
+}
 // The Map tab's "Photos are in images - Show", and the folder an extracted archive went to: the tree opens that folder,
 // and the map shows what it holds
 const showFolder = path => address.show(path);
@@ -748,7 +773,10 @@ const treeEvents = {
 const folderEvents = { selectionChanged: onTreeSelection, currentUriChanged: onCurrentUriChanged, treeLoadStarted: onTreeLoadStarted, walkEnded: address.walkEnded };
 const eventsOfTree = phone => ({
     ...treeEvents,
-    ...Object.fromEntries(Object.entries(folderEvents).map(([name, handler]) => [name, (...args) => (phoneLayout.value === phone ? handler(...args) : undefined)]))
+    ...Object.fromEntries(Object.entries(folderEvents).map(([name, handler]) => [name, (...args) => {
+        if (phoneLayout.value !== phone || adoptionTakes(phone, name, name === 'treeLoadStarted' || name === 'walkEnded' ? args[0] : args[1])) return undefined;
+        return handler(...args);
+    }]))
 });
 const sidebarTreeEvents = eventsOfTree(false);
 const phoneTreeEvents = eventsOfTree(true);
