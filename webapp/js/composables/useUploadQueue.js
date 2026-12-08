@@ -68,7 +68,8 @@ export function useUploadQueue(opts) {
         },
         onChange: snapshot => {
             state.value = snapshot;
-            if (snapshot.done) opts.onIdle?.(snapshot);
+            // The state a queue stops in is no end of its files: the cancel that stopped it tells how it ended
+            if (snapshot.done && !snapshot.stopped) opts.onIdle?.(snapshot);
         }
     });
 
@@ -116,7 +117,9 @@ export function useUploadQueue(opts) {
          * A cancel while the queue is stopping (`state.stopping`: it waits for the files being sent) is the way out of a
          * request that does not end: the requests in flight are aborted now and nothing is asked. It answers
          * `cancelled: false`, as does a confirmed cancel that finds the queue stopped by another one meanwhile: the cancel
-         * that began the stop reports its end (its cleanup, its notice), so the user is told once.
+         * that began the stop reports its end (its cleanup, its notice), so the user is told once. A cancel of a queue that has
+         * stopped (a Stop now pressed after the end of the stop) does nothing and answers `cancelled: false` too: its
+         * cleanup ran once, with the cancel that stopped it.
          * @param {object} [steps]
          * @param {(held: { staying: number }) => boolean | Promise<boolean>} [steps.confirm]
          * @param {() => unknown} [steps.cleanup]
@@ -124,6 +127,7 @@ export function useUploadQueue(opts) {
          *   that were added to the dataset when the queue stopped
          */
         async cancel({ confirm, cleanup } = {}) {
+            if (scheduler.isStopped()) return { cancelled: false, cleanupError: null, uploaded: 0 };
             if (scheduler.isStopping()) {
                 void scheduler.finishAndStop();
                 return { cancelled: false, cleanupError: null, uploaded: 0 };
@@ -136,7 +140,7 @@ export function useUploadQueue(opts) {
                 } finally {
                     if (!confirmed) scheduler.unhold();
                 }
-                if (!confirmed || scheduler.isStopping()) return { cancelled: false, cleanupError: null, uploaded: 0 };
+                if (!confirmed || scheduler.isStopping() || scheduler.isStopped()) return { cancelled: false, cleanupError: null, uploaded: 0 };
                 await scheduler.finishAndStop();
             } else {
                 scheduler.cancelAll();

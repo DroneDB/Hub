@@ -617,7 +617,24 @@ describe('uploadScheduler hold and stop', () => {
         server.releaseNext();
         await stopping;
         expect(scheduler.isStopping()).toBe(false);
-        expect(scheduler.snapshot().stopping).toBe(false);
+        expect(scheduler.isStopped()).toBe(true);
+        // The last state the queue published, which a surface that outlives the stop keeps showing, is no longer stopping
+        expect(onChange.mock.calls.at(-1)[0]).toMatchObject({ stopping: false, stopped: true, counts: { uploading: 0, done: 2 } });
+    });
+
+    it('publishes the state it stops in once, when it is stopped without a wait as well', async () => {
+        const server = heldServer();
+        const onChange = vi.fn();
+        const scheduler = createUploadScheduler({ send: server.send, maxConcurrency: () => 2, policy: policy(), onChange, throttleMs: 60000 });
+        scheduler.add(Array.from({ length: 3 }, (_, i) => file(i)));
+        await flush();
+        expect(onChange.mock.calls.at(-1)[0].stopped).toBe(false);
+        scheduler.cancelAll();
+        expect(onChange.mock.calls.at(-1)[0]).toMatchObject({ stopping: false, stopped: true });
+        const published = onChange.mock.calls.length;
+        scheduler.cancelAll();
+        await scheduler.finishAndStop();
+        expect(onChange).toHaveBeenCalledTimes(published);
     });
 
     it('a file in flight that fails while the user is asked is not uploaded: the count asked assumed it would be, the done count is true', async () => {

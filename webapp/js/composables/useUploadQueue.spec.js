@@ -256,6 +256,45 @@ describe('useUploadQueue.cancel holds the queue while the user is asked', () => 
         expect(await first).toMatchObject({ cancelled: true });
     });
 
+    it('says it is no longer stopping once the stop has ended, and a Stop now pressed after it does nothing: no second cleanup', async () => {
+        const { queue, finishAll } = controlledQueue();
+        await flush();
+        const cleanup = vi.fn();
+        const first = queue.cancel({ confirm: async () => true, cleanup });
+        await flush();
+        expect(queue.state.value.stopping).toBe(true);
+        finishAll();
+        expect(await first).toMatchObject({ cancelled: true });
+        // What the surfaces that outlive the stop show: the last state published
+        expect(queue.state.value).toMatchObject({ stopping: false, stopped: true });
+
+        const asked = vi.fn(async () => true);
+        expect(await queue.cancel({ cleanup })).toEqual({ cancelled: false, cleanupError: null, uploaded: 0 });
+        expect(await queue.cancel({ confirm: asked, cleanup })).toEqual({ cancelled: false, cleanupError: null, uploaded: 0 });
+        expect(cleanup).toHaveBeenCalledTimes(1);
+        expect(asked).not.toHaveBeenCalled();
+    });
+
+    it('a confirmed cancel whose question stays open until another cancel has stopped the queue runs no cleanup', async () => {
+        const { queue } = controlledQueue();
+        await flush();
+        let answer;
+        const cleanup = vi.fn();
+        const asking = queue.cancel({ confirm: () => new Promise(resolve => { answer = resolve; }), cleanup });
+        await queue.cancel();
+        answer(true);
+        expect(await asking).toEqual({ cancelled: false, cleanupError: null, uploaded: 0 });
+        expect(cleanup).not.toHaveBeenCalled();
+    });
+
+    it('the state a queue stops in is no end of its files: onIdle is not called for it', async () => {
+        const onIdle = vi.fn();
+        const queue = useUploadQueue({ send: vi.fn(() => new Promise(() => {})), onIdle });
+        await queue.cancel();
+        expect(queue.state.value).toMatchObject({ stopped: true, done: true });
+        expect(onIdle).not.toHaveBeenCalled();
+    });
+
     it('tells the true number of files uploaded when a file in flight fails while the user is asked', async () => {
         const ends = [];
         const send = vi.fn((job) => new Promise(resolve => {

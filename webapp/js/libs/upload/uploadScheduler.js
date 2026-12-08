@@ -401,8 +401,11 @@ export function createUploadScheduler(opts) {
         retry(id);
     }
 
-    // Stops everything: requests in flight are aborted, queued and retrying files are dropped
+    // Stops everything: requests in flight are aborted, queued and retrying files are dropped. The state it stops in is
+    // published once (`stopped`, no longer `stopping`): notify() sends nothing after the stop, and a surface that outlives
+    // the queue must not show it stopping for good
     function cancelAll() {
+        const wasStopped = stopped;
         stopped = true;
         for (const timer of retryTimers) clock.clearTimeout(timer);
         retryTimers.clear();
@@ -417,6 +420,7 @@ export function createUploadScheduler(opts) {
         if (notifyTimer != null) clock.clearTimeout(notifyTimer);
         notifyTimer = null;
         updateActivity();
+        if (!wasStopped) opts.onChange?.(snapshot());
         const waiter = onDrained;
         onDrained = null;
         waiter?.();
@@ -471,6 +475,11 @@ export function createUploadScheduler(opts) {
     /** Whether the answer was "stop" and the queue waits for the requests in flight before it stops for good. */
     function isStopping() {
         return draining && !stopped;
+    }
+
+    /** Whether the queue has stopped for good (cancelAll, or the end of a stop): it sends nothing more. */
+    function isStopped() {
+        return stopped;
     }
 
     /**
@@ -540,6 +549,8 @@ export function createUploadScheduler(opts) {
             held,
             // The answer was "stop": the queue waits for the files in flight (counts.uploading + counts.processing)
             stopping: isStopping(),
+            // Stopped for good: the last snapshot the queue publishes says so
+            stopped,
             startedAt,
             endedAt,
             items
@@ -582,6 +593,7 @@ export function createUploadScheduler(opts) {
         unhold,
         staying,
         isStopping,
+        isStopped,
         finishAndStop,
         snapshot
     };
