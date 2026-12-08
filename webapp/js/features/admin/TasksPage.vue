@@ -12,16 +12,8 @@
         </div>
 
         <!-- The three filters clear the same way (their x, or Clear filters), and stay in the address -->
-        <div class="filters d-flex gap-2 flex-wrap mb-3">
-            <Select v-model="selectedUser" aria-label="Filter by user" :options="userOptions" option-label="label" option-value="value"
-                    placeholder="All users" filter show-clear class="filter-select" @change="onFilterChange" />
-            <Select v-model="selectedTool" aria-label="Filter by tool" :options="toolOptions" option-label="label" option-value="value"
-                    placeholder="All tools" show-clear class="filter-select" @change="onFilterChange" />
-            <Select v-model="selectedState" aria-label="Filter by state" :options="stateOptions" option-label="label" option-value="value"
-                    placeholder="All States" show-clear class="filter-select" @change="onFilterChange" />
-            <Button v-if="filtered" severity="secondary" text icon="fa-solid fa-filter-circle-xmark" label="Clear filters"
-                    class="clear-filters" @click="clearFilters" />
-        </div>
+        <TaskFilterBar :filters="filterLists" :model-value="filterValues" :filtered="filtered" class="filters mb-3"
+                       @update:model-value="setFilters" @change="onFilterChange" @clear="clearFilters" />
 
         <!-- The rows fill the height (the page size follows it) and the paginator is right below them -->
         <TasksTable ref="table" :tasks="items" :tools="taskTools" :loading="loading" show-owner show-dataset lazy
@@ -53,6 +45,7 @@ import { useTaskActions } from '@/composables/useTaskActions';
 import { useDialogs } from '@/composables/useDialogs';
 import { useConfirm } from '@/composables/useConfirm';
 import TasksTable from '@/features/tasks/TasksTable.vue';
+import TaskFilterBar from '@/features/tasks/TaskFilterBar.vue';
 import TaskLogDialog from '@/features/tasks/TaskLogDialog.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import Button from 'primevue/button';
@@ -75,7 +68,7 @@ import { getAdminPageSize, saveAdminPageSize } from '@/libs/storageUtils';
 export default {
     name: 'TasksPage',
 
-    components: { Button, Select, TasksTable, TaskLogDialog, DialogHost },
+    components: { Button, Select, TasksTable, TaskFilterBar, TaskLogDialog, DialogHost },
 
     setup() {
         // The size the user chose: the address (a link) or what the user kept; none: the rows that fit the height
@@ -144,6 +137,17 @@ export default {
         toolOptions() {
             return [{ label: 'All tools', value: '' }]
                 .concat(this.taskTools.map(t => ({ label: t.title || t.id, value: t.id })));
+        },
+        /** The filters of the bar, in its order */
+        filterLists() {
+            return [
+                { key: 'userId', ariaLabel: 'Filter by user', options: this.userOptions, search: true },
+                { key: 'toolId', ariaLabel: 'Filter by tool', options: this.toolOptions },
+                { key: 'state', ariaLabel: 'Filter by state', options: this.stateOptions }
+            ];
+        },
+        filterValues() {
+            return { userId: this.selectedUser, toolId: this.selectedTool, state: this.selectedState };
         },
         /** A filter hides tasks: the empty state offers Clear filters, and so does the toolbar */
         filtered() {
@@ -271,6 +275,13 @@ export default {
             this.loadTasks();
         },
 
+        /** The values the filter bar gives */
+        setFilters({ userId, toolId, state }) {
+            this.selectedUser = userId;
+            this.selectedTool = toolId;
+            this.selectedState = state;
+        },
+
         /** Every filter back to all, the same for the three */
         clearFilters() {
             this.selectedUser = '';
@@ -347,21 +358,10 @@ export default {
     margin-bottom: var(--ddb-spacing-lg);
 }
 
-.filter-select {
-    min-width: 12rem;
-}
-
 /* The rows keep their height: the paginator is right below the last one. The table shrinks, and its
    rows scroll above the paginator, only when they are more than the screen holds */
 .tasks-list {
     flex: 0 1 auto;
     min-height: 18rem;
-}
-
-/* On a phone each filter takes the whole row */
-@media only screen and (max-width: 575.98px) {
-    .filter-select {
-        flex: 1 1 100%;
-    }
 }
 </style>

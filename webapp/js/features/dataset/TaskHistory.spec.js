@@ -286,6 +286,42 @@ describe('a filter that matches no task', () => {
         expect(wrapper.findAll('tbody tr')).toHaveLength(4);
     });
 
+    // The filter bar of the admin Tasks page: an x on each filter, and Clear filters beside them while one is set
+    it('has the x on both filters and Clear filters in the bar, which a filter that matches tasks shows too', async () => {
+        await mountWith([...four, { taskId: 'e', toolId: 'build', state: 'Failed', actions: [], createdAt: '2026-11-01T10:00:00Z' }]);
+        const Select = (await import('primevue/select')).default;
+        const selects = wrapper.find('.filters').findAllComponents(Select);
+        expect(selects.map(c => c.attributes('aria-label') ?? c.props('ariaLabel'))).toEqual(['Filter by state', 'Filter by tool']);
+        expect(selects.map(c => c.props('showClear'))).toEqual([true, true]);
+        expect(wrapper.find('.filters .clear-filters').exists()).toBe(false);
+
+        selects[0].vm.$emit('update:modelValue', 'Failed');
+        selects[0].vm.$emit('change', { value: 'Failed' });
+        await flushPromises();
+        expect(wrapper.findAll('tbody tr')).toHaveLength(1);
+        expect(wrapper.findAll('.filters .p-select-clear-icon')).toHaveLength(1);
+        const clear = wrapper.find('.filters .clear-filters');
+        expect(clear.text()).toBe('Clear filters');
+
+        await clear.trigger('click');
+        await flushPromises();
+        expect(wrapper.vm.selectedState).toBe('');
+        expect(wrapper.findAll('tbody tr')).toHaveLength(5);
+        expect(wrapper.find('.filters .clear-filters').exists()).toBe(false);
+    });
+
+    it('clears one filter with its x', async () => {
+        await mountWith([...four, { taskId: 'e', toolId: 'build', state: 'Failed', actions: [], createdAt: '2026-11-01T10:00:00Z' }]);
+        wrapper.vm.selectedTool = 'build';
+        wrapper.vm.onFilterChange();
+        await flushPromises();
+        expect(wrapper.findAll('tbody tr')).toHaveLength(1);
+        await wrapper.find('.filters .p-select-clear-icon').trigger('click');
+        await flushPromises();
+        expect(wrapper.vm.selectedTool).toBe('');
+        expect(wrapper.findAll('tbody tr')).toHaveLength(5);
+    });
+
     it('clears the tool filter too, and returns to the first page', async () => {
         await mountWith(four);
         wrapper.vm.selectedTool = 'build';

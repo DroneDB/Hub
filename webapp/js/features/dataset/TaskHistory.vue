@@ -2,11 +2,9 @@
     <div id="task-history" class="task-history-page">
         <div class="filters">
             <div class="filter-bar">
-                <div class="d-flex gap-2 align-items-center flex-wrap">
-                    <Select v-model="selectedState" aria-label="Filter by state" :options="stateOptions" option-label="label" option-value="value"
-                            placeholder="All States" @change="onFilterChange" />
-                    <Select v-model="selectedTool" aria-label="Filter by tool" :options="toolFilterOptions" option-label="label" option-value="value"
-                            placeholder="All Tools" @change="onFilterChange" />
+                <!-- The filters of the admin Tasks page: each with its x, and Clear filters while one is set -->
+                <TaskFilterBar :filters="filterLists" :model-value="filterValues" :filtered="filtered"
+                               @update:model-value="setFilters" @change="onFilterChange" @clear="clearFilters">
                     <Button icon="fa-solid fa-arrows-rotate" label="Refresh" severity="secondary" :loading="loading"
                             @click="refreshData" />
                     <span v-if="showPhotogrammetryButton" class="d-inline-block"
@@ -17,7 +15,7 @@
                     </span>
                     <Button v-if="canRunTasks" severity="danger" :disabled="concludedCount === 0" icon="fa-solid fa-trash"
                             label="Clear Concluded" @click="showClearDialog" />
-                </div>
+                </TaskFilterBar>
             </div>
         </div>
 
@@ -212,6 +210,7 @@ import { matchesStateFilter, nodeLoadText } from '@/libs/tasks/taskFormat';
 import { foldBuildChildren } from '@/libs/tasks/taskGroups';
 import { hasTaskFilters } from '@/libs/tasks/taskFilters';
 import TasksTable from '@/features/tasks/TasksTable.vue';
+import TaskFilterBar from '@/features/tasks/TaskFilterBar.vue';
 import TaskLogDialog from '@/features/tasks/TaskLogDialog.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import { useDialogs } from '@/composables/useDialogs';
@@ -292,7 +291,7 @@ export default {
     // ASCII capitals typed in a slug field become lowercase
     directives: { slugInput: vSlugInput },
     components: {
-        DialogHost, Button, Select, Window, InputText, Textarea, Checkbox, PrimeMessage, TasksTable, TaskLogDialog, OdxOptionsEditor, FolderPicker, Paginator
+        DialogHost, Button, Select, Window, InputText, Textarea, Checkbox, PrimeMessage, TasksTable, TaskFilterBar, TaskLogDialog, OdxOptionsEditor, FolderPicker, Paginator
     },
 
     inject: {
@@ -408,6 +407,16 @@ export default {
         },
         photogrammetryDisabledMsg() {
             return this.photogrammetryTool?.disabledMessage || 'Photogrammetry is not available.';
+        },
+        /** The filters of the bar, in its order */
+        filterLists() {
+            return [
+                { key: 'state', ariaLabel: 'Filter by state', options: this.stateOptions },
+                { key: 'toolId', ariaLabel: 'Filter by tool', options: this.toolFilterOptions }
+            ];
+        },
+        filterValues() {
+            return { state: this.selectedState, toolId: this.selectedTool };
         },
         toolFilterOptions() {
             const opts = [{ label: 'All Tools', value: '' }];
@@ -568,6 +577,12 @@ export default {
         // this so a filter change ALWAYS resets pagination to the first page.
         onFilterChange() {
             this.applyFilters();
+        },
+
+        // The values the filter bar gives
+        setFilters({ state, toolId }) {
+            this.selectedState = state;
+            this.selectedTool = toolId;
         },
 
         // Every filter back to all, as the admin page does
