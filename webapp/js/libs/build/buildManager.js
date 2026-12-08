@@ -135,7 +135,7 @@ class BuildManager {
         // file that was not listed when it started, or one that is still running (a build already
         // in progress that the server reused). It stops being shown once a list asked for after the server
         // accepted the build (`settled`) has no task of it: some builds queue no job (a file the server
-        // takes without processing), and an "Enqueued" that no task will end would keep Build and Transfer off.
+        // takes without processing), and an "Enqueued" that no task will end would keep Build and Copy to another dataset off.
         for (const [path, held] of prev ?? []) {
             if (!held.knownTaskIds || held.settled) continue;
             const listed = updated.get(path);

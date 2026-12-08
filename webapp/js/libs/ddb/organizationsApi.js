@@ -86,7 +86,7 @@ export default class OrganizationsApi {
      * Adds a member to an organization
      * @param {string} orgSlug - The organization slug
      * @param {string} userName - The username to add
-     * @param {number} permissions - Permission level (0=ReadOnly, 1=ReadWrite, 2=ReadWriteDelete, 3=Admin)
+     * @param {number} permissions - Permission level: the `value` of a level of PERMISSION_LEVELS (libs/generated/permissionMatrix.js)
      * @returns {Promise<void>}
      */
     async addOrganizationMember(orgSlug, userName, permissions = 1) {
