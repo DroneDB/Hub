@@ -1260,8 +1260,15 @@ describe('the navigation strategy each loader picks for the scene it builds', ()
         return { scene, built, STOP };
     }
 
+    // The root transform of a tileset that places it on the Earth (near 41 deg N)
+    const PLACED_ON_EARTH = { root: { transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 693139, -4753790, 4181366, 1] } };
+    const LOCAL_FRAME = { root: { transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] } };
+    // The tileset.json a model's 3D Tiles start with, as the loader reads it before it builds the scene
+    let modelTileset = LOCAL_FRAME;
     const dataset = {
-        Entry: () => ({ get3DTiles: () => '/tiles/tileset.json', getCopc: () => '/cloud.copc.laz' }),
+        Entry: () => ({
+            get3DTiles: () => '/tiles/tileset.json', getCopc: () => '/cloud.copc.laz', readArtifactJson: async () => modelTileset
+        }),
         tileUrl: () => '/tiles/{z}/{x}/{y}.png',
         baseApi: '/api',
         getFeatures: async () => ({ type: 'FeatureCollection', features: [] })
@@ -1276,9 +1283,11 @@ describe('the navigation strategy each loader picks for the scene it builds', ()
         ['a point cloud flagged not georeferenced', 'flat', 'free', { type: T.POINTCLOUD, path: 'cloud.laz', point_geom: point, properties: { georeferenced: false } }],
         ['georeferenced 3D Tiles', 'globe', 'constrained', { type: T.TILES3D, path: 'site.3tz' }],
         ['3D Tiles without a georeference', 'flat', 'free', { type: T.TILES3D, path: 'site.3tz', properties: { georeferenced: false } }],
-        ['a georeferenced 3D model', 'flat', 'free', { type: T.MODEL, path: 'model.glb', polygon_geom: footprint }],
-        ['a 3D model without a georeference', 'flat', 'free', { type: T.MODEL, path: 'model.obj' }]
-    ])('%s: a %s scene with the %s strategy', async (_, kind, strategy, entry, metadataCrs) => {
+        ['a 3D model its tiles place on the Earth', 'globe', 'constrained', { type: T.MODEL, path: 'model.glb', polygon_geom: footprint }, undefined, PLACED_ON_EARTH],
+        ['a 3D model its tiles place on the Earth, flagged not georeferenced', 'flat', 'free', { type: T.MODEL, path: 'model.glb', properties: { georeferenced: false } }, undefined, PLACED_ON_EARTH],
+        ['a 3D model without a georeference', 'flat', 'free', { type: T.MODEL, path: 'model.obj' }, undefined, LOCAL_FRAME]
+    ])('%s: a %s scene with the %s strategy', async (_, kind, strategy, entry, metadataCrs, tileset) => {
+        modelTileset = tileset;
         const { scene, built, STOP } = stubScene(metadataCrs);
         await expect(LOADERS[entry.type](scene, entry, dataset)).rejects.toBe(STOP);
         expect({ scene: built.scene, strategy: built.strategy }).toEqual({ scene: kind, strategy });

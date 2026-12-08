@@ -448,7 +448,8 @@ describe('the 3D Tiles loader', () => {
             frameGlobe: vi.fn(), frameBox: vi.fn(), groundGlobeTileset: vi.fn(box => box), uprightTileset: vi.fn(),
             waitForFirstRender: vi.fn(async () => true), afterFirstRender: vi.fn(), userInteracted: false
         };
-        const dataset = { Entry: () => ({ get3DTiles: () => '/tiles/tileset.json' }) };
+        // A model's tileset.json, read before the scene is built: in a local frame, so a model is flat
+        const dataset = { Entry: () => ({ get3DTiles: () => '/tiles/tileset.json', readArtifactJson: async () => ({ root: {} }) }) };
         return { scene, tileset, run: () => LOADERS[entry.type](scene, entry, dataset) };
     }
 

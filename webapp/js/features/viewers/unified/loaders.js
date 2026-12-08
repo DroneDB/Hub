@@ -5,9 +5,8 @@
  * Mercator (the server serves them so); point clouds in their own CRS, for precision.
  *
  * The loader also picks the navigation of the scene it builds, once: a geo
- * scene (a georeferenced orthophoto, DEM, vector, point cloud or 3D Tiles set) gets the
- * constrained orbit, every other one the free trackball; a 3D model keeps the free trackball even
- * when it is georeferenced.
+ * scene (a georeferenced orthophoto, DEM, vector, point cloud, 3D model or 3D Tiles set) gets the
+ * constrained orbit, every other one the free trackball.
  */
 import ddb from 'ddb';
 import { isLocalVector } from '@/libs/openItemDefaults';
@@ -16,6 +15,8 @@ import { EPSG } from '@/libs/constants';
 import { capVectorTileZoom, isFiniteBox, vectorStyle } from './sceneUtils';
 import { fetchMvtMetadata } from '@/composables/useMvtLayer';
 import { appliedPixelRatio } from '@/libs/pixelRatio';
+import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
+import { opensOnGlobe } from './globePlacement';
 
 // Screen-space error target (px) of DroneDB-built model tiles. Obj2Tiles >= 1.8 writes a
 // geometricError from the mesh edge length: at 6 close-ups match the finest LOD while the
@@ -27,6 +28,10 @@ const MODEL_TILES_ERROR_TARGET = 6;
 // framed to fit the view its root tile is in the frustum at once, so a longer wait means the tiles
 // are slow; the viewer opens, they go on streaming, and what needs them runs when they come
 const TILES3D_FIRST_RENDER_MS = 5000;
+
+// How long the loading indicator waits for the first geometry of a model: longer than for a
+// tileset, as a model of many materials is slow to show its first tiles
+const MODEL_FIRST_RENDER_MS = 20000;
 
 const name = entry => ddb.pathutils.basename(entry.path);
 
@@ -130,22 +135,56 @@ async function loadLocalVector(scene, entry, dataset) {
     scene.frameBox(new THREE.Box3(new THREE.Vector3(minX, minY, 0), new THREE.Vector3(maxX, maxY, 0)));
 }
 
-/** A model's 3D Tiles, in a flat local scene. */
+/**
+ * Waits for the first frame of a tileset, then runs `settle` with the geometry drawn: now, or (past
+ * the wait of the loading indicator) on its first frame. The progress row shows the tiles that
+ * arrived while the scene waits.
+ */
+async function settleWhenDrawn(scene, tileset, waitMs, settle) {
+    const hasGeometry = () => tileset.tiles.group.children.length > 0;
+    const rendered = await scene.waitForFirstRender(hasGeometry, waitMs, () => tileset.progress);
+    if (rendered) settle();
+    else scene.afterFirstRender(hasGeometry, settle);
+}
+
+/**
+ * A tileset on the globe, framed from the south-east above the ground. Grounding measures the
+ * streamed geometry, so it waits for it; the re-frame yields to the user.
+ */
+async function showOnGlobe(scene, tileset, box, waitMs) {
+    let placed = box;
+    scene.frameGlobe(tileset, placed);
+    await settleWhenDrawn(scene, tileset, waitMs, () => {
+        placed = scene.groundGlobeTileset(tileset, placed);
+        if (!scene.userInteracted) scene.frameGlobe(tileset, placed);
+    });
+}
+
+/**
+ * A model's 3D Tiles: on the globe at its position when they place it on the Earth, else in a flat
+ * local scene. The root of the tileset is read first (the scene is built once, for the right frame).
+ */
 async function loadModel(scene, entry, dataset) {
     scene.view.loadingText = 'Loading 3D model...';
-    const url = dataset.Entry(entry).get3DTiles();
+    const tiles = dataset.Entry(entry);
+    const url = tiles.get3DTiles();
     if (!url) throw new Error(`The 3D model '${name(entry)}' is not available in the 3D viewer.\n\nThe OGC 3D Tiles output has not been produced for this model yet.`);
-    // A model keeps the free trackball, georeferenced or not
-    scene.setupInstance(scene.libs.CoordinateSystem.epsg3857, { nav: 'free' });
+    const onGlobe = await opensOnGlobe(scene.libs, entry, async () => {
+        const tileset = await tiles.readArtifactJson(ArtifactRole.MODEL_3DTILES);
+        return tileset && tileset.root && tileset.root.transform;
+    });
+    if (onGlobe) scene.setupGlobe({ nav: 'constrained' });
+    else scene.setupInstance(scene.libs.CoordinateSystem.epsg3857, { nav: 'free' });
     const tileset = await addTileset(scene, url, MODEL_TILES_ERROR_TARGET);
     // Obj2Tiles can emit an empty tileset (infinite volume): it "loads" and shows nothing
     const placed = tileset.getBoundingBox();
     if (!placed || !isFiniteBox(placed)) throw new Error(`The 3D model '${name(entry)}' is not available in the 3D viewer.\n\nIts 3D Tiles output is empty or invalid and needs to be rebuilt.`);
-    // A georeferenced model is shown in its own local frame, not tilted as on the Earth
-    const box = scene.localizeTileset(tileset, placed);
     scene.registerLayer(name(entry), 'fa-solid fa-cube', () => tileset.visible, v => { tileset.visible = v; });
+    if (onGlobe) return showOnGlobe(scene, tileset, placed, MODEL_FIRST_RENDER_MS);
+    // A model with no place on the Earth is shown in its own local frame, not tilted as on the Earth
+    const box = scene.localizeTileset(tileset, placed);
     scene.frameBox(box);
-    await scene.waitForFirstRender(() => tileset.tiles.group.children.length > 0, 20000, () => tileset.progress);
+    await scene.waitForFirstRender(() => tileset.tiles.group.children.length > 0, MODEL_FIRST_RENDER_MS, () => tileset.progress);
     scene.uprightTileset(tileset, box);
 }
 
@@ -157,32 +196,17 @@ async function loadTiles3D(scene, entry, dataset) {
     scene.view.loadingText = 'Loading 3D Tiles...';
     const url = dataset.Entry(entry).get3DTiles();
     if (!url) throw new Error(`The 3D Tiles '${name(entry)}' are not available in the 3D viewer.\n\nThe OGC 3D Tiles output has not been extracted for this archive yet.`);
-    const georeferenced = !(entry.properties && entry.properties.georeferenced === false);
-    if (georeferenced) scene.setupGlobe({ nav: 'constrained' });
+    const onGlobe = await opensOnGlobe(scene.libs, entry);
+    if (onGlobe) scene.setupGlobe({ nav: 'constrained' });
     else scene.setupInstance(scene.libs.CoordinateSystem.epsg3857, { nav: 'free' });
 
     const tileset = await addTileset(scene, url, 8);
-    let box = tileset.getBoundingBox();
+    const box = tileset.getBoundingBox();
     if (!box || !isFiniteBox(box)) throw new Error(`The 3D Tiles '${name(entry)}' are empty or invalid and cannot be displayed.`);
     scene.registerLayer(name(entry), 'fa-solid fa-cubes', () => tileset.visible, v => { tileset.visible = v; });
-    if (georeferenced) scene.frameGlobe(tileset, box);
-    else scene.frameBox(box);
-    // The progress row shows the tiles that arrived while the scene waits
-    const hasGeometry = () => tileset.tiles.group.children.length > 0;
-    const rendered = await scene.waitForFirstRender(hasGeometry, TILES3D_FIRST_RENDER_MS, () => tileset.progress);
-
-    // Grounding measures the streamed geometry: once it is there, now or (past the wait of the
-    // loading indicator) on its first frame. The re-frame yields to the user
-    const settle = () => {
-        if (georeferenced) {
-            box = scene.groundGlobeTileset(tileset, box);
-            if (!scene.userInteracted) scene.frameGlobe(tileset, box);
-        } else {
-            scene.uprightTileset(tileset, box);
-        }
-    };
-    if (rendered) settle();
-    else scene.afterFirstRender(hasGeometry, settle);
+    if (onGlobe) return showOnGlobe(scene, tileset, box, TILES3D_FIRST_RENDER_MS);
+    scene.frameBox(box);
+    await settleWhenDrawn(scene, tileset, TILES3D_FIRST_RENDER_MS, () => scene.uprightTileset(tileset, box));
 }
 
 /**
