@@ -37,12 +37,16 @@ import { useDialogs } from '@/composables/useDialogs';
 import { useSavedView } from '@/composables/useSavedView';
 import { useViewLayers } from '@/composables/useViewLayers';
 import { can } from '@/libs/datasetPermissions';
+import { notify } from '@/libs/notify';
+import { notOnTheMap, tellNotOnTheMap } from '@/libs/map/notOnTheMap';
+import { viewerUrl } from '@/libs/views/viewLinks';
 import MapCore from './MapCore.vue';
 import ViewBar from './ViewBar.vue';
 
 const emit = defineEmits(['identity']);
 
 const dialogs = useDialogs();
+const router = useRouter();
 // Provided by the app: true on a view embedded in another page (Viewer only)
 const embed = inject('embed', false);
 const route = useRoute();
@@ -54,7 +58,7 @@ const {
     dataset, loading, error, loadError, permissions, state, setState, saved, dirty, shareNote, name, pageTitle, identity,
     baseEntry, busy, pickOnLoad, itemOnLoad, linkTarget, save, saveAsNew
 } = useSavedView({
-    route, router: useRouter(), dialogs, embed, hashOf,
+    route, router, dialogs, embed, hashOf,
     // The measurements on the map leave with the view: one question for the page when it is left
     measurements: {
         isDirty: () => !!mapCore.value?.hasUnsavedMeasurements,
@@ -74,6 +78,16 @@ hashOf.value = layers.hashOf;
 // The page moves to another route of its own view (a save, another base file): the parent must
 // not take that for a different page. Sync, so it is known before the route changes.
 watch(identity, id => emit('identity', id), { immediate: true, flush: 'sync' });
+
+// A point cloud with no place on the Earth opened at its address: the map draws nothing, so it says so, as Open Map of the
+// dataset page does, with the 3D viewer that shows the cloud (once per file)
+let toldOffMap = '';
+watch(baseEntry, entry => {
+    if (!notOnTheMap(entry) || toldOffMap === entry.path) return;
+    toldOffMap = entry.path;
+    const { org, ds } = route.params;
+    tellNotOnTheMap(notify, entry, () => router.push(viewerUrl({ baseUrl: '', org: String(org), ds: String(ds), path: entry.path, view: 'pointcloud' })));
+}, { immediate: true });
 
 // The map is built once, with every layer: a layer added later does not take it down while it resolves
 const shown = ref(false);

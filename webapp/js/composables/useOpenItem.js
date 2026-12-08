@@ -10,7 +10,7 @@ import { openInBrowser } from '@/libs/openInBrowser';
 import { defaultViewFor } from '@/libs/openItemDefaults';
 import { isArchiveFile, isPhotoRaster } from '@/libs/entryTypes';
 import { encodeVizParamsHash } from '@/libs/map/vizParamsHash';
-import { isPointCloudLocated } from '@/libs/map/pointCloudLocation';
+import { notOnTheMap, tellNotOnTheMap } from '@/libs/map/notOnTheMap';
 import { shouldOpenAsText, isPdfFile } from '@/libs/textFileUtils';
 import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
 import { notGeneratedAlternative, viewerUrl } from '@/libs/views/viewLinks';
@@ -85,18 +85,6 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
     }
 
     /**
-     * Open Map on a point cloud that has no place on the Earth (isPointCloudLocated): the map has nothing to draw, so it
-     * says so and offers the viewer that shows the cloud as it is, the 3D viewer.
-     */
-    function explainNotOnTheMap(node) {
-        notify.warn(`${pathutils.basename(node.entry.path)} cannot be placed on the map: the point cloud has no location.`, {
-            summary: 'Not on the map',
-            life: 'long',
-            action: { label: 'Open in the 3D viewer', run: () => openItem(node, 'pointcloud') }
-        });
-    }
-
-    /**
      * @param {{ path: string, entry: any, label?: string }} node  an explorer item
      * @param {string} [view]  a viewer ('map', 'pointcloud', ...); the type's default otherwise
      * @param {any} [options]  for 'planthealth'
@@ -127,8 +115,10 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
             view = 'map';
             hash = encodeVizParamsHash(entry.path, options);
         }
-        if (view === 'map' && entry.type === ddb.entry.type.POINTCLOUD && !isPointCloudLocated(entry)) {
-            explainNotOnTheMap(node);
+        // Open Map on a point cloud with no place on the Earth: the map has nothing to draw, so it says so and offers the
+        // viewer that shows the cloud as it is
+        if (view === 'map' && notOnTheMap(entry)) {
+            tellNotOnTheMap(notify, entry, () => openItem(node, 'pointcloud'));
             return;
         }
         try {
