@@ -445,6 +445,10 @@ export default {
                 if (this.scaleLine) this.scaleLine.setUnits(scaleLineUnits(unit));
             }
         },
+        // The permissions of the dataset came or changed: the popups of the points offer what the user may do now
+        canWrite: function () {
+            if (this.measureControls) this.measureControls.refreshPointPopups();
+        },
         // One panel at a time in that corner: an analysis panel replaces the link panel
         analysisPanelOpen: function (open) {
             if (open) this.linkPanelOpen = false;

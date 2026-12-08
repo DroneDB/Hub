@@ -95,6 +95,14 @@ describe('showPointPopup', () => {
         expect(text.querySelector('a[href^="javascript"]')).toBeNull();
     });
 
+    it('has the copy button only for a point the user may not change', () => {
+        const { popupEl } = showPointPopup(fakeMap(), pointAt([0, 0], { name: 'Gate' }), { ...noActions(), editable: false });
+        expect([...popupEl.querySelectorAll('button')].map(b => b.getAttribute('aria-label'))).toEqual(['Copy coordinates']);
+        const all = showPointPopup(fakeMap(), pointAt([0, 0], { name: 'Gate' }), noActions()).popupEl;
+        expect([...all.querySelectorAll('button')].map(b => b.getAttribute('aria-label')))
+            .toEqual(['Move point', 'Edit annotation', 'Copy coordinates', 'Delete point']);
+    });
+
     it('shows the coordinates of a point with neither a name nor a description, with the same point in DMS as tooltip', () => {
         const { popupEl } = showPointPopup(fakeMap(), pointAt(fromLonLat([31.138658, -23.940176])), noActions());
         expect(popupEl.querySelector('.ol-point-popup-text').textContent.trim()).toBe('-23.940176, 31.138658');

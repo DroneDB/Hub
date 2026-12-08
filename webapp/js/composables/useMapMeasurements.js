@@ -126,6 +126,8 @@ const definition = {
                 },
                 onFeatureModified,
                 canSave: this.canWrite,
+                // The popups of the points: move, edit and delete for whoever may write the dataset (can('entry.edit'))
+                canEdit: () => !!this.canWrite,
                 canDeleteSaved: this.canDelete
             });
             // lifetime: owner (the measure control: its source goes with it, and the control is made once per map)

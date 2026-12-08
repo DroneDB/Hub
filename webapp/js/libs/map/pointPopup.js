@@ -30,14 +30,15 @@ export const POPUP_SHOWN_CLASS = 'ol-point-popup-shown';
 
 /**
  * The popup of a point: the optional name (a header in the point's colour), the description (Markdown) and the
- * move/edit/copy/delete buttons when asked for. The coordinates are not shown: the copy button names them in its
- * tooltip. Only a point with neither a name nor a description shows them, in decimal degrees ("latitude,
+ * move/edit/copy/delete buttons when asked for: copy, which only copies the coordinates, for everyone, and move, edit
+ * and delete only for a point the user may change (`editable`). The coordinates are not shown: the copy button names
+ * them in its tooltip. Only a point with neither a name nor a description shows them, in decimal degrees ("latitude,
  * longitude", as they are copied; the same point in degrees, minutes, seconds is their tooltip), so that its
  * popup still says something.
- * @param {{ lat: number, lon: number, name?: string, accent?: string, description?: string, actions?: boolean }} point
+ * @param {{ lat: number, lon: number, name?: string, accent?: string, description?: string, actions?: boolean, editable?: boolean }} point
  * @returns {string}
  */
-export function pointPopupHtml({ lat, lon, name, accent, description, actions = false }) {
+export function pointPopupHtml({ lat, lon, name, accent, description, actions = false, editable = true }) {
     // A colour from a file goes into a style attribute: only a hexadecimal one is used
     const color = escapeHtml(safeColour(accent, DEFAULT_ACCENT));
     const headerHtml = name
@@ -52,12 +53,13 @@ export function pointPopupHtml({ lat, lon, name, accent, description, actions = 
     // the Hub for a text from outside (no raw HTML, no image loaded, web links only, in a new tab)
     if (description) textHtml = `<div class="ol-point-popup-description">${renderMarkdown(description, { allowImages: false })}</div>`;
     else if (!name) textHtml = `<span class="ol-point-popup-coords" title="${escapeHtml(latLonDmsText(lat, lon))}">${coordinates}</span>`;
+    const writes = actions && editable;
     const actionsHtml = actions
         ? `<div class="ol-point-popup-actions">
-                <button class="image-popup-btn ol-point-popup-move" title="Move point: drag this handle to the new place" aria-label="Move point"><i style="margin: 0" class="fa-solid fa-up-down-left-right" aria-hidden="true"></i></button>
-                <button class="image-popup-btn ol-point-popup-edit" title="Edit annotation" aria-label="Edit annotation"><i style="margin: 0" class="fa-solid fa-pencil" aria-hidden="true"></i></button>
+                ${writes ? `<button class="image-popup-btn ol-point-popup-move" title="Move point: drag this handle to the new place" aria-label="Move point"><i style="margin: 0" class="fa-solid fa-up-down-left-right" aria-hidden="true"></i></button>
+                <button class="image-popup-btn ol-point-popup-edit" title="Edit annotation" aria-label="Edit annotation"><i style="margin: 0" class="fa-solid fa-pencil" aria-hidden="true"></i></button>` : ''}
                 <button class="image-popup-btn ol-point-popup-copy" title="Copy coordinates: ${coordinates}" aria-label="Copy coordinates"><i style="margin: 0" class="fa-regular fa-copy" aria-hidden="true"></i></button>
-                <button class="image-popup-btn ol-point-popup-delete" title="Delete point" aria-label="Delete point"><i style="margin: 0" class="fa-solid fa-trash" aria-hidden="true"></i></button>
+                ${writes ? '<button class="image-popup-btn ol-point-popup-delete" title="Delete point" aria-label="Delete point"><i style="margin: 0" class="fa-solid fa-trash" aria-hidden="true"></i></button>' : ''}
             </div>`
         : '';
     return `
@@ -195,8 +197,9 @@ export const POPUP_MOVING_CLASS = 'ol-point-popup-moving';
 
 /**
  * @typedef {import('ol/Feature').default} OlFeature
- * @typedef {{ onEdit: (feature: OlFeature) => void, onDelete: (feature: OlFeature) => void, onMoved: (feature: OlFeature, from: number[]) => void }} PointPopupActions
- * onMoved: the point was dragged to another place by the move handle (`from`: its map coordinates before)
+ * @typedef {{ onEdit: (feature: OlFeature) => void, onDelete: (feature: OlFeature) => void, onMoved: (feature: OlFeature, from: number[]) => void, editable?: boolean }} PointPopupActions
+ * onMoved: the point was dragged to another place by the move handle (`from`: its map coordinates before);
+ * editable: false for a user who cannot write the dataset, whose popups have the copy button only (true by default)
  */
 
 /**
@@ -273,11 +276,15 @@ function wireMoveHandle(map, popupEl, overlay, feature, onMoved) {
  * @param {string} copied  the coordinates the copy button puts on the clipboard
  * @param {PointPopupActions} actions
  */
-function wireActions(map, popupEl, overlay, feature, copied, { onEdit, onDelete, onMoved }) {
+function wireActions(map, popupEl, overlay, feature, copied, { onEdit, onDelete, onMoved, editable = true }) {
     const button = (/** @type {string} */ action) => /** @type {HTMLElement} */ (popupEl.querySelector(`.ol-point-popup-${action}`));
-    wireMoveHandle(map, popupEl, overlay, feature, onMoved);
-    // lifetime: element (the buttons of this popup go with it)
-    button('edit').addEventListener('click', e => { e.preventDefault(); onEdit(feature); });
+    if (editable) {
+        wireMoveHandle(map, popupEl, overlay, feature, onMoved);
+        // lifetime: element (the buttons of this popup go with it)
+        button('edit').addEventListener('click', e => { e.preventDefault(); onEdit(feature); });
+        // lifetime: element (the buttons of this popup go with it)
+        button('delete').addEventListener('click', e => { e.preventDefault(); onDelete(feature); });
+    }
     // lifetime: element (the buttons of this popup go with it)
     button('copy').addEventListener('click', e => {
         e.preventDefault();
@@ -289,8 +296,6 @@ function wireActions(map, popupEl, overlay, feature, copied, { onEdit, onDelete,
             setTimeout(() => { icon.className = 'fa-regular fa-copy'; }, COPIED_FEEDBACK_MS);
         });
     });
-    // lifetime: element (the buttons of this popup go with it)
-    button('delete').addEventListener('click', e => { e.preventDefault(); onDelete(feature); });
 }
 
 /**
@@ -313,7 +318,7 @@ export function showPointPopup(map, feature, actions = null) {
     popupEl.className = 'ol-point-popup';
     popupEl.innerHTML = pointPopupHtml({
         lat, lon, name: feature.get('name'), accent: feature.get('stroke'),
-        description: feature.get('description') || '', actions: !!actions
+        description: feature.get('description') || '', actions: !!actions, editable: !actions || actions.editable !== false
     });
     const popupOverlay = new Overlay({
         element: popupEl,

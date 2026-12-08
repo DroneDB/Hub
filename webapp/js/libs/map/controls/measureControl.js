@@ -186,6 +186,9 @@ class MeasureControls extends Control {
         // What the page decided with can(): Save is for whoever may edit the dataset's files (entry.edit), and deleting the saved
         // measurements, which deletes their file, for whoever may delete (entry.delete). Both are on when the page says nothing
         this.canSave = options.canSave !== undefined ? options.canSave : true;
+        // Whether the user may change the annotations (move, edit, delete in the popup of a point), asked when a popup is
+        // made: the page's can(); yes when the page says nothing
+        this.canEdit = options.canEdit || (() => true);
         this.canDeleteSaved = options.canDeleteSaved !== undefined ? options.canDeleteSaved : true;
         this.onSave = options.onSave || (() => { });
         this.onClearAll = options.onClearAll || (() => { });
@@ -1245,6 +1248,8 @@ class MeasureControls extends Control {
      */
     pointPopupActions() {
         return {
+            // Move, edit and delete for whoever may write the dataset; copy for everyone
+            editable: this.canEdit(),
             onEdit: feature => this.openPropertiesDialog(feature),
             onDelete: feature => this.confirmDeleteMeasurement(feature),
             onMoved: (feature, from) => this.pointMoved(feature, from)
@@ -1300,6 +1305,17 @@ class MeasureControls extends Control {
         showPointPopup(map, feature, this.pointPopupActions());
         // The point under the pointer keeps its callout on show while callouts show on hover
         if (feature === this._hoveredFeature) setPointPopupShown(map, feature, true);
+    }
+
+    /**
+     * Makes the popups of the points again: what the user may do with them changed (the permissions of the dataset came).
+     */
+    refreshPointPopups() {
+        const map = this.getMap();
+        if (!map) return;
+        this.source.getFeatures().forEach(feature => {
+            if (feature.get('measurementType') === 'point' && feature.get('measureTooltipElement')) this.showPointPopup(feature, map);
+        });
     }
 
     /**

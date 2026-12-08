@@ -475,3 +475,28 @@ describe('the photos of a measurement in its dialog', () => {
         expect(control.exportToGeoJSON('').features[0].properties.photos).toEqual(photos);
     });
 });
+
+// A user who cannot write the dataset (a visitor or a reader of a public dataset) gets the copy button only: moving,
+// editing or deleting a saved annotation is for whoever may write it, and the popups follow when the permissions come
+describe('the popup of a point for a user who cannot write the dataset', () => {
+    it('has the copy button only, and the four buttons once the user may write', () => {
+        let writable = false;
+        control.canEdit = () => writable;
+        importSaved(SAVED_POINT);
+        const [popup] = popups();
+        expect(['move', 'edit', 'delete'].map(action => button(popup, action))).toEqual([null, null, null]);
+        expect(button(popup, 'copy')).not.toBeNull();
+
+        writable = true;
+        control.refreshPointPopups();
+        expect(popups()).toHaveLength(1);
+        expect(['move', 'edit', 'copy', 'delete'].every(action => button(popups()[0], action))).toBe(true);
+    });
+
+    it('opens no dialog from a popup without its edit button', () => {
+        control.canEdit = () => false;
+        importSaved(SAVED_POINT);
+        popups()[0].querySelectorAll('button').forEach(b => b.click());
+        expect(dialogs).toHaveLength(0);
+    });
+});
