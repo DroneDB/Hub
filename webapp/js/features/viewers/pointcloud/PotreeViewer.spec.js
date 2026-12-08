@@ -353,6 +353,24 @@ describe('PotreeViewer undo and Save, in the measuring toolbar once there are me
         expect(measurements.requestDelete).toHaveBeenCalledTimes(1);
     });
 
+    it('turns Delete saved off while the file is written, as Save is', async () => {
+        await mountViewer();
+        measurements.hasMeasurements.value = true;
+        measurements.hasSavedMeasurements.value = true;
+        await flushPromises();
+        await more().trigger('click');
+        await flushPromises();
+        const item = () => saved().find('[data-testid="overlay-menu-delete-saved"]');
+        expect(item().attributes('disabled')).toBeUndefined();
+        measurements.savingMeasurements.value = true;
+        await flushPromises();
+        expect(item().attributes('disabled')).toBeDefined();
+        expect(button('measure-save').attributes('disabled')).toBeDefined();
+        measurements.savingMeasurements.value = false;
+        await flushPromises();
+        expect(item().attributes('disabled')).toBeUndefined();
+    });
+
     it('does not offer it to a user who cannot delete in the dataset', async () => {
         await mountViewer();
         measurements.hasSavedMeasurements.value = true;

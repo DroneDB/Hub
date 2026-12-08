@@ -108,7 +108,8 @@ const compact = useStackedLayout();
 // wanted and cannot be undone, so it is not a button: it is in the menu beside Save
 const canSave = computed(() => (hasMeasurements.value || hasSavedMeasurements.value) && canWrite.value);
 const canDeleteSaved = computed(() => hasSavedMeasurements.value && canDelete.value);
-const SAVED_ACTIONS = Object.freeze([{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true }]);
+// Save and Delete saved are both off while either writes the file: one at a time (usePotreeMeasurements)
+const SAVED_ACTIONS = computed(() => [{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true, disabled: savingMeasurements.value }]);
 
 const container = ref(null);
 const sidebar = ref(null);
