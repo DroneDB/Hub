@@ -128,10 +128,14 @@ const { default: MapCore } = await import('./MapCore.vue');
 let wrapper;
 // The value info of a DEM with negative heights and no NoData value (the stretch is ddb's)
 const DEM_INFO = { bandCount: 1, dataType: 'Float32', isThermal: false, unit: '', valueMin: -6.3, valueMax: 216, stretch: [{ min: -6.3, max: 216 }] };
+// The band names of the raster info (libddb's): a GeoImage merged from the five photos of a capture keeps the order of its
+// files, so its band 1 is Blue; the other rasters of these specs have no band named for a colour
+const RASTER_BANDS = { 'bands/merged.tif': ['Blue', 'Green', 'Red', 'NIR', 'Rededge'] };
 const dataset = {
     org: 'acme', ds: 'site',
     getFileContents: vi.fn(async () => { throw Object.assign(new Error('Not found'), { status: 404 }); }),
-    getRasterValueInfo: vi.fn(async () => ({ ...DEM_INFO }))
+    getRasterValueInfo: vi.fn(async () => ({ ...DEM_INFO })),
+    getRasterInfo: vi.fn(async path => ({ bands: (RASTER_BANDS[path] || []).map((name, i) => ({ index: i + 1, name })) }))
 };
 
 /** Lets the debounced layer rebuild and the fit run. */
@@ -633,10 +637,14 @@ describe('a saved view of the map', () => {
         expect(reported).toEqual([]);
     });
 
-    it('opens a view saved before the base kept a style with the plain tiles, and reports nothing', async () => {
+    // Its band 1 is Blue: the plain tiles would draw blue as red
+    it('draws a view saved before the base kept a style with the bands named Red, Green and Blue, keeps no style and reports nothing', async () => {
         await mountView([], { base: IMAGE, state: { view: SAVED_POSITION }, extra: { savedLayers: [IMAGE.path] } });
+        const image = {};
+        wrapper.vm.rasterLayer.getLayers().getArray()[0].getSource()
+            .tileLoadFunction({ tileCoord: [18, 140000, 95000], setState: () => {}, getImage: () => image });
+        expect(new URL(image.src, 'http://localhost').searchParams.get('bands')).toBe('3,2,1');
         expect(wrapper.vm.vizParamsByPath).toEqual({});
-        expect(wrapper.vm.rasterLayer.getLayers().getArray()[0].getSource().vizParams).toBeNull();
         expect(reported).toEqual([]);
     });
 
