@@ -7,6 +7,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { ApiError } from '@/libs/ddb/apiError';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const reg = vi.hoisted(() => ({
     isAdmin: () => false,
@@ -240,5 +241,79 @@ describe('Public organizations', () => {
         const hint = wrapper.find('#organization-dialog-public-hint');
         expect(hint.text()).toBe('Anyone, signed in or not, can see this organization and its public datasets.');
         expect(wrapper.find('#orgPublic').attributes('aria-describedby')).toBe('organization-dialog-public-hint');
+    });
+});
+
+// Edit organization and Delete organization are for an Admin of the organization (its owner and an administrator of the
+// instance have the admin permission from the server): a Read/Write/Delete member edits datasets, not the organization
+describe('the actions of an organization at each level of the user', () => {
+    let wrapper;
+    afterEach(() => {
+        wrapper?.unmount();
+        wrapper = null;
+        localStorage.clear();
+    });
+
+    const LEVELS = [[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']];
+    // The booleans of an organization as the Registry sends them for a member of the level
+    const dto = level => ({ ...permissionsOfLevel(level), canManageMembers: level >= 3 });
+
+    async function renderPage(orgs, { readOnlyOrgs = false } = {}) {
+        globalThis.HubOptions = { readOnlyOrgs };
+        localStorage.clear();
+        reg.orgs.getOrganizations = vi.fn(() => Promise.resolve(orgs.map(org => ({ org }))));
+        wrapper = mount(Organizations, {
+            global: {
+                plugins: [PrimeVue],
+                mocks: { $router: { push: vi.fn() }, $notify: { error: vi.fn() } },
+                stubs: { OrganizationDialog: true, OrganizationMembersDialog: true, MessageDialog: true, DialogHost: true, Paginator: true, RouterLink: { template: '<a><slot /></a>' } }
+            }
+        });
+        await flushPromises();
+    }
+    const row = slug => wrapper.findAll('.org-row').find(c => c.text().includes(slug));
+    const actions = slug => row(slug).findAll('.org-row-actions button').map(b => b.attributes('aria-label'));
+    const member = (level, slug = 'team', extra = {}) => ({ slug, name: slug, owner: 'bob', isPublic: false, permissions: dto(level), datasetCount: 2, ...extra });
+
+    describe.each(LEVELS)('at level %s (%s)', (level) => {
+        it('has Members, Edit and Delete exactly when their rows of the matrix allow them', async () => {
+            await renderPage([member(level)]);
+            const shown = actions('team');
+            const allowed = permissionsOfLevel(level);
+            expect(shown.includes('Manage members')).toBe(can('organization.manageMembers', allowed));
+            expect(shown.includes('Edit organization')).toBe(can('organization.edit', allowed));
+            expect(shown.includes('Delete organization')).toBe(can('organization.delete', allowed));
+            expect(shown.includes('Edit organization')).toBe(level === 3);
+            expect(shown.includes('Delete organization')).toBe(level === 3);
+        });
+    });
+
+    it('shows a Read/Write/Delete member neither Edit nor Delete of the organization', async () => {
+        await renderPage([member(2)]);
+        expect(actions('team')).toEqual(['Report settings']);
+    });
+
+    it('lets the feature switches hide what the permissions allow: read-only organizations, member management off', async () => {
+        await renderPage([member(3, 'mine')], { readOnlyOrgs: true });
+        expect(actions('mine')).toEqual(['Report settings']);
+        wrapper.unmount();
+        reg.features.get = () => false;
+        try {
+            await renderPage([member(3, 'mine')]);
+            expect(actions('mine')).toEqual(['Report settings', 'Edit organization', 'Delete organization']);
+        } finally {
+            reg.features.get = () => true;
+        }
+    });
+
+    it('never offers Edit or Delete on the Public organization, whatever the user may do', async () => {
+        await renderPage([member(3, 'public', { isPublic: true })]);
+        expect(actions('public')).toEqual(['Manage members', 'Report settings']);
+    });
+
+    it('takes the admin permission from canManageMembers when an older Registry sends no canAdmin', async () => {
+        const older = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true };
+        await renderPage([member(3, 'old', { permissions: older })]);
+        expect(actions('old')).toEqual(['Manage members', 'Report settings', 'Edit organization', 'Delete organization']);
     });
 });

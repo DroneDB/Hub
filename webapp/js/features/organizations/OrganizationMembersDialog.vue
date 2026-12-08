@@ -136,8 +136,7 @@ import { Features } from '@/libs/features';
 import { formatDate } from '@/libs/format';
 import { escapeHtml } from '@/libs/sanitize';
 import { stackedFrom, stackedCell } from '@/libs/responsiveColumns';
-
-const ADMIN = 3;
+import { ADMIN_LEVEL, DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_OPTIONS } from '@/libs/datasetPermissions';
 
 // The server sends the members in the order of its table (the Registry sorts them too, but an older one does not):
 // by user name, upper and lower case alike
@@ -169,18 +168,13 @@ export default {
             removingMember: null,
             newMember: {
                 userName: '',
-                permissions: 1 // Default to ReadWrite
+                permissions: DEFAULT_PERMISSION_LEVEL
             },
             removeMemberDialogOpen: false,
             memberToRemove: null,
             // Your own row dropping below Admin, waiting for the answer: { member, previous }
             selfDemotion: null,
-            permissionsOptions: [
-                { value: 0, label: 'Read Only' },
-                { value: 1, label: 'Read/Write' },
-                { value: 2, label: 'Read/Write/Delete' },
-                { value: 3, label: 'Admin' }
-            ]
+            permissionsOptions: PERMISSION_LEVEL_OPTIONS
         };
     },
 
@@ -248,7 +242,7 @@ export default {
 
                 // Reset form
                 this.newMember.userName = '';
-                this.newMember.permissions = 1;
+                this.newMember.permissions = DEFAULT_PERMISSION_LEVEL;
 
                 this.$notify.success('Member added successfully', { summary: 'Member Added' });
 
@@ -276,7 +270,7 @@ export default {
             const previous = member.permissions;
             if (value === previous) return;
             member.permissions = value;
-            if (this.isSelf(member) && previous === ADMIN && value < ADMIN) {
+            if (this.isSelf(member) && previous === ADMIN_LEVEL && value < ADMIN_LEVEL) {
                 this.selfDemotion = { member, previous };
                 return;
             }

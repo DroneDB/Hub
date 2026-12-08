@@ -18,6 +18,8 @@ import AuthSession from './authSession';
 import FeaturesService from './featuresService';
 import AdminApi from './adminApi';
 import OrganizationsApi from './organizationsApi';
+import { PERMISSION_LEVELS } from '../generated/permissionMatrix';
+import { permissionLevelName } from '../datasetPermissions';
 
 const registries = new Map();
 
@@ -143,15 +145,11 @@ export default class Registry {
     // ==================== Organization Member Management ==
 
     /**
-     * Permission level constants for organization members
+     * Permission level constants for organization members, keyed as the generated module names them
+     * (ReadOnly, ReadWrite, ReadWriteDelete, Admin)
      */
     static get OrganizationPermissions() {
-        return {
-            ReadOnly: 0,
-            ReadWrite: 1,
-            ReadWriteDelete: 2,
-            Admin: 3
-        };
+        return Object.fromEntries(PERMISSION_LEVELS.map(level => [level.key, level.value]));
     }
 
     /**
@@ -160,13 +158,7 @@ export default class Registry {
      * @returns {string} Human-readable permission name
      */
     static getPermissionName(permission) {
-        switch (permission) {
-            case 0: return 'Read Only';
-            case 1: return 'Read/Write';
-            case 2: return 'Read/Write/Delete';
-            case 3: return 'Admin';
-            default: return 'Unknown';
-        }
+        return permissionLevelName(permission) || 'Unknown';
     }
 
     /**

@@ -22,7 +22,7 @@
                                     <span class="org-title">
                                         <Skeleton v-if="loading && !orgInfo" width="16rem" height="2rem" />
                                         <h1 v-else class="my-0 org-name">{{ orgName }}</h1>
-                                        <Button v-if="canManageOrg" class="org-edit" severity="secondary" text rounded size="small" title="Edit Organization" aria-label="Edit Organization" icon="fa-solid fa-pencil" @click.stop="openOrgDialog()" />
+                                        <Button v-if="canEditOrg" class="org-edit" severity="secondary" text rounded size="small" title="Edit Organization" aria-label="Edit Organization" icon="fa-solid fa-pencil" @click.stop="openOrgDialog()" />
                                     </span>
                                     <div class="org-tags d-flex align-items-center gap-2 flex-wrap">
                                         <Tag v-if="orgInfo?.owner" rounded severity="secondary" icon="fa-solid fa-user">
@@ -44,8 +44,8 @@
                         </div>
                     </div>
                     <!-- Right: what the user can do in the organization -->
-                    <div v-if="(memberManagementEnabled && canManageOrg) || canCreateDataset" class="org-actions">
-                        <Button v-if="memberManagementEnabled && canManageOrg" severity="secondary" outlined size="small" class="org-secondary-action"
+                    <div v-if="(memberManagementEnabled && canManageMembers) || canCreateDataset" class="org-actions">
+                        <Button v-if="memberManagementEnabled && canManageMembers" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Manage Members" aria-label="Manage members" icon="fa-solid fa-users" label="Members" @click.stop="openMembersDialog()" />
                         <Button v-if="canCreateDataset" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Import Dataset" aria-label="Import dataset" icon="fa-solid fa-download" label="Import" @click.stop="openImportDialog()" />
@@ -228,10 +228,10 @@
                              @close="handleImportClose" />
 
         <OrganizationDialog v-if="orgEditDialogOpen" mode="edit" :model="orgDialogModel" :save="saveOrganization"
-                            :can-manage-logo="canManageOrg" @logo-changed="onLogoChanged" @close="handleOrgDialogClose" />
+                            :can-manage-logo="canEditOrg" @logo-changed="onLogoChanged" @close="handleOrgDialogClose" />
         <OrganizationMembersDialog v-if="membersDialogOpen"
                                    :org-slug="$route.params.org"
-                                   :can-manage-members="orgInfo?.permissions?.canManageMembers || false"
+                                   :can-manage-members="canManageMembers"
                                    @permissions-changed="reloadOrgInfo"
                                    @close="closeMembersDialog" />
 
@@ -243,6 +243,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import ActionButton from '@/components/ActionButton.vue';
 import RowActionSlot from '@/components/RowActionSlot.vue';
 import { actionsOfAnyRow } from '@/libs/rowActions';
+import { can, organizationPermissionsOf, roleOf } from '@/libs/datasetPermissions';
 import ResourceState from '@/components/ResourceState.vue';
 import VisibilityTag from '@/components/VisibilityTag.vue';
 import OrgLogo from '@/components/OrgLogo.vue';
@@ -413,17 +414,20 @@ export default {
         headerOrg: function () {
             return { slug: this.$route.params.org, name: this.orgName, logoUrl: this.orgInfo?.logoUrl ?? null };
         },
-        canManageOrg: function () {
-            return this.orgInfo?.permissions?.canManageMembers || false;
+        // The user's permissions in the organization, as the matrix reads them
+        orgPermissions: function () {
+            return organizationPermissionsOf(this.orgInfo);
         },
+        // The pencil of the header and the logo of its dialog: the one rule of Edit organization (the Organizations page has it too)
+        canEditOrg: function () {
+            return can('organization.edit', this.orgPermissions);
+        },
+        canManageMembers: function () {
+            return can('organization.manageMembers', this.orgPermissions);
+        },
+        // The tag of the header: the role of the highest level the user's permissions grant (none without permissions)
         userRole: function () {
-            const p = this.orgInfo?.permissions;
-            if (!p) return null;
-            if (p.canManageMembers) return 'Admin';
-            if (p.canDelete) return 'Editor+';
-            if (p.canWrite) return 'Editor';
-            if (p.canRead) return 'Viewer';
-            return null;
+            return this.orgInfo?.permissions ? roleOf(this.orgPermissions) : null;
         },
         memberManagementEnabled: function () {
             return reg.features.get(Features.ORGANIZATION_MEMBER_MANAGEMENT);
@@ -444,16 +448,15 @@ export default {
             // The organization says what the user may do: write creates, read only (a Public organization of
             // another user) does not. Without permissions for a signed-in user (an older Registry) a
             // dataset the user may write decides
-            const orgPermissions = this.orgInfo.permissions;
-            if (orgPermissions) return orgPermissions.canWrite === true;
-            return this.datasets.some(ds => ds.permissions && ds.permissions.canWrite);
+            if (this.orgInfo.permissions) return can('dataset.create', this.orgPermissions);
+            return this.datasets.some(ds => can('dataset.edit', ds.permissions));
         },
         // Show Actions column only if at least one dataset has actions available
         // Whether each action of a row, in the order of its buttons (and of the row menu), applies to a dataset
         rowActions: function () {
             return {
-                edit: ds => !!ds.permissions?.canWrite,
-                delete: ds => !!ds.permissions?.canDelete && this.canDeleteGlobal
+                edit: ds => can('dataset.edit', ds.permissions),
+                delete: ds => can('dataset.delete', ds.permissions) && this.canDeleteGlobal
             };
         },
         // The actions that some dataset of the page has: every row keeps a place for each of them, so the buttons line up

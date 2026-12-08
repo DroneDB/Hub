@@ -114,6 +114,7 @@ import reg from '@/libs/api/sharedRegistry';
 import { formatDate } from '@/libs/format';
 import { escapeHtml } from '@/libs/sanitize';
 import { stackedFrom, stackedCell } from '@/libs/responsiveColumns';
+import { DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_OPTIONS } from '@/libs/datasetPermissions';
 
 export default {
     components: { Window, ConfirmDialog, Select, OrgSelect, Button, PrimeMessage, Divider, Tag },
@@ -140,16 +141,11 @@ export default {
             hasChanges: false,
             newOrg: {
                 slug: '',
-                permissions: 1 // Default to ReadWrite
+                permissions: DEFAULT_PERMISSION_LEVEL
             },
             removeOrgDialogOpen: false,
             orgToRemove: null,
-            permissionsOptions: [
-                { value: 0, label: 'Read Only' },
-                { value: 1, label: 'Read/Write' },
-                { value: 2, label: 'Read/Write/Delete' },
-                { value: 3, label: 'Admin' }
-            ]
+            permissionsOptions: PERMISSION_LEVEL_OPTIONS
         };
     },
 
@@ -217,7 +213,7 @@ export default {
 
                 // Reset form
                 this.newOrg.slug = '';
-                this.newOrg.permissions = 1;
+                this.newOrg.permissions = DEFAULT_PERMISSION_LEVEL;
 
             } catch (e) {
                 this.$notify.error(e.message || 'Failed to add organization');

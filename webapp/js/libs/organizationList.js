@@ -7,6 +7,7 @@
  */
 import { compareText } from '@/libs/compareText';
 import { parseTimestamp } from '@/libs/utils';
+import { can } from '@/libs/datasetPermissions';
 
 /** Fields the list can be sorted by. */
 export const ORG_SORT_FIELDS = Object.freeze(['name', 'creationDate', 'lastModified', 'datasetCount']);
@@ -51,14 +52,14 @@ export function organizationRow(org) {
 
 /**
  * Whether the user administers an organization, and so changes its settings (the report settings among them): its
- * permissions say so, or the user is an administrator of the instance. An instance whose organizations are read-only
- * has no administrator of them.
- * @param {{ permissions?: { canManageMembers?: boolean } | null } | null | undefined} org  the server's organization
+ * permissions allow Edit organization, or the user is an administrator of the instance. An instance whose organizations
+ * are read-only has no administrator of them.
+ * @param {{ permissions?: object | null } | null | undefined} org  the server's organization
  * @param {boolean} [instanceAdmin]
  */
 export function administersOrganization(org, instanceAdmin = false) {
     if (/** @type {any} */ (globalThis).HubOptions?.readOnlyOrgs) return false;
-    return !!org?.permissions?.canManageMembers || instanceAdmin;
+    return can('organization.edit', org?.permissions) || instanceAdmin;
 }
 
 /** @param {unknown} value @returns {value is number} */

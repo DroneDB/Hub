@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import Registry from './registry';
+import { PERMISSION_LEVELS } from '@/libs/generated/permissionMatrix';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -22,6 +23,20 @@ describe('Registry facade', () => {
         expect(typeof reg.features.get).toBe('function');
         expect(typeof reg.sys.config).toBe('function');
         expect(typeof reg.share.init).toBe('function');
+    });
+});
+
+// The levels of an organization member are the generated module's (written by the Registry), not a copy
+describe('the organization permission levels of the facade', () => {
+    it('re-exports the levels of the generated module, by key', () => {
+        expect(Registry.OrganizationPermissions).toEqual({ ReadOnly: 0, ReadWrite: 1, ReadWriteDelete: 2, Admin: 3 });
+        for (const level of PERMISSION_LEVELS) expect(Registry.OrganizationPermissions[level.key]).toBe(level.value);
+    });
+
+    it('names a level as the generated module does, and an unknown one as Unknown', () => {
+        for (const level of PERMISSION_LEVELS) expect(Registry.getPermissionName(level.value)).toBe(level.name);
+        expect(Registry.getPermissionName(7)).toBe('Unknown');
+        expect(Registry.getPermissionName(undefined)).toBe('Unknown');
     });
 });
 

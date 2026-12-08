@@ -173,7 +173,7 @@
                             @logo-changed="onLogoChanged" @close="handleOrganizationClose" />
         <OrganizationMembersDialog v-if="membersDialogOpen"
                                    :org-slug="selectedOrgForMembers.slug"
-                                   :can-manage-members="selectedOrgForMembers.permissions?.canManageMembers || false"
+                                   :can-manage-members="canManageMembersOf(selectedOrgForMembers)"
                                    @permissions-changed="onMembersPermissionsChanged"
                                    @close="closeMembersDialog" />
         <ReportSettingsDialog v-if="reportSettingsOrg"
@@ -207,6 +207,7 @@ import MessageDialog from '@/features/dataset/dialogs/MessageDialog.vue';
 import { setTitle } from '@/libs/utils';
 import { countOf, formatDateTime, formatTimeAgo } from '@/libs/format';
 import { actionsOfAnyRow } from '@/libs/rowActions';
+import { ADMIN_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { ORG_SORT_OPTIONS, administersOrganization, organizationRow, sortOrganizations } from '@/libs/organizationList';
 import { usePageSize, visibleListHeight, heightOfFirst, averageRowHeight } from '@/composables/usePageSize';
 import { useStackedLayout } from '@/composables/useStackedLayout';
@@ -234,9 +235,6 @@ const ROW_HEIGHT = 57;
 
 // The header of a column of numbers or dates is at the end, above its values
 const ALIGN_END = Object.freeze({ columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } });
-
-// What the creator of an organization can do with it
-const CREATOR_PERMISSIONS = Object.freeze({ canRead: true, canWrite: true, canDelete: true, canManageMembers: true });
 
 /**
  * Organizations - Admin panel for managing platform organizations.
@@ -349,10 +347,11 @@ export default {
         rowActions() {
             const editable = org => !this.readyOnly && org.slug !== 'public';
             return {
-                members: org => this.memberManagementEnabled && !this.readyOnly && !!org.permissions?.canManageMembers,
+                // The feature switches (member management on, read-only organizations, the Public organization) come after can()
+                members: org => can('organization.manageMembers', org.permissions) && this.memberManagementEnabled && !this.readyOnly,
                 report: org => this.isMemberOf(org),
-                edit: org => editable(org) && !!org.permissions?.canWrite,
-                delete: org => editable(org) && !!org.permissions?.canDelete
+                edit: org => can('organization.edit', org.permissions) && editable(org),
+                delete: org => can('organization.delete', org.permissions) && editable(org)
             };
         },
         // The actions that some organization of the list has: every row keeps a place for each of them, so the buttons
@@ -654,12 +653,12 @@ export default {
                     if (!ret) throw new Error('Failed to create organization "' + neworg.slug + '"');
 
                     // The organization as the server made it, with its dates; the answer carries
-                    // no permissions (the creator owns it)
+                    // no permissions (the creator owns it, and may do all of it)
                     const created = organizationRow(ret);
                     this.organizations.push({
                         ...created,
                         owner: created.owner || this.userName,
-                        permissions: created.permissions ?? CREATOR_PERMISSIONS
+                        permissions: created.permissions ?? ADMIN_PERMISSIONS
                     });
                     this.$notify.success('Organization created successfully', { summary: 'Organization Created' });
                 } finally {
@@ -713,8 +712,12 @@ export default {
         // The user is a member of the organization (or its owner, or an administrator of the instance). The count of datasets
         // is the Registry's mark of one: it sends none to a visitor of a public organization
         isMemberOf(org) {
-            return this.isAdmin || org.owner === this.userName || !!org.permissions?.canWrite
-                || !!org.permissions?.canManageMembers || org.datasetCount != null;
+            return this.isAdmin || org.owner === this.userName || can('dataset.create', org.permissions)
+                || can('organization.manageMembers', org.permissions) || org.datasetCount != null;
+        },
+
+        canManageMembersOf(org) {
+            return can('organization.manageMembers', org?.permissions);
         },
 
         // The Registry refuses the writes of anyone but an administrator of the organization (or of the instance): the
@@ -744,7 +747,7 @@ export default {
             // list): the rows may still hold the old permissions, so read-only, to be safe
             this.selectedOrgForMembers = row || {
                 ...this.selectedOrgForMembers,
-                permissions: { ...this.selectedOrgForMembers.permissions, canManageMembers: false }
+                permissions: { ...this.selectedOrgForMembers.permissions, canAdmin: false, canManageMembers: false }
             };
         },
 

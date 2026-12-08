@@ -134,7 +134,7 @@ describe('OrganizationsPage rows', () => {
     });
 
     it('opens the organization on a click on its row, but not on a click on a button', async () => {
-        reg.orgs.getOrganizations = vi.fn(() => answer([dto('a', { permissions: { canRead: true, canWrite: true } })]));
+        reg.orgs.getOrganizations = vi.fn(() => answer([dto('a', { permissions: { canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true } })]));
         await render();
         const push = wrapper.vm.$router.push;
         await wrapper.find('.org-row .org-col-visibility').trigger('click');
@@ -164,7 +164,7 @@ describe('OrganizationsPage create', () => {
         expect(added.creationDate).toBe(Date.parse('2026-06-01T00:00:00Z'));
         expect(added.lastModified).toBe(Date.parse('2026-06-01T00:00:00Z'));
         expect(added.datasetCount).toBe(0);
-        expect(added.permissions).toEqual({ canRead: true, canWrite: true, canDelete: true, canManageMembers: true });
+        expect(added.permissions).toEqual({ canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true });
         expect(stats()[0][0]).toBe('0');
     });
 

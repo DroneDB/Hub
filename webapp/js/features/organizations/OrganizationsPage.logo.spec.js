@@ -17,7 +17,7 @@ vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
 const { default: OrganizationsPage } = await import('./OrganizationsPage.vue');
 const { _resetPrefListenersForTests } = await import('@/libs/preferences');
 
-const ADMIN = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true };
+const ADMIN = { canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true };
 const EDITOR = { canRead: true, canWrite: true };
 const dto = (slug, extra = {}) => ({
     slug, name: slug.toUpperCase(), description: '', owner: 'zed', isPublic: false, permissions: ADMIN,
@@ -78,14 +78,15 @@ describe('OrganizationsPage logos', () => {
         expect(dialog().props('canManageLogo')).toBe(true);
     });
 
-    it('does not offer the logo to a user who may edit the organization but not administer it', async () => {
+    it('has no Edit, and so no logo, for a user who may write in the organization but not administer it', async () => {
         await render();
-        await openEdit('gamma');
-        expect(dialog().props('canManageLogo')).toBe(false);
+        expect(row('gamma').find('button[aria-label="Edit organization"]').exists()).toBe(false);
+        expect(row('alpha').find('button[aria-label="Edit organization"]').exists()).toBe(true);
     });
 
-    it('offers it to an administrator of the instance in any organization', async () => {
+    it('offers it to an administrator of the instance in any organization, which the server sends with every permission', async () => {
         reg.isAdmin = () => true;
+        reg.orgs.getOrganizations = vi.fn(() => Promise.resolve([dto('gamma', { permissions: ADMIN })].map(org => ({ org }))));
         try {
             await render();
             await openEdit('gamma');

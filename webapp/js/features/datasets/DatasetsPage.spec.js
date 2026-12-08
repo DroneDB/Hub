@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const reg = vi.hoisted(() => ({
     isAdmin: () => false,
@@ -888,5 +889,90 @@ describe('DatasetsPage, an import that failed', () => {
         handleImportClose.call(vm, 'background', { slug: 'imp' });
         expect(vm.importDialogOpen).toBe(false);
         expect(vm.$notify.info).toHaveBeenCalledWith('Import of "imp" continues in the background', expect.objectContaining({ summary: 'Import running' }));
+    });
+});
+
+// What the header and the rows offer at each level of the user: Edit organization and Delete organization are for an
+// Admin, the datasets are created by a Read/Write member and deleted by a Read/Write/Delete one
+describe('DatasetsPage at each level of the user', () => {
+    let wrapper;
+    beforeEach(() => {
+        globalThis.HubOptions = {};
+        _resetPrefListenersForTests();
+        localStorage.clear();
+    });
+    afterEach(() => {
+        wrapper?.unmount();
+        wrapper = null;
+        reg.features.get = () => false;
+        _resetPrefListenersForTests();
+    });
+
+    const LEVELS = [[0, 'Read Only', 'Viewer'], [1, 'Read/Write', 'Editor'], [2, 'Read/Write/Delete', 'Editor+'], [3, 'Admin', 'Admin']];
+
+    // The booleans the Registry sends for an organization of a member of `level`, canAdmin included
+    const orgPermissions = level => ({ ...permissionsOfLevel(level), canManageMembers: level >= 3 });
+    // The booleans it sends for a dataset: read, write and delete
+    const datasetPermissions = level => {
+        const { canRead, canWrite, canDelete } = permissionsOfLevel(level);
+        return { canRead, canWrite, canDelete };
+    };
+
+    async function render(level, { permissions = orgPermissions(level) } = {}) {
+        reg.features.get = () => true;
+        reg.Organization = vi.fn(() => ({
+            info: () => Promise.resolve({ name: 'Org', slug: 'org', owner: 'zed', permissions }),
+            datasetsPage: () => Promise.resolve({ items: [serverDataset({ slug: 'one', permissions: datasetPermissions(level) })], total: 1 }),
+            datasetLocations: vi.fn(() => Promise.resolve([])),
+            datasets: () => Promise.resolve([])
+        }));
+        wrapper = mount(DatasetsPage, {
+            global: {
+                plugins: [PrimeVue],
+                components: { RouterLink: RouterLinkStub },
+                mocks: { $route: { params: { org: 'org' } }, $router: { push: vi.fn() }, $notify: { success: vi.fn(), error: vi.fn() } },
+                stubs: { DatasetDialog: true, ImportDatasetDialog: true, OrganizationDialog: true, OrganizationMembersDialog: true, MessageDialog: true, DialogHost: true, Paginator: true, DatasetLocationsMap: true }
+            }
+        });
+        await flushPromises();
+    }
+    const has = label => wrapper.find(`button[aria-label="${label}"]`).exists();
+
+    describe.each(LEVELS)('at level %s (%s)', (level, name, role) => {
+        it('has Edit Organization and Members exactly when Edit organization and Manage members allow them', async () => {
+            await render(level);
+            expect(has('Edit Organization'), name).toBe(can('organization.edit', permissionsOfLevel(level)));
+            expect(has('Manage members'), name).toBe(can('organization.manageMembers', permissionsOfLevel(level)));
+            expect(has('Edit Organization')).toBe(level === 3);
+        });
+
+        it('has Create and Import for a member who may create datasets', async () => {
+            await render(level);
+            expect(has('Import dataset')).toBe(can('dataset.create', permissionsOfLevel(level)));
+            expect(has('Import dataset')).toBe(level >= 1);
+        });
+
+        it('tags the user with the role of the level', async () => {
+            await render(level);
+            expect(wrapper.find('.org-tags').text()).toContain(role);
+        });
+
+        it('has Edit and Delete on the row exactly when the dataset allows them', async () => {
+            await render(level);
+            expect(has('Edit dataset'), name).toBe(can('dataset.edit', datasetPermissions(level)));
+            expect(has('Delete dataset'), name).toBe(can('dataset.delete', datasetPermissions(level)));
+            expect(has('Delete dataset')).toBe(level >= 2);
+        });
+    });
+
+    // An older Registry sends canManageMembers and no canAdmin: the Admin rule follows it
+    it('takes canManageMembers for the admin capability when the organization has no canAdmin', async () => {
+        await render(3, { permissions: { canRead: true, canWrite: true, canDelete: true, canManageMembers: true } });
+        expect(has('Edit Organization')).toBe(true);
+        expect(wrapper.find('.org-tags').text()).toContain('Admin');
+        wrapper.unmount();
+        await render(2, { permissions: { canRead: true, canWrite: true, canDelete: true, canManageMembers: false } });
+        expect(has('Edit Organization')).toBe(false);
+        expect(wrapper.find('.org-tags').text()).toContain('Editor+');
     });
 });

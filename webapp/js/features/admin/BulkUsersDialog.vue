@@ -50,14 +50,7 @@ import reg from '@/libs/api/sharedRegistry';
 import { countOf } from '@/libs/format';
 import { pickableRoles, rolesToSend } from '@/libs/roles';
 import { bulkSummary } from '@/libs/userBulk';
-
-// How much a member of an organization may do (the same choices as the organizations of one user)
-const PERMISSION_OPTIONS = Object.freeze([
-    { value: 0, label: 'Read Only' },
-    { value: 1, label: 'Read/Write' },
-    { value: 2, label: 'Read/Write/Delete' },
-    { value: 3, label: 'Admin' }
-]);
+import { DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_OPTIONS } from '@/libs/datasetPermissions';
 
 // Names listed before "and N more"
 const LISTED = 5;
@@ -76,14 +69,15 @@ export default {
     },
     emits: ['close'],
     setup() {
-        return { PERMISSION_OPTIONS, countOf };
+        // How much a member of an organization may do: the levels of the permission matrix, the same choices as everywhere
+        return { PERMISSION_OPTIONS: PERMISSION_LEVEL_OPTIONS, countOf };
     },
     data() {
         return {
             busy: false,
             role: null,
             organization: null,
-            permissions: 1,
+            permissions: DEFAULT_PERMISSION_LEVEL,
             organizations: [],
             loading: this.mode === 'organization',
             loadError: '',
