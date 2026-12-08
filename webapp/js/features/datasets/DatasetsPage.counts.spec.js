@@ -148,6 +148,57 @@ describe('plural counts', () => {
     });
 });
 
+describe('the count with a dataset being imported', () => {
+    const three = ['a', 'b', 'c'].map(slug => dataset(slug, `Dataset ${slug}`));
+    const importing = { slug: 'river', name: 'River', visibility: 0 };
+    const footer = () => wrapper.find('.ds-pagination-text').text();
+
+    it('counts the placeholder row of the import, in the badge and in the footer', async () => {
+        await render({ items: three, total: 3, orgInfo: { name: 'Org', slug: 'org', datasetCount: 3, permissions: {} } });
+        expect(headerCount()).toBe('3');
+        wrapper.vm.handleImportClose('started', importing);
+        await flushPromises();
+        expect(wrapper.vm.datasets).toHaveLength(4);
+        expect(headerCount()).toBe('4');
+        expect(footer()).toBe('Showing 1 to 4 of 4 datasets');
+    });
+
+    it('counts the row of a dataset being created the same way', async () => {
+        await render({ items: three, total: 3, orgInfo: { name: 'Org', slug: 'org', permissions: {} } });
+        wrapper.vm.org.createDataset = vi.fn(() => new Promise(() => {}));
+        wrapper.vm.createDataset({ slug: 'new', name: 'New', visibility: 0 });
+        await flushPromises();
+        expect(headerCount()).toBe('4');
+        expect(footer()).toBe('Showing 1 to 4 of 4 datasets');
+    });
+
+    it('counts it once when the server lists the dataset too', async () => {
+        await render({ items: [...three, dataset('river', 'River')], total: 4, orgInfo: { name: 'Org', slug: 'org', datasetCount: 4, permissions: {} } });
+        wrapper.vm.datasets.unshift({ slug: 'river', isTemporary: true });
+        await flushPromises();
+        expect(headerCount()).toBe('4');
+        expect(footer()).toBe('Showing 1 to 4 of 4 datasets');
+    });
+
+    it('keeps the count of the organization with a search, the import in it', async () => {
+        await render({ items: three, total: 3, orgInfo: { name: 'Org', slug: 'org', datasetCount: 3, permissions: {} } });
+        await search('Dataset a');
+        wrapper.vm.handleImportClose('started', importing);
+        await flushPromises();
+        expect(headerCount()).toBe('4');
+        expect(footer()).toBe('Showing 1 to 2 of 2 datasets, 4 in the organization');
+    });
+
+    it('goes back to the count of the server when the import row is gone', async () => {
+        await render({ items: three, total: 3, orgInfo: { name: 'Org', slug: 'org', datasetCount: 3, permissions: {} } });
+        wrapper.vm.handleImportClose('started', importing);
+        wrapper.vm.handleImportClose('done', { slug: 'river', success: false });
+        await flushPromises();
+        expect(headerCount()).toBe('3');
+        expect(footer()).toBe('Showing 1 to 3 of 3 datasets');
+    });
+});
+
 describe('the delete of a row', () => {
     it('is a text button in the danger severity, not a solid one, and the edit stays outlined', async () => {
         await render();

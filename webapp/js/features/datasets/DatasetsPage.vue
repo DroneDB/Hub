@@ -204,7 +204,7 @@
                  :class="{ 'ds-pagination-placeholder': loading }" :aria-hidden="loading ? 'true' : undefined">
                 <span class="ds-pagination-text">
                     Showing {{ datasets.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0 }} to
-                    {{ Math.min(currentPage * itemsPerPage, totalDatasets) }} of {{ countOf(totalDatasets, 'dataset') }}<template v-if="filteredOut">, {{ orgTotal }} in the organization</template>
+                    {{ Math.min(currentPage * itemsPerPage, shownTotal) }} of {{ countOf(shownTotal, 'dataset') }}<template v-if="filteredOut">, {{ orgTotal }} in the organization</template>
                 </span>
                 <Paginator v-if="loading || totalPages > 1" class="ds-paginator"
                            :rows="Number(itemsPerPage)" :total-records="totalDatasets"
@@ -511,16 +511,27 @@ export default {
                 sortColumn: this.sortColumn, sortDirection: this.sortDirection
             });
         },
+        // The rows of the datasets being created or imported: placeholders until the list is read again, which the total of
+        // the server does not count yet. One whose slug the server lists on this page is that row, not one more
+        pendingRows: function () {
+            const listed = new Set(this.datasets.filter(ds => !ds.isTemporary).map(ds => ds.slug));
+            return this.datasets.filter(ds => ds.isTemporary && !listed.has(ds.slug)).length;
+        },
+        // The datasets the list shows: what the server counted and the rows that are being made
+        shownTotal: function () {
+            return this.totalDatasets + this.pendingRows;
+        },
         // The datasets of the organization, whatever the search shows: what the page counted when none narrows
-        // the list, else the count the organization carries (its members get one), else the last count without a search
+        // the list, else the count the organization carries (its members get one), else the last count without a search;
+        // the rows being made are in it
         orgTotal: function () {
-            if (!this.searchTerm) return this.totalDatasets;
+            if (!this.searchTerm) return this.shownTotal;
             const counted = this.orgInfo?.datasetCount;
-            return Number.isFinite(counted) ? counted : (this.unfilteredTotal ?? this.totalDatasets);
+            return (Number.isFinite(counted) ? counted : (this.unfilteredTotal ?? this.totalDatasets)) + this.pendingRows;
         },
         // A search leaves fewer datasets than the organization has
         filteredOut: function () {
-            return !!this.searchTerm && this.orgTotal > this.totalDatasets;
+            return !!this.searchTerm && this.orgTotal > this.shownTotal;
         },
         // The map shows what the search matches, by name, slug or tagline, as the list does
         visibleLocationGroups: function () {
