@@ -247,7 +247,7 @@ function encodeBody(headers, body, contentType) {
 /**
  * @param {{ baseUrl: string, getToken: () => (string|null), onUnauthorized?: (error: Error) => void, timeoutMs?: number }} config
  */
-export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs = DEFAULT_TIMEOUT_MS }) {
+export function createHttpClient({ baseUrl, getToken, onUnauthorized, onSessionEnded, timeoutMs = DEFAULT_TIMEOUT_MS }) {
     let unauthorizedHandler = onUnauthorized || null;
 
     /** @param {Record<string, string>} [extra] @returns {Record<string, string>} */
@@ -266,6 +266,10 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
      * @param {boolean} [skip]
      */
     function reportEnd(error, endpoint, sentWith, skip = false) {
+        // The sign-out that expires the cookie of an ended session is never a session end itself
+        if (endpoint.startsWith('/users/logout')) return;
+        // Whatever the request and whoever holds the session now: the cookie of the ended session goes (onSessionEnded)
+        if (isSessionEnded(error)) onSessionEnded?.();
         // A session the server ended is told even for a request the user did not start: no other answer will be different
         if (!isUnauthorized(error) || !unauthorizedHandler || (skip && !isSessionEnded(error))) return;
         if (endpoint.startsWith('/users/authenticate') || getToken() !== sentWith) return;
@@ -355,6 +359,9 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
         /** @param {((error: Error) => void)|null} handler */
         onUnauthorized(handler) { unauthorizedHandler = handler; },
         /** A session end (401, or a session-ended 403) of a request made elsewhere (token refresh, uploads, range reads). @param {Error} error */
-        reportUnauthorized(error) { unauthorizedHandler?.(error); }
+        reportUnauthorized(error) {
+            if (isSessionEnded(error)) onSessionEnded?.();
+            unauthorizedHandler?.(error);
+        }
     };
 }

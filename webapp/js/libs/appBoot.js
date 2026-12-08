@@ -17,7 +17,7 @@ import { isSessionEnded } from './ddb/apiError';
  * @property {Record<string, any>|null} [features]  the /sys/features answer, null when it failed
  * @property {{from: string, to: string, at: string}|null} [updateNotice]  the update to tell the user about, once
  * @property {boolean} [hadSession]  a session was stored (its token may have expired since)
- * @property {boolean} [sessionEnded]  the server ended it (its refresh answered that the session has ended)
+ * @property {boolean} [sessionEnded]  the server ended it (an answer said that the session has ended; its cookie was expired)
  */
 
 /**
@@ -34,6 +34,18 @@ export async function bootSession(reg, { embed, isProduction }) {
     } catch (e) {
         console.log(e.message);
     }
+    // The cookie of a session the server ended makes even this anonymous request answer that the session ended: the
+    // client has the server expire it (only the server can), and the features are read again without it
+    const cookieExpired = reg.serverSessionEnded();
+    const endedByServer = !!cookieExpired;
+    if (cookieExpired) {
+        await cookieExpired;
+        try {
+            features = await loadFeaturesAndBranding(reg);
+        } catch (e) {
+            console.log(e.message);
+        }
+    }
 
     // A server-side Hub upgrade/downgrade: if the version on the server differs from the bundle's __HUB_VERSION__,
     // persist a notice and force a hard reload (the server sends Cache-Control: no-cache on index.html, so the new
@@ -45,8 +57,10 @@ export async function bootSession(reg, { embed, isProduction }) {
     const updateNotice = consumePendingUpdateNotice(serverVersion);
 
     const hadSession = reg.getAuthTokenExpiration() !== null;
-    let sessionEnded = false;
-    if (reg.ensureLoggedIn()) {
+    let sessionEnded = endedByServer;
+    if (endedByServer) {
+        reg.clearCredentials();
+    } else if (reg.ensureLoggedIn()) {
         try {
             await reg.refreshToken();
             reg.setAutoRefreshToken();

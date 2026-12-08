@@ -93,9 +93,20 @@ export const useAuthStore = defineStore('auth', () => {
         await refreshFeatures();
     }
 
+    /** @returns {Promise<void>} the server's cookie is expired (or could not be) */
     function logout() {
-        reg.logout();
+        const cookieExpired = reg.logout();
         sync();
+        return cookieExpired;
+    }
+
+    /**
+     * The server ended the session: its HttpOnly cookie, which the Hub cannot clear, is expired by the server
+     * (POST /users/logout), so that the requests after it (the sign-in page's) are not refused as the session's.
+     * @returns {Promise<void>}
+     */
+    function endServerSession() {
+        return reg.endServerSession();
     }
 
     /** @param {string} name */
@@ -104,5 +115,5 @@ export const useAuthStore = defineStore('auth', () => {
         return reg.features.get(name);
     }
 
-    return { username, isLoggedIn, isAdmin, featuresVersion, sync, login, logout, refreshFeatures, feature, bindRouter };
+    return { username, isLoggedIn, isAdmin, featuresVersion, sync, login, logout, endServerSession, refreshFeatures, feature, bindRouter };
 });

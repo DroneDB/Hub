@@ -52,7 +52,8 @@ export default class Registry {
         // Shared by every client of this origin
         this.requestCache = RequestCache.forOrigin(url);
         // Transport: auth header, timeout, parsing, ApiError
-        this.http = createHttpClient({ baseUrl: url, getToken: () => this.getAuthToken() });
+        // An answer that says the server ended the session: its HttpOnly cookie is expired by the server (authSession)
+        this.http = createHttpClient({ baseUrl: url, getToken: () => this.getAuthToken(), onSessionEnded: () => this.session.endServerSession() });
         this.sys = new SysApi(this);
         this.share = new ShareApi(this);
         this.session = new AuthSession(this);
@@ -81,6 +82,8 @@ export default class Registry {
     setAutoRefreshToken(seconds) { return this.session.setAutoRefreshToken(seconds); }
     setCredentials(username, token, expires) { return this.session.setCredentials(username, token, expires); }
     clearCredentials() { return this.session.clearCredentials(); }
+    endServerSession() { return this.session.endServerSession(); }
+    serverSessionEnded() { return this.session.serverSessionEnded(); }
     getAuthToken() { return this.session.getAuthToken(); }
     getAuthTokenExpiration() { return this.session.getAuthTokenExpiration(); }
     getUsername() { return this.session.getUsername(); }

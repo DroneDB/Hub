@@ -42,6 +42,10 @@ export default class AuthSession {
         // Counts the sessions: bumped when the credentials are cleared and when a sign-in starts a new one, so that the
         // answer of a request made for an earlier session is recognised
         this._epoch = 0;
+        // The request that asks the server to expire its cookie, while it runs: the callers share it
+        this._expiringCookie = null;
+        // The expiry of the cookie of a session the server ended: once, until the next sign-in
+        this._endedCookie = null;
     }
 
     // Login
@@ -177,6 +181,7 @@ export default class AuthSession {
         }, seconds * 1000);
     }
 
+    /** @returns {Promise<void>} the server's cookie is expired (or could not be: best effort) */
     logout() {
         // Clear the auto-refresh timer
         if (refreshTimers[this.registry.url]) {
@@ -186,8 +191,9 @@ export default class AuthSession {
         // Clear cached features
         this.registry.features.clear();
         this.clearCredentials();
-        this.expireServerCookie();
+        const cookieExpired = this.expireServerCookie();
         this.registry.emit("logout");
+        return cookieExpired;
     }
 
     /**
@@ -195,16 +201,38 @@ export default class AuthSession {
      * clear nor overwrite that one (the browser drops a script-written cookie of the same name):
      * ask the Registry to expire it. Best effort: the returned promise always resolves, at the
      * latest after EXPIRE_COOKIE_TIMEOUT_MS (the request is then aborted). Sign-in awaits it
-     * before writing its own cookie; sign-out does not wait.
+     * before writing its own cookie; sign-out does not wait. A session the server ended is the other
+     * reason: its cookie makes every request answer that the session ended, the sign-in page's too,
+     * until the server expires it. Callers while it runs share the one request.
      * @returns {Promise<void>}
      */
     expireServerCookie() {
         if (!this._isSameOrigin()) return Promise.resolve();
+        if (this._expiringCookie) return this._expiringCookie;
         const abort = new AbortController();
         const timer = setTimeout(() => abort.abort(), EXPIRE_COOKIE_TIMEOUT_MS);
-        return this.registry.fetchRaw('/users/logout', { method: 'POST', signal: abort.signal })
+        this._expiringCookie = this.registry.fetchRaw('/users/logout', { method: 'POST', signal: abort.signal })
             .then(() => { }, () => { /* best effort */ })
-            .finally(() => clearTimeout(timer));
+            .finally(() => {
+                clearTimeout(timer);
+                this._expiringCookie = null;
+            });
+        return this._expiringCookie;
+    }
+
+    /**
+     * The server ended the session (an answer said `sessionEnded`): its cookie is expired by the server, once for every
+     * answer that says so, until the next sign-in (the answers of the requests sent before the expiry arrive after it).
+     * @returns {Promise<void>}
+     */
+    endServerSession() {
+        if (!this._endedCookie) this._endedCookie = this.expireServerCookie();
+        return this._endedCookie;
+    }
+
+    /** @returns {Promise<void> | null} the expiry of the cookie of a session the server ended (endServerSession), or null */
+    serverSessionEnded() {
+        return this._endedCookie;
     }
 
     /** Whether this registry is the page's origin, so the auth cookie is the page's. */
@@ -213,6 +241,8 @@ export default class AuthSession {
     }
 
     setCredentials(username, token, expires) {
+        // A new session: one that the server ends later has its cookie expired again
+        this._endedCookie = null;
         // Cached answers belong to the previous identity
         if (storage.getItem(`${this.registry.url}_username`) !== username) this.registry.invalidateCache();
         storage.setItem(`${this.registry.url}_username`, username);

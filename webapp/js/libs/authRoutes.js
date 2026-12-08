@@ -189,17 +189,25 @@ export function markStaleSession({ hadSession, isLoggedIn, embed, ended = false 
  * `reg.onUnauthorized`): end a session the server no longer accepts, then sign in
  * and come back, told why (`expired`). A visitor without a session stays on the page, which
  * shows the "sign in" state of its primary resource (ResourceState); a private route
- * sends them to Login through the route guard. Nothing happens on the Login page itself.
+ * sends them to Login through the route guard. Nothing else happens on the Login page itself.
+ * A session the server ended (isSessionEnded) has a cookie only the server can clear, which makes every request answer
+ * the same, the sign-in page's too: the server expires it first (POST /users/logout, one request for all the refusals
+ * that come together, wherever the page is and whether or not the Hub still holds the session), and Login opens after it.
  * @param {import('vue-router').Router} router
- * @param {{ isLoggedIn: boolean, logout: () => void }} auth
+ * @param {{ isLoggedIn: boolean, logout: () => (Promise<void> | void), endServerSession?: () => Promise<void> }} auth
  * @param {unknown} [error]  the refusal: one that says the session ended (isSessionEnded) gives the `ended` notice
+ * @returns {Promise<void>}
  */
-export function handleUnauthorized(router, auth, error) {
+export async function handleUnauthorized(router, auth, error) {
+    const ended = isSessionEnded(error);
+    const cookieExpired = ended && auth.endServerSession ? auth.endServerSession() : null;
     const route = router.currentRoute.value;
     if (route.name === 'Login' || route.name === 'LoginHome') return;
     if (!auth.isLoggedIn) return;
-    auth.logout();
     // The address as it is now: a map writes its layers without a navigation, so the route's
     // fullPath may be the address the page opened with. A session the server ended says so
-    router.push(loginLocation(currentPath(), isSessionEnded(error) ? Notice.ENDED : Notice.EXPIRED)).catch(() => { });
+    const login = loginLocation(currentPath(), ended ? Notice.ENDED : Notice.EXPIRED);
+    auth.logout();
+    if (cookieExpired) await cookieExpired;
+    router.push(login).catch(() => { });
 }

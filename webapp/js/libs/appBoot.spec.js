@@ -94,6 +94,47 @@ describe('bootSession: a session the server ended', () => {
     });
 });
 
+// The cookie of the disabled account is HttpOnly: until the server expires it, even the anonymous features answer that the
+// session has ended (and so would every request of the sign-in page)
+describe('bootSession: the cookie of a session the server ended', () => {
+    const ENDED = () => new Response(JSON.stringify({ title: 'Forbidden', status: 403, detail: 'The session has ended', sessionEnded: true }),
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+
+    function cookieServer() {
+        const calls = [];
+        let cookie = true;
+        globalThis.fetch.mockImplementation(async (url, init = {}) => {
+            const path = new URL(String(url)).pathname;
+            calls.push(`${init.method || 'GET'} ${path}`);
+            if (path === '/users/logout' && init.method === 'POST') {
+                cookie = false;
+                return new Response(null, { status: 200 });
+            }
+            if (cookie) return ENDED();
+            if (path === '/sys/features') return json({ hubVersion: server.hubVersion });
+            return new Response(null, { status: 401 });
+        });
+        vi.spyOn(console, 'log').mockImplementation(() => { });
+        return calls;
+    }
+
+    it('has the server expire it once, reads the features again, and says that the server ended the session', async () => {
+        const calls = cookieServer();
+        const result = await loadDocument(BUNDLE);
+        expect(calls).toEqual(['GET /sys/features', 'POST /users/logout', 'GET /sys/features']);
+        expect(result).toMatchObject({ hadSession: true, sessionEnded: true, features: { hubVersion: server.hubVersion } });
+        expect(localStorage.getItem(`${ORIGIN}_jwt_token`)).toBeNull();
+    });
+
+    it('does so for a visitor whose stored session is gone and whose cookie stayed', async () => {
+        localStorage.clear();
+        const calls = cookieServer();
+        const result = await loadDocument(BUNDLE);
+        expect(calls.filter(c => c === 'POST /users/logout')).toHaveLength(1);
+        expect(result).toMatchObject({ hadSession: false, features: { hubVersion: server.hubVersion } });
+    });
+});
+
 describe('bootSession: one session refresh per page load and per hour', () => {
     it('refreshes the session once at the page load and once at every hourly tick', async () => {
         expect(await openPage()).toEqual({ refreshes: 1, reloads: 0, updateNotice: null });

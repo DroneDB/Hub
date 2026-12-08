@@ -162,6 +162,52 @@ describe('a session-ended refusal from the HTTP client', () => {
         expect(errors.map(e => e.message)).toEqual(['The session has ended', 'The session has ended', 'The session has ended']);
     });
 
+    it('has the server expire the cookie of the ended session, once, before Login opens; the sign-out is not a session end', async () => {
+        window.history.replaceState({}, '', '/r/acme/site');
+        const router = { currentRoute: { value: { name: 'ViewDataset' } }, push: vi.fn(() => Promise.resolve()) };
+        // The Registry's wiring: the client has the cookie expired (POST /users/logout) on an answer that says the session ended
+        const { default: Registry } = await import('@/libs/ddb/registry');
+        const reg = new Registry(window.location.origin);
+        localStorage.setItem(`${reg.url}_username`, 'ann');
+        localStorage.setItem(`${reg.url}_jwt_token`, 'x.e30.1');
+        localStorage.setItem(`${reg.url}_jwt_token_expires`, String(Math.floor(Date.now() / 1000) + 3600));
+        const auth = { isLoggedIn: true, logout: vi.fn(() => { auth.isLoggedIn = false; return reg.logout(); }), endServerSession: () => reg.endServerSession() };
+        reg.onUnauthorized(error => handleUnauthorized(router, auth, error));
+        let expire;
+        const calls = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+            const path = new URL(String(url)).pathname;
+            calls.push(`${init.method || 'GET'} ${path}`);
+            // The sign-out of the stale cookie answers as the server likes, an ended session included: it is not handled again
+            if (path === '/users/logout') return new Promise(resolve => { expire = () => resolve(new Response(JSON.stringify(PROBLEM), { status: 403, headers: { 'Content-Type': 'application/problem+json' } })); });
+            return new Response(JSON.stringify(PROBLEM), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        });
+
+        await Promise.all(['/orgs/acme/ds/site', '/orgs/acme/ds/site/list', '/sys/features'].map(url => reg.getRequest(url).catch(() => { })));
+        await vi.waitFor(() => expect(expire).toBeTypeOf('function'));
+        expect(calls.filter(c => c === 'POST /users/logout')).toHaveLength(1);
+        expect(auth.logout).toHaveBeenCalledOnce();
+        // Login opens once the server expired the cookie, so its own requests are not the ended session's
+        expect(router.push).not.toHaveBeenCalled();
+        expire();
+        await vi.waitFor(() => expect(router.push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/r/acme/site', notice: 'ended' } }));
+        expect(router.push).toHaveBeenCalledOnce();
+        expect(calls.filter(c => c === 'POST /users/logout')).toHaveLength(1);
+        localStorage.clear();
+    });
+
+    it('has the cookie expired on the sign-in page too, and for a visitor the Hub holds no session for', async () => {
+        const auth = { isLoggedIn: false, logout: vi.fn(), endServerSession: vi.fn(() => Promise.resolve()) };
+        const ended = Object.assign(new Error('The session has ended'), { status: 403, sessionEnded: true });
+        await handleUnauthorized(/** @type {any} */ ({ currentRoute: { value: { name: 'Login' } }, push: vi.fn() }), auth, ended);
+        await handleUnauthorized(/** @type {any} */ ({ currentRoute: { value: { name: 'Organizations' } }, push: vi.fn() }), auth, ended);
+        expect(auth.endServerSession).toHaveBeenCalledTimes(2);
+        expect(auth.logout).not.toHaveBeenCalled();
+        // A plain 401 (an expired token, the refusal of a refresh) leaves the cookie to the sign-out
+        await handleUnauthorized(/** @type {any} */ ({ currentRoute: { value: { name: 'Organizations' } }, push: vi.fn() }), auth, Object.assign(new Error('Unauthorized'), { status: 401 }));
+        expect(auth.endServerSession).toHaveBeenCalledTimes(2);
+    });
+
     it('leaves a plain refusal alone: no sign-out, no navigation', async () => {
         const router = { currentRoute: { value: { name: 'ViewDataset' } }, push: vi.fn(() => Promise.resolve()) };
         const { auth, http } = wiredClient(router);
