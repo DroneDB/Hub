@@ -3,13 +3,17 @@
  * server's `actions`; a cancel refused for a task that has already ended is a neutral result told by the
  * status and a re-read of the task, never by the message text, and the rows are read again in
  * every case; a retry says so and shows the row queued at once; every action confirms its result;
- * the log title names the tool, the target, the dataset and the time.
+ * the log title names the tool, the target, the dataset and the time. A cancel the server refuses with a 409 (the
+ * task has published its result: a rescan that has scanned the index and only queues its rebuilds) is a neutral
+ * notice for a rescan, "had already finished", never "Task cancelled" and never an error; any other task shows the
+ * server's message as before.
  */
 import { describe, it, expect, vi } from 'vitest';
 import { useTaskActions, cancelTaskOutcome, offersAction } from './useTaskActions';
 import { ApiError } from '@/libs/ddb/apiError';
 import { taskDateTime } from '@/libs/tasks/taskFormat';
 
+const COMMITTED_MSG = 'This task can no longer be cancelled: it has already published its result';
 const ENDED_MSG = 'The task has already ended (Succeeded); only a queued or running task can be cancelled';
 
 function fakeDataset(cancel, read = () => Promise.resolve({ state: 'Succeeded' })) {
@@ -57,6 +61,13 @@ describe('cancelTaskOutcome', () => {
         const error = new ApiError('Server error', 500);
         const ds = fakeDataset(() => Promise.reject(error));
         expect(await cancelTaskOutcome(ds, 't1')).toEqual({ outcome: 'failed', error });
+        expect(ds.getTask).not.toHaveBeenCalled();
+    });
+
+    it('is committed on a 409, without reading the task again: the task has published its result', async () => {
+        const error = new ApiError(COMMITTED_MSG, 409);
+        const ds = fakeDataset(() => Promise.reject(error));
+        expect(await cancelTaskOutcome(ds, 't1')).toEqual({ outcome: 'committed', error });
         expect(ds.getTask).not.toHaveBeenCalled();
     });
 
@@ -147,6 +158,39 @@ describe('useTaskActions.cancel', () => {
         expect(dataset.getTask).toHaveBeenCalledWith('t1');
         expect(notify.info).toHaveBeenCalledWith('The task had already ended, so there was nothing to cancel.', { summary: 'Not cancelled' });
         expect(notify.error).not.toHaveBeenCalled();
+        expect(refresh).toHaveBeenCalled();
+    });
+
+    it.each(['rescan-index', 'rescan-entries'])('says a %s had already finished when the server refuses its cancel as committed: no success, no error, the row is read again', async toolId => {
+        const { actions, notify, refresh, dataset } = setup({
+            dataset: fakeDataset(() => Promise.reject(new ApiError(COMMITTED_MSG, 409)))
+        });
+        const result = await actions.cancel({ ...TASK, toolId });
+        expect(result).toMatchObject({ outcome: 'committed' });
+        expect(notify.info).toHaveBeenCalledTimes(1);
+        expect(notify.info).toHaveBeenCalledWith(expect.stringContaining('The rescan had already finished'), { summary: 'Not cancelled' });
+        expect(notify.success).not.toHaveBeenCalled();
+        expect(notify.error).not.toHaveBeenCalled();
+        expect(dataset.getTask).not.toHaveBeenCalled();
+        expect(refresh).toHaveBeenCalled();
+    });
+
+    it('says a finished rescan had already finished when the cancel meets a task that has ended', async () => {
+        const { actions, notify } = setup({ dataset: fakeDataset(() => Promise.reject(new ApiError(ENDED_MSG, 400))) });
+        await actions.cancel({ ...TASK, toolId: 'rescan-index' });
+        expect(notify.info).toHaveBeenCalledWith(expect.stringContaining('The rescan had already finished'), { summary: 'Not cancelled' });
+        expect(notify.success).not.toHaveBeenCalled();
+        expect(notify.error).not.toHaveBeenCalled();
+    });
+
+    it('keeps the server message as the error for another task that cannot be cancelled', async () => {
+        const { actions, notify, refresh } = setup({
+            dataset: fakeDataset(() => Promise.reject(new ApiError(COMMITTED_MSG, 409)))
+        });
+        await actions.cancel({ ...TASK, toolId: 'merge-multispectral' });
+        expect(notify.error).toHaveBeenCalledWith(COMMITTED_MSG, { summary: 'Cancel failed' });
+        expect(notify.info).not.toHaveBeenCalled();
+        expect(notify.success).not.toHaveBeenCalled();
         expect(refresh).toHaveBeenCalled();
     });
 

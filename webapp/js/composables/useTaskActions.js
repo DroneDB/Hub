@@ -19,7 +19,7 @@ import { isTerminalState } from '@/libs/tasks/taskStates';
 import { deleteConfirmation } from '@/libs/deleteConfirmation';
 import { cancelConfirmation } from '@/libs/tasks/cancelConfirmation';
 import { taskTarget, taskDateTime } from '@/libs/tasks/taskFormat';
-import taskMonitor from '@/libs/tasks/taskMonitor';
+import taskMonitor, { RESCAN_TOOL_ID, RESCAN_ENTRIES_TOOL_ID } from '@/libs/tasks/taskMonitor';
 
 /** The actions the server may list for a row. */
 export const TaskAction = Object.freeze({ CANCEL: 'cancel', RETRY: 'retry', DELETE: 'delete', VIEW_LOG: 'viewLog' });
@@ -36,13 +36,19 @@ export const offersAction = (task, action) => Array.isArray(task?.actions) && ta
  * @typedef {{ outcome: 'cancelled' }
  *   | { outcome: 'noChange' }
  *   | { outcome: 'alreadyEnded' }
+ *   | { outcome: 'committed', error: any }
  *   | { outcome: 'failed', error: any }} CancelOutcome
  */
+
+/** Whether the server refused with a 409: the task has done its work and can no longer be cancelled. @param {any} e */
+const isConflict = e => !!e && typeof e === 'object' && e.status === 409;
 
 /**
  * Cancels a task and says what came of it. The Registry answers a cancel of a task that has
  * already ended with a 400: the task is then read again, and when its state is terminal the outcome is
- * 'alreadyEnded', a neutral result. The status is tested, never the message text. A 400 for a task still active,
+ * 'alreadyEnded', a neutral result. It answers a cancel of a task that has published its result (a rescan that
+ * has scanned the index, and only queues its rebuilds) with a 409: 'committed', a neutral result too, because the
+ * task is not stopped and ends by itself. The status is tested, never the message text. A 400 for a task still active,
  * a failed re-read or any other error is 'failed'. A 200 that deleted nothing (the task ended between the check
  * and the cancel) is 'noChange'. Callers refresh the row in every case.
  * @param {{ cancelTask: (id: string) => Promise<any>, getTask: (id: string) => Promise<any> }} dataset
@@ -54,6 +60,7 @@ export async function cancelTaskOutcome(dataset, taskId) {
         const { deleted } = (await dataset.cancelTask(taskId)) || {};
         return deleted === false ? { outcome: 'noChange' } : { outcome: 'cancelled' };
     } catch (error) {
+        if (isConflict(error)) return { outcome: 'committed', error };
         if (!isBadRequest(error)) return { outcome: 'failed', error };
         try {
             const task = await dataset.getTask(taskId);
@@ -64,6 +71,12 @@ export async function cancelTaskOutcome(dataset, taskId) {
         return { outcome: 'failed', error };
     }
 }
+
+/** What a cancel of a rescan that has scanned the index says: the rescan is not stopped and its queued rebuilds stay. */
+const RESCAN_FINISHED = 'The rescan had already finished, so there was nothing to cancel. Its rebuilds stay queued.';
+
+/** Whether the task is a rescan of the index (of the whole dataset or of some entries). @param {any} task */
+const isRescan = task => task?.toolId === RESCAN_TOOL_ID || task?.toolId === RESCAN_ENTRIES_TOOL_ID;
 
 /**
  * @typedef {object} TaskActionsOptions
@@ -92,7 +105,8 @@ export function useTaskActions(options) {
 
     /**
      * Asks, then cancels: "Task cancelled" when it was (an import: the import notice says "Import cancelled"), a neutral
-     * note when it had already ended, the error otherwise. The rows are read again in every case. The question is the one of every task cancel: a task that
+     * note when it had already ended (a rescan says it had already finished: it was not cancelled, and its rebuilds stay
+     * queued), the error otherwise. The rows are read again in every case. The question is the one of every task cancel: a task that
      * adds files says what is deleted (libs/tasks/cancelConfirmation).
      * @param {any} task
      * @returns {Promise<CancelOutcome | null>} null when the user did not confirm
@@ -119,8 +133,11 @@ export function useTaskActions(options) {
             if (result.outcome === 'cancelled' && !taskMonitor.followCancelled(dataset, task))
                 notify.success('The task has been stopped.', { summary: 'Task cancelled' });
             else if (result.outcome === 'alreadyEnded')
-                notify.info('The task had already ended, so there was nothing to cancel.', { summary: 'Not cancelled' });
-            else if (result.outcome === 'failed')
+                notify.info(isRescan(task) ? RESCAN_FINISHED : 'The task had already ended, so there was nothing to cancel.',
+                    { summary: 'Not cancelled' });
+            else if (result.outcome === 'committed' && isRescan(task))
+                notify.info(RESCAN_FINISHED, { summary: 'Not cancelled' });
+            else if (result.outcome === 'committed' || result.outcome === 'failed')
                 notify.error(result.error?.message, { summary: 'Cancel failed' });
             // noChange: the task ended between the check and the cancel; the refreshed row shows how
             return result;
