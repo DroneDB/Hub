@@ -20,7 +20,7 @@
                             <span class="band-index">{{ index + 1 }}.</span>
                             <!-- The name is as wide as the row leaves it, cut in the middle: the band suffix and the extension (_1.tif) always show -->
                             <TruncatedName class="band-name" :text="item.label" :title="item.entry.path" />
-                            <span v-if="cameraName(index)" class="band-camera" data-testid="band-camera-name">{{ cameraName(index) }}</span>
+                            <span v-if="cameraName(index)" class="band-camera" :title="cameraName(index)" data-testid="band-camera-name">{{ cameraName(index) }}</span>
                             <span v-if="bandInfo[item.entry.path]" class="band-meta">
                                 ({{ bandInfo[item.entry.path].dataType }})
                             </span>
@@ -515,10 +515,12 @@ export default {
     align-items: flex-start;
 }
 
+/* As wide as a row of a band needs to show its name and its band whole (the index, the name, the band, the data type, the
+   arrows) */
 .col-bands {
     flex: 0 0 auto;
     min-width: min(200px, 100%);
-    max-width: 280px;
+    max-width: 22rem;
 }
 
 .col-info {
@@ -601,14 +603,18 @@ export default {
     color: var(--p-primary-color);
 }
 
+/* The name takes the room the row leaves, and is never narrower than its end (TruncatedName): the band suffix shows */
 .band-name {
     flex: 1;
-    min-width: 0;
 }
 
+/* A row too narrow for all: the start of the name goes first, then the band name is cut (its tooltip has it) */
 .band-camera {
     font-weight: 600;
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .band-meta {
