@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ddb from 'ddb';
 
 const checker = vi.hoisted(() => ({ check: vi.fn() }));
-const notify = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
+const notify = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn(), warn: vi.fn() }));
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: checker }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
 vi.mock('@/features/dataset/dialogs/FileAvailabilityDialog.vue', () => ({ default: {} }));
@@ -38,6 +38,7 @@ async function openUnavailable(ctx) {
 beforeEach(() => {
     checker.check.mockReset();
     notify.success.mockReset();
+    notify.warn.mockReset();
     vi.spyOn(window, 'open').mockImplementation(() => null);
 });
 
@@ -103,5 +104,52 @@ describe('a model whose 3D Tiles could not be generated', () => {
         const ctx = setup();
         const props = await openUnavailable(ctx);
         expect(props.alternative).toBeNull();
+    });
+});
+
+describe('Open Map on a point cloud', () => {
+    const footprint = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-81.75, 41.3], [-81.74, 41.3], [-81.74, 41.31], [-81.75, 41.3]]] }, properties: {} };
+    const cloudNode = polygon => ({
+        path: 'ddb://x/o/d/clouds/K_Libusza_ext_28.laz',
+        entry: { path: 'clouds/K_Libusza_ext_28.laz', hash: 'c', type: ddb.entry.type.POINTCLOUD, polygon_geom: polygon, point_geom: null }
+    });
+
+    it('says a cloud with no location cannot be placed on the map, opens nothing, and offers the 3D viewer', async () => {
+        const ctx = setup();
+        await ctx.openItem(cloudNode(null), 'map');
+        expect(checker.check).not.toHaveBeenCalled();
+        expect(ctx.dialogs.open).not.toHaveBeenCalled();
+        expect(window.open).not.toHaveBeenCalled();
+        expect(notify.warn).toHaveBeenCalledTimes(1);
+        const [message, options] = notify.warn.mock.calls[0];
+        expect(message).toBe('K_Libusza_ext_28.laz cannot be placed on the map: the point cloud has no location.');
+        expect(options.action.label).toBe('Open in the 3D viewer');
+    });
+
+    it('opens the point cloud viewer from the action of the message', async () => {
+        const ctx = setup();
+        await ctx.openItem(cloudNode(null), 'map');
+        checker.check.mockResolvedValueOnce(ready);
+        await notify.warn.mock.calls[0][1].action.run();
+        expect(checker.check).toHaveBeenCalledWith({ name: 'ds' }, expect.objectContaining({ type: ddb.entry.type.POINTCLOUD }), 'pointcloud');
+        expect(window.open).toHaveBeenCalledTimes(1);
+        expect(window.open.mock.calls[0][0]).toMatch(/^\/r\/o\/d\/view\/.+\/pointcloud$/);
+    });
+
+    it('opens the map as before for a cloud that has a footprint, and says nothing', async () => {
+        const ctx = setup();
+        checker.check.mockResolvedValueOnce(ready);
+        await ctx.openItem(cloudNode(footprint), 'map');
+        expect(notify.warn).not.toHaveBeenCalled();
+        expect(window.open).toHaveBeenCalledTimes(1);
+        expect(window.open.mock.calls[0][0]).toMatch(/\/map$/);
+    });
+
+    it('does not ask the map of another kind of file about a location', async () => {
+        const ctx = setup();
+        checker.check.mockResolvedValueOnce(ready);
+        await ctx.openItem({ ...node, entry: { ...entry, polygon_geom: null } }, 'map');
+        expect(notify.warn).not.toHaveBeenCalled();
+        expect(window.open).toHaveBeenCalledTimes(1);
     });
 });

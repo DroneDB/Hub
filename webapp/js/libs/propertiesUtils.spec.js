@@ -442,6 +442,56 @@ describe('the coordinate system of a point cloud', () => {
     });
 });
 
+describe('the coordinate system and the location of a point cloud in the properties', () => {
+    // The entries as the Registry lists them: odm/aukerman odm_georeferencing/odm_georeferenced_model.laz (built, in UTM) and
+    // admin/laz_example K_Libusza_ext_28.laz (indexed before crsStatus existed, in a geocentric CRS with no name or code)
+    const footprint = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-81.75, 41.3], [-81.74, 41.3], [-81.74, 41.31], [-81.75, 41.3]]] }, properties: {} };
+    const centre = { type: 'Feature', geometry: { type: 'Point', coordinates: [-81.752173, 41.304235, 215.031006] }, properties: {} };
+    const wkt = 'PROJCS["WGS 84 / UTM zone 17N",GEOGCS["WGS 84"],AUTHORITY["EPSG","32617"]]';
+    const copc = crs => [{ role: 'pointcloud.copc', url: '/b/copc/cloud.copc.laz', downloadName: 'cloud.copc.laz', ...(crs ? { crs } : {}) }];
+    const located = (properties, crs) => ({
+        entry: { path: 'cloud.laz', type: ddb.entry.type.POINTCLOUD, size: 10, polygon_geom: footprint, point_geom: centre, properties: { pointCount: 5, ...properties }, artifacts: copc(crs) }
+    });
+    const unlocated = properties => ({
+        entry: { path: 'K_Libusza_ext_28.laz', type: ddb.entry.type.POINTCLOUD, size: 10, point_geom: null, polygon_geom: null, properties: { pointCount: 5, ...properties }, artifacts: copc(null) }
+    });
+    const row = (file, key = 'coordinate system') => tidyProperties(buildAllProperties(file))[key];
+
+    it('shows the name and the EPSG code of the CRS as libddb read it', () => {
+        const file = located({ crsStatus: 'projected', projection: wkt }, { name: 'WGS 84 / UTM zone 17N', epsg: 32617, transformed: false });
+        expect(row(file)).toBe('WGS 84 / UTM zone 17N (EPSG:32617)');
+        // A name that has its code in it is not given the code twice
+        expect(row(located({ crsStatus: 'projected' }, { name: 'EPSG:32617', epsg: 32617, transformed: false }))).toBe('EPSG:32617');
+        // A name with no code is the name alone
+        expect(row(located({ crsStatus: 'projected' }, { name: 'NAD83 / Ohio North', epsg: null, transformed: false }))).toBe('NAD83 / Ohio North');
+    });
+
+    it('says the kind of the CRS of the file when the COPC has no name for it, or is in another CRS than the file', () => {
+        expect(row(located({ crsStatus: 'projected' }))).toBe('Projected');
+        expect(row(located({ crsStatus: 'geographic' }, { name: 'WGS 84 / UTM zone 33N', epsg: 32633, transformed: true }))).toBe('Geographic: longitude and latitude');
+        expect(row(located({ crsStatus: 'geocentric' }))).toBe('Geocentric: X, Y, Z from the centre of the Earth');
+        expect(row(located({ crsStatus: 'none' }))).toBe('None: the file states no coordinate system');
+        expect(row(located({ crsStatus: 'local' }))).toBe('None: a local coordinate system, with no position on the Earth');
+    });
+
+    it('has no row for an ignored CRS (the warning says it) nor when libddb recorded none', () => {
+        expect(row(located({ crsStatus: 'implausible', warning: 'coordinate system ignored: the coordinates do not fit WGS 84' }))).toBeUndefined();
+        expect(row(unlocated({ projection: 'GEOCCS["unnamed"]' }))).toBeUndefined();
+    });
+
+    it('is a row of point clouds only', () => {
+        const raster = { entry: { path: 'o.tif', type: ddb.entry.type.GEORASTER, size: 10, polygon_geom: footprint, properties: { crsStatus: 'projected', projection: wkt, width: 4, height: 4 } } };
+        expect(row(raster)).toBeUndefined();
+    });
+
+    it('says a cloud with no footprint has no location, in the place of the coordinates', () => {
+        expect(row(unlocated({ crsStatus: 'local' }), 'coordinates')).toBe('None: the point cloud has no location, so it cannot be placed on the map');
+        expect(row(located({ crsStatus: 'projected' }), 'coordinates')).toContain('-81.752173');
+        // Another type of file without a point keeps the rows it had
+        expect(row({ entry: { path: 'a.tif', type: ddb.entry.type.GEORASTER, size: 1, properties: {} } }, 'coordinates')).toBeUndefined();
+    });
+});
+
 describe('the properties of a nested dataset', () => {
     // A DroneDB entry with a plain path is a folder of the dataset with a .ddb of its own: its rows are an entry's, not the dataset's
     it('are the rows of an entry (type, path, date), with no dataset rows', () => {

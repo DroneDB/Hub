@@ -29,6 +29,18 @@ export function srsDefinitionOf(source) {
 }
 
 /**
+ * Whether a point cloud entry has a place on the Earth: the map draws a cloud by the footprint libddb records for
+ * it (`polygon_geom`), and records none for a cloud whose coordinate system is missing, local (a site system),
+ * ignored because the coordinates do not fit it, or one that cannot be taken to WGS84. Such a cloud cannot be
+ * placed on the map. The one rule that the Open Map action and the properties of a cloud both ask.
+ * @param {any} entry
+ * @returns {boolean}
+ */
+export function isPointCloudLocated(entry) {
+    return !!entry?.polygon_geom;
+}
+
+/**
  * Between the CRS of a point cloud and WGS84.
  * @typedef {object} Projector
  * @property {string | null} definition  the SRS in use, null when there is none or proj4 cannot use it

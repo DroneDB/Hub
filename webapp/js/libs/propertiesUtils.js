@@ -11,7 +11,8 @@ import { Licenses } from '@/libs/licenses';
 import { VIEWS_KEY } from '@/libs/views/viewStore';
 import { REPORTS_KEY } from '@/libs/reports/reportStore';
 import { warningWordsOf } from '@/libs/build/buildWarnings';
-import { streamedInText } from '@/libs/build/pointCloudCrs';
+import { copcCrsOf, streamedInText } from '@/libs/build/pointCloudCrs';
+import { isPointCloudLocated } from '@/libs/map/pointCloudGeometry';
 import { pointLonLat } from '@/libs/ddb/pointGeom';
 
 // Meta keys that hold app data (saved map views and report definitions are raw JSON), not something
@@ -263,6 +264,35 @@ export function formatCadCrs(entry, { forDialog = false } = {}) {
     }
 }
 
+// What a point cloud's coordinate system is called when libddb read no name for it: the kind it recorded (`crsStatus`).
+// An ignored one (implausible) is said by the warning row.
+const CLOUD_CRS_KINDS = Object.freeze({
+    projected: 'Projected',
+    geographic: 'Geographic: longitude and latitude',
+    geocentric: 'Geocentric: X, Y, Z from the centre of the Earth',
+    local: 'None: a local coordinate system, with no position on the Earth',
+    none: 'None: the file states no coordinate system'
+});
+
+/**
+ * The coordinate system of a point cloud as people read it: its name and EPSG code as libddb read them ("WGS 84 / UTM
+ * zone 17N (EPSG:32617)"). The name and code are those of the COPC artifact (`crs`), which is the file's own CRS when the
+ * COPC was not built in another one. Without them (a cloud not built yet, an older build, or a COPC that was built in
+ * UTM from a file in longitude and latitude, which the "Streamed in" row says) the kind libddb recorded for the CRS
+ * of the file stands for it. Null when there is nothing to say: no kind recorded, or an ignored CRS (the warning
+ * row says that).
+ * @param {any} entry
+ * @returns {string | null}
+ */
+export function formatPointCloudCrs(entry) {
+    const crs = copcCrsOf(entry);
+    if (crs && !crs.transformed) return crs.epsg && !crs.name.includes(`EPSG:${crs.epsg}`) ? `${crs.name} (EPSG:${crs.epsg})` : crs.name;
+    return CLOUD_CRS_KINDS[entry?.properties?.crsStatus] ?? null;
+}
+
+// The Properties of a point cloud with no place on the Earth (isPointCloudLocated): why the map cannot show it
+const POINT_CLOUD_NO_LOCATION = 'None: the point cloud has no location, so it cannot be placed on the map';
+
 /**
  * The properties of the dataset's own entry as people read them: its name, tagline, visibility as a label,
  * license by name, how many entries it holds, its size and when it was changed. The ids of the metadata rows, their
@@ -313,8 +343,11 @@ export function buildAllProperties(file, units = 'metric', { raw = false, create
     if (entry.mtime) {
         props['modified'] = formatModifiedDate(entry.mtime);
     }
+    const isCloud = entry.type === ddb.entry.type.POINTCLOUD;
     const coordStr = formatCoordinates(entry.point_geom);
-    if (coordStr) {
+    if (isCloud && !isPointCloudLocated(entry)) {
+        props['coordinates'] = POINT_CLOUD_NO_LOCATION;
+    } else if (coordStr) {
         props['coordinates'] = coordStr;
     }
     const altitude = formatAltitude(entry.point_geom, units);
@@ -324,6 +357,10 @@ export function buildAllProperties(file, units = 'metric', { raw = false, create
     const cadCrs = formatCadCrs(entry);
     if (cadCrs) {
         props['coordinate system'] = cadCrs;
+    }
+    const cloudCrs = isCloud ? formatPointCloudCrs(entry) : null;
+    if (cloudCrs) {
+        props['coordinate system'] = cloudCrs;
     }
     const meta = visibleMeta(entry.properties?.meta);
     if (Object.keys(meta).length) {
