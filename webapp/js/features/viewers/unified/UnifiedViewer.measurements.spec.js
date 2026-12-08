@@ -1,0 +1,194 @@
+/**
+ * The saved measurements of the 3D viewer, as the user meets them: a model or a 3D Tiles set shows the measurements of its file
+ * and offers Save to a user who may edit and Delete saved to one who may delete, as the point-cloud viewer does; a user who may
+ * only read sees them and has neither; the other types keep theirs for the session; leaving with unsaved ones asks.
+ * The scene, the measure tool and the build are stand-ins; the storage, the converter, the frame and the toolbar are the real ones.
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { mount, flushPromises } from '@vue/test-utils';
+import * as THREE from 'three';
+import ddb from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
+import { createModelFrame } from './modelFrame';
+
+const gate = vi.hoisted(() => ({ type: null, level: 2, dataset: null, scene: null, tool: null, guard: null, error: null }));
+
+vi.mock('@/composables/useViewerEntry', async () => {
+    const { ref } = await import('vue');
+    const { permissionsOfLevel } = await import('@/libs/datasetPermissions');
+    return {
+        useViewerEntry: () => {
+            gate.error = ref('');
+            return {
+                entry: ref({ path: 'odm/model.obj', type: gate.type }), dataset: ref(gate.dataset), permissions: ref(permissionsOfLevel(gate.level)),
+                loading: ref(false), error: gate.error, loadError: ref(null), entryLoaded: Promise.resolve(true)
+            };
+        }
+    };
+});
+vi.mock('@/composables/useViewerBuild', async () => {
+    const { ref } = await import('vue');
+    return { useViewerBuild: () => ({ notice: ref(null), setAvailability() {}, build() {} }), isBuildWait: () => false };
+});
+vi.mock('@/composables/useViewerSettings', async () => {
+    const { ref } = await import('vue');
+    return { useViewerSettings: () => ({ settings: ref({}), resetSettings() {} }) };
+});
+vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({}) }));
+vi.mock('@/composables/useMapAlerts', () => ({ flash: vi.fn() }));
+vi.mock('@/composables/useLeaveGuard', () => ({ useLeaveGuard: options => { gate.guard = options; return { confirmLeave: () => Promise.resolve(true) }; } }));
+vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: { check: () => Promise.resolve({ available: true }) } }));
+vi.mock('./giro3dLibs', () => ({ loadGiro3dLibs: () => Promise.resolve({}) }));
+vi.mock('./navKeys', async importOriginal => ({ ...(await importOriginal()), showNavHintOnce: () => {} }));
+vi.mock('./unifiedScene', () => ({
+    UnifiedScene: class {
+        constructor() {
+            this.lengthScale = [1, 1, 1];
+            this.dispose = vi.fn();
+            gate.scene = this;
+        }
+        whenPlaced(run) { run(); return () => {}; }
+        modelFrame() { return createModelFrame({ THREE }, { world: new THREE.Matrix4(), rootTransform: undefined, mode: 'local' }); }
+    }
+}));
+vi.mock('./measureTool', () => ({
+    MeasureTool: class {
+        constructor(scene, onCount) {
+            this.shapes = [];
+            this.onCount = onCount;
+            gate.tool = this;
+        }
+        exportShapes() { return this.shapes.map(s => ({ kind: s.kind, points: s.points, holder: s.userData })); }
+        restore(kind, points, userData) { this.shapes.push({ kind, points, userData: { ...userData, kind } }); this.onCount(this.shapes.length); }
+        draw() { this.shapes.push({ kind: 'point', points: [{ x: 1, y: 2, z: 3 }], userData: { kind: 'point' } }); this.onCount(this.shapes.length); }
+        clear() { this.shapes = []; this.onCount(0); }
+        dispose() {}
+    }
+}));
+vi.mock('./loaders', async () => {
+    const { default: ddbLib } = await import('ddb');
+    const load = () => Promise.resolve();
+    const T = ddbLib.entry.type;
+    return { LOADERS: { [T.MODEL]: load, [T.TILES3D]: load, [T.POINTCLOUD]: load }, viewableEntry: entry => entry };
+});
+
+const { default: UnifiedViewer } = await import('./UnifiedViewer.vue');
+
+const T = ddb.entry.type;
+const PATH = 'odm/model_measurements.geojson';
+let stored;
+let wrapper;
+const stubs = {
+    ViewerShell: { template: '<div><slot /></div>' },
+    DeleteSavedMeasurementsDialog: { emits: ['close'], template: '<button data-testid="confirm-delete" @click="$emit(\'close\', \'confirm\')" />' }
+};
+const savedFeature = {
+    type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2, 3] },
+    properties: { id: 'saved-1', ref: '1', measurementType: 'point', frame: 'local', createdAt: '2026-01-01T00:00:00.000Z' }
+};
+
+async function open({ type = T.MODEL, level = 2, file = true } = {}) {
+    Object.assign(gate, { type, level, tool: null, scene: null, guard: null });
+    stored = file ? { [PATH]: JSON.stringify({ type: 'FeatureCollection', features: [savedFeature] }) } : {};
+    gate.dataset = {
+        info: vi.fn(async () => [{ properties: { permissions: permissionsOfLevel(2) } }]),
+        list: vi.fn(async () => (PATH in stored ? [{ path: PATH }] : [])),
+        getFileContents: vi.fn(async path => {
+            if (!(path in stored)) throw Object.assign(new Error('Not found'), { status: 404 });
+            return stored[path];
+        }),
+        writeObj: vi.fn(async (path, blob) => { stored[path] = await blob.text(); }),
+        deleteObj: vi.fn(async path => { delete stored[path]; })
+    };
+    wrapper = mount(UnifiedViewer, { global: { stubs } });
+    await flushPromises();
+}
+const save = () => wrapper.find('[data-testid="measure-save"]');
+const menuButton = () => wrapper.find('[data-testid="overlay-menu-button"]');
+
+beforeEach(() => { stored = {}; });
+afterEach(() => { wrapper?.unmount(); wrapper = null; });
+
+describe.each([['a model', T.MODEL], ['a 3D Tiles set', T.TILES3D]])('%s with saved measurements', (_, type) => {
+    it('shows them to a user who may only read, with neither Save nor Delete saved', async () => {
+        await open({ type, level: 0 });
+        expect(gate.tool.shapes).toHaveLength(1);
+        expect(wrapper.find('[data-testid="measure-toolbar"]').exists()).toBe(true);
+        expect(save().exists()).toBe(false);
+        expect(menuButton().exists()).toBe(false);
+    });
+
+    it('offers Save to a user who may edit, and not Delete saved', async () => {
+        await open({ type, level: 1 });
+        expect(gate.tool.shapes).toHaveLength(1);
+        expect(save().exists()).toBe(true);
+        expect(menuButton().exists()).toBe(false);
+    });
+
+    it('offers both to a user who may delete', async () => {
+        await open({ type, level: 2 });
+        expect(save().exists()).toBe(true);
+        expect(menuButton().exists()).toBe(true);
+    });
+});
+
+describe('Save and Delete saved', () => {
+    it('Save writes the measurements of the view, and the viewer then has nothing to ask about before it is left', async () => {
+        await open({ file: false });
+        // Nothing to save, nothing saved: no button
+        expect(save().exists()).toBe(false);
+        gate.tool.draw();
+        await flushPromises();
+        expect(save().exists()).toBe(true);
+        expect(gate.guard.isDirty.value).toBe(true);
+
+        await save().trigger('click');
+        await flushPromises();
+        const document = JSON.parse(stored[PATH]);
+        expect(document.features).toHaveLength(1);
+        expect(document.features[0].properties).toMatchObject({ measurementType: 'point', frame: 'local' });
+        expect(gate.guard.isDirty.value).toBe(false);
+    });
+
+    it('Delete saved asks, and removes the file and the shapes', async () => {
+        await open({ level: 2 });
+        await menuButton().trigger('click');
+        await wrapper.find('[data-testid="overlay-menu-delete-saved"]').trigger('click');
+        await flushPromises();
+        expect(stored[PATH]).toBeDefined();
+        await wrapper.find('[data-testid="confirm-delete"]').trigger('click');
+        await flushPromises();
+        expect(stored[PATH]).toBeUndefined();
+        expect(gate.tool.shapes).toEqual([]);
+        expect(save().exists()).toBe(false);
+    });
+
+    it('a user who may only read asks about nothing before leaving, whatever it draws', async () => {
+        await open({ level: 0, file: false });
+        gate.tool.draw();
+        await flushPromises();
+        expect(gate.guard.isDirty.value).toBe(false);
+    });
+
+    it('leaving with measurements that are not saved asks, and Save is what the question saves', async () => {
+        await open({ level: 1, file: false });
+        gate.tool.draw();
+        await flushPromises();
+        expect(gate.guard.isDirty.value).toBe(true);
+        await gate.guard.save();
+        expect(stored[PATH]).toBeDefined();
+        expect(gate.guard.isDirty.value).toBe(false);
+    });
+});
+
+describe('the other types', () => {
+    it('keep their measurements for the session: no Save, no Delete saved, nothing read, nothing to ask', async () => {
+        await open({ type: T.POINTCLOUD, level: 2 });
+        gate.tool.draw();
+        await flushPromises();
+        expect(save().exists()).toBe(false);
+        expect(menuButton().exists()).toBe(false);
+        expect(gate.dataset.getFileContents).not.toHaveBeenCalled();
+        expect(gate.guard.isDirty.value).toBe(false);
+    });
+});

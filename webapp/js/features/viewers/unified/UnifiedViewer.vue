@@ -2,6 +2,8 @@
     <ViewerShell id="unified-viewer" v-model:error="error" v-model:settings-open="showSettings" dark :loading="loading" :load-error="loadError"
                  :ready="ready" settings-button="bottom-right" settings-title="Display settings" settings-id="unified-settings"
                  nav-toolbar :gestures="GESTURES" :build="buildNotice" @home="goHome" @build="startBuild">
+        <DialogHost :dialogs="dialogs" />
+
         <template #loading>
             <LoadingSpinner :label="loadingText" />
             <LoadProgress :progress="progress" />
@@ -18,7 +20,18 @@
         <!-- Measurement toolbar (top-left): the one MeasureToolbar of the 3D, splat and point-cloud viewers -->
         <div v-if="ready" class="measure-stack">
             <MeasureToolbar :kinds="MEASURE_KINDS" :active-kind="activeTool" :count="measureCount"
-                            @measure="measure" @clear="clearMeasurements" @finish="finishMeasure" @cancel="cancelMeasure" />
+                            @measure="measure" @clear="clearMeasurements" @finish="finishMeasure" @cancel="cancelMeasure">
+                <template #extra>
+                    <div v-if="canSave || canDeleteSaved" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
+                        <button v-if="canSave" type="button" class="primary" :disabled="savingMeasurements" title="Save the measurements in the dataset"
+                                aria-label="Save measurements" data-testid="measure-save" @click="saveMeasurements">
+                            <i class="fa-solid fa-floppy-disk" />
+                            <span v-if="!compact" class="tool-label">Save</span>
+                        </button>
+                        <OverlayMenu v-if="canDeleteSaved" label="More measurement actions" :items="SAVED_ACTIONS" @select="requestDelete()" />
+                    </div>
+                </template>
+            </MeasureToolbar>
         </div>
 
         <!-- Layer panel (top-right) -->
@@ -29,6 +42,8 @@
                 <i :class="l.icon" /> <span>{{ l.name }}</span>
             </label>
         </div>
+
+        <DeleteSavedMeasurementsDialog v-if="deleteDialogOpen" @close="onDeleteDialogClose" />
 
         <template #settings>
             <RangeSetting v-model="settings.ambientIntensity" label="Ambient" :max="5" />
@@ -48,20 +63,32 @@
  * distance / area measurements (the gesture rule: click adds a point; double click, Enter or right click ends it; Escape cancels). Opt-in ("Open in 3D Viewer"); the default viewers of each
  * type are unchanged. The scene, the loaders and the measure tool are modules next
  * to this view.
+ *
+ * The measurements of a model and of a 3D Tiles set are saved and loaded (useModelMeasurements): Save, Delete saved and the
+ * question before leaving with unsaved ones are the point-cloud viewer's. The other types keep theirs for the session.
  */
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import LoadProgress from '@/components/LoadProgress.vue';
-import { ref, reactive, toRefs, watch, inject, onMounted, onBeforeUnmount } from 'vue';
+import { ref, reactive, toRefs, computed, watch, inject, onMounted, onBeforeUnmount } from 'vue';
 import { notGeneratedAlternative } from '@/libs/views/viewLinks';
 import Button from 'primevue/button';
 import ViewerShell from '@/components/ViewerShell.vue';
 import RangeSetting from '@/components/RangeSetting.vue';
 import MeasureToolbar from '@/components/MeasureToolbar.vue';
+import OverlayMenu from '@/components/OverlayMenu.vue';
+import DialogHost from '@/components/DialogHost.vue';
+import DeleteSavedMeasurementsDialog from '@/components/measurements/DeleteSavedMeasurementsDialog.vue';
 import { useViewerEntry } from '@/composables/useViewerEntry';
 import { useViewerBuild, isBuildWait } from '@/composables/useViewerBuild';
 import { useViewerSettings } from '@/composables/useViewerSettings';
 import { usePreference } from '@/composables/usePreference';
 import { useNotify } from '@/composables/useNotify';
+import { useDialogs } from '@/composables/useDialogs';
+import { useLeaveGuard } from '@/composables/useLeaveGuard';
+import { useModelMeasurements } from '@/composables/useModelMeasurements';
+import { useStackedLayout } from '@/composables/useStackedLayout';
+import { can } from '@/libs/datasetPermissions';
+import ddb from 'ddb';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { loadGiro3dLibs } from './giro3dLibs';
 import { UnifiedScene } from './unifiedScene';
@@ -83,6 +110,25 @@ const { notice: buildNotice, setAvailability, build: startBuild } = useViewerBui
 });
 const { settings, resetSettings } = useViewerSettings(PREF.UNIFIED_VIEWER, PREF_DEFAULTS[PREF.UNIFIED_VIEWER]);
 const notify = useNotify();
+
+// Saving the measurements edits their file; deleting the saved ones deletes an entry
+const canWrite = computed(() => can('entry.edit', permissions.value));
+const canDelete = computed(() => can('entry.delete', permissions.value));
+const dialogs = useDialogs();
+const measurements = useModelMeasurements({ entry, dataset, canWrite, error });
+const {
+    attached: savesMeasurements, hasMeasurements, hasSavedMeasurements, savingMeasurements, deleteDialogOpen, isDirty,
+    save: saveMeasurements, requestDelete, onDeleteDialogClose
+} = measurements;
+// Save makes the file the same as the view (also with nothing left in it); deleting what was saved is seldom wanted and cannot be
+// undone, so it is not a button: it is in the menu beside Save
+const canSave = computed(() => savesMeasurements.value && (hasMeasurements.value || hasSavedMeasurements.value) && canWrite.value);
+const canDeleteSaved = computed(() => savesMeasurements.value && hasSavedMeasurements.value && canDelete.value);
+const SAVED_ACTIONS = Object.freeze([{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true }]);
+// On a phone (below sm) Save is its icon, as the tools beside it
+const compact = useStackedLayout();
+// Leaving with measurements that are not in the file asks first
+useLeaveGuard({ isDirty, save: saveMeasurements, dialogs, message: 'You have unsaved measurements. Save them before you leave?' });
 
 // What the scene reports (reactive); the Giro3D objects themselves never are
 const view = reactive({
@@ -114,6 +160,9 @@ const GESTURES = NAV_GESTURES;
 // The hint that points to the keys and to that help is shown once on this device
 const navHintSeen = usePreference(PREF.UNIFIED_NAV_HINT, false);
 
+// The entries whose measurements are saved: a model and a 3D Tiles set (the other types keep theirs for the session)
+const SAVED_MEASUREMENT_TYPES = new Set([ddb.entry.type.MODEL, ddb.entry.type.TILES3D]);
+
 // The shapes of the 3D viewer: a height is the splat viewer's
 const MEASURE_KINDS = ['point', 'distance', 'area'];
 // Drawing a shape again while it is drawn ends it
@@ -133,6 +182,7 @@ let unmounted = false;
 
 function dispose() {
     ready.value = false;
+    measurements.detach();
     if (measureTool) measureTool.dispose();
     if (scene) scene.dispose();
     measureTool = scene = null;
@@ -160,7 +210,12 @@ async function load() {
         const libs = await loadGiro3dLibs();
         if (unmounted) return;
         scene = new UnifiedScene(libs, viewEl.value, { settings, view, notify });
-        measureTool = new MeasureTool(scene, count => { measureCount.value = count; });
+        measureTool = new MeasureTool(scene, count => {
+            measureCount.value = count;
+            measurements.onCount(count);
+        });
+        // The saved measurements are read once the model is placed (grounded on the globe, upright in a flat scene)
+        if (SAVED_MEASUREMENT_TYPES.has(viewable.type)) measurements.attach(scene, measureTool);
         await LOADERS[viewable.type](scene, viewable, dataset.value);
         // The scene went with the component while its data loaded
         if (unmounted) return;

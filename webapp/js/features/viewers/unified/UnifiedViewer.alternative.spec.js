@@ -29,6 +29,8 @@ vi.mock('@/composables/useViewerBuild', () => ({
 }));
 vi.mock('@/composables/useViewerSettings', () => ({ useViewerSettings: () => ({ settings: ref({}), resetSettings() {} }) }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({}) }));
+// The question before leaving needs the router: it is not what these specs are about
+vi.mock('@/composables/useLeaveGuard', () => ({ useLeaveGuard: () => ({ confirmLeave: () => Promise.resolve(true) }) }));
 // The check finds the 3D Tiles not generated: the viewer shows the notice and builds no scene
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({
     default: { check: () => Promise.resolve({ available: false, status: 'not-generated', output: '3D Tiles', reason: '' }) }

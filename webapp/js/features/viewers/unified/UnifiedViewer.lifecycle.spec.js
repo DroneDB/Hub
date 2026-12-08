@@ -20,6 +20,8 @@ vi.mock('@/composables/useViewerBuild', () => ({
 }));
 vi.mock('@/composables/useViewerSettings', () => ({ useViewerSettings: () => ({ settings: ref({}), resetSettings() {} }) }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({}) }));
+// The question before leaving needs the router: it is not what these specs are about
+vi.mock('@/composables/useLeaveGuard', () => ({ useLeaveGuard: () => ({ confirmLeave: () => Promise.resolve(true) }) }));
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: { check: () => gate.check ?? Promise.resolve({ available: true }) } }));
 vi.mock('./giro3dLibs', () => ({ loadGiro3dLibs: () => gate.libs ?? Promise.resolve({}) }));
 vi.mock('./unifiedScene', () => ({
