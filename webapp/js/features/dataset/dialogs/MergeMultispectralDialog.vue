@@ -105,11 +105,12 @@
                             <i class="fa-solid fa-triangle-exclamation" /> This file exists and will be replaced
                         </small>
                     </div>
-                    <div class="d-flex align-items-center gap-2">
+                    <!-- Deleting the sources needs the right to delete, as the Registry asks at submit -->
+                    <div v-if="mayDeleteSource" class="d-flex align-items-center gap-2">
                         <Checkbox v-model="deleteSource" :binary="true" input-id="deleteSrcCheckbox" :disabled="submitting" />
                         <label for="deleteSrcCheckbox">Delete source files after merge</label>
                     </div>
-                    <div v-if="deleteSource" class="delete-warning">
+                    <div v-if="mayDeleteSource && deleteSource" class="delete-warning">
                         <i class="fa-solid fa-triangle-exclamation" /> Source files will be permanently deleted after merge.
                     </div>
                 </div>
@@ -147,6 +148,7 @@ import {
     useConfirmReplace, replaceConflictPath, conflictIsFolder, existingItem, namesInFolder
 } from '@/composables/useConfirmReplace';
 import { freeName, namesClash, nameClashMessage } from '@/libs/nameRules';
+import { can } from '@/libs/datasetPermissions';
 import { groupWarnings, cameraBandName } from '@/libs/dataset/mergeBands';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import ddb, { pathutils } from 'ddb';
@@ -175,7 +177,9 @@ export default {
         files: { type: Array, required: true },
         dataset: { type: Object, required: true },
         // The items of the folder in view (file browser items): tell whether the output exists
-        allEntries: { type: Array, default: () => [] }
+        allEntries: { type: Array, default: () => [] },
+        // The permissions of the dataset (the page's): without delete access the dialog offers no option to delete the sources
+        permissions: { type: Object, default: null }
     },
     emits: ['close'],
 
@@ -211,6 +215,9 @@ export default {
     },
 
     computed: {
+        mayDeleteSource() {
+            return can('entry.delete', this.permissions);
+        },
         mergeTask() {
             return this.mergeTaskId ? this.heavyTasks[this.mergeTaskId] ?? null : null;
         },
@@ -447,7 +454,8 @@ export default {
             try {
                 const paths = this.orderedFiles.map(f => f.entry.path);
                 const outputPath = this.outputPath;
-                const deleteSources = this.deleteSource;
+                // Without delete access the option is not offered and the request does not carry the flag
+                const deleteSources = this.mayDeleteSource && this.deleteSource;
 
                 // A replaced file keeps its own path (the Registry writes the existing entry)
                 let written = outputPath;
@@ -461,7 +469,7 @@ export default {
                 // Offloaded to the merge-multispectral heavy task (progress visible in
                 // the Tasks tab). Awaits completion so the file listing can refresh.
                 const submit = replace => this.runHeavyTask(this.dataset, 'merge-multispectral', {
-                    params: { paths, outputPath, overwrite: replace, deleteSources }, notify: false,
+                    params: { paths, outputPath, overwrite: replace, ...(this.mayDeleteSource ? { deleteSources } : {}) }, notify: false,
                     onSubmitted: entry => { this.mergeTaskId = entry.taskId; }
                 });
                 try {

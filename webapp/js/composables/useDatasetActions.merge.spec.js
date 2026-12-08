@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ref } from 'vue';
 import { useDatasetActions } from './useDatasetActions';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({ success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
 
@@ -19,12 +20,12 @@ let dataset;
 let dialogs;
 let listing;
 
-function openMerge() {
+function openMerge(permissions = undefined) {
     dataset = { org: 'org', ds: 'ds', deleteObjs: vi.fn() };
     dialogs = { open: vi.fn() };
     listing = { files: ref([...bands, { entry: { path: 'images/IMG_merged.tif' } }]), addEntry: vi.fn().mockResolvedValue(), removed: vi.fn() };
     const actions = useDatasetActions({
-        dataset, listing, dialogs, busy: ref(false), canWrite: ref(true),
+        dataset, listing, dialogs, busy: ref(false), canWrite: ref(true), permissions,
         route: { org: 'org', ds: 'ds' }, openItem: vi.fn(), refresh: vi.fn()
     });
     actions.mergeMultispectral(bands);
@@ -34,6 +35,11 @@ function openMerge() {
 
 describe('Merge Multispectral of the dataset page', () => {
     beforeEach(() => vi.clearAllMocks());
+
+    it('gives the dialog the permissions of the page, which decide whether it offers to delete the sources', () => {
+        const props = openMerge(ref(permissionsOfLevel(1)));
+        expect(props.permissions).toEqual(permissionsOfLevel(1));
+    });
 
     it('gives the dialog the listing of the folder', () => {
         const props = openMerge();

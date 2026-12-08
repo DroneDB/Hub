@@ -10,6 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import SettingsDialog from './SettingsDialog.vue';
 import { visibilityDescription } from '@/libs/visibility';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 // The window: its content, its footer, and its close and Enter (confirm) events as buttons the tests press
 const WindowStub = {
@@ -29,7 +30,7 @@ const ROOT = {
 let wrapper;
 let dataset;
 let calls;
-async function render({ canWrite = true, root = ROOT, confirmSlugChange = undefined, confirmDiscard = undefined, confirmVisibilityChange = undefined } = {}) {
+async function render({ level = 1, root = ROOT, confirmSlugChange = undefined, confirmDiscard = undefined, confirmVisibilityChange = undefined } = {}) {
     calls = [];
     const track = (what, result = {}) => vi.fn(async (...args) => { calls.push([what, ...args]); return result; });
     dataset = {
@@ -39,7 +40,7 @@ async function render({ canWrite = true, root = ROOT, confirmSlugChange = undefi
         datasetThumbUrl: () => '/thumb'
     };
     wrapper = mount(SettingsDialog, {
-        props: { dataset, canWrite, confirmSlugChange, confirmDiscard, confirmVisibilityChange },
+        props: { dataset, permissions: permissionsOfLevel(level), confirmSlugChange, confirmDiscard, confirmVisibilityChange },
         attachTo: document.body,
         global: { plugins: [PrimeVue], stubs: { Window: WindowStub }, mocks: { $notify: notify } }
     });
@@ -95,8 +96,28 @@ describe('SettingsDialog draft', () => {
         expect(button('Save').attributes('disabled')).toBeDefined();
     });
 
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) the settings and Save show exactly when can() allows dataset.edit', async level => {
+        await render({ level });
+        const allowed = can('dataset.edit', permissionsOfLevel(level));
+        expect(allowed).toBe(level >= 1);
+        expect(name().exists()).toBe(allowed);
+        expect(!!button('Save')).toBe(allowed);
+        expect(!!button('Close')).toBe(!allowed);
+    });
+
+    it('shows nothing to edit when the dialog is given no permissions', async () => {
+        await render({ level: -1 });
+        expect(name().exists()).toBe(false);
+        expect(button('Close')).toBeDefined();
+    });
+
     it('a reader sees the sharing settings, disabled, and only Close', async () => {
-        await render({ canWrite: false });
+        await render({ level: 0 });
         expect(name().exists()).toBe(false);
         expect(button('Save')).toBeUndefined();
         expect(button('Cancel')).toBeUndefined();

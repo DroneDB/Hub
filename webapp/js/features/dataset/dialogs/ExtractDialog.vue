@@ -33,8 +33,8 @@
                     </div>
                 </div>
 
-                <!-- Delete Archive Checkbox -->
-                <div class="mb-3">
+                <!-- Delete Archive Checkbox: deleting the archive needs the right to delete, as the Registry asks at submit -->
+                <div v-if="mayDeleteArchive" class="mb-3">
                     <div class="d-flex align-items-center gap-2">
                         <Checkbox v-model="deleteArchive" :binary="true" input-id="extractDeleteArchive" :disabled="isExtracting" />
                         <label for="extractDeleteArchive">Delete archive after extraction</label>
@@ -72,6 +72,7 @@ import { useDialogs } from '@/composables/useDialogs';
 import { useHeavyTaskCancel } from '@/composables/useHeavyTaskCancel';
 import { extractSummary } from '@/libs/tasks/extractSummary';
 import { isReservedEntryName } from '@/libs/nameRules';
+import { can } from '@/libs/datasetPermissions';
 import ddb from 'ddb';
 
 const { pathutils } = ddb;
@@ -88,7 +89,9 @@ export default {
 
     props: {
         file: { type: Object, required: true },
-        dataset: { type: Object, required: true }
+        dataset: { type: Object, required: true },
+        // The permissions of the dataset (the page's): without delete access the dialog offers no option to delete the archive
+        permissions: { type: Object, default: null }
     },
     emits: ['close'],
 
@@ -115,6 +118,9 @@ export default {
     },
 
     computed: {
+        mayDeleteArchive() {
+            return can('entry.delete', this.permissions);
+        },
         extractTask() {
             return this.extractTaskId ? this.heavyTasks[this.extractTaskId] ?? null : null;
         },
@@ -260,8 +266,9 @@ export default {
                     params: {
                         sourcePath,
                         destPath: this.destPath || '',
-                        deleteArchive: this.deleteArchive,
-                        overwrite: this.overwrite
+                        overwrite: this.overwrite,
+                        // The flag is not sent without delete access (the Registry refuses a request that carries it)
+                        ...(this.mayDeleteArchive ? { deleteArchive: this.deleteArchive } : {})
                     },
                     // No force: a second submit of the same extraction gets the running task
                     notify: false,
@@ -270,7 +277,7 @@ export default {
 
                 this.$emit('close', 'extracted', {
                     destPath: this.destPath || '',
-                    deletedArchive: this.deleteArchive,
+                    deletedArchive: this.mayDeleteArchive && this.deleteArchive,
                     archivePath: sourcePath,
                     // What the extraction did not extract, named with the reason
                     summary: extractSummary(task && task.logTail)

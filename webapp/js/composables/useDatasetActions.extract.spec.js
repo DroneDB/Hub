@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ref } from 'vue';
 import { useDatasetActions } from './useDatasetActions';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const notify = { success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
@@ -32,6 +33,18 @@ async function extractAndClose(result) {
 
 describe('Extract of the dataset page', () => {
     beforeEach(() => vi.clearAllMocks());
+
+    it('gives the dialog the permissions of the page, which decide whether it offers to delete the archive', () => {
+        const dialogs = { open: vi.fn() };
+        const permissions = ref(permissionsOfLevel(2));
+        const actions = useDatasetActions({
+            dataset: { org: 'org', ds: 'ds' }, listing: {}, dialogs, busy: ref(false), canWrite: ref(true), permissions,
+            route: { org: 'org', ds: 'ds' }, openItem: vi.fn(), refresh: vi.fn()
+        });
+        actions.extract({ entry: { path: 'good.zip' } });
+        const props = dialogs.open.mock.calls[0][1];
+        expect((typeof props === 'function' ? props() : props).permissions).toEqual(permissionsOfLevel(2));
+    });
 
     it('says the archive was extracted when nothing was skipped', async () => {
         await extractAndClose({ destPath: 'out', summary: { extracted: 9, skipped: 0, entries: [], more: 0 } });

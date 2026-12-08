@@ -13,6 +13,7 @@ import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 import MergeMultispectralDialog from './MergeMultispectralDialog.vue';
 import { ApiError } from '@/libs/ddb/apiError';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const runHeavyTask = vi.fn();
 const heavyTasks = ref({});
@@ -236,7 +237,7 @@ describe('MergeMultispectralDialog preview', () => {
 const WindowStub = { props: ['busy'], template: '<div><slot /><slot name="footer" /></div>' };
 
 // entries: what the listing in view shows; folder: what the Registry lists (dataset.list), read after a 409
-async function openForSubmit({ entries = [], folder = [] } = {}) {
+async function openForSubmit({ entries = [], folder = [], level = 2 } = {}) {
     const dataset = {
         validateMergeMultispectral: vi.fn().mockResolvedValue({ ...validation(true), alignment: null }),
         previewMergeMultispectral: vi.fn().mockResolvedValue(null),
@@ -244,7 +245,7 @@ async function openForSubmit({ entries = [], folder = [] } = {}) {
     };
     const files = BANDS.map(path => ({ label: path, entry: { path } }));
     const w = mount(MergeMultispectralDialog, {
-        props: { files, dataset, allEntries: [...files, ...entries] },
+        props: { files, dataset, allEntries: [...files, ...entries], permissions: permissionsOfLevel(level) },
         global: { plugins: [PrimeVue], stubs: { Window: WindowStub } }
     });
     await flushPromises();
@@ -292,6 +293,34 @@ describe('MergeMultispectralDialog submit', () => {
 
         expect(submitted(0).params.deleteSources).toBe(true);
         expect(w.emitted('close')[0]).toEqual(['merged', expect.objectContaining({ deleteSource: true, sourcePaths: BANDS })]);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) offers to delete the sources exactly when can() allows entry.delete, and sends the flag only then', async level => {
+        runHeavyTask.mockResolvedValue({ state: 'Succeeded' });
+        const w = await openForSubmit({ level });
+        const allowed = can('entry.delete', permissionsOfLevel(level));
+        expect(allowed).toBe(level >= 2);
+        expect(w.find('#deleteSrcCheckbox').exists()).toBe(allowed);
+        expect(w.text().includes('Delete source files after merge')).toBe(allowed);
+
+        await mergeButton(w).trigger('click');
+        await flushPromises();
+
+        expect(submitted(0).params).toEqual({
+            paths: BANDS, outputPath: 'IMG_0001_merged.tif', overwrite: false, ...(allowed ? { deleteSources: false } : {})
+        });
+        expect(Object.hasOwn(submitted(0).params, 'deleteSources')).toBe(allowed);
+        expect(w.emitted('close')[0][1]).toMatchObject({ deleteSource: false });
+    });
+
+    it('offers no option to delete the sources when the dialog is given no permissions', async () => {
+        const w = await openForSubmit({ level: -1 });
+        expect(w.find('#deleteSrcCheckbox').exists()).toBe(false);
     });
 
     it('proposes a free name, and warns when the typed name exists', async () => {

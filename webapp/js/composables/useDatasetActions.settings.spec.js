@@ -18,6 +18,7 @@ vi.mock('@/features/dataset/dialogs/SettingsDialog.vue', () => ({ default: { nam
 vi.mock('@/features/dataset/ShareEmbed.vue', () => ({ default: {} }));
 
 const { useDatasetActions } = await import('./useDatasetActions');
+const { permissionsOfLevel } = await import('@/libs/datasetPermissions');
 
 const README = { path: 'README.md', type: 8, size: 1 };
 let dialogs, listing, openItem, rootChanged, dataset, busy;
@@ -35,7 +36,7 @@ function setup(extra = {}) {
         thumbUrl: () => '/thumb', registry: { fetchRaw: vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['x'], { type: 'image/webp' }) }) },
         ...extra
     };
-    const actions = useDatasetActions({ dataset, listing, dialogs, busy, canWrite: ref(true), route: { org: 'acme', ds: 'site' }, openItem, refresh: vi.fn(), rootChanged });
+    const actions = useDatasetActions({ dataset, listing, dialogs, busy, canWrite: ref(true), permissions: ref(permissionsOfLevel(1)), route: { org: 'acme', ds: 'site' }, openItem, refresh: vi.fn(), rootChanged });
     actions.settings();
     const props = dialogs.open.mock.calls[0][1];
     return { actions, settingsDialog, props: typeof props === 'function' ? props() : props };
@@ -46,6 +47,13 @@ const editorCall = () => dialogs.open.mock.calls.find(call => call[1] && typeof 
 
 beforeEach(() => { vi.clearAllMocks(); h_.uploads = []; });
 afterEach(() => vi.unstubAllGlobals());
+
+describe('The Settings window of the page', () => {
+    it('gets the permissions of the dataset, which decide whether it can be edited', () => {
+        const { props } = setup();
+        expect(props.permissions).toEqual(permissionsOfLevel(1));
+    });
+});
 
 describe('Add Readme from the Settings window', () => {
     it('opens README.md in the text editor of the page, from a subfolder too, and never in a new tab', () => {

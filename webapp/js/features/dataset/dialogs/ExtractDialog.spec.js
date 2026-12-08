@@ -10,6 +10,7 @@ import ddb from 'ddb';
 import ExtractDialog from './ExtractDialog.vue';
 import { ApiError } from '@/libs/ddb/apiError';
 import reg from '@/libs/api/sharedRegistry';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const runHeavyTask = vi.fn();
 const heavyTasks = ref({});
@@ -26,10 +27,10 @@ const WindowStub = {
     template: '<div><slot /><button data-confirm :disabled="confirmDisabled || busy" @click="$emit(\'confirm\')">{{ confirmLabel }}</button></div>'
 };
 
-function open() {
+function open(level = 2) {
     const dataset = { list: vi.fn(async () => [{ path: 'archives', type: ddb.entry.type.DIRECTORY }]) };
     const w = mount(ExtractDialog, {
-        props: { file: { entry: { path: 'archives/a.zip' } }, dataset },
+        props: { file: { entry: { path: 'archives/a.zip' } }, dataset, permissions: permissionsOfLevel(level) },
         global: { plugins: [PrimeVue], stubs: { Window: WindowStub, FolderPicker: true } }
     });
     return { w, dataset };
@@ -56,6 +57,46 @@ describe('ExtractDialog submit', () => {
         // The task is named by the tool's label: no path is sent only for that
         expect(options.path).toBeUndefined();
         expect(window.props('busy')).toBe(true);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) offers to delete the archive exactly when can() allows entry.delete, and sends the flag only then', async level => {
+        runHeavyTask.mockResolvedValue({ state: 'Succeeded' });
+        const { w } = open(level);
+        await flushPromises();
+        const allowed = can('entry.delete', permissionsOfLevel(level));
+        expect(allowed).toBe(level >= 2);
+        expect(w.find('#extractDeleteArchive').exists()).toBe(allowed);
+        expect(w.text().includes('Delete archive after extraction')).toBe(allowed);
+
+        await w.find('[data-confirm]').trigger('click');
+        await flushPromises();
+
+        const { params } = runHeavyTask.mock.calls[0][2];
+        expect(Object.hasOwn(params, 'deleteArchive')).toBe(allowed);
+        expect(params).toMatchObject({ sourcePath: 'archives/a.zip', overwrite: false });
+        expect(w.emitted('close')[0][1]).toMatchObject({ deletedArchive: false });
+    });
+
+    it('sends the flag the user set when the archive may be deleted', async () => {
+        runHeavyTask.mockResolvedValue({ state: 'Succeeded' });
+        const { w } = open(2);
+        await flushPromises();
+        await w.find('#extractDeleteArchive').setValue(true);
+        await w.find('[data-confirm]').trigger('click');
+        await flushPromises();
+        expect(runHeavyTask.mock.calls[0][2].params.deleteArchive).toBe(true);
+        expect(w.emitted('close')[0][1]).toMatchObject({ deletedArchive: true, archivePath: 'archives/a.zip' });
+    });
+
+    it('offers no option to delete the archive when the dialog is given no permissions', async () => {
+        const { w } = open(-1);
+        await flushPromises();
+        expect(w.find('#extractDeleteArchive').exists()).toBe(false);
     });
 
     it('shows the message of a refusal and submits nothing more', async () => {

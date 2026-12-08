@@ -158,6 +158,7 @@ import { slugProblem, slugDescription, vSlugInput } from '@/libs/slug';
 import { displayNameLimits, displayNameLengthProblem } from '@/libs/nameRules';
 import { RESCAN_ICON } from '@/libs/glyphs';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
+import { can } from '@/libs/datasetPermissions';
 
 /**
  * The settings Save writes, in this order: the slug is last because a new slug takes the page to the new address.
@@ -183,9 +184,10 @@ export default {
             required: true,
             type: Object
         },
-        canWrite: {
-            type: Boolean,
-            default: false
+        // The permissions of the dataset (the page's): the settings change for somebody who may edit the dataset
+        permissions: {
+            type: Object,
+            default: null
         },
         // Asked on Save when the URL slug changed, with the old and the new slug: resolves to false when the user does not
         // agree, and nothing is saved then
@@ -238,6 +240,9 @@ export default {
         }
     },
     computed: {
+        canWrite: function () {
+            return can('dataset.edit', this.permissions);
+        },
         noAuthRequired: function () {
             return [ddb.Visibility.PUBLIC, ddb.Visibility.UNLISTED].indexOf(this.visibility) !== -1;
         },

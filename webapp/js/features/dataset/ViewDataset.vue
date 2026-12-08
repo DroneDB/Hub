@@ -283,7 +283,7 @@ watch(phoneLayout, phone => {
 // and the map shows what it holds
 const showFolder = path => address.show(path);
 const actions = useDatasetActions({
-    dataset, listing, dialogs, busy, canWrite, route: params, addressFolder: address.folder, refresh, showFolder, rootChanged: reloadRoot, openItem: node => openItem(node)
+    dataset, listing, dialogs, busy, canWrite, permissions, route: params, addressFolder: address.folder, refresh, showFolder, rootChanged: reloadRoot, openItem: node => openItem(node)
 });
 const clipboard = useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite, showError: actions.showError });
 

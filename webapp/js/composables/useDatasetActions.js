@@ -63,6 +63,8 @@ const { pathutils } = ddb;
  * @param {ReturnType<typeof import('./useDialogs').useDialogs>} ctx.dialogs
  * @param {import('vue').Ref<boolean>} ctx.busy  the page's loader
  * @param {import('vue').Ref<boolean>} ctx.canWrite
+ * @param {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} [ctx.permissions]  the dataset's permissions, which the dialogs
+ *   of Settings, Extract and Merge decide their options by (none grants nothing)
  * @param {{ org: string, ds: string }} ctx.route
  * @param {(item: any) => void} ctx.openItem   opens an item as a double click does
  * @param {() => string} [ctx.addressFolder]  the folder of the address of the page ('' is the root): where a renamed dataset loads
@@ -71,7 +73,7 @@ const { pathutils } = ddb;
  * @param {(path: string) => void} [ctx.showFolder]  the tree refreshes and opens a folder ('' is the root)
  * @param {() => void} [ctx.rootChanged]    the dataset's own entry changed (its name, tagline, visibility, README): the page reads it again
  */
-export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, route, openItem, addressFolder, refresh, showFolder, rootChanged }) {
+export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, permissions, route, openItem, addressFolder, refresh, showFolder, rootChanged }) {
     const notify = useNotify();
     const confirm = useConfirm(dialogs);
     const confirmReplace = useConfirmReplace(dialogs);
@@ -383,7 +385,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
      */
     function settings() {
         const dialog = dialogs.open(SettingsDialog, () => ({
-            dataset, canWrite: canWrite.value,
+            dataset, permissions: permissions?.value,
             onRescanRequested: () => rescan(dialog),
             onChanged: () => rootChanged?.(),
             confirmSlugChange,
@@ -504,7 +506,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
     function mergeMultispectral(files) {
         if (!files || files.length < 2) return;
         dialogs.open(MergeMultispectralDialog, () => ({
-            files, dataset, allEntries: listing.files.value,
+            files, dataset, allEntries: listing.files.value, permissions: permissions?.value,
             onClose: async (action, result) => {
                 if (action !== 'merged' || !result) return;
                 const sources = result.sourceNames || [];
@@ -602,7 +604,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
     function extract(file) {
         if (!file) return;
         dialogs.open(ExtractDialog, {
-            file, dataset,
+            file, dataset, permissions: permissions?.value,
             onClose: async (action, result) => {
                 if (action !== 'extracted' || !result) return;
                 // The entries the extraction skipped are named with their reason
