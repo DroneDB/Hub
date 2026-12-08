@@ -11,6 +11,11 @@ const zlib = require('zlib');
 
 const pkg = require('./package.json');
 const { minify } = require('terser');
+const { staleInstalls } = require('./scripts/lib/installedPackages.cjs');
+
+// A build ships what node_modules holds: a package that is not the lockfile's release stops it (run npm ci)
+const stale = staleInstalls(__dirname);
+if (stale.length) throw new Error(`node_modules is not the lockfile's, run npm ci:\n  ${stale.join('\n  ')}`);
 
 // Potree 1.8 ships these unminified. They are minified when copied (production builds):
 // names are kept, as Potree looks up some of its classes by name.
