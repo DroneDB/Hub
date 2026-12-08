@@ -11,7 +11,7 @@
  * Every authenticated request goes through here, so the Authorization header is built
  * in one place.
  */
-import { ApiError } from '../apiError';
+import { ApiError, endsSession, isUnauthorized, sessionEndedError } from '../apiError';
 import { parseRetryAfterSeconds } from '@/libs/http/retryAfter';
 
 const DEFAULT_TIMEOUT_MS = 300000;
@@ -157,6 +157,8 @@ async function throwFor(response, status) {
     try {
         if (isJsonType(contentTypeOf(response))) {
             const json = await response.json();
+            // The answer of a dead session says that and nothing else, whatever the body carried
+            if (endsSession(status, json)) throw sessionEndedError();
             fail(failureMessageOf(json) || fallback, status, { ...json, ...wait });
         }
         // The page of a proxy or of the web server is HTML, not a message (the Registry's own 404 says what is missing)
@@ -165,6 +167,22 @@ async function throwFor(response, status) {
     } catch (error) {
         if (error.status) throw error;
         fail(fallback, status, wait);
+    }
+}
+
+/**
+ * Whether a refusal that the caller reads itself (a Response, not an error) is a session-ended one. The body is
+ * read from a clone: the caller still gets the response as it came.
+ * @param {Response} response
+ * @returns {Promise<boolean>}
+ */
+export async function isSessionEndedResponse(response) {
+    if (response.status !== 403 || !isJsonType(contentTypeOf(response))) return false;
+    try {
+        return endsSession(response.status, await response.clone().json());
+    } catch {
+        // A body that does not parse is a plain refusal
+        return false;
     }
 }
 
@@ -236,6 +254,22 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
     }
 
     /**
+     * The one decision on a request that ended with a session the server does not accept (a 401, or a session-ended
+     * 403: see isUnauthorized): tell the unauthorized handler, unless the request is the sign-in or a token refresh,
+     * one the user did not start (`skipUnauthorized`), or one sent with a session that is gone by now (a sign-in or
+     * a sign-out came in between: its answer is the old session's).
+     * @param {unknown} error
+     * @param {string} endpoint
+     * @param {string|null} sentWith  the token the request was sent with
+     * @param {boolean} [skip]
+     */
+    function reportEnd(error, endpoint, sentWith, skip = false) {
+        if (!isUnauthorized(error) || !unauthorizedHandler || skip) return;
+        if (endpoint.startsWith('/users/authenticate') || getToken() !== sentWith) return;
+        unauthorizedHandler(/** @type {Error} */ (error));
+    }
+
+    /**
      * fetch() with the session's Authorization header, a timeout and the caller's signal.
      * Network failures and timeouts become ApiError with status 0; an abort by the
      * caller stays an AbortError.
@@ -243,7 +277,7 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
      * @param {RequestInit} [init]
      * @returns {Promise<Response>}
      */
-    async function fetchRaw(endpoint, init = {}) {
+    async function fetchWithSession(endpoint, init = {}) {
         const timeout = new AbortController();
         const timeoutId = setTimeout(() => timeout.abort(), timeoutMs);
         const callerSignal = init.signal || null;
@@ -263,8 +297,23 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
     }
 
     /**
-     * One request, parsed. A 401 (except for sign-in and `skipUnauthorized` requests) is
-     * reported to the unauthorized handler before it is thrown.
+     * The raw Response of an authenticated request, for the callers that read the status themselves (blobs, streams,
+     * probes). Their answers do not pass the failure path of `send`, so a session-ended refusal is told to the
+     * unauthorized handler here, as `send` tells it: the caller still gets the response, and sees a refusal.
+     * @param {string} endpoint  path starting with '/', or an absolute URL of this registry
+     * @param {RequestInit} [init]
+     * @returns {Promise<Response>}
+     */
+    async function fetchRaw(endpoint, init = {}) {
+        const sentWith = getToken();
+        const response = await fetchWithSession(endpoint, init);
+        if (await isSessionEndedResponse(response)) reportEnd(sessionEndedError(), endpoint, sentWith);
+        return response;
+    }
+
+    /**
+     * One request, parsed. A 401 or a session-ended 403 (reportEnd says which are not) is reported to the
+     * unauthorized handler before it is thrown.
      * @param {string} endpoint
      * @param {SendOptions} [options]
      */
@@ -277,7 +326,7 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
             if (options.etag) headers['If-None-Match'] = options.etag;
             const body = encodeBody(headers, options.body, options.contentType);
 
-            const response = await fetchRaw(endpoint, {
+            const response = await fetchWithSession(endpoint, {
                 method, headers, body, signal: options.signal,
                 ...(options.httpCache ? { cache: options.httpCache } : {})
             });
@@ -290,10 +339,7 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
             }
             return await handleResponse(response, method, options.responseType ?? null);
         } catch (error) {
-            if (error.status === 401 && unauthorizedHandler && !options.skipUnauthorized
-                && !endpoint.startsWith('/users/authenticate') && getToken() === sentWith) {
-                unauthorizedHandler(error);
-            }
+            reportEnd(error, endpoint, sentWith, options.skipUnauthorized);
             if (error.status !== undefined || error.name === 'AbortError') throw error;
             fail(`Request failed: ${error.message}`, 0, { originalError: error });
         }
@@ -305,7 +351,7 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, timeoutMs 
         authHeaders,
         /** @param {((error: Error) => void)|null} handler */
         onUnauthorized(handler) { unauthorizedHandler = handler; },
-        /** A 401 of a request made elsewhere (token refresh, uploads). @param {Error} error */
+        /** A session end (401, or a session-ended 403) of a request made elsewhere (token refresh, uploads, range reads). @param {Error} error */
         reportUnauthorized(error) { unauthorizedHandler?.(error); }
     };
 }

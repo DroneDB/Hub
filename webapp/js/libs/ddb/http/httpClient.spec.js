@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createHttpClient, anySignal } from './httpClient';
-import { isForbidden, isNotFound } from '../apiError';
+import { isForbidden, isNotFound, isSessionEnded, isUnauthorized } from '../apiError';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -194,6 +194,106 @@ describe('httpClient skipUnauthorized', () => {
         await expect(http.send('/orgs/acme/')).rejects.toMatchObject({ status: 401 });
         expect(onUnauthorized).toHaveBeenCalledTimes(1);
         expect(onUnauthorized.mock.calls[0][0].status).toBe(401);
+    });
+});
+
+describe('httpClient session end (a 403 that says the session has ended)', () => {
+    const PROBLEM = { type: 'https://tools.ietf.org/html/rfc9110#section-15.5.4', title: 'Forbidden', status: 403,
+        detail: 'The session has ended', noRetry: true, sessionEnded: true };
+    const withHandler = (getToken = () => 'tok') => {
+        const onUnauthorized = vi.fn();
+        return { onUnauthorized, http: createHttpClient({ baseUrl: 'http://http.test', getToken, onUnauthorized }) };
+    };
+
+    it('reaches the unauthorized handler once and rejects as a session that is not accepted, with the one text', async () => {
+        respondWith(403, { ...PROBLEM, detail: 'User ann may not read acme/secret' }, 'application/problem+json');
+        const { onUnauthorized, http } = withHandler();
+        const error = await http.send('/orgs/acme/ds/secret').catch(e => e);
+        expect(onUnauthorized).toHaveBeenCalledTimes(1);
+        expect(onUnauthorized.mock.calls[0][0]).toBe(error);
+        expect(error.status).toBe(403);
+        expect(error.message).toBe('The session has ended');
+        expect(JSON.stringify(error)).not.toContain('secret');
+        expect(isSessionEnded(error)).toBe(true);
+        expect(isUnauthorized(error)).toBe(true);
+        expect(isForbidden(error)).toBe(false);
+    });
+
+    it.each([
+        ['a refusal with no member', { title: 'Forbidden', status: 403, detail: 'You cannot write to this dataset' }],
+        ['sessionEnded false', { title: 'Forbidden', status: 403, sessionEnded: false }],
+        ['sessionEnded as a string', { title: 'Forbidden', status: 403, sessionEnded: 'true' }]
+    ])('%s is a plain refusal: the handler is not told', async (_name, body) => {
+        respondWith(403, body, 'application/problem+json');
+        const { onUnauthorized, http } = withHandler();
+        const error = await http.send('/orgs/acme/ds/site').catch(e => e);
+        expect(onUnauthorized).not.toHaveBeenCalled();
+        expect(isForbidden(error)).toBe(true);
+        expect(isUnauthorized(error)).toBe(false);
+    });
+
+    it('a 403 whose body is not JSON, or does not parse, is a plain refusal', async () => {
+        const { onUnauthorized, http } = withHandler();
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('sessionEnded', { status: 403, headers: { 'Content-Type': 'text/plain' } }));
+        await expect(http.send('/x')).rejects.toMatchObject({ status: 403 });
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{"sessionEnded": tr', { status: 403, headers: { 'Content-Type': 'application/json' } }));
+        await expect(http.send('/x')).rejects.toMatchObject({ status: 403 });
+        expect(onUnauthorized).not.toHaveBeenCalled();
+    });
+
+    it('only a 403 ends the session by that member: a 500 or a 409 that carries it does not', async () => {
+        const { onUnauthorized, http } = withHandler();
+        for (const status of [409, 500]) {
+            respondWith(status, { ...PROBLEM, status }, 'application/problem+json');
+            await http.send('/x').catch(() => { });
+        }
+        expect(onUnauthorized).not.toHaveBeenCalled();
+    });
+
+    it('keeps the guards of a 401: skipUnauthorized, the sign-in and the refresh, and a token that changed meanwhile', async () => {
+        respondWith(403, PROBLEM, 'application/problem+json');
+        const { onUnauthorized, http } = withHandler();
+        await http.send('/orgs/acme/', { skipUnauthorized: true }).catch(() => { });
+        await http.send('/users/authenticate', { method: 'POST' }).catch(() => { });
+        await http.send('/users/authenticate/refresh', { method: 'POST' }).catch(() => { });
+        expect(onUnauthorized).not.toHaveBeenCalled();
+
+        let token = 'old';
+        const changed = withHandler(() => token);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+            token = 'new';
+            return new Response(JSON.stringify(PROBLEM), { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+        });
+        await changed.http.send('/orgs/acme/').catch(() => { });
+        expect(changed.onUnauthorized).not.toHaveBeenCalled();
+    });
+
+    it('a raw request (blobs, probes) is told to the handler too, and its caller still gets the refusal', async () => {
+        respondWith(403, PROBLEM, 'application/problem+json');
+        const { onUnauthorized, http } = withHandler();
+        const response = await http.fetchRaw('/orgs/acme/ds/site/thumb?path=a.jpg');
+        expect(response.status).toBe(403);
+        expect((await response.json()).sessionEnded).toBe(true);
+        expect(onUnauthorized).toHaveBeenCalledTimes(1);
+        expect(onUnauthorized.mock.calls[0][0].message).toBe('The session has ended');
+    });
+
+    it('a raw request that is plainly refused, or fails, does not reach the handler', async () => {
+        const { onUnauthorized, http } = withHandler();
+        respondWith(403, { title: 'Forbidden', status: 403 }, 'application/problem+json');
+        expect((await http.fetchRaw('/x')).status).toBe(403);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('<html>', { status: 403, headers: { 'Content-Type': 'text/html' } }));
+        expect((await http.fetchRaw('/x')).status).toBe(403);
+        respondWith(500, PROBLEM, 'application/problem+json');
+        expect((await http.fetchRaw('/x')).status).toBe(500);
+        expect(onUnauthorized).not.toHaveBeenCalled();
+    });
+
+    it('a raw request is told once: the request that send makes is not read twice', async () => {
+        respondWith(403, PROBLEM, 'application/problem+json');
+        const { onUnauthorized, http } = withHandler();
+        await http.send('/x').catch(() => { });
+        expect(onUnauthorized).toHaveBeenCalledTimes(1);
     });
 });
 

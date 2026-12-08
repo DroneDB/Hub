@@ -12,6 +12,7 @@ import {
 import { notify } from './notify';
 import { currentPath } from './routeQuery';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
+import { createHttpClient } from '@/libs/ddb/http/httpClient';
 
 const Page = { render: () => null };
 
@@ -110,6 +111,44 @@ describe('handleUnauthorized', () => {
         handleUnauthorized(/** @type {any} */ (router), auth);
         expect(auth.logout).toHaveBeenCalledOnce();
         expect(router.push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/account', notice: 'expired' } });
+    });
+});
+
+describe('a session-ended refusal from the HTTP client', () => {
+    const PROBLEM = { title: 'Forbidden', status: 403, detail: 'The session has ended', noRetry: true, sessionEnded: true };
+
+    /** The app's wiring (main.js): the client's unauthorized event runs handleUnauthorized, the session ends with the logout. */
+    function wiredClient(router) {
+        let token = 'tok';
+        const auth = { isLoggedIn: true, logout: vi.fn(() => { auth.isLoggedIn = false; token = null; }) };
+        const http = createHttpClient({ baseUrl: 'http://http.test', getToken: () => token, onUnauthorized: () => handleUnauthorized(router, auth) });
+        return { auth, http };
+    }
+
+    it('ends the session and goes to Login with the expired notice, once, for many requests that fail together', async () => {
+        window.history.replaceState({}, '', '/r/acme/site');
+        const router = { currentRoute: { value: { name: 'ViewDataset' } }, push: vi.fn(() => Promise.resolve()) };
+        const { auth, http } = wiredClient(router);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+            new Response(JSON.stringify(PROBLEM), { status: 403, headers: { 'Content-Type': 'application/problem+json' } }));
+
+        const errors = await Promise.all(['/orgs/acme/ds/site', '/orgs/acme/ds/site/list', '/orgs/acme/ds/site/meta']
+            .map(url => http.send(url).catch(e => e)));
+
+        expect(auth.logout).toHaveBeenCalledOnce();
+        expect(router.push).toHaveBeenCalledOnce();
+        expect(router.push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/r/acme/site', notice: 'expired' } });
+        expect(errors.map(e => e.message)).toEqual(['The session has ended', 'The session has ended', 'The session has ended']);
+    });
+
+    it('leaves a plain refusal alone: no sign-out, no navigation', async () => {
+        const router = { currentRoute: { value: { name: 'ViewDataset' } }, push: vi.fn(() => Promise.resolve()) };
+        const { auth, http } = wiredClient(router);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+            new Response(JSON.stringify({ title: 'Forbidden', status: 403 }), { status: 403, headers: { 'Content-Type': 'application/problem+json' } }));
+        await http.send('/orgs/acme/ds/site').catch(() => { });
+        expect(auth.logout).not.toHaveBeenCalled();
+        expect(router.push).not.toHaveBeenCalled();
     });
 });
 

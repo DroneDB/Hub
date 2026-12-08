@@ -21,12 +21,35 @@ class ApiError extends Error {
 /** @param {unknown} e @param {number} status */
 const hasStatus = (e, status) => !!e && typeof e === 'object' && /** @type {any} */ (e).status === status;
 
+/**
+ * The one rule for "the server ended this session": a refusal (403) whose problem body carries `sessionEnded: true`
+ * (a deactivated account). The member is absent on every plain refusal, so nothing else counts: not a 403 with no
+ * member, with `false`, with a body that is no JSON, or any other status.
+ * @param {number|undefined} status
+ * @param {unknown} problem  the parsed body of the response, or an error that carries its members
+ * @returns {boolean}
+ */
+export function endsSession(status, problem) {
+    return status === 403 && !!problem && typeof problem === 'object' && /** @type {any} */ (problem).sessionEnded === true;
+}
+
+/** What a session-ended refusal says, and all it says: no detail of the server, no name of an account or dataset. */
+export const SESSION_ENDED_TEXT = 'The session has ended';
+
+/** The error of a session-ended refusal: the same for every request, whatever the body said. */
+export function sessionEndedError() {
+    return new ApiError(SESSION_ENDED_TEXT, 403, { sessionEnded: true, noRetry: true });
+}
+
+/** The server ended the session of the request (see endsSession). @param {unknown} e */
+export const isSessionEnded = e => !!e && typeof e === 'object' && endsSession(/** @type {any} */ (e).status, e);
+
 /** The server refused the request's content (its `message` says why). @param {unknown} e */
 export const isBadRequest = e => hasStatus(e, 400);
-/** @param {unknown} e */
-export const isUnauthorized = e => hasStatus(e, 401);
-/** @param {unknown} e */
-export const isForbidden = e => hasStatus(e, 403);
+/** The session is not accepted: a 401, or a session-ended refusal, which the Hub treats as one. @param {unknown} e */
+export const isUnauthorized = e => hasStatus(e, 401) || isSessionEnded(e);
+/** A plain refusal: the session is fine, the user may not do this (a session-ended 403 is not one). @param {unknown} e */
+export const isForbidden = e => hasStatus(e, 403) && !isSessionEnded(e);
 /** Over a limit of the server (429): `retryAfter`, when the server sent it, is how many seconds to wait. @param {unknown} e */
 export const isTooManyRequests = e => hasStatus(e, 429);
 /** The thing asked for is not there (a status of 0, a network failure or a timeout, says nothing about it). @param {unknown} e */
@@ -75,7 +98,8 @@ export const LoadErrorKind = Object.freeze({
  * The page state of the error of a page's primary resource (the organization, the dataset, the
  * file of a viewer), or null for an error that is none of them (a network failure, a 500): the
  * page shows that one's message. A 401 means sign in: with a session, the unauthorized handler
- * has already sent the user to Login.
+ * has already sent the user to Login. A session-ended refusal is the same: never "no access", which would tell a
+ * deactivated account what it may not read.
  * @param {unknown} e
  * @returns {string|null}  a LoadErrorKind value
  */

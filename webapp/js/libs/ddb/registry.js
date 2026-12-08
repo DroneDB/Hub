@@ -309,7 +309,8 @@ export default class Registry {
 
     /**
      * Called with the error when a request (other than sign-in or token refresh) is
-     * rejected with 401. The app decides what to do (end the session, go to Login).
+     * rejected with 401, or with a 403 that says the session has ended (a deactivated account:
+     * `isUnauthorized` of apiError). The app decides what to do (end the session, go to Login).
      * @param {(error: Error) => void} handler
      */
     onUnauthorized(handler) {
@@ -317,8 +318,8 @@ export default class Registry {
     }
 
     /**
-     * Hands a 401 that did not come through this client's requests to the unauthorized handler: a
-     * refused token refresh, an upload request (it carries its own bearer header).
+     * Hands a session end that did not come through this client's requests to the unauthorized handler: a
+     * refused token refresh, an upload request (it carries its own bearer header), a range read of a build file.
      * @param {Error} error
      */
     reportUnauthorized(error) {

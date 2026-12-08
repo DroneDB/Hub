@@ -139,6 +139,15 @@ describe('ViewDataset page states', () => {
         expect(document.title).toBe('You do not have access to this dataset - DroneDB');
     });
 
+    it('a 403 that says the session has ended shows the sign-in state, never the no access one, with no modal', async () => {
+        await open(Promise.reject(new ApiError('The session has ended', 403, { sessionEnded: true })));
+        expect(wrapper.find('h1').text()).toBe('Sign in to open this dataset');
+        expect(wrapper.text()).not.toContain('do not have access');
+        expect(wrapper.text()).not.toContain('is private');
+        expect(wrapper.find('.panel').exists()).toBe(false);
+        expect(h_.showError).not.toHaveBeenCalled();
+    });
+
     it('a 404 shows the not found state of the dataset', async () => {
         await open(Promise.reject(new ApiError('Not found', 404)));
         expect(wrapper.find('h1').text()).toBe('Dataset not found');

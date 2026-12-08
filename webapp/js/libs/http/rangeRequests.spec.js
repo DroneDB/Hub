@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRangeGetter, createSplatFetchSource, rangeFetch, RangeReadError, RETRY_DELAYS_MS } from './rangeRequests';
 
+const reported = vi.hoisted(() => vi.fn());
+vi.mock('@/libs/api/sharedRegistry', () => ({ default: { reportUnauthorized: reported } }));
+
 const URL_ = '/orgs/o/ds/d/build/h@v/copc/cloud.copc.laz';
 /** A file of `size` bytes whose byte i is i % 256. */
 const fileBytes = size => Uint8Array.from({ length: size }, (_, i) => i % 256);
@@ -18,6 +21,7 @@ const serving = size => vi.fn(async (_url, init) => partial(size, ...rangeOf(ini
 
 let fetch;
 beforeEach(() => {
+    reported.mockClear();
     vi.useFakeTimers();
     fetch = serving(1000);
     vi.stubGlobal('fetch', fetch);
@@ -154,5 +158,39 @@ describe('createSplatFetchSource', () => {
         fetch.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(new Response(new Uint8Array([7])));
         const { value } = await settle(createSplatFetchSource(ROOT).fetchChunkById(new AbortController().signal, 1));
         expect([...value]).toEqual([7]);
+    });
+});
+
+describe('a refusal that says the session has ended (a deactivated account)', () => {
+    const ended = () => new Response(JSON.stringify({ title: 'Forbidden', status: 403, detail: 'The session has ended', sessionEnded: true }),
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+    const plain = () => new Response(JSON.stringify({ title: 'Forbidden', status: 403 }),
+        { status: 403, headers: { 'Content-Type': 'application/problem+json' } });
+
+    it('is told to the unauthorized handler once, fails with that text only, and is not tried again', async () => {
+        fetch.mockImplementation(async () => ended());
+        const { error } = await settle(createRangeGetter(URL_)(0, 10));
+        expect(reported).toHaveBeenCalledTimes(1);
+        expect(reported.mock.calls[0][0]).toMatchObject({ status: 403, sessionEnded: true, message: 'The session has ended' });
+        expect(error).toBeInstanceOf(RangeReadError);
+        expect(error.message).toBe('The session has ended');
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('is told for a whole file of a chunked splat, and for a range read through rangeFetch by a library', async () => {
+        fetch.mockImplementation(async () => ended());
+        const { error } = await settle(createSplatFetchSource('/orgs/o/ds/d/build/h@v/splat/scene-lod-0.rad').fetchChunkById(new AbortController().signal, 1));
+        expect(error.message).toBe('The session has ended');
+        expect(reported).toHaveBeenCalledTimes(1);
+        expect((await rangeFetch(URL_)).status).toBe(403);
+        expect(reported).toHaveBeenCalledTimes(2);
+    });
+
+    it('is not told for a plain refusal, which fails as before with the address in its message', async () => {
+        fetch.mockImplementation(async () => plain());
+        const { error } = await settle(createRangeGetter(URL_)(0, 10));
+        expect(reported).not.toHaveBeenCalled();
+        expect(error.message).toContain('answered 403');
+        expect(error.status).toBe(403);
     });
 });

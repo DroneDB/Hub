@@ -17,6 +17,10 @@
  *   rangeFetch(url, init)               - fetch with the range transport's cache mode (libraries that take a fetch)
  */
 
+import reg from '@/libs/api/sharedRegistry';
+import { isSessionEndedResponse } from '@/libs/ddb/http/httpClient';
+import { SESSION_ENDED_TEXT, sessionEndedError } from '@/libs/ddb/apiError';
+
 /** The delays before the retries of a failed read (each one stretched or shrunk by up to a quarter, at random). */
 export const RETRY_DELAYS_MS = Object.freeze([250, 1000, 3000]);
 
@@ -35,13 +39,40 @@ export class RangeReadError extends Error {
 }
 
 /**
+ * Tells the unauthorized handler when an answer says the session has ended (a deactivated account). The files are read
+ * with the cookie of the session, past the HTTP client, which decides it for its own requests: this is the same
+ * decision (isSessionEndedResponse), made for these.
+ * @param {Response} res
+ * @returns {Promise<void>}
+ */
+async function reportSessionEnd(res) {
+    if (await isSessionEndedResponse(res)) reg.reportUnauthorized(sessionEndedError());
+}
+
+/**
  * fetch for range requests: past the HTTP cache, with the cookies of the Hub's origin.
  * @param {RequestInfo | URL} input
  * @param {RequestInit} [init]
  * @returns {Promise<Response>}
  */
-export function rangeFetch(input, init = {}) {
-    return fetch(input, { credentials: 'same-origin', ...init, cache: 'no-store' });
+export async function rangeFetch(input, init = {}) {
+    const res = await fetch(input, { credentials: 'same-origin', ...init, cache: 'no-store' });
+    await reportSessionEnd(res);
+    return res;
+}
+
+/**
+ * The failure of a read the server refused. One that says the session has ended says that and nothing else, and no
+ * retry changes it.
+ * @param {Response} res
+ * @param {string} what  the message of an ordinary failure
+ * @param {boolean} retryable
+ * @returns {Promise<RangeReadError>}
+ */
+async function refusalOf(res, what, retryable) {
+    return await isSessionEndedResponse(res)
+        ? new RangeReadError(SESSION_ENDED_TEXT, { status: res.status, retryable: false })
+        : new RangeReadError(what, { status: res.status, retryable });
 }
 
 /** @param {Response} res */
@@ -65,8 +96,7 @@ async function readRange(url, begin, end, signal) {
     const res = await rangeFetch(url, { headers: { Range: `bytes=${begin}-${end - 1}` }, signal });
     if (res.status !== 206) {
         // 200 is the whole file: a server that does not do ranges, which no retry changes
-        throw new RangeReadError(`${url} answered ${res.status} to the range ${begin}-${end - 1}`,
-            { status: res.status, retryable: isRetryableStatus(res) });
+        throw await refusalOf(res, `${url} answered ${res.status} to the range ${begin}-${end - 1}`, isRetryableStatus(res));
     }
     const body = new Uint8Array(await res.arrayBuffer());
     const range = contentRange(res);
@@ -92,7 +122,8 @@ async function readRange(url, begin, end, signal) {
 async function readWhole(url, signal) {
     const res = await fetch(url, { credentials: 'same-origin', signal });
     if (!res.ok) {
-        throw new RangeReadError(`${url} answered ${res.status}`, { status: res.status, retryable: isRetryableStatus(res) });
+        await reportSessionEnd(res);
+        throw await refusalOf(res, `${url} answered ${res.status}`, isRetryableStatus(res));
     }
     return new Uint8Array(await res.arrayBuffer());
 }

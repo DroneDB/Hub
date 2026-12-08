@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ApiError, isBadRequest, isUnauthorized, isForbidden, isNotFound } from './apiError';
+import { ApiError, isBadRequest, isUnauthorized, isForbidden, isNotFound, isSessionEnded, endsSession, sessionEndedError, SESSION_ENDED_TEXT } from './apiError';
 
 describe('the status tests of an ApiError', () => {
     const cases = [
@@ -45,6 +45,35 @@ describe('loadErrorKind', () => {
         for (const e of [new ApiError('network', 0), new ApiError('server', 500), new ApiError('bad', 400), new ApiError('taken', 409), new Error('x'), null, undefined, 'x']) {
             expect(loadErrorKind(e)).toBeNull();
         }
+    });
+});
+
+describe('a session-ended refusal (403 with sessionEnded true)', () => {
+    const ended = () => new ApiError('x', 403, { sessionEnded: true });
+
+    it('is a session that is not accepted, as a 401 is, and not a plain refusal', () => {
+        expect(isSessionEnded(ended())).toBe(true);
+        expect(isUnauthorized(ended())).toBe(true);
+        expect(isForbidden(ended())).toBe(false);
+        expect(isSessionEnded(sessionEndedError())).toBe(true);
+        expect(sessionEndedError().message).toBe(SESSION_ENDED_TEXT);
+    });
+
+    it('is never the no access state: the page shows the sign-in one, as for a 401', async () => {
+        const { loadErrorKind, LoadErrorKind } = await import('./apiError');
+        expect(loadErrorKind(ended())).toBe(LoadErrorKind.SIGN_IN);
+        expect(loadErrorKind(new ApiError('denied', 403, { sessionEnded: false }))).toBe(LoadErrorKind.NO_ACCESS);
+        expect(loadErrorKind(new ApiError('denied', 403))).toBe(LoadErrorKind.NO_ACCESS);
+    });
+
+    it('is only a 403 whose member is the boolean true', () => {
+        expect(endsSession(403, { sessionEnded: true })).toBe(true);
+        for (const [status, problem] of [[403, { sessionEnded: false }], [403, { sessionEnded: 'true' }], [403, {}], [403, null],
+            [403, 'sessionEnded'], [401, { sessionEnded: true }], [500, { sessionEnded: true }], [undefined, { sessionEnded: true }]]) {
+            expect(endsSession(status, problem)).toBe(false);
+        }
+        expect(isSessionEnded(null)).toBe(false);
+        expect(isSessionEnded(new Error('x'))).toBe(false);
     });
 });
 
