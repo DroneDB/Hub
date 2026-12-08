@@ -302,6 +302,28 @@ describe('usePlantHealth default bands', () => {
         expect(ph.vizParamsByPath.value).toEqual({});
         expect(tileQuery(merged).get('bands')).toBe('3,2,1');
     });
+
+    it('writes nothing to the layers of a map closed while their infos were read, and ends without an error', async () => {
+        const merged = georasterOf('bands/merged.tif');
+        const group = shallowRef(new LayerGroup({ layers: [merged] }));
+        const answers = [];
+        const later = value => () => new Promise(resolve => answers.push(() => resolve(value)));
+        const dataset = { getRasterValueInfo: vi.fn(later({ ...LISBON })), getRasterInfo: vi.fn(later({ bands: MERGED })) };
+        const ph = effectScope().run(() => usePlantHealth({ dataset: () => dataset, rasterLayer: group, entry: () => null, savedLayers: () => [] }));
+        const seeding = ph.seedRasterDefaults();
+        await Promise.resolve();
+        expect(answers.length).toBeGreaterThan(0);
+        const source = merged.getSource();
+        const restyle = vi.spyOn(source, 'setVizParams');
+        // As MapCore closes: its layers leave the group and are disposed, and the group is let go
+        group.value.getLayers().clear();
+        merged.dispose();
+        group.value = null;
+        while (answers.length) answers.shift()();
+
+        await expect(seeding).resolves.toBeUndefined();
+        expect(restyle).not.toHaveBeenCalled();
+    });
 });
 
 // The link restores the formula, the colormap and the range
