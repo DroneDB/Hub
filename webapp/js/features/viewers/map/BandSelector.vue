@@ -17,13 +17,15 @@
  * BandSelector - RGB channel-to-band selector for multispectral rasters.
  *
  * Binds three dropdowns (R, G, B) to band indices and emits an updated
- * "R:G:B" string via v-model.
+ * "R,G,B" string via v-model. With no mapping chosen the dropdowns show the bands that are
+ * called Red, Green and Blue (the first three bands when none is).
  *
  * Props:
- *   modelValue - Current band mapping string (e.g. "1:2:3").
+ *   modelValue - Current band mapping string (e.g. "1,2,3").
  *   bands      - Array of { index, name } band descriptors.
  */
 import { useId } from 'vue';
+import { defaultRgbBands } from '@/libs/map/rgbBands';
 
 export default {
     props: {
@@ -42,14 +44,14 @@ export default {
                 { id: 'g', label: 'G' },
                 { id: 'b', label: 'B' }
             ],
-            selected: { r: 1, g: 2, b: 3 }
+            selected: defaultRgbBands(this.bands)
         };
     },
     watch: {
         modelValue: {
             handler(val) {
                 if (!val) {
-                    this.selected = { r: 1, g: 2, b: 3 };
+                    this.selected = defaultRgbBands(this.bands);
                     return;
                 }
                 const parts = val.split(',').map(Number);
@@ -62,13 +64,8 @@ export default {
         bands: {
             handler(val) {
                 if (!val || val.length === 0) return;
-                if (!this.modelValue) {
-                    // Set defaults based on band count
-                    const n = val.length;
-                    if (n >= 3) {
-                        this.selected = { r: 1, g: 2, b: 3 };
-                    }
-                }
+                // The bands arrive after the mapping may have been read: with none chosen, the bands named for the channels
+                if (!this.modelValue && val.length >= 3) this.selected = defaultRgbBands(val);
             },
             immediate: true
         }
@@ -83,19 +80,29 @@ export default {
 </script>
 
 <style scoped>
+/* One channel to a row: the select has the width of the panel, so the name of the band it shows ("5 - Rededge") is whole.
+   Three selects side by side were a third of the panel each and cut it ("4 - N") */
 .band-selector {
     display: flex;
-    gap: 0.25rem;
+    flex-direction: column;
+    gap: 0.3rem;
 }
 
 .band-channel {
-    flex: 1;
     display: flex;
-    flex-direction: column;
-    gap: 0.1rem;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.band-channel .panel-select {
+    flex: 1;
+    min-width: 0;
 }
 
 .channel-label {
+    flex: none;
+    width: 1rem;
     font-size: 0.7rem;
     font-weight: 700;
     text-align: center;
