@@ -3,6 +3,7 @@ import { setTitle } from '@/libs/utils';
 import { useAuthStore } from '@/stores/auth';
 import { guard, handleNotice } from '@/libs/authRoutes';
 import { navigationTitle } from '@/libs/routeTitle';
+import { releaseHiddenRouteInstances } from '@/libs/routeInstances';
 import { notify } from '@/libs/notify';
 import { DATASET_ROOT_ROUTE, DATASET_FOLDER_ROUTE } from '@/libs/dataset/datasetLinks';
 
@@ -174,6 +175,9 @@ export function createAppRouter(embed = false) {
         forgetChunkReload();
         handleNotice(to, router);
     });
+
+    // A page closed after the address moved to another record of the same page is not kept by the first record
+    releaseHiddenRouteInstances(router);
 
     // A route chunk that does not load: one reload to the target (see recoverFromChunkError)
     router.onError((error, to) => {
