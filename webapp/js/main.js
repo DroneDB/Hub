@@ -39,6 +39,7 @@ import reg from '@/libs/api/sharedRegistry';
 import { bootSession } from '@/libs/appBoot';
 import { queryParams, inIframe } from '@/libs/utils';
 import { startColorScheme } from '@/libs/colorScheme';
+import { releasePrimeVueStyleHandlers } from '@/libs/primeVueStyles';
 
 /* global __APP_PRODUCTION__ */
 const isProduction = typeof __APP_PRODUCTION__ !== 'undefined' ? __APP_PRODUCTION__ : true;
@@ -81,6 +82,8 @@ window.addEventListener('load', function () {
         app.use(pinia);
         app.use(router);
         app.use(PrimeVue, primeVueOptions);
+        // PrimeVue's style elements must not keep the first component of their kind (a closed viewer) for the page's life
+        releasePrimeVueStyleHandlers(document);
 
         // The server rejected the session or a private page needs one: one place
         // decides - end the session and sign in, then come back here
