@@ -29,6 +29,14 @@ function canOpenInMap(entry) {
     return !!entry && isMapViewable(entry.type) && !isLocalVector(entry);
 }
 
+/**
+ * A photo with a footprint (a GeoImage whose ground the indexer computed): the map of the file itself draws it as a
+ * raster, the map of a dataset or a folder shows it as a camera marker among the other photos.
+ */
+function isPhotoRaster(entry) {
+    return !!entry && entry.type === ddb.entry.type.GEOIMAGE && !!entry.polygon_geom;
+}
+
 function isPanoramaType(type) {
     return PANORAMA_TYPES.includes(type);
 }
@@ -56,7 +64,7 @@ function isGeoraster(entry) {
 function isPlantHealthCapable(entry) {
     // GeoRasters need at least 2 data bands for vegetation indices / band mapping
     if (entry.type === ddb.entry.type.GEORASTER) return countDataBands(entry) >= 2;
-    if (entry.type === ddb.entry.type.GEOIMAGE && entry.polygon_geom && /\.tiff?$/i.test(entry.path)) return true;
+    if (isPhotoRaster(entry) && /\.tiff?$/i.test(entry.path)) return true;
     return false;
 }
 
@@ -117,6 +125,7 @@ export {
     isMapViewable,
     isLocalVector,
     canOpenInMap,
+    isPhotoRaster,
     isPanoramaType,
     isGeoraster,
     isPlantHealthCapable,

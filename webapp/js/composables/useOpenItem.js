@@ -8,7 +8,8 @@ import ddb from 'ddb';
 import emitter from '@/libs/eventBus';
 import { openInBrowser } from '@/libs/openInBrowser';
 import { defaultViewFor } from '@/libs/openItemDefaults';
-import { isArchiveFile } from '@/libs/entryTypes';
+import { isArchiveFile, isPhotoRaster } from '@/libs/entryTypes';
+import { encodeVizParamsHash } from '@/libs/map/vizParamsHash';
 import { isPointCloudLocated } from '@/libs/map/pointCloudLocation';
 import { shouldOpenAsText, isPdfFile } from '@/libs/textFileUtils';
 import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
@@ -33,10 +34,15 @@ const { pathutils } = ddb;
 export function useOpenItem({ dataset, route, permissions, dialogs, actions, showInLightbox, openPlantHealth }) {
     const notify = useNotify();
 
-    /** The viewer route of an entry in a new tab (one tab per file and viewer). */
-    function openViewer(entryPath, view) {
+    /**
+     * The viewer route of an entry in a new tab (one tab per file and viewer).
+     * @param {string} entryPath
+     * @param {string} view
+     * @param {string} [hash]  what the viewer reads after "#" (the style of Plant Health on the map)
+     */
+    function openViewer(entryPath, view, hash = '') {
         const [, path] = ddb.utils.datasetPathFromUri(entryPath);
-        window.open(viewerUrl({ baseUrl: '', org: route.org, ds: route.ds, path, view }), `${path}-${view}`);
+        window.open(viewerUrl({ baseUrl: '', org: route.org, ds: route.ds, path, view }) + (hash ? `#${hash}` : ''), `${path}-${view}`);
     }
 
     function explainUnavailable(availability, node) {
@@ -110,9 +116,16 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
             else if (!showInLightbox(node)) openInBrowser(node.path);
             return;
         }
+        // The Map tab draws a photo as a camera marker, with no tiles to style: Plant Health of a photo opens on the map of
+        // the photo itself, which draws it as a raster, with the panel open (the address carries the file and the style)
+        let hash = '';
         if (view === 'planthealth') {
-            openPlantHealth(node, options);
-            return;
+            if (!isPhotoRaster(entry)) {
+                openPlantHealth(node, options);
+                return;
+            }
+            view = 'map';
+            hash = encodeVizParamsHash(entry.path, options);
         }
         if (view === 'map' && entry.type === ddb.entry.type.POINTCLOUD && !isPointCloudLocated(entry)) {
             explainNotOnTheMap(node);
@@ -120,7 +133,7 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
         }
         try {
             const availability = await FileAvailabilityChecker.check(dataset, entry, view);
-            if (availability.available) openViewer(node.path, view);
+            if (availability.available) openViewer(node.path, view, hash);
             else explainUnavailable(availability, node);
         } catch (e) {
             actions.showError(e.message, 'Error');

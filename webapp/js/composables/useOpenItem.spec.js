@@ -177,3 +177,45 @@ describe('opening an archive extracts it, which needs the right to upload', () =
         expect(asked).toEqual(['entry.upload']);
     });
 });
+
+// The Map tab shows a photo as a camera marker: Plant Health of a photo with a footprint opens on the map of the photo,
+// which draws it as a raster, with the panel open; a raster still opens it on the Map tab
+describe('Plant Health', () => {
+    function withPanel() {
+        const openPlantHealth = vi.fn();
+        const { openItem } = useOpenItem({
+            dataset: { name: 'ds' }, route: { org: 'o', ds: 'd' }, permissions: { value: permissionsOfLevel(1) },
+            dialogs: { open: vi.fn() }, actions: { showError: vi.fn() }, showInLightbox: () => true, openPlantHealth
+        });
+        return { openItem, openPlantHealth };
+    }
+    const photo = {
+        path: 'bands/IMG_0180_merged.tif', hash: 'p', type: ddb.entry.type.GEOIMAGE,
+        polygon_geom: { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }
+    };
+
+    it('opens the map of a photo with the panel of the photo, not the Map tab', async () => {
+        const { openItem, openPlantHealth } = withPanel();
+        checker.check.mockResolvedValueOnce(ready);
+        await openItem({ path: 'ddb://x/o/d/bands/IMG_0180_merged.tif', entry: photo }, 'planthealth');
+        expect(openPlantHealth).not.toHaveBeenCalled();
+        expect(checker.check).toHaveBeenCalledWith({ name: 'ds' }, photo, 'map');
+        const [url, name] = window.open.mock.calls.at(-1);
+        expect(url).toMatch(/^\/r\/o\/d\/view\/.+\/map#path=bands%2FIMG_0180_merged\.tif$/);
+        expect(name).toBe('bands/IMG_0180_merged.tif-map');
+    });
+
+    it('carries the style it is opened with', async () => {
+        const { openItem } = withPanel();
+        checker.check.mockResolvedValueOnce(ready);
+        await openItem({ path: 'ddb://x/o/d/bands/IMG_0180_merged.tif', entry: photo }, 'planthealth', { formula: 'NDVI' });
+        expect(window.open.mock.calls.at(-1)[0]).toMatch(/#path=bands%2FIMG_0180_merged\.tif&formula=NDVI$/);
+    });
+
+    it('opens on the Map tab for a raster', async () => {
+        const { openItem, openPlantHealth } = withPanel();
+        await openItem(node, 'planthealth');
+        expect(openPlantHealth).toHaveBeenCalledWith(node, undefined);
+        expect(window.open).not.toHaveBeenCalled();
+    });
+});

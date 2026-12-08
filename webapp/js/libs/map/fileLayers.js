@@ -26,6 +26,7 @@ import { orderFlightPath } from '@/libs/map/flightPath';
 import { createRasterTileLayer, rasterFootprint } from '@/libs/map/rasterLayers';
 import { SplatFootprints } from '@/libs/map/splatFootprints';
 import { isMeasurementFile } from '@/libs/map/measurementStorage';
+import { isPhotoRaster } from '@/libs/entryTypes';
 import { createMvtVectorStyles, createMvtStyleFunction, createMvtVectorLayer, fetchMvtMetadata } from '@/composables/useMvtLayer';
 
 const T = ddb.entry.type;
@@ -95,7 +96,7 @@ export class FileLayers {
             }
             if (!f.entry) continue;
             const type = f.entry.type;
-            const imageAsRaster = standalone && type === T.GEOIMAGE && f.entry.polygon_geom;
+            const imageAsRaster = standalone && isPhotoRaster(f.entry);
             if ((type === T.GEOIMAGE && !imageAsRaster) || type === T.GEOVIDEO || type === T.GEOPANORAMA) {
                 const lonLat = pointLonLat(f.entry.point_geom);
                 if (!lonLat) continue;
