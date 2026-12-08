@@ -569,7 +569,18 @@ export default {
     min-width: min(31.25rem, var(--window-content-width, 100%));
     max-width: 50rem;
     min-height: 18.75rem;
-    max-height: 80vh;
+    /* The visible height of the screen (dvh: a phone's address bar is not in it), which the window of a phone
+       itself keeps within (app.scss: 100dvh less its margin) */
+    max-height: 80dvh;
+}
+
+/* The list of files gives way, the header and the footer (the summary and its buttons, Close) do not: the list is
+   22rem high where the dialog has the room, and takes what the footer leaves where it has not (a phone, a short
+   window). With a list that cannot shrink the footer stood past the end of the dialog, out of reach, under the edge
+   of the window */
+#upload-dialog :deep(.upload-body) {
+    flex: 0 1 22rem;
+    min-height: 6rem;
 }
 
 .checking-names {
