@@ -18,7 +18,8 @@
                             @dragend="onDragEnd">
                             <span class="drag-handle" aria-hidden="true"><i class="fa-solid fa-grip-vertical" /></span>
                             <span class="band-index">{{ index + 1 }}.</span>
-                            <span class="band-name" :title="item.entry.path">{{ shortName(item.label) }}</span>
+                            <!-- The name is as wide as the row leaves it, cut in the middle: the band suffix and the extension (_1.tif) always show -->
+                            <TruncatedName class="band-name" :text="item.label" :title="item.entry.path" />
                             <span v-if="cameraName(index)" class="band-camera" data-testid="band-camera-name">{{ cameraName(index) }}</span>
                             <span v-if="bandInfo[item.entry.path]" class="band-meta">
                                 ({{ bandInfo[item.entry.path].dataType }})
@@ -138,6 +139,7 @@ import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Checkbox from 'primevue/checkbox';
 import HeavyTaskStatus from '@/components/HeavyTaskStatus.vue';
+import TruncatedName from '@/components/TruncatedName.vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';
 import { useDialogs } from '@/composables/useDialogs';
 import { useHeavyTaskCancel } from '@/composables/useHeavyTaskCancel';
@@ -145,7 +147,7 @@ import {
     useConfirmReplace, replaceConflictPath, conflictIsFolder, existingItem, namesInFolder
 } from '@/composables/useConfirmReplace';
 import { freeName, namesClash, nameClashMessage } from '@/libs/nameRules';
-import { shortenMiddle, groupWarnings, cameraBandName } from '@/libs/dataset/mergeBands';
+import { groupWarnings, cameraBandName } from '@/libs/dataset/mergeBands';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import ddb, { pathutils } from 'ddb';
 
@@ -168,7 +170,7 @@ const PREVIEW_MAX_PX = 1024;
  * itself (deleteSources), once the output is written and opens.
  */
 export default {
-    components: { Window, Button, InputText, Checkbox, LoadingSpinner, DialogHost, HeavyTaskStatus },
+    components: { Window, Button, InputText, Checkbox, LoadingSpinner, DialogHost, HeavyTaskStatus, TruncatedName },
     props: {
         files: { type: Array, required: true },
         dataset: { type: Object, required: true },
@@ -277,11 +279,6 @@ export default {
     },
 
     methods: {
-        // The file name with its middle cut, so that the suffix that tells the bands apart stays
-        shortName(label) {
-            return shortenMiddle(label);
-        },
-
         // What the camera calls the band at that position of the order (Blue, Red edge)
         cameraName(index) {
             return cameraBandName(this.validationResult, index);
@@ -598,9 +595,7 @@ export default {
 
 .band-name {
     flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    min-width: 0;
 }
 
 .band-camera {

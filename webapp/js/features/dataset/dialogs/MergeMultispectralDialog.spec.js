@@ -151,12 +151,21 @@ describe('MergeMultispectralDialog check', () => {
         expect((await mountDialog(true, { result })).find('[data-testid="band-camera-name"]').exists()).toBe(false);
     });
 
-    it('shortens a long file name in the middle and keeps the suffix that tells the bands apart', async () => {
+    // The row shares its width with the camera name, the data type and the arrows: a name cut at its end loses the band
+    // number (IMG_0180_..., IMG_0180_..., ...), so the name is cut in the middle by the width of its box
+    it('keeps the end of each name, with the suffix that tells the bands apart, whole in the row', async () => {
+        const names = [1, 2, 3, 4, 5].map(n => `IMG_0180_${n}.tif`);
+        const w = await mountDialog(true, { names, result: { ...validation(true), warnings: [] } });
+        const ends = w.findAll('.band-name .truncated-name-end').map(x => x.text());
+        expect(ends.map(end => end.slice(-6))).toEqual(['_1.tif', '_2.tif', '_3.tif', '_4.tif', '_5.tif']);
+        expect(w.findAll('.band-name').map(x => x.text())).toEqual(names);
+    });
+
+    it('keeps the suffix and the extension of a long name, which only its start gives way to', async () => {
         const names = ['IMG_180822_135805_0467_GRE.TIF', 'IMG_180822_135805_0467_NIR.TIF'];
         const w = await mountDialog(true, { names });
-        const shown = w.findAll('.band-name').map(x => x.text());
-        expect(shown).toEqual(['IMG_180822_135…7_GRE.TIF', 'IMG_180822_135…7_NIR.TIF']);
-        // the full path stays in the tooltip
+        expect(w.findAll('.band-name .truncated-name-end').map(x => x.text().slice(-8))).toEqual(['_GRE.TIF', '_NIR.TIF']);
+        // the whole path is the tooltip
         expect(w.find('.band-name').attributes('title')).toBe(names[0]);
     });
 

@@ -1,22 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shortenMiddle, groupWarnings, cameraBandName } from './mergeBands';
-
-describe('shortenMiddle', () => {
-    it('returns a name that fits as it is', () => {
-        expect(shortenMiddle('IMG_0180_1.tif')).toBe('IMG_0180_1.tif');
-        expect(shortenMiddle('a'.repeat(24))).toBe('a'.repeat(24));
-    });
-
-    it('cuts the middle and keeps the suffix and the extension of the band', () => {
-        expect(shortenMiddle('IMG_180822_135805_0467_GRE.TIF')).toBe('IMG_180822_135…7_GRE.TIF');
-        expect(shortenMiddle('DJI_20240525174755_0001_MS_RE.TIF')).toBe('DJI_2024052517…MS_RE.TIF');
-    });
-
-    it('gives a result of the length it is asked for', () => {
-        expect(shortenMiddle('IMG_180822_135805_0467_GRE.TIF', 16).length).toBe(16);
-        expect(shortenMiddle('x'.repeat(100), 10).length).toBe(10);
-    });
-});
+import { groupWarnings, cameraBandName } from './mergeBands';
 
 describe('groupWarnings', () => {
     it('joins identical warnings in the order of their first appearance', () => {
