@@ -595,14 +595,9 @@ export default {
         this._onBusyEnded = ({ dataset }) => {
             if (this.org && this.datasets.some(ds => datasetKey(this.org.Dataset(ds.slug)) === datasetKey(dataset))) this.reloadDatasets();
         };
-        // A dataset of the organization is gone (the Registry deleted the dataset of an import that was cancelled): the page
-        // is read again, also when another page of the list has it, since the count of the organization lost it
-        this._onDatasetGone = ({ dataset }) => {
-            if (this.org && dataset?.org === this.$route.params.org) this.reloadDatasets();
-        };
         taskMonitor.on('tasksUpdated', this._onTasksUpdated);
         taskMonitor.on('busyEnded', this._onBusyEnded);
-        taskMonitor.on('datasetGone', this._onDatasetGone);
+        taskMonitor.on('datasetGone', this.onDatasetGone);
         // The table settings follow the Preferences page, other tabs and the account; the watchers
         // above do not store them again (saveDatasetTablePreferences skips the values already stored)
         this._stopFollowingPreferences = followDatasetTablePreferences(prefs => {
@@ -641,7 +636,7 @@ export default {
     beforeUnmount() {
         taskMonitor.off('tasksUpdated', this._onTasksUpdated);
         taskMonitor.off('busyEnded', this._onBusyEnded);
-        taskMonitor.off('datasetGone', this._onDatasetGone);
+        taskMonitor.off('datasetGone', this.onDatasetGone);
         this._stopFollowingPreferences?.();
         clearTimeout(this._searchTimer);
         this._listRequest?.abort();
@@ -1032,6 +1027,12 @@ export default {
                 if (e.name === 'AbortError') return;
                 throw e;
             }
+        },
+
+        // A dataset of the organization is gone (the Registry deleted the dataset of an import that was cancelled): the page
+        // is read again, also when another page of the list has it, since the count of the organization lost it
+        onDatasetGone({ dataset }) {
+            if (this.orgInfo && dataset?.org === this.$route.params.org) this.reloadDatasets();
         },
 
         // A busy row (the list says so): the store follows its task, which tells the progress and when it ends
