@@ -20,10 +20,10 @@
         <TreeView v-show="!noResults" ref="treeView" :nodes="nodes" :get-children="getChildren"
                   :can-write="canMove" @selection-changed="handleSelectionChanged" @opened="handleOpen" />
         <SavedViews v-if="(views.length || canEditDataset) && dataset && !loading && searchStaticPaths == null" :views="views"
-                    :dataset="dataset" :can-write="canEditDataset" @rename="v => $emit('renameView', v)"
+                    :dataset="dataset" :permissions="permissions" @rename="v => $emit('renameView', v)"
                     @delete="v => $emit('deleteView', v)" />
         <ReportsList v-if="(reports.length || unreadableReports.length || canEditDataset) && dataset && !loading && searchStaticPaths == null"
-                     :reports="reports" :unreadable="unreadableReports" :dataset="dataset" :can-write="canEditDataset"
+                     :reports="reports" :unreadable="unreadableReports" :dataset="dataset" :permissions="permissions"
                      @new="$emit('newReport')" @edit="r => $emit('editReport', r)" @duplicate="r => $emit('duplicateReport', r)"
                      @delete="r => $emit('deleteReport', r)" />
         <LoadingSpinner v-if="loading" />
@@ -146,9 +146,9 @@ export default {
         canMove: function () {
             return can('entry.move', this.permissions);
         },
-        // The saved views and the reports are kept in the dataset's meta
+        // The saved views and the reports are kept in the dataset's meta: writing them is an edit
         canEditDataset: function () {
-            return can('dataset.edit', this.permissions);
+            return can('entry.edit', this.permissions);
         },
         // The entries the search found (searchEntries of the dataset root, folders and files)
         searchResultCount() {

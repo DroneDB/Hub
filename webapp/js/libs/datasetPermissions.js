@@ -76,13 +76,15 @@ export function can(action, permissions) {
 
 /**
  * The props composables/useDragDrop reads from a view that has `permissions` and `currentPath` props: a drag starts
- * and a drop is accepted when the permissions allow a move (an upload of dropped files is a write as well).
+ * and the view's own items are dropped when the permissions allow a move, and files dropped from the computer are
+ * accepted when they allow an upload.
  * @param {{ permissions?: any, currentPath?: string | null }} props  the view's props (reactive)
- * @returns {{ canWrite: boolean, currentPath: string | null | undefined }}
+ * @returns {{ canMove: boolean, canUpload: boolean, currentPath: string | null | undefined }}
  */
 export function dragDropProps(props) {
     return {
-        get canWrite() { return can('entry.move', props.permissions); },
+        get canMove() { return can('entry.move', props.permissions); },
+        get canUpload() { return can('entry.upload', props.permissions); },
         get currentPath() { return props.currentPath; }
     };
 }

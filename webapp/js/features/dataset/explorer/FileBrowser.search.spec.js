@@ -8,7 +8,10 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
+import * as permissions from '@/libs/datasetPermissions';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
+
+const actualCan = permissions.can;
 
 const ROOT = 'ddb://hub.test/org/ds';
 const rootNodes = async () => [{ path: ROOT, label: 'ds', entry: { path: '', type: ddb.entry.type.DRONEDB } }];
@@ -21,7 +24,7 @@ beforeAll(async () => {
 });
 
 // Takes the props of the real group without drawing it
-const SavedViewsStub = { name: 'SavedViews', props: ['views', 'dataset', 'canWrite'], emits: ['rename', 'delete'], render: () => null };
+const SavedViewsStub = { name: 'SavedViews', props: ['views', 'dataset', 'permissions'], emits: ['rename', 'delete'], render: () => null };
 
 const mountBrowser = (props = {}) => mount(FileBrowser, {
     props: { rootNodes, ...props },
@@ -220,8 +223,22 @@ describe('FileBrowser saved views', () => {
         const w = mountBrowser({ views: [], dataset, permissions: permissionsOfLevel(1) });
         await flushPromises();
         expect(group(w).exists()).toBe(true);
-        expect(group(w).props('canWrite')).toBe(true);
+        expect(group(w).props('permissions')).toEqual(permissionsOfLevel(1));
         w.unmount();
+    });
+
+    it('shows the group without views at each level exactly when the meta may be edited, asking for entry.edit and not for the settings', async () => {
+        const asked = new Set();
+        const spy = vi.spyOn(permissions, 'can').mockImplementation((action, p) => { asked.add(action); return actualCan(action, p); });
+        for (const level of [0, 1, 2, 3]) {
+            const w = mountBrowser({ views: [], dataset, permissions: permissionsOfLevel(level) });
+            await flushPromises();
+            expect(group(w).exists(), `level ${level}`).toBe(level > 0);
+            w.unmount();
+        }
+        spy.mockRestore();
+        expect(asked.has('entry.edit')).toBe(true);
+        expect(asked.has('dataset.edit')).toBe(false);
     });
 
     it('hides the group while a search is shown and brings it back with the tree', async () => {

@@ -7,6 +7,10 @@ import { mount } from '@vue/test-utils';
 import { h, reactive } from 'vue';
 import { routeLocationKey } from 'vue-router';
 import { DOCS } from '@/libs/docsLinks';
+import * as permissions from '@/libs/datasetPermissions';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
+
+const actualCan = permissions.can;
 
 const m = vi.hoisted(() => ({ copyText: vi.fn(() => Promise.resolve()), success: vi.fn(), error: vi.fn() }));
 vi.mock('clipboard-copy', () => ({ default: m.copyText }));
@@ -30,7 +34,7 @@ const pageAt = (...folder) => reactive(folder.length
 
 function mountList(props = {}, route = pageAt()) {
     return mount(ReportsList, {
-        props: { reports, dataset, canWrite: false, ...props },
+        props: { reports, dataset, permissions: permissionsOfLevel(0), ...props },
         global: { stubs: { ContextMenu: ContextMenuStub }, provide: { [routeLocationKey]: route } }
     });
 }
@@ -120,18 +124,18 @@ describe('ReportsList', () => {
     });
 
     it('offers only Open and Copy Link to a reader, and no New report', async () => {
-        const w = mountList({ canWrite: false });
+        const w = mountList({ permissions: permissionsOfLevel(0) });
         await rows(w)[0].trigger('contextmenu');
         expect(visibleLabels(w)).toEqual(['Open', 'Copy Link']);
         expect(w.find('[data-testid="group-action"]').exists()).toBe(false);
     });
 
     it('offers nothing before a report is chosen', () => {
-        expect(visibleLabels(mountList({ canWrite: true }))).toEqual([]);
+        expect(visibleLabels(mountList({ permissions: permissionsOfLevel(1) }))).toEqual([]);
     });
 
     it('lets a writer edit, duplicate and delete, asking the page to do it', async () => {
-        const w = mountList({ canWrite: true });
+        const w = mountList({ permissions: permissionsOfLevel(1) });
         await rows(w)[0].trigger('contextmenu');
         expect(visibleLabels(w)).toEqual(['Open', 'Copy Link', 'Edit', 'Duplicate', 'Delete']);
         item(w, 'Edit').click();
@@ -143,13 +147,13 @@ describe('ReportsList', () => {
     });
 
     it('offers no Edit or Duplicate for a report of a newer version: saving it would lose what this version does not know', async () => {
-        const w = mountList({ canWrite: true, reports: [{ ...reports[0], newerVersion: true }] });
+        const w = mountList({ permissions: permissionsOfLevel(1), reports: [{ ...reports[0], newerVersion: true }] });
         await rows(w)[0].trigger('contextmenu');
         expect(visibleLabels(w)).toEqual(['Open', 'Copy Link', 'Delete']);
     });
 
     it('lets a writer only delete a report that cannot be read', async () => {
-        const w = mountList({ canWrite: true, unreadable });
+        const w = mountList({ permissions: permissionsOfLevel(1), unreadable });
         await rows(w)[2].trigger('contextmenu');
         expect(visibleLabels(w)).toEqual(['Delete']);
         item(w, 'Delete').click();
@@ -157,17 +161,36 @@ describe('ReportsList', () => {
     });
 
     it('lets a writer start a new report, with nothing chosen, even when the dataset has none', async () => {
-        const w = mountList({ canWrite: true, reports: [] });
+        const w = mountList({ permissions: permissionsOfLevel(1), reports: [] });
         await w.find('[data-testid="group-action"]').trigger('click');
         expect(w.find('[data-testid="group-action"]').text()).toBe('New report');
         expect(w.emitted('new')).toHaveLength(1);
     });
 
+    it('offers its menu and New report exactly when the permissions allow an edit of the meta, at each level', async () => {
+        for (const level of [0, 1, 2, 3]) {
+            const w = mountList({ permissions: permissionsOfLevel(level) });
+            await rows(w)[0].trigger('contextmenu');
+            expect(visibleLabels(w).includes('Edit'), `level ${level}`).toBe(level > 0);
+            expect(w.find('[data-testid="group-action"]').exists(), `new at level ${level}`).toBe(level > 0);
+        }
+    });
+
+    it('asks for the action of a meta write, not the one of the dataset settings', async () => {
+        const asked = [];
+        const spy = vi.spyOn(permissions, 'can').mockImplementation((action, p) => { asked.push(action); return actualCan(action, p); });
+        const w = mountList({ permissions: permissionsOfLevel(1) });
+        await rows(w)[0].trigger('contextmenu');
+        visibleLabels(w);
+        spy.mockRestore();
+        expect(new Set(asked)).toEqual(new Set(['entry.edit']));
+    });
+
     it('has an (i) button at the right of the heading that opens the dialog about reports, for readers and writers', async () => {
         const InfoDialogStub = { name: 'InfoDialog', props: ['id', 'title', 'icon', 'summary', 'sections', 'docsUrl'], template: '<div class="info-stub" />' };
-        for (const canWrite of [false, true]) {
+        for (const level of [0, 1]) {
             const w = mount(ReportsList, {
-                props: { reports, dataset, canWrite },
+                props: { reports, dataset, permissions: permissionsOfLevel(level) },
                 global: { stubs: { ContextMenu: ContextMenuStub, InfoDialog: InfoDialogStub }, provide: { [routeLocationKey]: pageAt() } }
             });
             const button = w.find('.group-header [data-testid="group-info"]');

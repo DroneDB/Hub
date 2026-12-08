@@ -10,6 +10,7 @@ import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import TaskHistory from './TaskHistory.vue';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -142,12 +143,12 @@ describe('onFilterChange', () => {
 // visitor of a shared dataset to Login, and only a user who can write is offered the nodes
 describe('processing nodes', () => {
     const { loadProcessingNodes } = TaskHistory.methods;
-    const canWriteChanged = TaskHistory.watch.canWrite;
+    const canRunTasksChanged = TaskHistory.watch.canRunTasks;
 
-    function nodesVm(canWrite) {
+    function nodesVm(canRunTasks) {
         const processingNodes = vi.fn(() => Promise.resolve([{ id: 'n1', title: 'Node' }]));
         const vm = {
-            canWrite,
+            canRunTasks,
             photogrammetryNodes: [],
             photogrammetryForm: { nodeId: undefined },
             dataset: { registry: { sys: { processingNodes } } },
@@ -178,13 +179,13 @@ describe('processing nodes', () => {
     it('asks for them once the user can write, and only once', async () => {
         const { vm, processingNodes } = nodesVm(false);
         await TaskHistory.mounted.call(vm);
-        vm.canWrite = true;
-        await canWriteChanged.call(vm, true);
-        await canWriteChanged.call(vm, true);
+        vm.canRunTasks = true;
+        await canRunTasksChanged.call(vm, true);
+        await canRunTasksChanged.call(vm, true);
         expect(processingNodes).toHaveBeenCalledTimes(1);
 
-        vm.canWrite = false;
-        canWriteChanged.call(vm, false);
+        vm.canRunTasks = false;
+        canRunTasksChanged.call(vm, false);
         expect(processingNodes).toHaveBeenCalledTimes(1);
     });
 });
@@ -194,10 +195,10 @@ describe('Clear Concluded', () => {
     let wrapper;
     afterEach(() => wrapper?.unmount());
 
-    async function clearButton(canWrite) {
+    async function clearButton(level) {
         const dataset = { org: 'org', ds: 'ds', getTaskTools: vi.fn(() => Promise.resolve([])), registry: { sys: { processingNodes: vi.fn(() => Promise.resolve([])) } } };
         wrapper = mount(TaskHistory, {
-            props: { dataset, canWrite },
+            props: { dataset, permissions: permissionsOfLevel(level) },
             global: { plugins: [PrimeVue], stubs: { TasksTable: true, TaskLogDialog: true, DialogHost: true, Window: true } }
         });
         await flushPromises();
@@ -205,11 +206,17 @@ describe('Clear Concluded', () => {
     }
 
     it('is hidden for a reader without write access', async () => {
-        expect(await clearButton(false)).toHaveLength(0);
+        expect(await clearButton(0)).toHaveLength(0);
     });
 
-    it('is offered to a writer', async () => {
-        expect(await clearButton(true)).toHaveLength(1);
+    it.each([[1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']])('is offered at level %i (%s)', async level => {
+        expect(await clearButton(level)).toHaveLength(1);
+    });
+
+    it('follows the right to build, which is what starting and clearing tasks asks of the server', () => {
+        expect(TaskHistory.computed.canRunTasks.call({ permissions: permissionsOfLevel(1) })).toBe(true);
+        expect(TaskHistory.computed.canRunTasks.call({ permissions: permissionsOfLevel(0) })).toBe(false);
+        expect(TaskHistory.computed.canRunTasks.call({ permissions: null })).toBe(false);
     });
 });
 
@@ -225,7 +232,7 @@ describe('a background refresh of the task list', () => {
         taskMonitor.on.mockClear();
         const dataset = { org: 'org', ds: 'ds', getTaskTools: vi.fn(() => Promise.resolve([])), registry: { sys: { processingNodes: vi.fn(() => Promise.resolve([])) } } };
         wrapper = mount(TaskHistory, {
-            props: { dataset, canWrite: false },
+            props: { dataset, permissions: permissionsOfLevel(0) },
             global: { plugins: [PrimeVue], stubs: { TaskLogDialog: true, DialogHost: true, Window: true } }
         });
         await flushPromises();
@@ -253,7 +260,7 @@ describe('a filter that matches no task', () => {
         taskMonitor.getTasks.mockReturnValue(tasks);
         const dataset = { org: 'org', ds: 'ds', getTaskTools: vi.fn(() => Promise.resolve([])), registry: { sys: { processingNodes: vi.fn(() => Promise.resolve([])) } } };
         wrapper = mount(TaskHistory, {
-            props: { dataset, canWrite: false },
+            props: { dataset, permissions: permissionsOfLevel(0) },
             global: { plugins: [PrimeVue], stubs: { TaskLogDialog: true, DialogHost: true, Window: true } }
         });
         await flushPromises();
@@ -313,7 +320,7 @@ describe('the page after a row action and a tab switch', () => {
             registry: { sys: { processingNodes: vi.fn(() => Promise.resolve([])) } }
         };
         wrapper = mount(TaskHistory, {
-            props: { dataset, canWrite: true },
+            props: { dataset, permissions: permissionsOfLevel(1) },
             global: { plugins: [PrimeVue], stubs: { TaskLogDialog: true, DialogHost: true, Window: true } }
         });
         await flushPromises();
@@ -340,7 +347,7 @@ describe('the page after a row action and a tab switch', () => {
         taskMonitor.getTasks.mockReturnValue(Array.from({ length: 45 }, (_, i) => ({ taskId: `t${i}`, toolId: 'extract', state: 'Failed', actions: [] })));
         const dataset = { org: 'org', ds: 'ds', getTaskTools: vi.fn(() => Promise.resolve([])), registry: { sys: { processingNodes: vi.fn(() => Promise.resolve([])) } } };
         wrapper = mount(TaskHistory, {
-            props: { dataset, canWrite: false },
+            props: { dataset, permissions: permissionsOfLevel(0) },
             global: { plugins: [PrimeVue], stubs: { TaskLogDialog: true, DialogHost: true, Window: true } }
         });
         await flushPromises();

@@ -8,6 +8,10 @@ import { mount } from '@vue/test-utils';
 import { h, reactive } from 'vue';
 import { routeLocationKey } from 'vue-router';
 import { DOCS } from '@/libs/docsLinks';
+import * as permissions from '@/libs/datasetPermissions';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
+
+const actualCan = permissions.can;
 
 const m = vi.hoisted(() => ({ copyText: vi.fn(() => Promise.resolve()), success: vi.fn(), error: vi.fn() }));
 // The clipboard: copyLinkWithNotice (useCopyText) copies through it
@@ -33,7 +37,7 @@ const pageAt = (...folder) => reactive(folder.length
 
 function mountViews(props = {}, route = pageAt()) {
     return mount(SavedViews, {
-        props: { views, dataset, canWrite: false, ...props },
+        props: { views, dataset, permissions: permissionsOfLevel(0), ...props },
         global: { stubs: { ContextMenu: ContextMenuStub }, provide: { [routeLocationKey]: route } }
     });
 }
@@ -46,9 +50,9 @@ const item = (w, label) => menuItems(w).find(i => i.label === label);
 describe('SavedViews', () => {
     it('tells a writer of a dataset with no view how to make one, and says nothing to a reader nor with views', () => {
         const empty = w => w.find('[data-testid="group-empty"]');
-        expect(empty(mountViews({ views: [], canWrite: true })).text()).toContain('use Save view');
+        expect(empty(mountViews({ views: [], permissions: permissionsOfLevel(1) })).text()).toContain('use Save view');
         expect(empty(mountViews({ views: [] })).exists()).toBe(false);
-        expect(empty(mountViews({ canWrite: true })).exists()).toBe(false);
+        expect(empty(mountViews({ permissions: permissionsOfLevel(1) })).exists()).toBe(false);
     });
 
     // The group keeps the class it had before it was a SidebarGroup: the end-to-end tests find the views by it
@@ -161,17 +165,17 @@ describe('SavedViews', () => {
     });
 
     it('offers only Open and Copy Link to a reader', async () => {
-        const w = mountViews({ canWrite: false });
+        const w = mountViews({ permissions: permissionsOfLevel(0) });
         await rows(w)[0].trigger('contextmenu');
         expect(visibleLabels(w)).toEqual(['Open', 'Copy Link']);
     });
 
     it('offers nothing before a view is chosen', () => {
-        expect(visibleLabels(mountViews({ canWrite: true }))).toEqual([]);
+        expect(visibleLabels(mountViews({ permissions: permissionsOfLevel(1) }))).toEqual([]);
     });
 
     it('lets a writer rename and delete, asking the page to do it', async () => {
-        const w = mountViews({ canWrite: true });
+        const w = mountViews({ permissions: permissionsOfLevel(1) });
         await rows(w)[1].trigger('contextmenu');
         expect(visibleLabels(w)).toEqual(['Open', 'Copy Link', 'Rename', 'Delete']);
         item(w, 'Rename').click();
@@ -180,11 +184,29 @@ describe('SavedViews', () => {
         expect(w.emitted('delete')[0][0]).toEqual(views[1]);
     });
 
+    it('offers Rename and Delete exactly when the permissions allow an edit of the meta, at each level', async () => {
+        for (const level of [0, 1, 2, 3]) {
+            const w = mountViews({ permissions: permissionsOfLevel(level) });
+            await rows(w)[1].trigger('contextmenu');
+            expect(visibleLabels(w), `level ${level}`).toEqual(level === 0 ? ['Open', 'Copy Link'] : ['Open', 'Copy Link', 'Rename', 'Delete']);
+        }
+    });
+
+    it('asks for the action of a meta write, not the one of the dataset settings', async () => {
+        const asked = [];
+        const spy = vi.spyOn(permissions, 'can').mockImplementation((action, p) => { asked.push(action); return actualCan(action, p); });
+        const w = mountViews({ permissions: permissionsOfLevel(1) });
+        await rows(w)[1].trigger('contextmenu');
+        visibleLabels(w);
+        spy.mockRestore();
+        expect(new Set(asked)).toEqual(new Set(['entry.edit']));
+    });
+
     it('has an (i) button at the right of the heading that opens the dialog about views, for readers and writers', async () => {
         const InfoDialogStub = { name: 'InfoDialog', props: ['id', 'title', 'icon', 'summary', 'sections', 'docsUrl'], template: '<div class="info-stub" />' };
-        for (const canWrite of [false, true]) {
+        for (const level of [0, 1]) {
             const w = mount(SavedViews, {
-                props: { views, dataset, canWrite },
+                props: { views, dataset, permissions: permissionsOfLevel(level) },
                 global: { stubs: { ContextMenu: ContextMenuStub, InfoDialog: InfoDialogStub }, provide: { [routeLocationKey]: pageAt() } }
             });
             const button = w.find('.group-header [data-testid="group-info"]');

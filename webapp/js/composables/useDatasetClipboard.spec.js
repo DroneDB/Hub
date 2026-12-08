@@ -4,7 +4,7 @@
  * Overwrite. What the paste did not move stays on the clipboard, and a failure is reported once. A copy keeps Overwrite (its
  * endpoint takes it).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { ref } from 'vue';
 import { setActivePinia, createPinia } from 'pinia';
 import ddb from 'ddb';
@@ -15,7 +15,10 @@ import PasteConflictDialog from '@/features/dataset/dialogs/PasteConflictDialog.
 import PasteResultDialog from '@/features/dataset/dialogs/PasteResultDialog.vue';
 import { ApiError } from '@/libs/ddb/apiError';
 import { setPref, PREF } from '@/libs/preferences';
+import * as permissions from '@/libs/datasetPermissions';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
+
+const actualCan = permissions.can;
 import { CUT_NEEDS_DELETE_NOTICE } from '@/libs/dataset/transferMode';
 
 const notify = vi.hoisted(() => ({ success: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }));
@@ -61,7 +64,7 @@ beforeEach(() => {
     listing = { selected: ref([]), currentPath: ref('dest'), files: ref([]), removed: vi.fn(), added: vi.fn() };
     dialogs = useDialogs();
     clipboard = useClipboardStore();
-    ({ paste } = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), canWrite: ref(true), showError: vi.fn() }));
+    ({ paste } = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), permissions: ref(permissionsOfLevel(1)), showError: vi.fn() }));
 });
 
 /** Pastes; the conflict prompt answers `choices`. */
@@ -268,7 +271,7 @@ describe('Paste of a cut into another dataset', () => {
         dataset.list = vi.fn(async () => []);
         otherDataset.info = vi.fn(async () => { throw new Error('down'); });
         const showError = vi.fn();
-        ({ paste } = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), canWrite: ref(true), showError }));
+        ({ paste } = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), permissions: ref(permissionsOfLevel(1)), showError }));
         clipboard.cut({ orgSlug: 'o', dsSlug: 'other', basePath: '' }, [item('a.jpg')]);
         await paste();
         expect(showError).toHaveBeenCalledTimes(1);
@@ -282,8 +285,8 @@ describe('Copy and cut of a nested dataset', () => {
     const nested = { label: 'test', path: 'ddb://h/o/d/test', entry: { path: 'test', type: T.DRONEDB, size: 0 } };
     const root = { label: 'd', path: 'ddb://h/o/d', entry: { path: 'ddb://h/o/d', type: T.DRONEDB, size: 0 } };
 
-    function useClipboard(canWrite = true) {
-        return useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), canWrite: ref(canWrite), showError: vi.fn() });
+    function useClipboard(level = 1) {
+        return useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), permissions: ref(permissionsOfLevel(level)), showError: vi.fn() });
     }
 
     it('puts nothing on the clipboard, alone or with other files, and says why', () => {
@@ -304,5 +307,51 @@ describe('Copy and cut of a nested dataset', () => {
         expect(notify.info).toHaveBeenCalledWith('No items selected', { summary: 'Copy' });
         copy([root, item('a.jpg')]);
         expect(clipboard.items.map(i => i.path)).toEqual(['a.jpg']);
+    });
+});
+
+describe('Cut and paste follow the action each one is', () => {
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    function clipboardAt(level) {
+        return useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), permissions: ref(permissionsOfLevel(level)), showError: vi.fn() });
+    }
+
+    it('cuts for a user who may move, and says there is no write access to one who may not, at each level', () => {
+        for (const level of [0, 1, 2, 3]) {
+            clipboard.clear?.();
+            notify.warn.mockClear();
+            clipboardAt(level).cut([item('a.jpg')]);
+            expect(clipboard.isEmpty, `level ${level}`).toBe(level === 0);
+            expect(notify.warn.mock.calls.length, `level ${level}`).toBe(level === 0 ? 1 : 0);
+        }
+    });
+
+    it('pastes a cut inside the dataset for a user who may move, and a copy for a user who may upload, at each level', async () => {
+        dataset.list = vi.fn(async () => []);
+        for (const level of [0, 1, 2, 3]) {
+            dataset.moveObj.mockClear();
+            dataset.copyObj.mockClear();
+            clipboard.cut({ orgSlug: 'o', dsSlug: 'd', basePath: 'src' }, [item('src/a.jpg')]);
+            await clipboardAt(level).paste();
+            expect(dataset.moveObj.mock.calls.length, `cut at level ${level}`).toBe(level === 0 ? 0 : 1);
+            clipboard.copy({ orgSlug: 'o', dsSlug: 'd', basePath: 'src' }, [item('src/b.jpg')]);
+            await clipboardAt(level).paste();
+            expect(dataset.copyObj.mock.calls.length, `copy at level ${level}`).toBe(level === 0 ? 0 : 1);
+        }
+    });
+
+    it('asks the matrix for entry.move on a cut and entry.upload on anything else', async () => {
+        const asked = [];
+        // Level 1 has both rights: what is recorded is which action each step names
+        vi.spyOn(permissions, 'can').mockImplementation((action, p) => { asked.push(action); return actualCan(action, p); });
+        dataset.list = vi.fn(async () => []);
+        const { cut, paste: pasteIt } = clipboardAt(1);
+        cut([item('src/a.jpg')]);
+        clipboard.cut({ orgSlug: 'o', dsSlug: 'd', basePath: 'src' }, [item('src/a.jpg')]);
+        await pasteIt();
+        clipboard.copy({ orgSlug: 'o', dsSlug: 'd', basePath: 'src' }, [item('src/b.jpg')]);
+        await pasteIt();
+        expect(asked).toEqual(['entry.move', 'entry.move', 'entry.upload']);
     });
 });

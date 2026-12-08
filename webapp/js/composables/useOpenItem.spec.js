@@ -4,6 +4,10 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ddb from 'ddb';
+import * as permissions from '@/libs/datasetPermissions';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
+
+const actualCan = permissions.can;
 
 const checker = vi.hoisted(() => ({ check: vi.fn() }));
 const notify = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn(), warn: vi.fn() }));
@@ -18,11 +22,11 @@ const node = { path: 'ddb://x/o/d/ortho.tif', entry };
 const ready = { available: true, status: 'ready' };
 const onHold = { available: false, status: 'blocked', title: 'Processing On Hold', message: 'Missing: ortho.tfw', actions: ['cancel', 'retry-build'], buildState: null };
 
-function setup() {
+function setup(level = 1) {
     const dialogs = { open: vi.fn(() => ({ close: vi.fn() })) };
-    const actions = { showError: vi.fn() };
+    const actions = { showError: vi.fn(), extract: vi.fn(), editText: vi.fn(), viewPdf: vi.fn() };
     const { openItem } = useOpenItem({
-        dataset: { name: 'ds' }, route: { org: 'o', ds: 'd' }, canWrite: { value: true }, dialogs, actions,
+        dataset: { name: 'ds' }, route: { org: 'o', ds: 'd' }, permissions: { value: permissionsOfLevel(level) }, dialogs, actions,
         showInLightbox: () => true, openPlantHealth: vi.fn()
     });
     return { openItem, dialogs, actions };
@@ -151,5 +155,25 @@ describe('Open Map on a point cloud', () => {
         await ctx.openItem({ ...node, entry: { ...entry, polygon_geom: null } }, 'map');
         expect(notify.warn).not.toHaveBeenCalled();
         expect(window.open).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('opening an archive extracts it, which needs the right to upload', () => {
+    const archive = { path: 'photos.zip', hash: 'h', type: ddb.entry.type.GENERIC };
+    const archiveNode = { path: 'ddb://x/o/d/photos.zip', entry: archive };
+
+    it.each([[0, false], [1, true], [2, true], [3, true]])('at level %i extracting opens: %s', async (level, extracts) => {
+        const { openItem, actions } = setup(level);
+        await openItem(archiveNode);
+        expect(actions.extract.mock.calls.length).toBe(extracts ? 1 : 0);
+    });
+
+    it('asks the matrix for entry.upload, not for a right to edit', async () => {
+        const asked = [];
+        const spy = vi.spyOn(permissions, 'can').mockImplementation((action, p) => { asked.push(action); return actualCan(action, p); });
+        const { openItem } = setup(1);
+        await openItem(archiveNode);
+        spy.mockRestore();
+        expect(asked).toEqual(['entry.upload']);
     });
 });

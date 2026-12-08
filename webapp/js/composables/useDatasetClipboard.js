@@ -5,6 +5,7 @@
 import ddb from 'ddb';
 import { countOf } from '@/libs/format';
 import reg from '@/libs/api/sharedRegistry';
+import { can } from '@/libs/datasetPermissions';
 import { useClipboardStore } from '@/stores/clipboard';
 import { resolvePasteStrategy } from '@/composables/usePasteStrategy';
 import { selectionBasePath } from '@/features/dataset/explorer/treeSelection';
@@ -25,10 +26,11 @@ const { pathutils } = ddb;
  * @param {ReturnType<typeof import('./useDatasetListing').useDatasetListing>} ctx.listing
  * @param {ReturnType<typeof import('./useDialogs').useDialogs>} ctx.dialogs
  * @param {import('vue').Ref<boolean>} ctx.busy
- * @param {import('vue').Ref<boolean>} ctx.canWrite
+ * @param {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} ctx.permissions  the dataset's: a cut inside it is a move
+ *   (`entry.move`), a copy and a paste of what was copied or cut elsewhere add files (`entry.upload`)
  * @param {(e: any, title: string) => void} ctx.showError
  */
-export function useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite, showError }) {
+export function useDatasetClipboard({ dataset, listing, dialogs, busy, permissions, showError }) {
     const notify = useNotify();
     const clipboard = useClipboardStore();
     const here = () => ({ orgSlug: dataset.org, dsSlug: dataset.ds });
@@ -52,7 +54,7 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite,
     }
 
     function cut(selection) {
-        if (!canWrite.value) return notify.warn('You do not have write access to this dataset', { summary: 'Cut', life: 'short' });
+        if (!can('entry.move', permissions.value)) return notify.warn('You do not have write access to this dataset', { summary: 'Cut', life: 'short' });
         const { items, basePath } = pick(selection);
         if (!items.length) return notify.info('No items selected', { summary: 'Cut' });
         if (hasNestedDataset(items)) return notify.warn(NESTED_DATASET_MOVE_REASON, { summary: 'Cut' });
@@ -145,12 +147,15 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite,
 
     async function pasteNow() {
         if (clipboard.isEmpty) return;
-        if (!canWrite.value) return notify.warn('You do not have write access to this dataset', { summary: 'Paste', life: 'short' });
         const { mode, source } = clipboard;
         // An item inside another item of the clipboard goes with that folder (removePaths drops it with it)
         const items = outermostItems(clipboard.items.slice(), it => it.path);
         const target = { ...here(), basePath: listing.currentPath.value || '', dataset };
         const sameDataset = source && source.orgSlug === target.orgSlug && source.dsSlug === target.dsSlug;
+        // A cut inside the dataset moves entries; every other paste adds files here
+        if (!can(sameDataset && mode === 'cut' ? 'entry.move' : 'entry.upload', permissions.value)) {
+            return notify.warn('You do not have write access to this dataset', { summary: 'Paste', life: 'short' });
+        }
         if (sameDataset && (source.basePath || '') === target.basePath) {
             return notify.info(mode === 'cut' ? 'Cannot move into the same folder' : 'Cannot copy into the same folder', { summary: 'Paste' });
         }

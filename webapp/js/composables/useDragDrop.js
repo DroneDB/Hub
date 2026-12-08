@@ -17,9 +17,18 @@ import ddb from 'ddb';
 import { startInternalDrag, isInternalDrag, syntheticFolderItem, requestMove, getFilesFromDrop } from '@/libs/dragDropUtils';
 
 /**
- * @typedef {{ canWrite?: boolean, currentPath?: string|null }} DnDProps
+ * `canMove`: a drag of the view's own items starts and a drop of them moves them (`entry.move`); `canUpload`: files
+ * dropped from the computer are uploaded (`entry.upload`). A view that has one flag for both (the folder tree) passes
+ * `canWrite`, which stands for either that is not given.
+ * @typedef {{ canMove?: boolean, canUpload?: boolean, canWrite?: boolean, currentPath?: string|null }} DnDProps
  * @typedef {{ selectedFiles?: () => any[], onOsDrop?: (evt: DragEvent) => void }} DnDOptions
  */
+
+/** Whether the view lets its items be dragged and dropped: a move. @param {DnDProps} props */
+const mayMove = props => !!(props.canMove ?? props.canWrite);
+
+/** Whether the view accepts files dropped from the computer: an upload. @param {DnDProps} props */
+const mayUpload = props => !!(props.canUpload ?? props.canWrite);
 
 /** The dragged item, or null. @param {DragEvent} evt */
 function draggedItem(evt) {
@@ -32,7 +41,7 @@ function draggedItem(evt) {
 }
 
 /**
- * @param {DnDProps} props  reactive props: `canWrite`
+ * @param {DnDProps} props  reactive props: `canMove`, `canUpload`
  * @param {DnDOptions} [options]  `selectedFiles`: the other items that move with a drag;
  *   `onOsDrop`: OS files dropped on an item
  */
@@ -52,13 +61,13 @@ export function useItemDragDrop(props, { selectedFiles = () => [], onOsDrop } = 
 
     /** `@dragstart="startDrag($event, file)"` @param {DragEvent} evt @param {any} item */
     function startDrag(evt, item) {
-        if (!props.canWrite) { evt.preventDefault(); return; }
+        if (!mayMove(props)) { evt.preventDefault(); return; }
         startInternalDrag(evt, item);
     }
 
     /** Accepts internal drags on any item; highlights folders only. @param {DragEvent} evt @param {any} item */
     function itemDragEnter(evt, item) {
-        if (!props.canWrite || !isInternalDrag(evt) || !item || !item.entry) return;
+        if (!mayMove(props) || !isInternalDrag(evt) || !item || !item.entry) return;
         evt.preventDefault();
         evt.stopPropagation();
         if (!ddb.entry.isDirectory(item.entry)) return;
@@ -69,7 +78,7 @@ export function useItemDragDrop(props, { selectedFiles = () => [], onOsDrop } = 
 
     /** Required for the browser to accept the drop. @param {DragEvent} evt @param {any} item */
     function itemDragOver(evt, item) {
-        if (!props.canWrite || !isInternalDrag(evt) || !item || !item.entry) return;
+        if (!mayMove(props) || !isInternalDrag(evt) || !item || !item.entry) return;
         evt.preventDefault();
         evt.stopPropagation();
         if (ddb.entry.isDirectory(item.entry) && dropTargetPath.value !== item.entry.path) {
@@ -106,7 +115,7 @@ export function useItemDragDrop(props, { selectedFiles = () => [], onOsDrop } = 
         }
         // Handled here: a container around this item (TreeView) only resets its overlay
         evt._ddbHandled = true;
-        if (!props.canWrite) return;
+        if (!mayMove(props)) return;
         const source = draggedItem(evt);
         if (source) requestMove(datasetDrop, source, destItem, selectedFiles() || []);
     }
@@ -116,7 +125,7 @@ export function useItemDragDrop(props, { selectedFiles = () => [], onOsDrop } = 
 
 /**
  * Item handlers plus the view's background drop area.
- * @param {DnDProps} props  reactive props: `canWrite`, `currentPath`
+ * @param {DnDProps} props  reactive props: `canMove`, `canUpload`, `currentPath`
  * @param {DnDOptions} [options]
  */
 export function useDragDrop(props, options = {}) {
@@ -136,13 +145,14 @@ export function useDragDrop(props, options = {}) {
     async function dropIntoFolderOnScreen(ev) {
         ev.preventDefault();
         item.resetTarget();
-        if (!props.canWrite) return;
 
         if (isInternalDrag(ev)) {
+            if (!mayMove(props)) return;
             const source = draggedItem(ev);
             if (source) requestMove(item.datasetDrop, source, syntheticFolderItem(props.currentPath), options.selectedFiles?.() || []);
             return;
         }
+        if (!mayUpload(props)) return;
         const files = await getFilesFromDrop(ev);
         if (files.length > 0 && item.datasetDrop) item.datasetDrop.upload(files, props.currentPath);
     }
@@ -161,7 +171,8 @@ export function useDragDrop(props, options = {}) {
             baseOnDrop(evt, destItem);
         },
         explorerDragEnter() {
-            if (!props.canWrite) return;
+            // The overlay says where a drop goes: it is shown when either a move or an upload would be accepted
+            if (!mayMove(props) && !mayUpload(props)) return;
             enterCount++;
             dropping.value = true;
         },

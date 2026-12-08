@@ -49,7 +49,7 @@
                         </div>
                     </template>
                     <template #tasks>
-                        <TaskHistory v-if="openedTabs.tasks" :dataset="dataset" :can-write="canWrite" />
+                        <TaskHistory v-if="openedTabs.tasks" :dataset="dataset" :permissions="permissions" />
                     </template>
                     <template v-if="phoneLayout" #properties>
                         <DetailPanel :file="shownFile" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
@@ -213,7 +213,7 @@ const detailReopenable = computed(() => drawerMode.value && drawerClosed.value &
 const rootEntry = ref(null);
 const permissions = computed(() => permissionsOf(rootEntry.value));
 // The surfaces of the explorer take `permissions` and ask can() for each action. The booleans below go to the consumers that
-// take a flag (the map, the task list and the composables of the page): what can() answers for the dataset's write and delete
+// take a flag (the map and the session store): what can() answers for the dataset's write and delete
 const canWrite = computed(() => can('entry.edit', permissions.value));
 const canDelete = computed(() => can('entry.delete', permissions.value));
 // The saved views of the dataset, sorted by name (read with meta/get/views, not from the info)
@@ -283,9 +283,9 @@ watch(phoneLayout, phone => {
 // and the map shows what it holds
 const showFolder = path => address.show(path);
 const actions = useDatasetActions({
-    dataset, listing, dialogs, busy, canWrite, permissions, route: params, addressFolder: address.folder, refresh, showFolder, rootChanged: reloadRoot, openItem: node => openItem(node)
+    dataset, listing, dialogs, busy, permissions, route: params, addressFolder: address.folder, refresh, showFolder, rootChanged: reloadRoot, openItem: node => openItem(node)
 });
-const clipboard = useDatasetClipboard({ dataset, listing, dialogs, busy, canWrite, showError: actions.showError });
+const clipboard = useDatasetClipboard({ dataset, listing, dialogs, busy, permissions, showError: actions.showError });
 
 // The file the page arrived to select (pendingReveal): selected alone, active for the keys, in view. The list has to show
 // it, so this runs once the list is on screen with its folder (after the render, when the folder was read and the list
@@ -349,7 +349,7 @@ function onTabChange(key) {
 const folderFilesOf = node => activeTree()?.folderFilesOf?.(node.entry.path) ?? listing.files.value;
 
 const { openItem } = useOpenItem({
-    dataset, route: params, canWrite, dialogs, actions,
+    dataset, route: params, permissions, dialogs, actions,
     showInLightbox: node => lightbox.value.supports(node.entry) && (lightbox.value.open(node, folderFilesOf(node)), true),
     openPlantHealth: (node, options) => {
         tabs.value.activateTab('map');

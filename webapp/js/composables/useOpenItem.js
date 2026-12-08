@@ -13,6 +13,7 @@ import { isPointCloudLocated } from '@/libs/map/pointCloudGeometry';
 import { shouldOpenAsText, isPdfFile } from '@/libs/textFileUtils';
 import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
 import { notGeneratedAlternative, viewerUrl } from '@/libs/views/viewLinks';
+import { can } from '@/libs/datasetPermissions';
 import { useNotify } from '@/composables/useNotify';
 import FileAvailabilityDialog from '@/features/dataset/dialogs/FileAvailabilityDialog.vue';
 
@@ -22,13 +23,14 @@ const { pathutils } = ddb;
  * @param {object} ctx
  * @param {any} ctx.dataset
  * @param {{ org: string, ds: string }} ctx.route
- * @param {import('vue').Ref<boolean>} ctx.canWrite
+ * @param {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} ctx.permissions  the dataset's: opening an archive extracts it
+ *   (`entry.upload`), which a user who may not upload does not get
  * @param {ReturnType<typeof import('./useDialogs').useDialogs>} ctx.dialogs
  * @param {ReturnType<typeof import('./useDatasetActions').useDatasetActions>} ctx.actions
  * @param {(node: any) => boolean} ctx.showInLightbox   false when the lightbox does not show it
  * @param {(node: any, options: any) => void} ctx.openPlantHealth  on the Map tab
  */
-export function useOpenItem({ dataset, route, canWrite, dialogs, actions, showInLightbox, openPlantHealth }) {
+export function useOpenItem({ dataset, route, permissions, dialogs, actions, showInLightbox, openPlantHealth }) {
     const notify = useNotify();
 
     /** The viewer route of an entry in a new tab (one tab per file and viewer). */
@@ -102,7 +104,7 @@ export function useOpenItem({ dataset, route, canWrite, dialogs, actions, showIn
         // .3tz archives indexed as generic by older ddb open in the 3D viewer
         view = view || defaultViewFor(entry) || (/\.3tz$/i.test(entry.path || '') ? 'unified' : undefined);
         if (!view) {
-            if (canWrite.value && isArchiveFile(entry)) actions.extract(node);
+            if (can('entry.upload', permissions.value) && isArchiveFile(entry)) actions.extract(node);
             else if (shouldOpenAsText(entry)) actions.editText(entry);
             else if (isPdfFile(entry)) actions.viewPdf(entry);
             else if (!showInLightbox(node)) openInBrowser(node.path);

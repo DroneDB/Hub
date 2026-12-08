@@ -15,7 +15,7 @@
                                 icon="fa-solid fa-camera"
                                 label="Run Photogrammetry" @click="openPhotogrammetryDialog" />
                     </span>
-                    <Button v-if="canWrite" severity="danger" :disabled="concludedCount === 0" icon="fa-solid fa-trash"
+                    <Button v-if="canRunTasks" severity="danger" :disabled="concludedCount === 0" icon="fa-solid fa-trash"
                             label="Clear Concluded" @click="showClearDialog" />
                 </div>
             </div>
@@ -203,6 +203,7 @@
 
 <script>
 import { getCurrentInstance } from 'vue';
+import { can } from '@/libs/datasetPermissions';
 import { useHeavyTask } from '@/composables/useHeavyTask';
 import { useTaskFormatting } from '@/composables/useTaskFormatting';
 import taskMonitor, { datasetKey } from '@/libs/tasks/taskMonitor';
@@ -301,7 +302,8 @@ export default {
 
     props: {
         dataset: { type: Object, required: true },
-        canWrite: { type: Boolean, default: false }
+        // The dataset's permissions: starting a task and clearing the list follow the right to build (none grants nothing)
+        permissions: { type: Object, default: null }
     },
 
     setup(props) {
@@ -375,6 +377,10 @@ export default {
     },
 
     computed: {
+        // Running a task and clearing the finished ones belong to whoever may build in the dataset
+        canRunTasks() {
+            return can('entry.build', this.permissions);
+        },
         concludedCount() {
             return this.tasks.filter(t => !this.isActive(t.state)).length;
         },
@@ -393,7 +399,7 @@ export default {
         // the user can write, and at least one NodeODX node is configured.
         showPhotogrammetryButton() {
             const t = this.photogrammetryTool;
-            return t !== null && !t.hidden && this.canWrite && this.photogrammetryNodes.length > 0;
+            return t !== null && !t.hidden && this.canRunTasks && this.photogrammetryNodes.length > 0;
         },
         // Render the button greyed out when the tool is gated as disabled.
         photogrammetryGatingDisabled() {
@@ -435,7 +441,7 @@ export default {
 
     watch: {
         // The permissions of the dataset may arrive after the tab: ask for the nodes once the user can write
-        canWrite(value) {
+        canRunTasks(value) {
             if (value) this.loadProcessingNodes();
         }
     },
@@ -490,7 +496,7 @@ export default {
             // The nodes are only offered to a user who can write. GET /sys/processingNodes needs a
             // signed-in user: for an anonymous visitor of a shared dataset its 401 would send them to
             // Login, so a reader never asks. Asked once per tab.
-            if (!this.canWrite || this._nodesRequested) return;
+            if (!this.canRunTasks || this._nodesRequested) return;
             this._nodesRequested = true;
             try {
                 const nodes = await this.dataset.registry.sys.processingNodes() || [];

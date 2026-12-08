@@ -276,7 +276,7 @@ function fakePage({ currentPath = 'other', files = [], list = vi.fn(async () => 
     const dataset = { org: 'org', ds: 'ds', list };
     const dialogs = { open: vi.fn(() => Object.assign(Promise.resolve(), { close: vi.fn() })) };
     const showError = vi.fn();
-    const clip = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), canWrite: ref(true), showError });
+    const clip = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), permissions: ref(permissionsOfLevel(1)), showError });
     return { clip, dataset, dialogs, showError };
 }
 
