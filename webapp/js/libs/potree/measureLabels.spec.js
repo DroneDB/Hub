@@ -429,7 +429,8 @@ describe('updateItemLabel places the label above the value of its measure', () =
     });
 
     it('stands over the area of an area, and over the height of a height', () => {
-        const area = measureOf([[-10, -10, 0], [10, -10, 0], [0, 10, 0]], { showDistances: true, showArea: true, closed: true });
+        // The lengths of the sides off: with them, the card goes over the one it would cover (the card of a small area)
+        const area = measureOf([[-10, -10, 0], [10, -10, 0], [0, 10, 0]], { showDistances: false, showArea: true, closed: true });
         const one = render(area, 100);
         expect(area.areaLabel.visible).toBe(true);
         expectStackedOver(boxOf(area._itemLabel, one.camera), boxOf(area.areaLabel, one.camera));
@@ -463,5 +464,46 @@ describe('updateItemLabel places the label above the value of its measure', () =
         frame();
         expectStackedOver(boxOf(measure._itemLabel, camera), boxOf(measure.edgeLabels[0], camera));
         expect(boxOf(measure.edgeLabels[0], camera).left).toBeGreaterThan(500);
+    });
+});
+
+// A small area seen from far: the lengths of its sides are drawn near its area, and its card, over the area, would cover
+// the one of the upper side; it stands above that one instead, still over the area, and covers none of them
+describe('the card of a small area', () => {
+    it('covers none of the lengths of its sides, and stays centred over its area', () => {
+        const measure = new Potree.Measure();
+        Object.assign(measure, { name: 'Area', showDistances: true, showArea: true, closed: true });
+        [[-4, -3, 0], [4, -3, 0], [4, 3, 0], [-4, 3, 0]].forEach(([x, y, z]) => measure.addMarker(new globalThis.THREE.Vector3(x, y, z)));
+        measure.update();
+        const ctx = setup();
+        ctx.camera.position.set(0, 0, 300);
+        ctx.camera.lookAt(0, 0, 0);
+        ctx.camera.updateMatrixWorld();
+        updateItemLabel(measure, { viewer: ctx.viewer, session: ctx.session, schema: () => DEFAULT_SCHEMA });
+        for (const label of [...measure.edgeLabels, measure.areaLabel]) {
+            const scale = 70 / (800 / (2 * Math.tan(Math.PI / 6) * ctx.camera.position.distanceTo(label.position)));
+            label.scale.set(scale, scale, scale);
+        }
+        ctx.frame();
+        const box = label => {
+            const p = label.position.clone().project(ctx.camera);
+            const perUnit = 800 / (2 * Math.tan(Math.PI / 6) * ctx.camera.position.distanceTo(label.position));
+            const w = label.sprite.scale.x * label.scale.x * perUnit;
+            const h = label.sprite.scale.y * label.scale.y * perUnit;
+            const x = ((p.x + 1) / 2) * 1000;
+            const y = ((1 - p.y) / 2) * 800;
+            const { x: cx, y: cy } = label.sprite.center;
+            return { left: x - cx * w, right: x + (1 - cx) * w, top: y - (1 - cy) * h, bottom: y + cy * h };
+        };
+        const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        const card = box(measure._itemLabel);
+        const shown = measure.edgeLabels.filter(label => label.visible);
+        expect(shown.length).toBe(4);
+        // The upper side's length is right over the area: the card there would have covered it
+        expect(shown.map(box).filter(edge => overlaps(edge, card))).toEqual([]);
+        expect(overlaps(box(measure.areaLabel), card)).toBe(false);
+        expect(card.bottom).toBeLessThan(box(measure.areaLabel).top);
+        const area = box(measure.areaLabel);
+        expect((card.left + card.right) / 2).toBeCloseTo((area.left + area.right) / 2, 3);
     });
 });

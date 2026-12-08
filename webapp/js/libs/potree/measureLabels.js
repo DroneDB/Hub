@@ -199,30 +199,55 @@ function valueLabelOf(measure) {
 }
 
 /**
- * The height on the screen of one of Potree's labels, in CSS px: its sprite's size in the scene times its scale.
+ * The box of one of Potree's labels on the screen, in CSS px from the middle of the view, y up: its middle and its half
+ * sizes (the sprite's center is its anchor).
  * @param {any} label  a Potree.TextSprite
  * @param {any} camera
  * @param {{ width: number, height: number }} size
  */
-function screenHeightOf(label, camera, size) {
-    const sceneHeight = (label.sprite?.scale.y ?? 0) * label.scale.y;
-    return sceneHeight * pixelsPerUnit(camera, camera.position.distanceTo(label.position), size);
+function screenBoxOf(label, camera, size) {
+    const ndc = label.position.clone().project(camera);
+    const perUnit = pixelsPerUnit(camera, camera.position.distanceTo(label.position), size);
+    const width = (label.sprite?.scale.x ?? 0) * label.scale.x * perUnit;
+    const height = (label.sprite?.scale.y ?? 0) * label.scale.y * perUnit;
+    const cx = label.sprite?.center?.x ?? 0.5;
+    const cy = label.sprite?.center?.y ?? 0.5;
+    return { x: (ndc.x * size.width) / 2 + (0.5 - cx) * width, y: (ndc.y * size.height) / 2 + (0.5 - cy) * height, halfWidth: width / 2, halfHeight: height / 2 };
 }
+
+/** The labels of the values of a measure that Potree shows: its lengths, angles, area, height and radius. @param {any} measure */
+const shownValueLabelsOf = measure => [...(measure.edgeLabels || []), ...(measure.angleLabels || []),
+    measure.areaLabel, measure.heightLabel, measure.circleRadiusLabel].filter(isShown);
 
 /**
  * Where the bottom edge of the label of a measure goes this frame: a few px above the label of its value, so the two
- * read as one stack (name over value) and never cover each other, whatever the zoom; else above its middle point.
+ * read as one stack (name over value) and never cover each other, whatever the zoom; else above its middle point. When
+ * the label there would cover another value of the measure (the lengths of the sides of a small area, under its name
+ * over the area), it goes up above that one, the same few px over it, and stays over its value: it covers none of them.
  * @param {any} measure
  * @param {any} camera
  * @param {{ width: number, height: number }} size
+ * @param {any} [card]  the label, whose drawing gives its size on the screen (labelScreenRatio)
  */
-function labelAnchor(measure, camera, size) {
+function labelAnchor(measure, camera, size, card) {
     const value = valueLabelOf(measure);
-    if (value) {
-        const gap = screenHeightOf(value, camera, size) / 2 + VALUE_LABEL_GAP_PX;
-        return aboveOnScreen(camera, value.position, gap, size.height);
+    if (!value) return aboveOnScreen(camera, middlePositionOf(measure.points), POINT_LABEL_GAP_PX, size.height);
+    const own = screenBoxOf(value, camera, size);
+    let bottom = own.y + own.halfHeight + VALUE_LABEL_GAP_PX;
+    const ratio = 100 * labelScreenRatio(size);
+    const halfWidth = ((card?.sprite?.scale.x ?? 0) * ratio) / 2;
+    const height = (card?.sprite?.scale.y ?? 0) * ratio;
+    if (halfWidth > 0 && height > 0) {
+        const others = shownValueLabelsOf(measure).filter(label => label !== value).map(label => screenBoxOf(label, camera, size))
+            .filter(box => Math.abs(box.x - own.x) < halfWidth + box.halfWidth)
+            .sort((a, b) => (a.y - a.halfHeight) - (b.y - b.halfHeight));
+        // From the lowest up: a value the card would cover puts it above that value
+        for (const box of others) {
+            if (box.y - box.halfHeight < bottom + height && box.y + box.halfHeight > bottom) bottom = box.y + box.halfHeight + VALUE_LABEL_GAP_PX;
+        }
     }
-    return aboveOnScreen(camera, middlePositionOf(measure.points), POINT_LABEL_GAP_PX, size.height);
+    // From the point of the value's label, which is the middle of its box for Potree's labels
+    return aboveOnScreen(camera, value.position, bottom - own.y + (0.5 - (value.sprite?.center?.y ?? 0.5)) * own.halfHeight * 2, size.height);
 }
 
 /** The middle of the points of a measure: its middle point, or the middle of its two middle points (a line's middle). */
@@ -290,7 +315,7 @@ export function updateItemLabel(measure, ctx) {
         if (!measure.points.length) return;
         const camera = viewer.scene.getActiveCamera();
         const size = viewSize(viewer);
-        label.position.copy(labelAnchor(measure, camera, size));
+        label.position.copy(labelAnchor(measure, camera, size, label));
         if (measure.points.length === 1) (measure.coordinateLabels || []).forEach(coordinates => { coordinates.visible = false; });
         const scale = labelScale(camera, camera.position.distanceTo(label.position), size);
         label.scale.set(scale, scale, scale);
