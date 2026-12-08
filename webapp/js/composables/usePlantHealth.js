@@ -11,11 +11,12 @@
 import { createRasterSource, sameVizParams, rasterLayerPath } from '@/libs/map/rasterLayers';
 import { FALLBACK_NATIVE_ZOOM } from '@/libs/map/rasterZoom';
 import { createFeatureScope } from '@/composables/featureScope';
-import { isRasterAnalysisCapable } from '@/libs/entryTypes';
+import { isRasterAnalysisCapable, isPlantHealthCapable } from '@/libs/entryTypes';
 import { defaultVizParams, hasDefaultRamp, layerStyleOf } from '@/libs/map/defaultVizParams';
 import { decodeVizParamsHash } from '@/libs/map/vizParamsHash';
+import { defaultBandsParam, withDefaultBands, withoutDefaultBands, isPlainColourImage } from '@/libs/map/rgbBands';
 
-/** The value infos the map reads at once to seed the default styles */
+/** The value infos and raster infos the map reads at once to seed the default styles and bands */
 export const SEED_CONCURRENCY = 3;
 
 const definition = {
@@ -37,6 +38,11 @@ const definition = {
             // The layers that were offered their default style: once each, so that a Reset, the Original
             // view or a style a user removed is not undone by the next load
             _seededPaths: new Set(),
+            // The default bands of each raster whose info was read (defaultBandsParam, '' for none): what its tiles are
+            // drawn with while its style chooses no bands. A fact of the raster, not a style: no view records it
+            _defaultBands: {},
+            // The rasters whose info was read for their default bands (or is being read): once each
+            _bandsReadPaths: new Set(),
             // The unit of the raster of each layer whose value info was read, for the legend
             rasterUnits: {}
         };
@@ -71,11 +77,12 @@ const definition = {
             this.refreshRasterLayers();
         },
 
-        handleVizParamsChanged(params) {
+        handleVizParamsChanged(chosen) {
             const path = this.plantHealthFilePath;
             // Another style: its tiles tell again
             this.plantHealthFormulaError = false;
             if (path) {
+                const params = withoutDefaultBands(chosen, this._defaultBands[path]);
                 if (params && Object.keys(params).length) {
                     this.vizParamsByPath = { ...this.vizParamsByPath, [path]: { ...params } };
                 } else if (this.vizParamsByPath[path]) {
@@ -88,7 +95,8 @@ const definition = {
         },
 
         /**
-         * Gives each raster layer the tiles of its remembered viz params (the per-file cache).
+         * Gives each raster layer the tiles of its remembered viz params (the per-file cache), with the default bands of
+         * the raster when they choose none (withDefaultBands).
          * Only a layer whose params changed is restyled: the others keep their loaded
          * tiles (another layer's plant health, a closed panel, a rebuilt file list). The source is
          * restyled in place, so the layer keeps drawing its tiles until those of the new style have
@@ -105,7 +113,7 @@ const definition = {
 
                 this._watchFormulaTiles(source, layerPath);
 
-                const vizParams = this.vizParamsByPath && this.vizParamsByPath[layerPath];
+                const vizParams = withDefaultBands(this.vizParamsByPath && this.vizParamsByPath[layerPath], this._defaultBands[layerPath]);
                 if (sameVizParams(source.vizParams, vizParams)) return;
 
                 if (typeof source.setVizParams === 'function') {
@@ -177,24 +185,20 @@ const definition = {
          * has a style (a view's, a link's, a user's) is left as it is, and so is one whose value info cannot be read.
          * A layer of the saved view the map shows keeps the style the view records, none included: that is the
          * user's (`savedLayers`). Opening or closing a panel never changes a style: only a user edit and Reset do.
-         * At most SEED_CONCURRENCY value infos are read at once; each layer is restyled as its answer comes.
+         *
+         * Each raster of several bands (a Plant Health one that is no plain colour image) has its info read once for its
+         * default bands, the bands named Red, Green and Blue that the band selector shows: its tiles are drawn with them
+         * while its style chooses no bands, a layer of a saved view and a GeoImage base included. They are kept apart from
+         * the styles, so no style and no view changes.
+         *
+         * At most SEED_CONCURRENCY infos are read at once; each layer is restyled as its answer comes.
          */
         async seedRasterDefaults() {
             const dataset = this.dataset;
             if (!dataset || !this.rasterLayer) return;
             const kept = path => (this.savedLayers || []).includes(path);
             const styled = path => !!(this.vizParamsByPath && this.vizParamsByPath[path]);
-            const queue = [];
-            this.rasterLayer.getLayers().forEach(layer => {
-                const path = this._getLayerPath(layer);
-                const entry = layer.file && layer.file.entry;
-                if (!path || !entry || !isRasterAnalysisCapable(entry)) return;
-                if (this._seededPaths.has(path) || styled(path) || kept(path)) return;
-                queue.push(path);
-            });
-            if (!queue.length) return;
-            queue.forEach(path => this._seededPaths.add(path));
-            const seedOne = async path => {
+            const seedRamp = async path => {
                 try {
                     const info = await dataset.getRasterValueInfo(path);
                     this.rasterUnits = { ...this.rasterUnits, [path]: defaultVizParams(info).unit };
@@ -207,8 +211,35 @@ const definition = {
                     console.warn(`Failed to read the default style of ${path}:`, e);
                 }
             };
+            const seedBands = async path => {
+                try {
+                    const info = await dataset.getRasterInfo(path);
+                    const bands = defaultBandsParam(info && info.bands);
+                    if (!bands) return;
+                    this._defaultBands = { ...this._defaultBands, [path]: bands };
+                    this.refreshRasterLayers();
+                } catch (e) {
+                    console.warn(`Failed to read the default bands of ${path}:`, e);
+                }
+            };
+            /** @type {(() => Promise<void>)[]} */
+            const queue = [];
+            this.rasterLayer.getLayers().forEach(layer => {
+                const path = this._getLayerPath(layer);
+                const entry = layer.file && layer.file.entry;
+                if (!path || !entry) return;
+                if (isRasterAnalysisCapable(entry) && !this._seededPaths.has(path) && !styled(path) && !kept(path)) {
+                    this._seededPaths.add(path);
+                    queue.push(() => seedRamp(path));
+                }
+                if (isPlantHealthCapable(entry) && !isPlainColourImage(entry.properties && entry.properties.bands)
+                    && !this._bandsReadPaths.has(path)) {
+                    this._bandsReadPaths.add(path);
+                    queue.push(() => seedBands(path));
+                }
+            });
             const worker = async () => {
-                while (queue.length) await seedOne(/** @type {string} */ (queue.shift()));
+                while (queue.length) await /** @type {() => Promise<void>} */ (queue.shift())();
             };
             await Promise.all(Array.from({ length: Math.min(SEED_CONCURRENCY, queue.length) }, worker));
         },

@@ -84,7 +84,8 @@ const LISBON = { bandCount: 1, dataType: 'Float32', isThermal: false, unit: '', 
 
 function seedSetup(layers, getRasterValueInfo = vi.fn(async () => ({ ...LISBON })), savedLayers = []) {
     const group = shallowRef(new LayerGroup({ layers }));
-    const dataset = { getRasterValueInfo };
+    // The bands of a raster no profile names: their colour interpretations
+    const dataset = { getRasterValueInfo, getRasterInfo: vi.fn(async () => ({ bands: [{ index: 1, name: 'Gray' }, { index: 2, name: 'Gray' }, { index: 3, name: 'Gray' }] })) };
     const saved = { value: savedLayers };
     const ph = effectScope().run(() => usePlantHealth({ dataset: () => dataset, rasterLayer: group, entry: () => null, savedLayers: () => saved.value }));
     return { ph, dataset, saved };
@@ -186,6 +187,120 @@ describe('usePlantHealth seedRasterDefaults', () => {
         const { ph } = seedSetup([rasterLayer('dem.tif', 1)], vi.fn(async () => { throw new Error('500'); }));
         await ph.seedRasterDefaults();
         expect(ph.vizParamsByPath.value).toEqual({});
+    });
+});
+
+// A merged raster has its bands in the order of its files: band 1 is Blue. Its tiles with no parameter are the first three
+// bands, blue drawn as red; the panel shows the bands named Red, Green and Blue, and the map draws those
+describe('usePlantHealth default bands', () => {
+    const MERGED = ['Blue', 'Green', 'Red', 'NIR', 'Rededge'].map((name, i) => ({ index: i + 1, name }));
+    const GENERIC = ['Band 1', 'Band 2', 'Band 3', 'Band 4', 'Band 5'].map((name, i) => ({ index: i + 1, name }));
+    const entryBands = (type, ...colorInterps) => colorInterps.map(colorInterp => ({ type, colorInterp }));
+    const POLYGON = { type: 'Polygon', coordinates: [[[10, 45], [10.01, 45], [10.01, 45.01], [10, 45.01], [10, 45]]] };
+    const layerOf = entry => {
+        const layer = layerFor(entry.path);
+        layer.file.entry = entry;
+        return layer;
+    };
+    // A georaster of five bands of UInt16 that GDAL calls Gray, and the GeoImage the five photos of a capture merge into
+    const georasterOf = (path, bands = entryBands('UInt16', 'Gray', 'Gray', 'Gray', 'Gray', 'Gray')) =>
+        layerOf({ path, hash: 'h', type: ddb.entry.type.GEORASTER, properties: { bands } });
+    const geoImageOf = path => layerOf({ path, hash: 'h', type: ddb.entry.type.GEOIMAGE, polygon_geom: POLYGON, properties: {} });
+
+    /** The query of the tile the layer asks for now. */
+    const tileQuery = layer => {
+        const image = {};
+        layer.getSource().tileLoadFunction({ tileCoord: [18, 140000, 95000], setState: () => {}, getImage: () => image });
+        return new URL(image.src, 'http://localhost').searchParams;
+    };
+
+    function setup(layers, { bands = MERGED, savedLayers = [] } = {}) {
+        const group = shallowRef(new LayerGroup({ layers }));
+        const dataset = {
+            getRasterValueInfo: vi.fn(async () => ({ ...LISBON })),
+            getRasterInfo: vi.fn(async () => ({ bands }))
+        };
+        const ph = effectScope().run(() => usePlantHealth({ dataset: () => dataset, rasterLayer: group, entry: () => null, savedLayers: () => savedLayers }));
+        return { ph, dataset };
+    }
+
+    it('asks the tiles of a georaster whose bands are named with the bands called Red, Green and Blue, and keeps no style for them', async () => {
+        const merged = georasterOf('bands/merged.tif');
+        const { ph, dataset } = setup([merged]);
+        expect(tileQuery(merged).get('bands')).toBeNull();
+        await ph.seedRasterDefaults();
+        expect(dataset.getRasterInfo).toHaveBeenCalledWith('bands/merged.tif');
+        expect(tileQuery(merged).get('bands')).toBe('3,2,1');
+        // A fact of the raster, not a style: the state of the map (and a view saved from it) has none
+        expect(ph.vizParamsByPath.value).toEqual({});
+        // Once per raster
+        await ph.seedRasterDefaults();
+        expect(dataset.getRasterInfo).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks the tiles of a GeoImage base of a saved view with no band choice with them, and the view keeps no style', async () => {
+        const image = geoImageOf('bands/IMG_0180_merged.tif');
+        const { ph } = setup([image], { savedLayers: ['bands/IMG_0180_merged.tif'] });
+        await ph.seedRasterDefaults();
+        expect(tileQuery(image).get('bands')).toBe('3,2,1');
+        expect(ph.vizParamsByPath.value).toEqual({});
+    });
+
+    it('asks no bands for a raster whose bands have no colour name, and reads none for a plain colour image', async () => {
+        const generic = georasterOf('generic.tif');
+        const { ph } = setup([generic], { bands: GENERIC });
+        await ph.seedRasterDefaults();
+        expect(tileQuery(generic).get('bands')).toBeNull();
+        expect(generic.getSource().vizParams).toBeNull();
+
+        const ortho = georasterOf('ortho.tif', entryBands('Byte', 'Red', 'Green', 'Blue', 'Alpha'));
+        const rgb = setup([ortho]);
+        await rgb.ph.seedRasterDefaults();
+        expect(rgb.dataset.getRasterInfo).not.toHaveBeenCalled();
+        expect(tileQuery(ortho).get('bands')).toBeNull();
+    });
+
+    it('leaves the bands of a style that chooses its own: bands, a formula, a preset', async () => {
+        const merged = georasterOf('bands/merged.tif');
+        const { ph } = setup([merged]);
+        await ph.seedRasterDefaults();
+        ph.vizParamsByPath.value = { 'bands/merged.tif': { bands: '4,2,1' } };
+        ph.refreshRasterLayers();
+        expect(tileQuery(merged).get('bands')).toBe('4,2,1');
+
+        ph.vizParamsByPath.value = { 'bands/merged.tif': { formula: 'NDVI', colormap: 'rdylgn' } };
+        ph.refreshRasterLayers();
+        expect(tileQuery(merged).get('formula')).toBe('NDVI');
+        expect(tileQuery(merged).get('bands')).toBeNull();
+
+        ph.vizParamsByPath.value = { 'bands/merged.tif': { preset: 'false-color-ir' } };
+        ph.refreshRasterLayers();
+        expect(tileQuery(merged).get('preset')).toBe('false-color-ir');
+        expect(tileQuery(merged).get('bands')).toBeNull();
+    });
+
+    it('keeps the bands the user picks, goes back to the default after a formula, and keeps no style for the default picked', async () => {
+        const merged = georasterOf('bands/merged.tif');
+        const { ph } = setup([merged]);
+        await ph.seedRasterDefaults();
+        ph.openPlantHealth('bands/merged.tif');
+
+        ph.handleVizParamsChanged({ bands: '4,3,2' });
+        expect(ph.vizParamsByPath.value).toEqual({ 'bands/merged.tif': { bands: '4,3,2' } });
+        expect(tileQuery(merged).get('bands')).toBe('4,3,2');
+
+        ph.handleVizParamsChanged({});
+        ph.handleVizParamsChanged({ formula: 'NDVI', colormap: 'rdylgn', rescale: '-0.062,0.353' });
+        expect(tileQuery(merged).get('bands')).toBeNull();
+        // Formula None, no bands chosen: the default again
+        ph.handleVizParamsChanged({});
+        expect(tileQuery(merged).get('bands')).toBe('3,2,1');
+        expect(ph.vizParamsByPath.value).toEqual({});
+
+        // The bands the selector showed, picked: no choice, so no view changes
+        ph.handleVizParamsChanged({ bands: '3,2,1' });
+        expect(ph.vizParamsByPath.value).toEqual({});
+        expect(tileQuery(merged).get('bands')).toBe('3,2,1');
     });
 });
 

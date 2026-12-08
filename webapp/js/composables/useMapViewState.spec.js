@@ -12,6 +12,8 @@ import { useMapSplitCompare } from './useMapSplitCompare';
 import { useMapBasemap } from './useMapBasemap';
 import { useAnalysisTarget } from './useAnalysisTarget';
 import { useMapViewState } from './useMapViewState';
+import { usePlantHealth } from './usePlantHealth';
+import { createRasterSource } from '@/libs/map/rasterLayers';
 import { PREF, getPref, setPref, safeStorage, _resetPrefListenersForTests } from '@/libs/preferences';
 
 const DSM = 'a/dsm.tif';
@@ -40,9 +42,14 @@ let analysis;
 let viz;
 let refresh;
 let binding;
+let plantHealth;
+let rasterGroup;
 
-/** A map like MapCore builds it: the real feature composables, the state of the viewer in `target`. */
-function start(initial = stateOf(), { draw = initial.layers.map(l => l.path) } = {}) {
+/**
+ * A map like MapCore builds it: the real feature composables, the state of the viewer in `target`. With `dataset`, the styles
+ * are those of the real Plant Health feature (its defaults read from the dataset), for the saved view of `savedLayers`.
+ */
+function start(initial = stateOf(), { draw = initial.layers.map(l => l.path), dataset = null, savedLayers = [] } = {}) {
     target = shallowRef(initial);
     // The parent keeps what the map reports, as the viewer does
     emit = vi.fn((event, state) => { target.value = state; });
@@ -53,6 +60,12 @@ function start(initial = stateOf(), { draw = initial.layers.map(l => l.path) } =
     scope.run(() => {
         basemap = useMapBasemap(map);
         const group = shallowRef(new Group());
+        rasterGroup = group.value;
+        if (dataset) {
+            plantHealth = usePlantHealth({ dataset: () => dataset, rasterLayer: group, entry: () => null, savedLayers: () => savedLayers });
+            viz = plantHealth.vizParamsByPath;
+            refresh = vi.fn(() => plantHealth.refreshRasterLayers());
+        }
         rasters = useRasterLayers({ group, vectorLayers: shallowRef([]), splitMode: () => split.splitMode.value });
         split = useMapSplitCompare({ map, rasterLayers: rasters.rasterLayerList, onChange: rasters.updateRastersOpacity });
         analysis = useAnalysisTarget({
@@ -572,6 +585,46 @@ describe('a base that is drawn as a raster and is no layer', () => {
         await settle();
         expect(reported().layers[0].vizParams).toEqual(NDVI);
         expect(reported().base).toEqual({ path: DSM, hash: `h-${DSM}` });
+    });
+});
+
+// The default bands of a merged raster (Blue is band 1) are drawn, not kept as a style: a view saved with no band choice opens
+// unchanged, and only the bands the user picks change it
+describe('the default bands of a GeoImage base', () => {
+    const IMAGE = 'bands/IMG_0180_merged.tif';
+    const POLYGON = { type: 'Polygon', coordinates: [[[10, 45], [10.01, 45], [10.01, 45.01], [10, 45.01], [10, 45]]] };
+    const MERGED = ['Blue', 'Green', 'Red', 'NIR', 'Rededge'].map((name, i) => ({ index: i + 1, name }));
+    const saved = {
+        v: 1, base: { path: IMAGE, hash: 'h-image' }, layers: [], split: { enabled: false, positions: [] },
+        view: { center: [10, 20], zoom: 5, rotation: 0 }, display: { basemap: null }, analysis: { target: null }
+    };
+    const tileBands = olLayer => {
+        const image = {};
+        olLayer.getSource().tileLoadFunction({ tileCoord: [18, 140000, 95000], setState: () => {}, getImage: () => image });
+        return new URL(image.src, 'http://localhost').searchParams.get('bands');
+    };
+
+    it('draws a view saved with no band choice with them and reports nothing; the bands the user picks change the view', async () => {
+        const dataset = { getRasterValueInfo: vi.fn(), getRasterInfo: vi.fn(async () => ({ bands: MERGED })) };
+        start(saved, { draw: null, dataset, savedLayers: [IMAGE] });
+        const entry = { path: IMAGE, hash: 'h-image', type: ddb.entry.type.GEOIMAGE, polygon_geom: POLYGON, properties: {} };
+        const file = { path: `ddb://h/o/d/${IMAGE}`, entry };
+        const olLayer = new TileLayer({ source: createRasterSource({ url: file.path, hash: 'h-image', native: 20, retina: false }) });
+        olLayer.file = file;
+        // As MapCore's file layers put it in the raster group
+        rasterGroup.getLayers().push(olLayer);
+        rasters.syncRasterLayers([{ file, olLayer }]);
+        await settle();
+        await plantHealth.seedRasterDefaults();
+        await settle();
+        expect(tileBands(olLayer)).toBe('3,2,1');
+        expect(emit).not.toHaveBeenCalled();
+
+        plantHealth.openPlantHealth(IMAGE);
+        plantHealth.handleVizParamsChanged({ bands: '4,2,1' });
+        await settle();
+        expect(tileBands(olLayer)).toBe('4,2,1');
+        expect(reported().base).toEqual({ path: IMAGE, hash: 'h-image', vizParams: { bands: '4,2,1' } });
     });
 });
 

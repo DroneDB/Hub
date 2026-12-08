@@ -18,14 +18,15 @@
  *
  * Binds three dropdowns (R, G, B) to band indices and emits an updated
  * "R,G,B" string via v-model. With no mapping chosen the dropdowns show the bands that are
- * called Red, Green and Blue (the first three bands when none is).
+ * called Red, Green and Blue (the first three bands when none is), which the map draws then (withDefaultBands): the
+ * selector emits only what the user picks.
  *
  * Props:
  *   modelValue - Current band mapping string (e.g. "1,2,3").
  *   bands      - Array of { index, name } band descriptors.
  */
 import { useId } from 'vue';
-import { defaultRgbBands } from '@/libs/map/rgbBands';
+import { defaultRgbBands, bandsParam } from '@/libs/map/rgbBands';
 
 export default {
     props: {
@@ -72,8 +73,7 @@ export default {
     },
     methods: {
         emitChange() {
-            const val = `${this.selected.r},${this.selected.g},${this.selected.b}`;
-            this.$emit('update:modelValue', val);
+            this.$emit('update:modelValue', bandsParam(this.selected));
         }
     }
 };

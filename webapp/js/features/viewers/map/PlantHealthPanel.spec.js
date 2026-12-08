@@ -24,6 +24,7 @@ vi.mock('@/libs/notify', () => ({ notify: { success: vi.fn(), error: vi.fn(), wa
 
 const { default: PlantHealthPanel } = await import('./PlantHealthPanel.vue');
 const { default: HistogramChart } = await import('./HistogramChart.vue');
+const { default: RasterExportButton } = await import('./RasterExportButton.vue');
 const { ESTIMATE_DELAY_MS } = await import('@/composables/useRasterExport');
 
 // `bins` equal bins from `min` to `max`, the counts given by `count(binCenter)`
@@ -766,6 +767,30 @@ describe('PlantHealthPanel layout', () => {
             wrapper.unmount();
             await renderWith(CLEAN_STATS, { info: { bands: bands(5) } });
             expect(bandsRow().exists()).toBe(false);
+        });
+
+        // A merged raster has Blue as band 1: the map draws the bands named Red, Green and Blue that the selector shows, and
+        // they are no choice of the user's (a view saved without one stays unchanged)
+        it('exports the bands named Red, Green and Blue while none is chosen, and emits no choice of its own', async () => {
+            const merged = ['Blue', 'Green', 'Red', 'NIR', 'Rededge'].map((name, i) => ({ index: i + 1, name }));
+            await renderWith(CLEAN_STATS, { info: { bands: merged }, pick: '' });
+            const exported = () => wrapper.findComponent(RasterExportButton).props('vizParams');
+            expect(wrapper.emitted('vizParamsChanged')).toBeUndefined();
+            expect(exported()).toEqual({ bands: '3,2,1' });
+
+            const formula = wrapper.find('#plant-health-panel-formula');
+            await formula.setValue('NDVI');
+            await flushPromises();
+            expect(exported().bands).toBeUndefined();
+            await formula.setValue('');
+            await flushPromises();
+            expect(wrapper.emitted('vizParamsChanged').at(-1)[0]).toEqual({});
+            expect(exported()).toEqual({ bands: '3,2,1' });
+        });
+
+        it('exports no bands for a raster whose bands have no colour name', async () => {
+            await renderWith(CLEAN_STATS, { info: { bands: bands(5) }, pick: '' });
+            expect(wrapper.findComponent(RasterExportButton).props('vizParams')).toEqual({});
         });
     });
 

@@ -148,8 +148,8 @@
                     <span class="footer-label">Link</span>
                 </button>
 
-                <!-- The one export control: the styled image as a task, or the visible extent -->
-                <RasterExportButton :dataset="dataset" :file-path="filePath" :viz-params="vizParams()" :bbox="visibleBbox" />
+                <!-- The one export control: the styled image as a task, or the visible extent; with the bands the map draws -->
+                <RasterExportButton :dataset="dataset" :file-path="filePath" :viz-params="drawnVizParams()" :bbox="visibleBbox" />
             </div>
         </template>
 
@@ -177,6 +177,7 @@ import { shownHistogram } from '@/libs/map/histogramRange';
 import { defaultVizParams } from '@/libs/map/defaultVizParams';
 import { useTimerGroup } from '@/composables/useTimers';
 import { replaceHash } from '@/libs/routeQuery';
+import { defaultBandsParam, withDefaultBands } from '@/libs/map/rgbBands';
 
 /**
  * The "min,max" of a range, '' when either end is not a number (the statistics could not be read) or the ends are equal
@@ -243,6 +244,11 @@ export default {
     },
 
     computed: {
+        // The bands the map draws the raster with while no bands are chosen (what the band selector shows), '' for the
+        // first three
+        defaultBands() {
+            return defaultBandsParam(this.rasterInfo && this.rasterInfo.bands);
+        },
         // With the swatch colours of the shared table (the server sends ids and names)
         colormapOptions() {
             return this.availableColormaps.map(cm => {
@@ -435,13 +441,13 @@ export default {
             }
         },
 
-        // The formulas, the colormaps and the bands found for them, from the raster info (or the metadata of a server
-        // that sends them only there)
+        // The formulas and the colormaps, from the raster info (or the metadata of a server that sends them only there).
+        // Its autoBands is the band filter of the formulas, no band mapping: the bands shown with none chosen are those
+        // named Red, Green and Blue (defaultBands), which the map draws, and no choice of the user's
         takeStyleChoices(doc) {
             if (!doc) return;
             if (Array.isArray(doc.algorithms)) this.availableFormulas = doc.algorithms;
             if (Array.isArray(doc.colormaps)) this.availableColormaps = doc.colormaps;
-            if (doc.autoBands && typeof doc.autoBands === 'string') this.customBands = doc.autoBands;
         },
 
         // The statistics and histogram of the selected formula (a bounded read), or of every band of the raster (a pass
@@ -520,7 +526,7 @@ export default {
             }
         },
 
-        // The style of the panel: what the layer, the export and the link carry
+        // The style of the panel, what the user chose: what the layer keeps and the link carries
         vizParams() {
             const params = {};
             if (this.selectedPreset) params.preset = this.selectedPreset;
@@ -530,6 +536,12 @@ export default {
             if (this.selectedFormula && this.rescale) params.rescale = this.rescale;
             if (this.selectedFormula && this.selectedStretch) params.stretch = this.selectedStretch;
             return params;
+        },
+
+        // The style the map draws: the panel's, with the default bands of the raster when it chooses none (the export
+        // gives what the map shows)
+        drawnVizParams() {
+            return withDefaultBands(this.vizParams(), this.defaultBands);
         },
 
         apply() {
@@ -557,7 +569,7 @@ export default {
             this.clearStyle();
             this.$emit('vizParamsChanged', {});
 
-            // The statistics of the bands again, and the bands the raster info found for the formulas
+            // The statistics of the bands again, and the formulas and colormaps of the raster info
             this.takeStyleChoices(this.rasterInfo);
             await this.loadMetadata();
         },
