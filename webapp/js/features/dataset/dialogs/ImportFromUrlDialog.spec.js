@@ -7,6 +7,7 @@ import { effectScope } from 'vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';
 import { ApiError } from '@/libs/ddb/apiError';
 import taskMonitor, { URL_IMPORT_KIND } from '@/libs/tasks/taskMonitor';
+import { notify } from '@/libs/notify';
 
 const { default: ImportFromUrlDialog } = await import('./ImportFromUrlDialog.vue');
 const { runImport, phaseLabel } = ImportFromUrlDialog.methods;
@@ -137,6 +138,48 @@ describe('ImportFromUrlDialog closed while the import runs', () => {
         refuse(new Error('Bad URL'));
         expect(await handOver.taskId).toBeNull();
         expect(taskMonitor.trackBusy).not.toHaveBeenCalled();
+    });
+
+    it('tells through the app why the submit of a closed dialog failed, once, with the text the dialog would show', async () => {
+        const error = vi.spyOn(notify, 'error').mockImplementation(() => {});
+        let refuse;
+        const { w } = await mountDialog({ submit: () => new Promise((_resolve, reject) => { refuse = reject; }) });
+        w.vm.runImport();
+        await vi.advanceTimersByTimeAsync(0);
+        w.vm.close();
+        const message = 'The organization has reached its limit of running tasks';
+        refuse(new ApiError(message, 429));
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error).toHaveBeenCalledWith(message, expect.objectContaining({ summary: 'Import failed' }));
+        expect(w.vm.errorMessage).toBe(message);
+        w.unmount();
+    });
+
+    it('tells nothing through the app when the submit fails while the dialog is open: the dialog shows it', async () => {
+        const error = vi.spyOn(notify, 'error').mockImplementation(() => {});
+        const { w } = await mountDialog({ submit: async () => { throw new Error('Bad URL'); } });
+        await w.vm.runImport();
+        expect(w.vm.errorMessage).toBe('Bad URL');
+        expect(error).not.toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it('tells nothing through the app when the task of a closed dialog fails: the store that follows it does', async () => {
+        const error = vi.spyOn(notify, 'error').mockImplementation(() => {});
+        // The store is not run here: the failure reaches the dialog's own wait for the task
+        taskMonitor.trackBusy.mockImplementation(() => {});
+        // A task of its own: what the app's task store knows of a task stays for the next tests
+        const { w, state } = await mountDialog({ submit: async () => ({ taskId: 't2' }) });
+        state.tasks = [{ ...SLOW, taskId: 't2' }];
+        w.vm.runImport();
+        await vi.advanceTimersByTimeAsync(0);
+        w.vm.close();
+        state.tasks = [{ ...SLOW, taskId: 't2', state: 'Failed', error: 'The server answered 404' }];
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(error).not.toHaveBeenCalled();
+        w.unmount();
     });
 
     it('does not hand a task over while the dialog waits for it, and reports the import done as before', async () => {

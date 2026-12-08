@@ -128,6 +128,8 @@
  *      the task (null when the submit fails), resolved before the store follows the task,
  *      so the page knows the id before the store can tell the end. The page reads the
  *      folder again and the app says how the import ended when the store reports the end.
+ *      A submit that fails once the dialog is closed (a refused URL, the quota, a busy
+ *      dataset) is told by the app's notice, with the text the dialog would have shown.
  */
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
@@ -140,6 +142,7 @@ import { useHeavyTask } from '@/composables/useHeavyTask';
 import taskMonitor, { URL_IMPORT_KIND } from '@/libs/tasks/taskMonitor';
 import { bytesToSize } from '@/libs/utils';
 import { isHttpUrl } from '@/libs/dragDropUtils';
+import { notify } from '@/libs/notify';
 
 export default {
     /** ImportFromUrlDialog - Single-file URL import dialog. */
@@ -265,6 +268,8 @@ export default {
             /** @type {(taskId: string | null) => void} */
             let answer = () => {};
             this.taskIdAnswer = new Promise(resolve => { answer = resolve; });
+            // The Registry answered the submit with a task: a failure after it is the task's, which whoever follows it tells
+            let submitted = false;
 
             try {
                 const result = await this.dataset.importFromUrl({
@@ -278,6 +283,7 @@ export default {
                 });
 
                 const taskId = result.taskId;
+                submitted = true;
                 // Told before the store follows the task: whoever waits for its end knows which task it is first
                 answer(taskId);
                 // The dialog was closed while the request was on its way: nothing here waits for the task, the store follows it
@@ -311,6 +317,8 @@ export default {
                 answer(null);
                 this.runningTaskId = null;
                 this.errorMessage = (e && e.message) ? e.message : String(e);
+                // The dialog that would show why the submit failed was closed while it was on its way: the app tells it
+                if (!submitted && this.dialogClosed) notify.error(this.errorMessage, { summary: 'Import failed', life: 'long' });
             } finally {
                 this.importing = false;
             }
