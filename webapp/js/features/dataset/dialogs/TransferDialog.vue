@@ -315,13 +315,15 @@ export default {
 
             } catch (e) {
                 console.error(`${mode.failed}:`, e);
-                this.isTransferring = false;
                 // A file that is gone from its folder moved or was deleted after the list loaded (a second tab, another
-                // user): the page says so and shows the folder as it is; the raw answer of the server would not help
+                // user): the page says so and shows the folder as it is; the raw answer of the server would not help.
+                // The dialog stays busy while the folder is read, so neither a second copy nor Close can start before
+                // the check has decided
                 if (current && isNotFound(e) && await sourceEntryIsGone(sourceDataset, current.entry.path)) {
                     this.$emit('close', 'stale', this.sent, keepSource);
                     return;
                 }
+                this.isTransferring = false;
                 this.errorMessage = `${mode.failed}: ${e.message}`;
                 this.statusMessage = mode.failed;
             }

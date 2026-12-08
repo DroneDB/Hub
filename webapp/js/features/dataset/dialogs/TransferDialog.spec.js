@@ -230,6 +230,30 @@ describe('TransferDialog', () => {
             expect(keepSource).toBe(true);
         });
 
+        it('stays busy while it reads the folder: no second copy and no Close until the check has decided', async () => {
+            transferObj.mockRejectedValueOnce(notFound);
+            let answer;
+            list.mockImplementation(() => new Promise(resolve => { answer = resolve; }));
+            const w = await open({});
+            await confirm(w);
+            expect(list).toHaveBeenCalledTimes(1);
+            const win = w.findComponent(WindowStub);
+            expect(win.props('busy')).toBe(true);
+            expect(win.props('confirmDisabled')).toBe(true);
+            // A second click on Copy and a Close while the folder is read do nothing
+            await confirm(w);
+            win.vm.$emit('close');
+            expect(transferObj).toHaveBeenCalledTimes(1);
+            expect(w.emitted('close')).toBeUndefined();
+
+            // The source is still listed: the 404 was of the destination, the dialog shows the error and is free again
+            answer(files.map(f => ({ path: f.entry.path })));
+            await flushPromises();
+            expect(w.vm.errorMessage).toBe('Copy failed: Cannot find source entry');
+            expect(win.props('busy')).toBe(false);
+            expect(w.emitted('close')).toBeUndefined();
+        });
+
         it('keeps the dialog and the server message when the 404 is of the destination: the source is still in its folder', async () => {
             transferObj.mockRejectedValueOnce(new ApiError('Dataset not found', 404));
             const w = await open({});
