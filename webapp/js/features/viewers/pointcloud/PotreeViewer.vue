@@ -24,7 +24,7 @@
                             </button>
                         </div>
                         <div v-if="canSave || canDeleteSaved" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
-                            <button v-if="canSave" type="button" class="primary" :disabled="savingMeasurements" title="Save the measurements in the dataset"
+                            <button v-if="canSave" type="button" class="primary" :disabled="savingMeasurements || !!saveRefusal" :title="saveRefusal || 'Save the measurements in the dataset'"
                                     aria-label="Save measurements" data-testid="measure-save" @click="saveMeasurements">
                                 <i class="fa-solid fa-floppy-disk" />
                                 <span v-if="!compact" class="tool-label">Save</span>
@@ -96,7 +96,7 @@ const dialogs = useDialogs();
 // Save ends the measure being drawn first, as a right click does (endMeasure, below)
 const m = usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs, endDrawing: () => endMeasure() });
 const {
-    hasMeasurements, hasSavedMeasurements, savingMeasurements, deleteDialogOpen, deleteToolActive, canUndo, canRedo,
+    hasMeasurements, hasSavedMeasurements, savingMeasurements, deleteDialogOpen, deleteToolActive, canUndo, canRedo, saveRefusal,
     undo, redo, toggleDeleteTool, save: saveMeasurements, requestDelete, onDeleteDialogClose, discardMeasure
 } = m;
 const later = useTimerGroup();
@@ -108,7 +108,9 @@ const compact = useStackedLayout();
 // wanted and cannot be undone, so it is not a button: it is in the menu beside Save
 const canSave = computed(() => (hasMeasurements.value || hasSavedMeasurements.value) && canWrite.value);
 const canDeleteSaved = computed(() => hasSavedMeasurements.value && canDelete.value);
-// Save and Delete saved are both off while either writes the file: one at a time (usePotreeMeasurements)
+// Save and Delete saved are both off while either writes the file: one at a time (usePotreeMeasurements). Save is also off,
+// its tooltip saying why, while a save would be refused (saveRefusal: the file is not read yet, or saved measurements
+// cannot be placed in the cloud); Delete saved stays, as it is how those go
 const SAVED_ACTIONS = computed(() => [{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true, disabled: savingMeasurements.value }]);
 
 const container = ref(null);

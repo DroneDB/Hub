@@ -23,7 +23,7 @@
                             @measure="measure" @clear="clearMeasurements" @finish="finishMeasure" @cancel="cancelMeasure">
                 <template #extra>
                     <div v-if="canSave || canDeleteSaved" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
-                        <button v-if="canSave" type="button" class="primary" :disabled="savingMeasurements" title="Save the measurements in the dataset"
+                        <button v-if="canSave" type="button" class="primary" :disabled="savingMeasurements || !!saveRefusal" :title="saveRefusal || 'Save the measurements in the dataset'"
                                 aria-label="Save measurements" data-testid="measure-save" @click="saveMeasurements">
                             <i class="fa-solid fa-floppy-disk" />
                             <span v-if="!compact" class="tool-label">Save</span>
@@ -117,14 +117,16 @@ const canDelete = computed(() => can('entry.delete', permissions.value));
 const dialogs = useDialogs();
 const measurements = useModelMeasurements({ entry, dataset, canWrite, error });
 const {
-    attached: savesMeasurements, hasMeasurements, hasSavedMeasurements, savingMeasurements, deleteDialogOpen, isDirty,
+    attached: savesMeasurements, hasMeasurements, hasSavedMeasurements, savingMeasurements, deleteDialogOpen, isDirty, saveRefusal,
     save: saveMeasurements, requestDelete, onDeleteDialogClose
 } = measurements;
 // Save makes the file the same as the view (also with nothing left in it); deleting what was saved is seldom wanted and cannot be
 // undone, so it is not a button: it is in the menu beside Save
 const canSave = computed(() => savesMeasurements.value && (hasMeasurements.value || hasSavedMeasurements.value) && canWrite.value);
 const canDeleteSaved = computed(() => savesMeasurements.value && hasSavedMeasurements.value && canDelete.value);
-// Save and Delete saved are both off while either writes the file: one at a time (useModelMeasurements)
+// Save and Delete saved are both off while either writes the file: one at a time (useModelMeasurements). Save is also off,
+// its tooltip saying why, while a save would be refused (saveRefusal: the model is not placed or the file not read yet,
+// or saved measurements cannot be placed); Delete saved stays, as it is how those go
 const SAVED_ACTIONS = computed(() => [{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true, disabled: savingMeasurements.value }]);
 // On a phone (below sm) Save is its icon, as the tools beside it
 const compact = useStackedLayout();

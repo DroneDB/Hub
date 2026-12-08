@@ -202,11 +202,33 @@ describe('saved measurements the viewer cannot place in the cloud\'s coordinate 
         }
     });
 
+    it('turn Save off with the reason, from the read on; Delete saved removes them and turns Save on again', async () => {
+        stored[PATH] = JSON.stringify({ type: 'FeatureCollection', features: [mapFeature('m1'), viewerFeature('v1'), unplaced('old')] });
+        const warn = vi.spyOn(notify, 'warn').mockImplementation(() => {});
+        try {
+            const m = start();
+            expect(m.saveRefusal.value).toBe('');
+            const loading = m.load();
+            // The read is in flight: the view does not show what the file holds yet
+            expect(m.saveRefusal.value).toBe('The saved measurements are still loading. Save again when they are shown.');
+            await loading;
+            expect(m.saveRefusal.value).toBe('1 saved measurement is in another coordinate system than this point cloud '
+                + 'and cannot be converted to it, so they are not shown. Saving is turned off so that the file keeps them.');
+            // Delete saved has its own rule: it is how they go
+            expect(m.hasSavedMeasurements.value).toBe(true);
+            await m.onDeleteDialogClose('confirm');
+            expect(m.saveRefusal.value).toBe('');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     it('a file the viewer can place in full is saved as before', async () => {
         const warn = vi.spyOn(notify, 'warn').mockImplementation(() => {});
         try {
             const m = start();
             await m.load();
+            expect(m.saveRefusal.value).toBe('');
             await m.save();
             expect(warn).not.toHaveBeenCalled();
             expect(dataset.writeObj).toHaveBeenCalledTimes(1);
@@ -364,19 +386,24 @@ describe('usePotreeMeasurements', () => {
         });
         afterEach(() => vi.restoreAllMocks());
 
-        it('refuses a save, and writes nothing, with a Reload that reads the file again', async () => {
+        it('turns Save off and says so at once, with a Reload that reads the file again; a save asked all the same writes nothing', async () => {
             const error = ref('');
             const m = start(error);
             await m.load();
             expect(error.value).toMatch(/Could not load measurements/);
+            // Save is off with the reason, and the notice of the failed read is where the file is read again
+            expect(m.saveRefusal.value).toBe('The saved measurements could not be loaded, so saving now would replace them. Reload them first.');
+            expect(refused).toHaveBeenCalledTimes(1);
+            expect(refused.mock.calls[0][1]).toMatchObject({ summary: 'Measurements not loaded', action: { label: 'Reload' } });
             viewer.scene.addMeasurement({ name: 'v2' });
 
+            // A save asked all the same (the leave question's Save)
             await m.save();
 
             expect(dataset.writeObj).not.toHaveBeenCalled();
             expect(inFile()).toEqual(['m1', 'v1']);
-            expect(refused).toHaveBeenCalledTimes(1);
-            expect(refused.mock.calls[0][1].action.label).toBe('Reload');
+            expect(refused).toHaveBeenCalledTimes(2);
+            expect(refused.mock.calls[1][1]).toMatchObject({ summary: 'Not saved', action: { label: 'Reload' } });
         });
 
         it('keeps the measurements of the file with the new ones after Reload, and saves both', async () => {
@@ -384,10 +411,10 @@ describe('usePotreeMeasurements', () => {
             const m = start(error);
             await m.load();
             viewer.scene.addMeasurement({ name: 'v2' });
-            await m.save();
 
             await refused.mock.calls[0][1].action.run();
             expect(error.value).toBe('');
+            expect(m.saveRefusal.value).toBe('');
             await m.save();
 
             expect(inFile().sort()).toEqual(['m1', 'v1', 'v2']);
@@ -397,7 +424,6 @@ describe('usePotreeMeasurements', () => {
         it('reads the file again once when two notices are clicked, and not at all after the viewer is gone', async () => {
             const m = start();
             await m.load();
-            await m.save();
             await m.save();
             expect(refused).toHaveBeenCalledTimes(2);
             const [first, second] = refused.mock.calls.map(call => call[1].action.run);

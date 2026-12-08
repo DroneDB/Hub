@@ -88,9 +88,9 @@ const savedFeature = {
     properties: { id: 'saved-1', ref: '1', measurementType: 'point', frame: 'local', createdAt: '2026-01-01T00:00:00.000Z' }
 };
 
-async function open({ type = T.MODEL, level = 2, file = true } = {}) {
+async function open({ type = T.MODEL, level = 2, file = true, features = [savedFeature], readFails = false } = {}) {
     Object.assign(gate, { type, level, tool: null, scene: null, guard: null });
-    stored = file ? { [PATH]: JSON.stringify({ type: 'FeatureCollection', features: [savedFeature] }) } : {};
+    stored = file ? { [PATH]: JSON.stringify({ type: 'FeatureCollection', features }) } : {};
     gate.dataset = {
         info: vi.fn(async () => [{ properties: { permissions: permissionsOfLevel(2) } }]),
         list: vi.fn(async () => (PATH in stored ? [{ path: PATH }] : [])),
@@ -101,6 +101,8 @@ async function open({ type = T.MODEL, level = 2, file = true } = {}) {
         writeObj: vi.fn(async (path, blob) => { stored[path] = await blob.text(); }),
         deleteObj: vi.fn(async path => { delete stored[path]; })
     };
+    // The first read of the file fails (a 500), the next ones are the file
+    if (readFails) gate.dataset.getFileContents.mockRejectedValueOnce(Object.assign(new Error('Server Error'), { status: 500 }));
     wrapper = mount(UnifiedViewer, { global: { stubs } });
     await flushPromises();
 }
@@ -229,6 +231,61 @@ describe('Save and Delete saved', () => {
         await gate.guard.save();
         expect(stored[PATH]).toBeDefined();
         expect(gate.guard.isDirty.value).toBe(false);
+    });
+});
+
+// Save is off, with the reason as its tooltip, while a save would be refused, instead of a Save that refuses on click
+describe('Save while a save would be refused', () => {
+    const deleteItem = async () => {
+        if (!wrapper.find('[data-testid="overlay-menu-delete-saved"]').exists()) await menuButton().trigger('click');
+        return wrapper.find('[data-testid="overlay-menu-delete-saved"]');
+    };
+    // A measurement saved on the globe: this model has no place on the Earth, so it cannot be placed in it
+    const onTheGlobe = { ...savedFeature, geometry: { type: 'Point', coordinates: [9.19, 45.46, 120] }, properties: { ...savedFeature.properties, frame: 'wgs84' } };
+    let warn;
+    beforeEach(async () => {
+        const { notify } = await import('@/libs/notify');
+        warn = vi.spyOn(notify, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    it('is off while saved measurements cannot be placed, saying why; Delete saved stays on, and turns Save on again', async () => {
+        await open({ level: 2, features: [onTheGlobe] });
+        expect(gate.tool.shapes).toEqual([]);
+        expect(save().attributes('disabled')).toBeDefined();
+        expect(save().attributes('title')).toBe('1 saved measurement is in another coordinate system than this model and cannot be converted to it, '
+            + 'so they are not shown. Saving is turned off so that the file keeps them.');
+        gate.tool.draw();
+        await flushPromises();
+        await save().trigger('click');
+        expect(gate.dataset.writeObj).not.toHaveBeenCalled();
+
+        expect((await deleteItem()).attributes('disabled')).toBeUndefined();
+        await (await deleteItem()).trigger('click');
+        await flushPromises();
+        await wrapper.find('[data-testid="confirm-delete"]').trigger('click');
+        await flushPromises();
+        expect(stored[PATH]).toBeUndefined();
+        gate.tool.draw();
+        await flushPromises();
+        expect(save().attributes('disabled')).toBeUndefined();
+        expect(save().attributes('title')).toBe('Save the measurements in the dataset');
+    });
+
+    it('is off while the file could not be read, and the notice of the failed read reads it again', async () => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+        await open({ level: 2, readFails: true });
+        gate.tool.draw();
+        await flushPromises();
+        expect(save().attributes('disabled')).toBeDefined();
+        expect(save().attributes('title')).toBe('The saved measurements could not be loaded, so saving now would replace them. Reload them first.');
+        const notice = warn.mock.calls.find(call => call[1]?.summary === 'Measurements not loaded');
+        expect(notice[1].action.label).toBe('Reload');
+        await notice[1].action.run();
+        await flushPromises();
+        expect(save().attributes('disabled')).toBeUndefined();
+        expect(gate.tool.shapes).toHaveLength(2);
+        errors.mockRestore();
     });
 });
 

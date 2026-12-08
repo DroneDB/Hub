@@ -49,7 +49,7 @@ vi.mock('@/composables/useViewerEntry', () => ({
 vi.mock('@/composables/usePotreeMeasurements', () => ({
     usePotreeMeasurements: () => Object.assign(measurements, {
         hasMeasurements: ref(false), hasSavedMeasurements: ref(false), savingMeasurements: ref(false), deleteDialogOpen: ref(false),
-        deleteToolActive: ref(false), canUndo: ref(false), canRedo: ref(false), undo: vi.fn(), redo: vi.fn(), toggleDeleteTool: vi.fn(),
+        deleteToolActive: ref(false), canUndo: ref(false), canRedo: ref(false), saveRefusal: ref(''), undo: vi.fn(), redo: vi.fn(), toggleDeleteTool: vi.fn(),
         save: vi.fn(), requestDelete: vi.fn(), onDeleteDialogClose() {}, discardMeasure() {}, attach: (_viewer, _session, coordinateSystem) => { calls.push(['attach', coordinateSystem]); }, load: async () => { calls.push(['load']); }, focusItem: id => { calls.push(['focus', id]); return routing.found; }, onGuiLoaded() {}
     })
 }));
@@ -327,6 +327,24 @@ describe('PotreeViewer undo and Save, in the measuring toolbar once there are me
         access.permissions.value = permissionsOfLevel(0);
         await flushPromises();
         expect(button('measure-save').exists()).toBe(false);
+    });
+
+    it('Save is off while a save would be refused, its tooltip saying why, and Delete saved stays on', async () => {
+        await mountViewer();
+        measurements.hasMeasurements.value = true;
+        measurements.hasSavedMeasurements.value = true;
+        await flushPromises();
+        expect(button('measure-save').attributes('disabled')).toBeUndefined();
+        expect(button('measure-save').attributes('title')).toBe('Save the measurements in the dataset');
+
+        const reason = 'Measurements not shown: they cannot be placed. Saving is turned off so that the file keeps them.';
+        measurements.saveRefusal.value = reason;
+        await flushPromises();
+        expect(button('measure-save').attributes('disabled')).toBeDefined();
+        expect(button('measure-save').attributes('title')).toBe(reason);
+        await more().trigger('click');
+        await flushPromises();
+        expect(tools().find('[data-testid="overlay-menu-delete-saved"]').attributes('disabled')).toBeUndefined();
     });
 
     it('keeps Save with nothing left in the view while a file is saved: saving then empties the file', async () => {

@@ -252,6 +252,25 @@ describe('measurements the model has no way to place', () => {
         }
     });
 
+    it('turn Save off with the reason, which is also off until the model is placed and the file read; Delete saved turns it on again', async () => {
+        const first = globeFile();
+        await loaded(first.m);
+        await first.m.save();
+        const warn = vi.spyOn(notify, 'warn').mockImplementation(() => {});
+        try {
+            const flat = open({ how: FLAT_NO_PLACE });
+            // Not placed yet: the view does not show what the file holds
+            expect(flat.m.saveRefusal.value).toBe('The saved measurements are still loading. Save again when they are shown.');
+            await loaded(flat.m);
+            expect(flat.m.saveRefusal.value).toBe('1 saved measurement is in another coordinate system than this model '
+                + 'and cannot be converted to it, so they are not shown. Saving is turned off so that the file keeps them.');
+            await flat.m.onDeleteDialogClose('confirm');
+            expect(flat.m.saveRefusal.value).toBe('');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     it('can still be deleted by a user who may delete', async () => {
         const first = globeFile();
         await loaded(first.m);

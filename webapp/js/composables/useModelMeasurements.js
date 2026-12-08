@@ -12,7 +12,7 @@
  *   m.detach();                     // when the scene goes
  */
 import { ref, computed, getCurrentScope, onScopeDispose } from 'vue';
-import { MeasurementStorage, MeasurementOwner, MeasurementNotLoadedError, saveResultMessage, notifySaveRefused, notifyRenumbered } from '@/libs/map/measurementStorage';
+import { MeasurementStorage, MeasurementOwner, MeasurementNotLoadedError, saveResultMessage, notifySaveRefused, notifyRenumbered, saveRefusalText } from '@/libs/map/measurementStorage';
 import { exportModelMeasurements, importModelMeasurements, applyModelRefs, PROPERTY_BAG } from '@/libs/map/modelMeasurementConverter';
 import { flash } from '@/composables/useMapAlerts';
 import { notify } from '@/libs/notify';
@@ -76,6 +76,17 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
     /** The shapes are not what the file holds (what a user who may save is asked about before leaving). */
     const isDirty = computed(() => tick.value >= 0 && attached.value && settled.value && canWrite.value && signature() !== savedSignature);
 
+    /**
+     * Why a Save would be refused now, '' when it would not: the model is not placed yet or its saved measurements are
+     * still read, the file could not be read, or saved measurements cannot be placed (saveRefusalText). The viewer turns Save
+     * off with it as its tooltip. Delete saved has its own rule: it is how saved measurements that cannot be placed go.
+     */
+    const saveRefusal = computed(() => {
+        if (tick.value < 0 || !attached.value) return '';
+        if (!settled.value) return new MeasurementNotLoadedError('pending').message;
+        return saveRefusalText(storage);
+    });
+
     /** The tool counted its shapes again (it added or took one away). @param {number} count */
     function onCount(count) {
         measurementCount.value = count;
@@ -137,6 +148,8 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
             if (gone()) return;
             loadErrorText = `Could not load measurements: ${e instanceof Error ? e.message : e}`;
             error.value = loadErrorText;
+            // Save is off until the file is read: its notice is where the file is read again
+            if (canWrite.value) notifySaveRefused(current, () => alive && storage === current, load, { summary: 'Measurements not loaded' });
         }
         // Whether the file was read or not, the view has what it will show: a save is judged by the storage's state
         savedSignature = inFile;
@@ -217,7 +230,7 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
 
     return {
         attached, settled, measurementCount, hasMeasurements: computed(() => measurementCount.value > 0), hasSavedMeasurements,
-        savingMeasurements, deleteDialogOpen, isDirty,
+        savingMeasurements, deleteDialogOpen, isDirty, saveRefusal,
         attach, detach, onCount, load, save, onDeleteDialogClose,
         requestDelete: () => { if (!savingMeasurements.value) deleteDialogOpen.value = true; }
     };

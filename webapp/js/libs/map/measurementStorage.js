@@ -118,22 +118,35 @@ export class MeasurementNotPlacedError extends Error {
  * After a failed read the notice offers to read the file again; the action runs only while it still applies: the
  * view still has this storage (`isCurrent`: not another target, another viewer, a page that was left) and the read
  * is still failed (not already read again by an earlier click or another notice).
+ * A viewer whose Save is off while a save would be refused (saveRefusalText) tells it the same way when the read of the
+ * file fails, with its own `summary`: the Reload of the notice is then the way to read the file again.
  * @param {MeasurementStorage} storage
  * @param {() => boolean} isCurrent  whether the view still works on `storage`
  * @param {() => (void | Promise<void>)} reload  reads the file again
+ * @param {{ summary?: string }} [options]
  * @returns {boolean} true when the save is refused
  */
-export function notifySaveRefused(storage, isCurrent, reload) {
+export function notifySaveRefused(storage, isCurrent, reload, { summary = 'Not saved' } = {}) {
     const refusal = storage.saveRefusal;
     if (!refusal) return false;
     notify.warn(refusal.message, {
-        summary: 'Not saved',
+        summary,
         life: 'long',
         action: refusal.loadState === 'failed'
             ? { label: 'Reload', run: () => (isCurrent() && storage.loadState === 'failed' ? reload() : undefined) }
             : undefined
     });
     return true;
+}
+
+/**
+ * Why a save of the view would be refused now, '' when it would not (MeasurementStorage.saveRefusal): what a viewer
+ * says on its Save button, which is off meanwhile, instead of a Save that refuses on click.
+ * @param {MeasurementStorage | null | undefined} storage
+ * @returns {string}
+ */
+export function saveRefusalText(storage) {
+    return storage?.saveRefusal?.message ?? '';
 }
 
 /**
