@@ -122,6 +122,10 @@
  *      the Tasks tab.
  *   5. On successful completion the parent is notified via close('imported') so
  *      it can refresh the file browser.
+ *   6. Closed while the task runs, the dialog hands the task to the store of the app
+ *      (libs/tasks/taskMonitor, which outlives it) and closes with 'background' and the
+ *      task and folder: the page reads the folder again and the app says how the import
+ *      ended when the store reports the end.
  */
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
@@ -131,6 +135,7 @@ import Checkbox from 'primevue/checkbox';
 import ProgressBar from 'primevue/progressbar';
 import FolderPicker from '@/components/FolderPicker.vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';
+import taskMonitor, { URL_IMPORT_KIND } from '@/libs/tasks/taskMonitor';
 import { bytesToSize } from '@/libs/utils';
 import { isHttpUrl } from '@/libs/dragDropUtils';
 
@@ -176,6 +181,10 @@ export default {
             importProgress: 0,
             importStatus: 'Starting...',
             importDone: false,
+            // The task of the import that is running here (the dialog waits for it), null before and after
+            runningTaskId: null,
+            // The dialog was closed (or taken away): what is still on its way, the submit, goes to the store of the app
+            dialogClosed: false,
 
             // Error
             errorMessage: null,
@@ -204,6 +213,12 @@ export default {
             }
             return true;
         }
+    },
+
+    beforeUnmount() {
+        // Gone with the page (not through close): the app still says how the import ended
+        if (this.runningTaskId && !this.dialogClosed) this.followInStore(this.runningTaskId);
+        this.dialogClosed = true;
     },
 
     methods: {
@@ -256,6 +271,12 @@ export default {
                 });
 
                 const taskId = result.taskId;
+                // The dialog was closed while the request was on its way: nothing here waits for the task, the store follows it
+                if (this.dialogClosed) {
+                    this.followInStore(taskId);
+                    return;
+                }
+                this.runningTaskId = taskId;
 
                 // Poll the import-file task inline. The dialog stays open so the user
                 // can see progress; if they close it the task keeps running in the Tasks
@@ -270,16 +291,23 @@ export default {
                     }
                 });
 
+                this.runningTaskId = null;
                 this.importProgress = 100;
                 this.importStatus = 'Done';
                 this.importDone = true;
                 this.$emit('close', 'imported', { folder: this.folder.trim() || '' });
 
             } catch (e) {
+                this.runningTaskId = null;
                 this.errorMessage = (e && e.message) ? e.message : String(e);
             } finally {
                 this.importing = false;
             }
+        },
+
+        /** The store of the app follows the import and says when it ends, as long as the app runs (the dialog does not) */
+        followInStore(taskId) {
+            taskMonitor.trackBusy(this.dataset, taskId, URL_IMPORT_KIND);
         },
 
         phaseLabel(phase) {
@@ -305,7 +333,13 @@ export default {
         },
 
         close(id) {
-            // Allow closing even while importing (task continues in background).
+            this.dialogClosed = true;
+            // Allow closing even while importing: the task goes on, and the page is told which one to wait for
+            if (this.runningTaskId) {
+                this.followInStore(this.runningTaskId);
+                this.$emit('close', 'background', { taskId: this.runningTaskId, folder: this.folder.trim() || '' });
+                return;
+            }
             this.$emit('close', id || 'close');
         }
     }

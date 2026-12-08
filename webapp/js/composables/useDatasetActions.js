@@ -6,14 +6,14 @@
  *   const actions = useDatasetActions({ dataset, listing, dialogs, busy, route });
  *   actions.rename(file);  actions.remove(files);  actions.upload();
  */
-import { ref } from 'vue';
+import { ref, getCurrentScope, onScopeDispose } from 'vue';
 import ddb from 'ddb';
 import { countOf } from '@/libs/format';
 import { clone } from '@/libs/utils';
 import { lazyComponent } from '@/libs/lazyComponent';
 import { renameDataset } from '@/libs/api/registryUtils';
 import BuildManager from '@/libs/build/buildManager';
-import taskMonitor, { BUSY_TOOLS, RESCAN_TOOL_ID, RESCAN_ENTRIES_TOOL_ID } from '@/libs/tasks/taskMonitor';
+import taskMonitor, { BUSY_TOOLS, RESCAN_TOOL_ID, RESCAN_ENTRIES_TOOL_ID, URL_IMPORT_KIND } from '@/libs/tasks/taskMonitor';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { applyCoverChange, coverFiles } from '@/libs/datasetCover';
 import { itemFor } from '@/libs/dataset/explorerItems';
@@ -554,10 +554,35 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, r
         }));
     }
 
+    // The stops of the waits for imports whose dialog was closed while they ran (the page going away ends them)
+    const importWaits = new Set();
+    if (getCurrentScope()) onScopeDispose(() => [...importWaits].forEach(stop => stop()));
+
+    /**
+     * The dialog was closed while the import of a file from a URL ran: the store of the app follows the task, and when it
+     * ends well the folder is read again, as when the dialog stayed open. A failure is told by the app's notice.
+     */
+    function reloadWhenImportEnds({ taskId, folder }) {
+        const onEnded = end => {
+            if (end.kind !== URL_IMPORT_KIND || end.task?.taskId !== taskId) return;
+            stop();
+            if (end.task.state === 'Succeeded') listing.reload(folder);
+        };
+        const stop = () => {
+            taskMonitor.off('busyEnded', onEnded);
+            importWaits.delete(stop);
+        };
+        importWaits.add(stop);
+        taskMonitor.on('busyEnded', onEnded);
+    }
+
     function importFromUrl(url = '') {
         dialogs.open(ImportFromUrlDialog, {
             dataset, initialUrl: url, initialFolder: listing.currentPath.value || '',
-            onClose: (action, result) => { if (action === 'imported') listing.reload(result && result.folder); }
+            onClose: (action, result) => {
+                if (action === 'imported') listing.reload(result && result.folder);
+                else if (action === 'background' && result?.taskId) reloadWhenImportEnds(result);
+            }
         });
     }
 

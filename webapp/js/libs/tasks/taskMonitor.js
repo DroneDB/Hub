@@ -26,6 +26,8 @@
  *                    { dataset, task, gone, kind }, with the task as last listed (Succeeded or Failed), or `gone: true`
  *                    when its dataset was deleted (the rollback of a cancelled or failed import, or a delete while it ran;
  *                    the task is the last one seen, or null), and `kind` the busy kind of the task ('importing', 'rescanning').
+ *                    A task that does not keep its dataset busy can be tracked too (an import of a file from a URL, kind
+ *                    URL_IMPORT_KIND): its end is told the same way.
  *   'importEnded'  - the same, for an import only: { dataset, task, gone } (the notices of libs/tasks/importNotices).
  * A gone dataset ends its tasks for every reader: isGone() says so, hasActiveTasks() is false, and
  * useHeavyTask rejects a task that it still saw running ("The dataset was deleted."). The last list
@@ -82,6 +84,13 @@ export const BUSY_TOOLS = Object.freeze({ [IMPORT_TOOL_ID]: 'importing', [RESCAN
 export function toolOfBusy(kind) {
     return Object.keys(BUSY_TOOLS).find(toolId => BUSY_TOOLS[toolId] === kind) ?? null;
 }
+
+/**
+ * The kind of a tracked import of a file from a URL (the tool `import-file`). It does not keep its dataset busy, so
+ * it is not in BUSY_TOOLS and getBusy never lists it: it is tracked only so that its end reaches whoever started it
+ * after the dialog that ran it was closed ('busyEnded' with this kind, see libs/tasks/importNotices).
+ */
+export const URL_IMPORT_KIND = 'importing-url';
 
 /** The busy kind of an import */
 const IMPORTING = BUSY_TOOLS[IMPORT_TOOL_ID];

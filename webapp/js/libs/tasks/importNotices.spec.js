@@ -4,7 +4,7 @@
  * one gives "Import failed" with the task error, and the link only while the dataset still exists.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import taskMonitor from './taskMonitor';
+import taskMonitor, { URL_IMPORT_KIND } from './taskMonitor';
 import { startImportNotices, noticeImportEnded } from './importNotices';
 import { setToastService } from '@/libs/notify';
 import { ApiError } from '@/libs/ddb/apiError';
@@ -121,3 +121,74 @@ describe('the notice of an import that ended', () => {
     });
 });
 
+
+// A file imported from a URL: its dialog was closed while it downloaded, and the store follows the task. Its end is told
+// within the polling of a running task (2.5 s), well inside 5 s
+describe('the notice of a file imported from a URL that ended after its dialog was closed', () => {
+    const urlTask = over => ({ taskId: 'u1', toolId: 'import-file', state: 'Processing', progressPercent: 7, targetLabel: 'a.tif', ...over });
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    // The page shows the dataset (its store started when the list was still empty), the user submitted the import, and
+    // the dialog is closed while it downloads: the dialog hands the task to the store
+    async function followed(list) {
+        const dataset = datasetWith({ tasks: [] });
+        dataset.getTasks.mockImplementation(async () => list.tasks);
+        const tasks = list.tasks;
+        list.tasks = [];
+        taskMonitor.acquire(dataset);
+        await vi.advanceTimersByTimeAsync(0);
+        list.tasks = tasks;
+        await taskMonitor.forceRefresh(dataset);
+        taskMonitor.trackBusy(dataset, 'u1', URL_IMPORT_KIND);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(taskMonitor.isLoaded(dataset)).toBe(true);
+        expect(add).not.toHaveBeenCalled();
+        return dataset;
+    }
+
+    it('says the file was imported within 5 s of the task ending', async () => {
+        const list = { tasks: [urlTask()] };
+        const dataset = await followed(list);
+        // Not a busy dataset: nothing in the page or the list says it is busy
+        expect(taskMonitor.getBusy(dataset)).toBeNull();
+
+        list.tasks = [urlTask({ state: 'Succeeded', progressPercent: 100 })];
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(toast(0)).toMatchObject({ severity: 'success', summary: 'Import complete', detail: 'a.tif imported' });
+    });
+
+    it('says why a failed import failed', async () => {
+        const list = { tasks: [urlTask()] };
+        await followed(list);
+        list.tasks = [urlTask({ state: 'Failed', error: 'The server answered 404' })];
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(toast(0)).toMatchObject({ severity: 'error', summary: 'Import failed', detail: 'a.tif: The server answered 404' });
+    });
+
+    it('says a cancelled import was cancelled, and tells it once', async () => {
+        const list = { tasks: [urlTask()] };
+        await followed(list);
+        list.tasks = [urlTask({ state: 'Deleted' })];
+        await vi.advanceTimersByTimeAsync(20000);
+
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(toast(0)).toMatchObject({ severity: 'info', summary: 'Import cancelled' });
+    });
+
+    it('says nothing for an import that nobody handed to the store (its dialog stayed open)', async () => {
+        const list = { tasks: [urlTask()] };
+        const dataset = datasetWith(list);
+        taskMonitor.acquire(dataset);
+        await vi.advanceTimersByTimeAsync(0);
+        list.tasks = [urlTask({ state: 'Succeeded' })];
+        await vi.advanceTimersByTimeAsync(5000);
+        taskMonitor.release(dataset);
+        expect(add).not.toHaveBeenCalled();
+    });
+});
