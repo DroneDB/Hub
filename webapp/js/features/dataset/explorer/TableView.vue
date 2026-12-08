@@ -230,19 +230,12 @@ export default {
         // Row events find their file by the row's position (the header is row 0); the row's pass-through
         // options say whether it is selected (aria-selected) and name it for aria-activedescendant
         rowPt: function () {
-            const fileOf = e => {
-                const row = e.target.closest('tr');
-                return row ? this.sortedFiles[row.rowIndex - 1] : undefined;
-            };
+            const fileOf = e => this.fileOfEvent(e);
             return ({ context }) => ({
                 // Not a tab stop: the table holds the focus
                 tabindex: -1,
                 id: this.nav.idOf(context.index),
                 'aria-selected': !!this.sortedFiles[context.index]?.selected,
-                onDragstart: e => {
-                    const file = fileOf(e);
-                    if (file) this.startDrag(e, file);
-                },
                 onDrop: e => {
                     const file = fileOf(e);
                     if (file) this.onDrop(e, file);
@@ -264,10 +257,18 @@ export default {
             });
         },
         // A row is dragged by its cells: the table resets the draggable of the row itself on every mousedown
-        // (its own row reordering, DataTable onRowMouseDown), a cell it leaves alone. The drag still starts
-        // at the row's dragstart handler, as the event bubbles up
+        // (its own row reordering, DataTable onRowMouseDown), a cell it leaves alone. The drag starts here and goes
+        // no further up: the row's own dragstart would start the table's row reordering, whose insertion lines
+        // then show over the rows the drag passes (and which puts a text of its own in the drag)
         cellPt: function () {
-            return { draggable: this.canMove };
+            return {
+                draggable: this.canMove,
+                onDragstart: e => {
+                    e.stopPropagation();
+                    const file = this.fileOfEvent(e);
+                    if (file) this.startDrag(e, file);
+                }
+            };
         }
     },
     watch: {
@@ -297,6 +298,12 @@ export default {
         this.failedThumbs.clear();
     },
     methods: {
+        /** The file of the row an event happened in, by the row's position (the header is row 0). @param {Event} e */
+        fileOfEvent(e) {
+            const row = /** @type {HTMLElement} */ (e.target).closest('tr');
+            return row ? this.sortedFiles[/** @type {HTMLTableRowElement} */ (row).rowIndex - 1] : undefined;
+        },
+
         rowClass(data) {
             const classes = [];
             if (data.selected) classes.push('row-selected');

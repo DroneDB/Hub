@@ -105,6 +105,26 @@ describe('TableView drag', () => {
         expect(datasetDrop.move.mock.calls.map(c => c[0].entry.path).sort()).toEqual(['a.txt', 'b.txt']);
     });
 
+    it('does not start the row reordering of the table: no insertion line over the rows the drag passes, no text of its own in the drag', async () => {
+        mountTable([file('notes.txt'), file('a.txt'), file('docs', ddb.entry.type.DIRECTORY)]);
+        await flushPromises();
+        const dt = dataTransfer();
+        const source = await dragSourceAfterMousedown(rowOf('notes.txt').find('td'));
+        source.dispatchEvent(Object.assign(new Event('dragstart', { bubbles: true, cancelable: true }), { dataTransfer: dt }));
+        // Over another row, without a drop
+        for (const type of ['dragenter', 'dragover']) {
+            rowOf('a.txt').element.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { dataTransfer: dt }));
+        }
+        await flushPromises();
+
+        const lines = w.findAll('tbody tr').filter(r => r.classes().some(c => c.startsWith('p-datatable-dragpoint')) ||
+            r.attributes('data-p-datatable-dragpoint-bottom') === 'true' || r.attributes('data-p-datatable-dragpoint-top') === 'true');
+        expect(lines).toHaveLength(0);
+        expect(dt.getData('text')).toBe('');
+        // The drag itself is the explorer's
+        expect(dt.getData('item')).not.toBe('');
+    });
+
     it('offers nothing to drag to a user who cannot write', async () => {
         mountTable([file('notes.txt'), file('docs', ddb.entry.type.DIRECTORY)], 0);
         await flushPromises();
