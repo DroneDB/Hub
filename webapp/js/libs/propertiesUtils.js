@@ -180,17 +180,25 @@ const CRS_CODE_RE = /\b(EPSG|ESRI)::?(\d+)\b/gi;
 /**
  * Splits a text into parts, where each EPSG or ESRI code is a part with the
  * epsg.io page that describes it. Text without a code is one part without href.
+ * A code in parentheses ("WGS 84 / UTM zone 17N (EPSG:32617)") has them in its part (`before` and `after`): the
+ * table shows the part as one run that does not break, with its info button after it, so the closing parenthesis
+ * never goes to a line of its own.
  * @param {string} text
- * @returns {{ text: string, href?: string }[]}
+ * @returns {{ text: string, href?: string, before?: string, after?: string }[]}
  */
 export function linkCrsCodes(text) {
     if (typeof text !== 'string' || !text) return [{ text: text ?? '' }];
     const parts = [];
     let last = 0;
     for (const m of text.matchAll(CRS_CODE_RE)) {
-        if (m.index > last) parts.push({ text: text.slice(last, m.index) });
-        parts.push({ text: m[0], href: `https://epsg.io/${m[2]}` });
-        last = m.index + m[0].length;
+        const end = m.index + m[0].length;
+        const enclosed = m.index > last && text[m.index - 1] === '(' && text[end] === ')';
+        const start = enclosed ? m.index - 1 : m.index;
+        if (start > last) parts.push({ text: text.slice(last, start) });
+        parts.push(enclosed
+            ? { text: m[0], href: `https://epsg.io/${m[2]}`, before: '(', after: ')' }
+            : { text: m[0], href: `https://epsg.io/${m[2]}` });
+        last = enclosed ? end + 1 : end;
     }
     if (last < text.length) parts.push({ text: text.slice(last) });
     return parts;

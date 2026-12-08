@@ -98,6 +98,15 @@ describe('PropsTable', () => {
         expect(value.html()).toMatch(/odm_texturing_25d\/<wbr[^>]*>odm_textured/);
     });
 
+    it('keeps a code in parentheses on one line with them, its info button after the closing one', () => {
+        const wrapper = mountTable({ obj: { crs: 'WGS 84 / UTM zone 17N (EPSG:32617)' } });
+        const run = wrapper.find('a[href="https://epsg.io/32617"]').element.parentElement;
+        expect(run.classList.contains('text-nowrap')).toBe(true);
+        expect(run.firstChild.textContent).toBe('(EPSG:32617)');
+        expect(run.lastElementChild.getAttribute('href')).toBe('https://epsg.io/32617');
+        expect(wrapper.text()).toContain('WGS 84 / UTM zone 17N (EPSG:32617)');
+    });
+
     it('links codes in nested values too', () => {
         const wrapper = mountTable({ obj: { vector: { crs: 'EPSG:32633 (from the .prj file)' } } });
         expect(wrapper.find('a[href="https://epsg.io/32633"]').exists()).toBe(true);

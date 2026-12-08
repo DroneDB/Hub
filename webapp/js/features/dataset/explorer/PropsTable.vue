@@ -59,7 +59,8 @@
                                 <a v-if="isUrl(data.rawValue)" :href="data.rawValue" target="_blank" rel="noopener noreferrer">{{ data.rawValue }}</a>
                                 <span v-else>
                                     <template v-for="(part, i) in linkCrsCodes(data.rawValue)" :key="i">
-                                        <span v-if="part.href" class="text-nowrap">{{ part.text }}<Button
+                                        <!-- The code with its parentheses and its info button: one run, no line break inside -->
+                                        <span v-if="part.href" class="text-nowrap">{{ part.before }}{{ part.text }}{{ part.after }}<Button
                                             as="a"
                                             :href="part.href"
                                             target="_blank"

@@ -113,13 +113,24 @@ describe('linkCrsCodes', () => {
             { text: ' 11.2, 46.1' }
         ]);
         expect(linkCrsCodes('WGS84 (EPSG:4326), assumed')).toEqual([
-            { text: 'WGS84 (' },
-            { text: 'EPSG:4326', href: 'https://epsg.io/4326' },
-            { text: '), assumed' }
+            { text: 'WGS84 ' },
+            { text: 'EPSG:4326', href: 'https://epsg.io/4326', before: '(', after: ')' },
+            { text: ', assumed' }
         ]);
         expect(linkCrsCodes('ESRI:102100 (from the .prj file)')[0]).toEqual({ text: 'ESRI:102100', href: 'https://epsg.io/102100' });
         expect(linkCrsCodes('urn:ogc:def:crs:EPSG::32633')[1]).toEqual({ text: 'EPSG::32633', href: 'https://epsg.io/32633' });
         expect(linkCrsCodes('epsg:2056')[0].href).toBe('https://epsg.io/2056');
+    });
+
+    // The table keeps the part on one line, so a closing parenthesis cannot wrap alone under the info button
+    it('keeps the parentheses around a code in its part, and only a pair of them', () => {
+        expect(linkCrsCodes('WGS 84 / UTM zone 17N (EPSG:32617)')).toEqual([
+            { text: 'WGS 84 / UTM zone 17N ' },
+            { text: 'EPSG:32617', href: 'https://epsg.io/32617', before: '(', after: ')' }
+        ]);
+        expect(linkCrsCodes('(EPSG:4326)')).toEqual([{ text: 'EPSG:4326', href: 'https://epsg.io/4326', before: '(', after: ')' }]);
+        expect(linkCrsCodes('ESRI:102100 (from the .prj file)')[0]).toEqual({ text: 'ESRI:102100', href: 'https://epsg.io/102100' });
+        expect(linkCrsCodes('NAD83 (EPSG:6318 + EPSG:5703)').filter(p => p.href).map(p => [p.before, p.after])).toEqual([[undefined, undefined], [undefined, undefined]]);
     });
 
     it('links every code in a text', () => {
