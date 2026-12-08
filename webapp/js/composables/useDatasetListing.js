@@ -17,6 +17,7 @@ import { isPathRemoved } from '@/features/dataset/explorer/treeSelection';
 import { isSameDataset } from '@/libs/build/datasetIdentity';
 import { useLatestOnly } from '@/composables/useLatestOnly';
 import { deletedEntriesEvent } from '@/libs/dataset/deletedEntries';
+import { isForbidden } from '@/libs/ddb/apiError';
 
 /**
  * @param {any} dataset
@@ -30,6 +31,10 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
     // Folder on show, null at the root
     const currentPath = ref(null);
     const isLoading = ref(true);
+    // The server refused the listing of the folder on show (a plain 403: the user may not read it any more). The list is
+    // empty then, which is not a folder with nothing in it: the page says the folder cannot be read and offers no way to
+    // add files. Any other failure (a network error, a 404, a 5xx) is not this. A listing that succeeds clears it.
+    const unreadable = ref(false);
     const selected = computed(() => files.value.filter(f => f.selected));
 
     const inView = path => isInFolder(path, currentPath.value);
@@ -176,6 +181,7 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
             const items = ((await dataset.list(folder || undefined)) || []).map(e => itemFor(dataset, e));
             if (stale()) return;
             files.value = sortItems(items);
+            unreadable.value = false;
             if (items.length) {
                 emitter.emit('addItems', items);
                 BuildManager.onFilesAdded(dataset, items.map(i => i.entry));
@@ -187,9 +193,14 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
                 if (destItems.length && !stale()) emitter.emit('addItems', destItems);
             }
         } catch (e) {
+            if (!stale() && isForbidden(e)) {
+                files.value = [];
+                unreadable.value = true;
+                return;
+            }
             console.warn('Could not refresh the file list:', e);
         }
     }
 
-    return { files, currentPath, isLoading, selected, inView, put, drop, added, removed, addEntry, uploaded, reload, refreshBuild };
+    return { files, currentPath, isLoading, unreadable, selected, inView, put, drop, added, removed, addEntry, uploaded, reload, refreshBuild };
 }

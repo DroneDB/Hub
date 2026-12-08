@@ -48,7 +48,7 @@ vi.mock('@/libs/build/buildManager', () => ({
     default: { registerDataset: vi.fn(), unregisterDataset: vi.fn(), loadBuilds: (...args) => h_.loadBuilds(...args) }
 }));
 vi.mock('@/composables/useDatasetListing', () => ({
-    useDatasetListing: () => ({ files: ref([]), selected: ref([]), currentPath: ref(null), isLoading: ref(false), addEntry: vi.fn(), removed: vi.fn(), reload: vi.fn() })
+    useDatasetListing: () => ({ files: ref([]), selected: ref([]), currentPath: ref(null), isLoading: ref(false), unreadable: ref(false), addEntry: vi.fn(), removed: vi.fn(), reload: vi.fn() })
 }));
 vi.mock('@/composables/useDatasetActions', () => ({
     useDatasetActions: () => ({ showError: (...args) => h_.showError(...args), confirmBuild: vi.fn(), move: vi.fn(), upload: vi.fn(), remove: vi.fn() })

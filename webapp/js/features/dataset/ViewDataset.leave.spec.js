@@ -32,7 +32,7 @@ vi.mock('@/libs/build/buildManager', () => ({
 }));
 vi.mock('@/composables/useDatasetListing', () => ({
     useDatasetListing: () => ({
-        files: ref([]), selected: ref([]), currentPath: ref(null), isLoading: ref(false), addEntry: vi.fn(), removed: vi.fn()
+        files: ref([]), selected: ref([]), currentPath: ref(null), isLoading: ref(false), unreadable: ref(false), addEntry: vi.fn(), removed: vi.fn()
     })
 }));
 vi.mock('@/composables/useDatasetActions', () => ({

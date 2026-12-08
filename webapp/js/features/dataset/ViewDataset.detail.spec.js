@@ -80,7 +80,7 @@ const stubs = {
 function makeListing(files, currentPath = null) {
     const list = ref(files);
     return {
-        files: list, currentPath: ref(currentPath), isLoading: ref(false), selected: computed(() => list.value.filter(f => f.selected)),
+        files: list, currentPath: ref(currentPath), isLoading: ref(false), unreadable: ref(false), selected: computed(() => list.value.filter(f => f.selected)),
         addEntry: vi.fn(), uploaded: vi.fn(), reload: vi.fn(),
         removed: paths => { list.value = list.value.filter(f => !paths.includes(f.entry.path)); }
     };

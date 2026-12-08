@@ -17,6 +17,7 @@ vi.mock('@/libs/eventBus', () => ({ default: { emit: vi.fn() } }));
 
 const { useDatasetListing } = await import('./useDatasetListing');
 const { itemFor } = await import('@/libs/dataset/explorerItems');
+const { ApiError } = await import('@/libs/ddb/apiError');
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif' };
 const entry = { path: 'ortho.tif', hash: 'h', type: 4, buildStatus: 'queued' };
@@ -405,5 +406,60 @@ describe('reload answers late', () => {
         await a;
 
         expect(listing.files.value.map(f => f.entry.path)).toEqual(['new.jpg']);
+    });
+});
+
+describe('a folder whose listing the server refuses', () => {
+    const listed = (...paths) => paths.map(path => ({ path, type: 3, size: 1 }));
+    const refused = () => new ApiError('Forbidden', 403);
+
+    beforeEach(() => vi.spyOn(console, 'warn').mockImplementation(() => {}));
+
+    it('is unreadable and empty, not a folder with nothing in it', async () => {
+        const { dataset, listing } = setup({});
+        expect(listing.unreadable.value).toBe(false);
+        dataset.list = vi.fn().mockRejectedValue(refused());
+        await listing.reload();
+
+        expect(listing.unreadable.value).toBe(true);
+        expect(listing.files.value).toEqual([]);
+    });
+
+    it('is readable again when a later listing succeeds', async () => {
+        const { dataset, listing } = setup({});
+        dataset.list = vi.fn().mockRejectedValueOnce(refused()).mockResolvedValueOnce(listed('a.jpg'));
+        await listing.reload();
+        expect(listing.unreadable.value).toBe(true);
+        await listing.reload();
+
+        expect(listing.unreadable.value).toBe(false);
+        expect(listing.files.value.map(f => f.entry.path)).toEqual(['a.jpg']);
+    });
+
+    it.each([
+        ['a network failure', () => new ApiError('Network error', 0)],
+        ['a missing folder', () => new ApiError('Not found', 404)],
+        ['a server error', () => new ApiError('Server error', 500)],
+        ['a refusal that ends the session', () => new ApiError('The session has ended', 403, { sessionEnded: true })]
+    ])('is not unreadable for %s: the list stays as it was', async (_, error) => {
+        const { dataset, listing } = setup({});
+        dataset.list = vi.fn().mockRejectedValue(error());
+        await listing.reload();
+
+        expect(listing.unreadable.value).toBe(false);
+        expect(listing.files.value.map(f => f.entry.path)).toEqual(['ortho.tif']);
+    });
+
+    it('says nothing of a refusal that comes after the folder on show changed', async () => {
+        const { dataset, listing } = setup({});
+        let reject;
+        dataset.list = vi.fn(() => new Promise((_, r) => { reject = r; }));
+        listing.currentPath.value = 'old';
+        const pending = listing.reload();
+        listing.currentPath.value = 'new';
+        reject(refused());
+        await pending;
+
+        expect(listing.unreadable.value).toBe(false);
     });
 });

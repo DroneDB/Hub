@@ -45,9 +45,10 @@ function fakeBrowser(selectedNodes, { level = 2 } = {}) {
         permissions: permissionsOfLevel(level),
         $refs: { treeView: { selectedNodes } },
         $emit: vi.fn(),
+        refusedFolders: new Map(),
         latestSelection: useLatestOnly()
     };
-    for (const name of ['getTreeSelectionEntries', 'emitTreeAction', 'handleTreeKeyDown', 'handleSelectionChanged', 'showSelection']) {
+    for (const name of ['getTreeSelectionEntries', 'emitTreeAction', 'handleTreeKeyDown', 'handleSelectionChanged', 'showSelection', 'isRefused', 'isSessionRefused']) {
         vm[name] = (...args) => FileBrowser.methods[name].apply(vm, args);
     }
     return vm;
@@ -101,7 +102,7 @@ describe('FileBrowser.handleSelectionChanged', () => {
         expect(folder.expanded).toBe(false);
         // A folder the user clicked: the page opens it, and the address gets an entry for it
         expect(vm.$emit).toHaveBeenCalledWith('currentUriChanged', folder.node.path, { origin: 'user' });
-        expect(vm.$emit).toHaveBeenCalledWith('selectionChanged', children, { origin: 'user' });
+        expect(vm.$emit).toHaveBeenCalledWith('selectionChanged', children, { origin: 'user', unreadable: false });
     });
 
     it('gives a file picked in the tree as the selection of the list, in the folder that holds it', async () => {

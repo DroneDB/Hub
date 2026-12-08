@@ -110,6 +110,7 @@ import { useDialogs } from '@/composables/useDialogs';
 import { useLeaveGuard } from '@/composables/useLeaveGuard';
 import { useFolderAddress, CAUSE, ORIGIN } from '@/composables/useFolderAddress';
 import { useDatasetListing } from '@/composables/useDatasetListing';
+import { permissionsInFolder } from '@/features/dataset/explorer/folderPermissions';
 import { useDatasetActions } from '@/composables/useDatasetActions';
 import { useDatasetClipboard } from '@/composables/useDatasetClipboard';
 import { useOpenItem } from '@/composables/useOpenItem';
@@ -232,6 +233,8 @@ const detailReopen = ref(null);
 
 // The folder on show that leaves the dataset (deleted, renamed, moved by the user) is replaced in the address, not added to it
 const listing = useDatasetListing(dataset, { onFolderLeft: folder => address.folderLeft(folder) });
+// What the user may do in the folder on show: nothing in a folder the server refuses to list (no Upload, New folder or Paste)
+const folderPermissions = computed(() => permissionsInFolder(permissions.value, listing.unreadable.value));
 // What the panel shows: that file as the list holds it now. A file that left the list (deleted, moved, the archive
 // that an extraction deleted) is not shown any more: the panel shows the first item that is still selected, else it
 // closes; a file the list replaces by a newer item keeps its panel.
@@ -358,7 +361,7 @@ const { openItem } = useOpenItem({
 // the keys; a non-modal one (the draggable map popup) leaves them to the page
 useDatasetShortcuts({
     blocked: () => dialogs.stack.value.length > 0 || hasOpenModalOverlay(),
-    permissions,
+    permissions: folderPermissions,
     selected: () => listing.selected.value,
     files: () => listing.files.value,
     selectAll: on => selectAll(on),
@@ -496,9 +499,11 @@ function onOpenItem(node, view, options) {
 
 // The tree shows another folder (what it holds, nothing selected) or the items picked in it (a file, several nodes):
 // those are listed as the selection, so the header's Download and Share/Embed, the toolbar and the keys act on them
-function onTreeSelection(files, { selected = false, origin = ORIGIN.SELECT } = {}) {
+// `unreadable`: the server refused the listing of that folder, so the list is empty because it cannot be read
+function onTreeSelection(files, { selected = false, origin = ORIGIN.SELECT, unreadable = false } = {}) {
     // What the tree reports while it loads (its root) is not a folder the page shows
     if (!address.accepts(origin)) return;
+    listing.unreadable.value = unreadable;
     listing.files.value.forEach(f => { f.selected = false; });
     files.forEach(f => { f.selected = selected; });
     listing.files.value = files;
@@ -510,6 +515,7 @@ function onCurrentUriChanged(uri, { origin = ORIGIN.SELECT } = {}) {
     const folder = uri != null ? ddb.utils.pathFromUri(uri).replace(/^\//, '') : null;
     if (!address.folderReported(folder, origin)) return;
     listing.currentPath.value = folder;
+    listing.unreadable.value = false;
     listing.isLoading.value = true;
 }
 
@@ -519,6 +525,7 @@ function onTreeLoadStarted(load) {
     address.treeLoadStarted(load);
     if (load.cause === CAUSE.SEARCH) return;
     listing.files.value = [];
+    listing.unreadable.value = false;
     listing.isLoading.value = true;
 }
 
@@ -768,7 +775,7 @@ const toolbarEvents = {
 const toolbarContext = {
     getSelectedEntries: () => listing.selected.value,
     getFiles: () => listing.files.value,
-    get permissions() { return permissions.value; },
+    get permissions() { return folderPermissions.value; },
     dataset,
     get viewMode() { return viewMode.value; },
     get expandedGrid() { return expandedGrid.value; },
@@ -780,7 +787,7 @@ const tools = computed(() => explorerTools(toolbarContext));
 const folderTools = computed(() => locationTools(toolbarContext));
 const explorerProps = computed(() => ({
     files: listing.files.value, tools: tools.value, locationTools: folderTools.value, currentPath: listing.currentPath.value, dataset,
-    permissions: permissions.value, isLoadingFiles: listing.isLoading.value
+    permissions: permissions.value, isLoadingFiles: listing.isLoading.value, unreadable: listing.unreadable.value
 }));
 
 // ---- Session and lifecycle -------------------------------------------------------------

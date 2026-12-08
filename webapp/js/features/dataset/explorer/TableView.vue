@@ -69,7 +69,7 @@
                 <template #empty>
                     <LoadingSpinner v-if="isLoadingFiles" />
                     <div v-else class="text-center p-4">
-                        <FolderEmptyState :can-write="canUpload" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
+                        <FolderEmptyState :can-write="canUpload" :unreadable="unreadable" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
                     </div>
                 </template>
             </DataTable>
@@ -86,6 +86,7 @@ import { getFileSizeDisplay, formatModifiedDate, formatModifiedTimeAgo } from '@
 import emitter from '@/libs/eventBus';
 import { buildStandardContextMenu } from '@/libs/contextMenuItems';
 import { NO_PERMISSIONS, can, dragDropProps } from '@/libs/datasetPermissions';
+import { permissionsInFolder } from './folderPermissions';
 import { isBuildableFile, hasActiveBuild, isBuildLoading, getBuildBadge, getBuildBadgeTooltip } from '@/libs/build/buildHelpers';
 import { getTypeDisplayName } from '@/libs/entryTypes';
 import { sortFileRows, nextSort } from '@/libs/dataset/fileSort';
@@ -133,7 +134,9 @@ export default {
         expandedGrid: { type: Boolean, default: false },
         // What the user may do in the dataset (libs/datasetPermissions.js): the actions of the menu and the toolbar, the drags
         permissions: { type: Object, default: () => NO_PERMISSIONS },
-        isLoadingFiles: { type: Boolean, default: false }
+        isLoadingFiles: { type: Boolean, default: false },
+        // The server refused the listing of the folder on show: the list says it cannot be read, and nothing is added to it
+        unreadable: { type: Boolean, default: false }
     },
     emits: ['upload', 'importFromUrl', 'refresh', 'openItem', 'openAsText', 'moveSelectedItems', 'openProperties', 'shareEmbed', 'downloadItems', 'transferSelectedItems', 'setAsCover', 'createFolder', 'deleteSelecteditems', 'selectionChanged', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'alignGeoRaster', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadBuildArtifact', 'downloadSplat', 'exportSplatTrainingData'],
     setup(props) {
@@ -148,7 +151,7 @@ export default {
             toggle: index => instance.proxy.toggleAt(index)
         });
         return {
-            ...useDragDrop(dragDropProps(props), { selectedFiles: () => instance.proxy.selectedFiles }),
+            ...useDragDrop(dragDropProps({ get permissions() { return permissionsInFolder(props.permissions, props.unreadable); }, get currentPath() { return props.currentPath; } }), { selectedFiles: () => instance.proxy.selectedFiles }),
             // Ranges follow the rows as sorted on screen
             selection: useFileSelection(() => instance.proxy.sortedFiles, f => f.path),
             nav,
@@ -160,7 +163,7 @@ export default {
         const self = this;
         const ctx = {
             getSelectedEntries: () => self.selectedFiles,
-            get permissions() { return self.permissions; },
+            get permissions() { return self.folderPermissions; },
             get dataset() { return self.dataset; },
             get showBuildConfirm() { return self.showBuildConfirm; },
             emit: (...args) => self.$emit(...args),
@@ -185,11 +188,15 @@ export default {
     },
     computed: {
         // Moving a file by a drag, and uploading to an empty folder
+        // What the user may do in the folder on show: nothing in a folder that cannot be read
+        folderPermissions: function () {
+            return permissionsInFolder(this.permissions, this.unreadable);
+        },
         canMove: function () {
-            return can('entry.move', this.permissions);
+            return can('entry.move', this.folderPermissions);
         },
         canUpload: function () {
-            return can('entry.upload', this.permissions);
+            return can('entry.upload', this.folderPermissions);
         },
         selectedFiles: function () {
             return this.files.filter(f => f.selected);

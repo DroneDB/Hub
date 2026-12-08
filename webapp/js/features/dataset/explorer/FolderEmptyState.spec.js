@@ -47,6 +47,15 @@ describe('FolderEmptyState', () => {
         expect(w.text()).toBe('This folder is empty');
         expect(w.find('button').exists()).toBe(false);
     });
+
+    it.each([[true], [false]])('says the folder cannot be read, with no way to add files (can write: %s)', canWrite => {
+        w = mount(FolderEmptyState, { props: { canWrite, unreadable: true }, global: { plugins: [PrimeVue] } });
+        expect(w.find('h3').text()).toBe('This folder cannot be read');
+        expect(w.text()).toContain('You do not have access to this folder.');
+        expect(w.text()).not.toContain('empty');
+        expect(w.text()).not.toMatch(/Drop files|Upload|Import/);
+        expect(w.find('button').exists()).toBe(false);
+    });
 });
 
 describe('the empty file list', () => {

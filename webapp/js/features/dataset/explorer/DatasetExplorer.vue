@@ -19,7 +19,7 @@
                 <LoadingSpinner />
             </div>
             <div v-else-if="files.length === 0" class="explorer-notice text-center m-3">
-                <FolderEmptyState :can-write="canUpload" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
+                <FolderEmptyState :can-write="canUpload" :unreadable="unreadable" @upload="$emit('upload')" @import-from-url="$emit('importFromUrl')" />
             </div>
             <!-- Large folders: only the rows on screen are rendered -->
             <VirtualScroller v-else-if="virtualGrid" ref="grid" v-slot="{ item: row }" class="thumbnail-grid"
@@ -69,6 +69,7 @@ import Mouse from '@/libs/mouse';
 import emitter from '@/libs/eventBus';
 import { buildStandardContextMenu } from '@/libs/contextMenuItems';
 import { NO_PERMISSIONS, can, dragDropProps } from '@/libs/datasetPermissions';
+import { permissionsInFolder } from './folderPermissions';
 import { isBuildableFile, hasActiveBuild } from '@/libs/build/buildHelpers';
 
 import ddb from 'ddb';
@@ -108,6 +109,8 @@ export default {
         // What the user may do in the dataset (libs/datasetPermissions.js): the actions of the menu and the toolbar, the drags
         permissions: { type: Object, default: () => NO_PERMISSIONS },
         isLoadingFiles: { type: Boolean, default: false },
+        // The server refused the listing of the folder on show: the list says it cannot be read, and nothing is added to it
+        unreadable: { type: Boolean, default: false },
         // The size of the thumbnails: 's' (128 px), 'm' (192) or 'l' (256)
         tileSize: { type: String, default: 's' }
     },
@@ -124,7 +127,7 @@ export default {
             toggle: index => instance.proxy.toggleAt(index)
         });
         return {
-            ...useDragDrop(dragDropProps(props), { selectedFiles: () => instance.proxy.selectedFiles }),
+            ...useDragDrop(dragDropProps({ get permissions() { return permissionsInFolder(props.permissions, props.unreadable); }, get currentPath() { return props.currentPath; } }), { selectedFiles: () => instance.proxy.selectedFiles }),
             selection: useFileSelection(() => props.files, f => f.path),
             nav,
             // Cut items are dimmed until they are pasted
@@ -135,7 +138,7 @@ export default {
         const self = this;
         const ctx = {
             getSelectedEntries: () => self.selectedFiles,
-            get permissions() { return self.permissions; },
+            get permissions() { return self.folderPermissions; },
             get dataset() { return self.dataset; },
             get showBuildConfirm() { return self.showBuildConfirm; },
             emit: (...args) => self.$emit(...args),
@@ -160,11 +163,15 @@ export default {
     },
     computed: {
         // Moving a file by a drag, and uploading to an empty folder
+        // What the user may do in the folder on show: nothing in a folder that cannot be read
+        folderPermissions: function () {
+            return permissionsInFolder(this.permissions, this.unreadable);
+        },
         canMove: function () {
-            return can('entry.move', this.permissions);
+            return can('entry.move', this.folderPermissions);
         },
         canUpload: function () {
-            return can('entry.upload', this.permissions);
+            return can('entry.upload', this.folderPermissions);
         },
         // A list of files is the one tab stop of the files; an empty folder is no listbox
         hasFiles: function () {

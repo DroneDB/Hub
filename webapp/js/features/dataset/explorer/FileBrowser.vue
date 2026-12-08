@@ -54,7 +54,7 @@ import { useRequestScope, isAbort } from '@/composables/useRequestScope';
 import { useLatestOnly } from '@/composables/useLatestOnly';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { usePreference } from '@/composables/usePreference';
-import { isUnauthorized } from '@/libs/ddb/apiError';
+import { isUnauthorized, isForbidden } from '@/libs/ddb/apiError';
 import { countOf } from '@/libs/format';
 import { CAUSE, ORIGIN } from '@/composables/useFolderAddress';
 
@@ -108,7 +108,10 @@ export default {
     setup() {
         // The folders (their URIs) whose last listing failed: not reactive, the walk reads it right after a listing
         const unreadFolders = new Set();
-        return { countOf, unreadFolders, latestRefresh: useLatestOnly(), latestSelection: useLatestOnly(), requestSignal: useRequestScope().signal, sortDescending: usePreference(PREF.SORT_DESCENDING, PREF_DEFAULTS[PREF.SORT_DESCENDING]) };
+        // The folders whose last listing the server refused (a plain refusal, or a session that is not accepted), by URI:
+        // the error, and whether an alert said so (a folder that the page shows says it itself, in its pane)
+        const refusedFolders = new Map();
+        return { countOf, unreadFolders, refusedFolders, latestRefresh: useLatestOnly(), latestSelection: useLatestOnly(), requestSignal: useRequestScope().signal, sortDescending: usePreference(PREF.SORT_DESCENDING, PREF_DEFAULTS[PREF.SORT_DESCENDING]) };
     },
     data: function () {
         // Adapter: expose the tree selection to the shared context menu factory
@@ -223,8 +226,32 @@ export default {
             });
         },
 
+        // A session that is not accepted is the unauthorized handler's: it sends the user to sign in, no alert on top of it
         reportLoadError: function (e) {
-            this.$emit('error', isUnauthorized(e) ? "You are not allowed to perform this action" : e, "Load entries");
+            if (isUnauthorized(e)) return;
+            this.$emit('error', e, "Load entries");
+        },
+
+        // Tells of the refusal of a folder that the page does not show (the caret opened it): its node stays empty, and the
+        // list has no pane to say why. Once for a refusal.
+        reportRefusal: function (path) {
+            const refusal = this.refusedFolders.get(path);
+            if (!refusal || refusal.told) return;
+            refusal.told = true;
+            this.reportLoadError(refusal.error);
+        },
+
+        // Whether the server did not accept the session on the last listing of the folder
+        isSessionRefused: function (path) {
+            const refusal = this.refusedFolders.get(path);
+            return !!refusal && isUnauthorized(refusal.error);
+        },
+
+        // Whether the last listing of the folder was a plain refusal: the folder cannot be read, which the list says
+        // (not the same as a folder with nothing in it)
+        isRefused: function (path) {
+            const refusal = this.refusedFolders.get(path);
+            return !!refusal && isForbidden(refusal.error);
         },
 
         toggleSortDirection: function () {
@@ -342,15 +369,21 @@ export default {
                 });
 
                 this.unreadFolders.delete(path);
+                this.refusedFolders.delete(path);
                 return this.nodesOf(entries, entry => pathutils.join(path, pathutils.basename(entry.path)));
             } catch (e) {
                 // The browser is gone: nobody waits for this listing
                 if (isAbort(e)) return [];
                 console.error("Exception", clone(e));
 
-                this.reportLoadError(e);
                 // The node shows no children; a walk must not take this for an empty folder (see listingFailed)
                 this.unreadFolders.add(path);
+                if (isForbidden(e) || isUnauthorized(e)) {
+                    // Said by the page when it shows the folder, else by reportRefusal (see there)
+                    this.refusedFolders.set(path, { error: e, told: false });
+                } else {
+                    this.reportLoadError(e);
+                }
                 return [];
             }
 
@@ -451,7 +484,8 @@ export default {
             if (currentNode.isExpandable) {
                 await currentNode.expand();
                 await this.$nextTick();
-                if (!current() || this.listingFailed(currentNode)) return;
+                if (!current()) return;
+                if (this.listingFailed(currentNode)) return this.stopAtRefused(currentNode, current);
             }
 
             let entered = 0;
@@ -474,15 +508,29 @@ export default {
 
                 await next.expand();
                 await this.$nextTick();
-                if (!current() || this.listingFailed(next)) return;
+                if (!current()) return;
+                if (this.listingFailed(next)) return this.stopAtRefused(next, current);
                 currentNode = next;
                 entered++;
             }
 
-            this.$refs.treeView?.markSelected?.(currentNode);
-            this.lastSelectedNode = currentNode;
-            if (!await this.showSelection([currentNode], current, ORIGIN.WALK)) return;
+            if (!await this.selectWalked(currentNode, current)) return;
             this.$emit('walkEnded', { folder: currentNode.node.root ? '' : (currentNode.node.entry.path || ''), file, reached: entered === segments.length });
+        },
+
+        // A walk that meets a folder the server refuses stops there and the list shows that folder, which says it cannot be
+        // read; the walk reports no end (the page keeps its address and its target). Another failure (a network error, a
+        // 5xx) ends the walk with nothing shown, as before.
+        stopAtRefused: async function (node, current) {
+            if (!this.isRefused(node.node.path)) return;
+            await this.selectWalked(node, current);
+        },
+
+        // The folder a walk ends at is the one selected in the tree, and the list shows it
+        selectWalked: async function (node, current) {
+            this.$refs.treeView?.markSelected?.(node);
+            this.lastSelectedNode = node;
+            return this.showSelection([node], current, ORIGIN.WALK);
         },
 
         // What the user selects in the tree
@@ -517,8 +565,11 @@ export default {
                         if (!current()) return false;
                     }
 
+                    // A session that is not accepted shows nothing (the user is on the way to sign in); a refused folder shows
+                    // the list that says so
+                    if (this.isSessionRefused(n.node.path)) return true;
                     this.$emit('currentUriChanged', n.node.path, { origin: folderOrigin });
-                    this.$emit('selectionChanged', n.children, { origin: folderOrigin });
+                    this.$emit('selectionChanged', n.children, { origin: folderOrigin, unreadable: this.isRefused(n.node.path) });
                     return true;
                 }
             }
@@ -552,9 +603,13 @@ export default {
             } else if (sender === "dblclick" || sender === "explorer") {
                 // A folder opened by the user (the tree, the list, the breadcrumb) is a newer request than a walk on its way
                 this.latestSelection();
+                if (this.isSessionRefused(node.path)) return;
                 // Select children of item
                 this.$emit('currentUriChanged', node.path, { origin: ORIGIN.USER });
-                this.$emit('selectionChanged', component.children, { origin: ORIGIN.USER });
+                this.$emit('selectionChanged', component.children, { origin: ORIGIN.USER, unreadable: this.isRefused(node.path) });
+            } else {
+                // Opened with no list to say what it holds (the caret, items added to it): a refusal is told by the alert
+                this.reportRefusal(node.path);
             }
         }
     }
