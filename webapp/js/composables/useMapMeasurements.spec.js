@@ -38,17 +38,21 @@ let alertTexts;
 let unitPref;
 let choose;
 
-/** `answer`: what the user answers to the question about unsaved measurements ('confirm': Save, 'secondary': Discard, 'cancel': keep editing). */
-function start({ canWrite = true, answer = 'confirm' } = {}) {
+/**
+ * `answer`: what the user answers to the question about unsaved measurements ('confirm': Save, 'secondary': Discard,
+ * 'cancel': keep editing). `controlsRef`: the ref the map holds its measure controls in (the map empties it when it goes).
+ */
+function start({ canWrite = true, answer = 'confirm', controlsRef = shallowRef() } = {}) {
     choose = vi.fn(async () => answer);
     controls = new MeasureControls({});
+    controlsRef.value = controls;
     events = { written: [], removed: [], loaded: 0 };
     flashes = [];
     alerts = [];
     alertTexts = [];
     unitPref = ref('metric');
     return useMapMeasurements({
-        measureControls: shallowRef(controls),
+        measureControls: controlsRef,
         files: () => files.value,
         dataset: () => dataset,
         canWrite: () => canWrite,
@@ -1175,5 +1179,78 @@ describe('useMapMeasurements: the selected rows of the measurement list', () => 
         expect(m.measurementListDialogOpen.value).toBe(false);
         expect(fit.mock.calls[0][0].map(f => f.get('name'))).toEqual(['m2', 'm3']);
         expect(marked.mock.calls.at(-1)[0].map(f => f.get('name'))).toEqual(['m2', 'm3']);
+    });
+});
+
+describe('a map left while its file is being written', () => {
+    const SIDECAR = 'a/ortho_measurements.geojson';
+
+    /** The measurements of a map in a page, and the page's teardown: the map lets its storage go, then its controls */
+    function mounted(options) {
+        const controlsRef = shallowRef();
+        let m;
+        const host = mount(defineComponent({
+            setup() {
+                m = start({ ...options, controlsRef });
+                return () => h('div');
+            }
+        }));
+        const leave = () => {
+            host.unmount();
+            controlsRef.value = null;
+        };
+        return { m, leave };
+    }
+
+    /** Holds the next call of `method` of the dataset: `reached` resolves when it is made, `release` lets it go on */
+    function held(method) {
+        let release;
+        let reach;
+        const gate = new Promise(resolve => { release = resolve; });
+        const reached = new Promise(resolve => { reach = resolve; });
+        const original = dataset[method].getMockImplementation();
+        dataset[method].mockImplementationOnce(async (...args) => {
+            reach();
+            await gate;
+            return original(...args);
+        });
+        return { reached, release: () => release() };
+    }
+
+    it('ends the Save chosen in the question about another file without an error, and the file list hears of the file', async () => {
+        const { m, leave } = mounted({ answer: 'confirm' });
+        await m.loadSavedMeasurements();
+        controls.importFromGeoJSON(JSON.parse(fileOf('n1')));
+        const write = held('writeObj');
+        files.value = [{ entry: { path: 'a/ortho.tif', type: T.GEORASTER } }, { entry: { path: 'a/dtm.tif', type: T.GEORASTER } }];
+        const switching = m.loadSavedMeasurements();
+        await write.reached;
+
+        leave();
+        write.release();
+        await expect(switching).resolves.toBeUndefined();
+
+        expect(JSON.parse(stored[SIDECAR]).features.map(f => f.properties.name).sort()).toEqual(['m1', 'm2', 'n1']);
+        expect(events.written).toEqual([SIDECAR]);
+        expect(alerts).toEqual([]);
+        expect(flashes).toEqual([]);
+        // The other file is not read for a map that is gone
+        expect(dataset.getFileContents).not.toHaveBeenCalledWith('a/measurements.geojson');
+    });
+
+    it('ends a Delete saved without an error, and the file list hears the file was removed', async () => {
+        const { m, leave } = mounted();
+        await m.loadSavedMeasurements();
+        const removal = held('deleteObj');
+        const deleting = m.deleteSavedMeasurements();
+        await removal.reached;
+
+        leave();
+        removal.release();
+        await expect(deleting).resolves.toBeUndefined();
+
+        expect(stored).not.toHaveProperty(SIDECAR);
+        expect(events.removed).toEqual([SIDECAR]);
+        expect(alerts).toEqual([]);
     });
 });

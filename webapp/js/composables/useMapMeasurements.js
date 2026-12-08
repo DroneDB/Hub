@@ -272,6 +272,8 @@ const definition = {
             if (answer === 'secondary') return true;
             // The storage and the entry are still the previous file's: the Save writes the map to them
             await this.saveMeasurements();
+            // The map was left while the Save was writing: there is no map to go on with
+            if (!this._isCurrentStorage(own)) return false;
             return !this.measureControls.isDirty();
         },
 
@@ -359,7 +361,9 @@ const definition = {
             }
 
             try {
-                this._afterFileChange(await this.measurementStorage.save(geojson), exported);
+                const result = await storage.save(geojson);
+                if (this._leftWhileWriting(storage, result)) return;
+                this._afterFileChange(result, exported);
             } catch (e) {
                 console.error('Error saving measurements:', e);
                 // The storage says "Failed to save measurements: <reason>": the message is shown as it is
@@ -388,9 +392,22 @@ const definition = {
                 this.showFlash(`${result.keptFromOthers} measurement${result.keptFromOthers > 1 ? 's' : ''} saved by another session `
                     + `${result.keptFromOthers > 1 ? 'were' : 'was'} kept in the file. Reload the map to see ${result.keptFromOthers > 1 ? 'them' : 'it'}.`, 'warning');
             }
+            this._tellFileList(result);
+            this.showFlash(saveResultMessage(result), 'positive');
+        },
+
+        // The file list hears that the file was written, or removed when nothing was left in it
+        _tellFileList(result) {
             if (result.deleted) this.onFileRemoved(result.path);
             else this.onFileWritten(result.path);
-            this.showFlash(saveResultMessage(result), 'positive');
+        },
+
+        // Whether the map was left (or shows another file) while `storage` wrote or removed its file: then only the file
+        // list hears of the file, and the map, which no longer works on it (its controls may be gone), is not changed
+        _leftWhileWriting(storage, result) {
+            if (this._isCurrentStorage(storage)) return false;
+            this._tellFileList(result);
+            return true;
         },
 
         // The measurements to export (all, or the features of `only`), as GeoJSON; null (with a warning when there are
@@ -426,10 +443,12 @@ const definition = {
          * Removes the map's measurements from the file and from the map
          */
         async deleteSavedMeasurements() {
-            if (!this.measurementStorage) return;
+            const storage = toRaw(this.measurementStorage);
+            if (!storage) return;
 
             try {
-                const result = await this.measurementStorage.deleteSaved();
+                const result = await storage.deleteSaved();
+                if (this._leftWhileWriting(storage, result)) return;
                 this.measureControls.clearAllMeasurements();
                 this._afterFileChange(result);
             } catch (e) {
