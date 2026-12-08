@@ -604,9 +604,10 @@ describe('the default bands of a GeoImage base', () => {
         return new URL(image.src, 'http://localhost').searchParams.get('bands');
     };
 
-    it('draws a view saved with no band choice with them and reports nothing; the bands the user picks change the view', async () => {
+    /** The map of a saved view of the merged GeoImage, its default bands read. @returns {Promise<any>} the layer of the image */
+    async function openSaved(view) {
         const dataset = { getRasterValueInfo: vi.fn(), getRasterInfo: vi.fn(async () => ({ bands: MERGED })) };
-        start(saved, { draw: null, dataset, savedLayers: [IMAGE] });
+        start(view, { draw: null, dataset, savedLayers: [IMAGE] });
         const entry = { path: IMAGE, hash: 'h-image', type: ddb.entry.type.GEOIMAGE, polygon_geom: POLYGON, properties: {} };
         const file = { path: `ddb://h/o/d/${IMAGE}`, entry };
         const olLayer = new TileLayer({ source: createRasterSource({ url: file.path, hash: 'h-image', native: 20, retina: false }) });
@@ -617,9 +618,59 @@ describe('the default bands of a GeoImage base', () => {
         await settle();
         await plantHealth.seedRasterDefaults();
         await settle();
+        return olLayer;
+    }
+
+    /** The Plant Health panel opened on the image, as MapCore opens it: it emits the style it opens with, if any, then closes. */
+    async function openAndClosePanel() {
+        plantHealth.openPlantHealth(IMAGE);
+        const initial = plantHealth.plantHealthInitialParams.value;
+        if (initial) plantHealth.handleVizParamsChanged({ ...initial });
+        await settle();
+        plantHealth.closePlantHealth();
+        await settle();
+    }
+
+    it('draws a view saved with no band choice with them and reports nothing; the bands the user picks change the view', async () => {
+        const olLayer = await openSaved(saved);
         expect(tileBands(olLayer)).toBe('3,2,1');
         expect(emit).not.toHaveBeenCalled();
 
+        plantHealth.openPlantHealth(IMAGE);
+        plantHealth.handleVizParamsChanged({ bands: '4,2,1' });
+        await settle();
+        expect(tileBands(olLayer)).toBe('4,2,1');
+        expect(reported().base).toEqual({ path: IMAGE, hash: 'h-image', vizParams: { bands: '4,2,1' } });
+    });
+
+    it('opens a view saved with the default bands chosen unchanged, with the panel opened and closed', async () => {
+        const olLayer = await openSaved({ ...saved, base: { ...saved.base, vizParams: { bands: '3,2,1' } } });
+        expect(tileBands(olLayer)).toBe('3,2,1');
+        await openAndClosePanel();
+        expect(emit).not.toHaveBeenCalled();
+        expect(tileBands(olLayer)).toBe('3,2,1');
+    });
+
+    it('a pick of the default bands, or of no bands, changes no view, whichever of the two it recorded', async () => {
+        await openSaved(saved);
+        await openAndClosePanel();
+        plantHealth.openPlantHealth(IMAGE);
+        plantHealth.handleVizParamsChanged({ bands: '3,2,1' });
+        await settle();
+        expect(emit).not.toHaveBeenCalled();
+        scope.stop();
+
+        await openSaved({ ...saved, base: { ...saved.base, vizParams: { bands: '3,2,1' } } });
+        plantHealth.openPlantHealth(IMAGE);
+        // A formula set to None: the panel chooses no bands
+        plantHealth.handleVizParamsChanged({});
+        await settle();
+        expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('a view saved with the default bands chosen shows a change for other bands', async () => {
+        const olLayer = await openSaved({ ...saved, base: { ...saved.base, vizParams: { bands: '3,2,1' } } });
+        await openAndClosePanel();
         plantHealth.openPlantHealth(IMAGE);
         plantHealth.handleVizParamsChanged({ bands: '4,2,1' });
         await settle();

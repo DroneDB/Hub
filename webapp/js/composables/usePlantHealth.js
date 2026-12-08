@@ -78,11 +78,26 @@ const definition = {
             this.refreshRasterLayers();
         },
 
+        /**
+         * Whether two styles of a raster are the same choice: bands equal to the default bands of the raster are no band
+         * choice (withoutDefaultBands), as its tiles are drawn with them anyway. A style the panel gives that is the same
+         * choice as the one kept (the style it opened with, emitted again; a pick of the default bands; no bands where the
+         * default ones are kept) changes nothing, so the style a view recorded, in either form, stays as it is.
+         * @param {string} path
+         * @param {Record<string, any>|null|undefined} a
+         * @param {Record<string, any>|null|undefined} b
+         */
+        _sameRasterStyle(path, a, b) {
+            const defaultBands = this._defaultBands[path];
+            return sameVizParams(withoutDefaultBands(a, defaultBands), withoutDefaultBands(b, defaultBands));
+        },
+
         handleVizParamsChanged(chosen) {
             const path = this.plantHealthFilePath;
             // Another style: its tiles tell again
             this.plantHealthFormulaError = false;
-            if (path) {
+            // The same choice as the style kept, in another form (the default bands or none): the kept one stays as it is
+            if (path && !this._sameRasterStyle(path, this.vizParamsByPath[path], chosen)) {
                 const params = withoutDefaultBands(chosen, this._defaultBands[path]);
                 if (params && Object.keys(params).length) {
                     this.vizParamsByPath = { ...this.vizParamsByPath, [path]: { ...params } };
