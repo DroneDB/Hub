@@ -208,14 +208,13 @@ import { setTitle } from '@/libs/utils';
 import { countOf, formatDateTime, formatTimeAgo } from '@/libs/format';
 import { actionsOfAnyRow } from '@/libs/rowActions';
 import { ADMIN_PERMISSIONS, can } from '@/libs/datasetPermissions';
-import { ORG_SORT_OPTIONS, administersOrganization, organizationRow, sortOrganizations } from '@/libs/organizationList';
+import { ORG_SORT_OPTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, organizationRow, sortOrganizations } from '@/libs/organizationList';
 import { usePageSize, visibleListHeight, heightOfFirst, averageRowHeight } from '@/composables/usePageSize';
 import { useStackedLayout } from '@/composables/useStackedLayout';
 import { stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS } from '@/libs/responsiveColumns';
 import { pageAfterResize } from '@/libs/pageSize';
 import { getOrgPageSettings, saveOrgPageSettings, followOrgPageSettings, getOrgPagePosition, saveOrgPagePosition } from '@/libs/storageUtils';
 import reg from '@/libs/api/sharedRegistry';
-import { Features } from '@/libs/features';
 import Button from 'primevue/button';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
@@ -340,18 +339,14 @@ export default {
         readyOnly: function () {
             return HubOptions.readOnlyOrgs;
         },
-        memberManagementEnabled() {
-            return reg.features.get(Features.ORGANIZATION_MEMBER_MANAGEMENT);
-        },
-        // Whether each action of a row, in the order of its buttons, applies to an organization
+        // Whether each action of a row, in the order of its buttons, applies to an organization: the rules of
+        // libs/organizationList, which the datasets page of an organization follows too
         rowActions() {
-            const editable = org => !this.readyOnly && org.slug !== 'public';
             return {
-                // The feature switches (member management on, read-only organizations, the Public organization) come after can()
-                members: org => can('organization.manageMembers', org.permissions) && this.memberManagementEnabled && !this.readyOnly,
+                members: org => mayManageMembers(org),
                 report: org => this.isMemberOf(org),
-                edit: org => can('organization.edit', org.permissions) && editable(org),
-                delete: org => can('organization.delete', org.permissions) && editable(org)
+                edit: org => this.canAdministerOrg(org),
+                delete: org => mayDeleteOrganization(org)
             };
         },
         // The actions that some organization of the list has: every row keeps a place for each of them, so the buttons
@@ -717,13 +712,13 @@ export default {
         },
 
         canManageMembersOf(org) {
-            return can('organization.manageMembers', org?.permissions);
+            return mayManageMembers(org);
         },
 
-        // The Registry refuses the writes of anyone but an administrator of the organization (or of the instance): the
-        // report settings and the logo are theirs
+        // Edit organization: the Registry refuses the writes of anyone but an administrator of the organization (or of the
+        // instance); the report settings and the logo are theirs too
         canAdministerOrg(org) {
-            return administersOrganization(org, this.isAdmin);
+            return mayEditOrganization(org, this.isAdmin);
         },
 
         // The logo was sent or removed in the dialog: the row shows it now, whether or not Save follows

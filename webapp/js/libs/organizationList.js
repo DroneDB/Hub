@@ -8,6 +8,9 @@
 import { compareText } from '@/libs/compareText';
 import { parseTimestamp } from '@/libs/utils';
 import { can } from '@/libs/datasetPermissions';
+import { organizationDeleteBlockReason } from '@/libs/deleteBlockReason';
+import { Features } from '@/libs/features';
+import reg from '@/libs/api/sharedRegistry';
 
 /** Fields the list can be sorted by. */
 export const ORG_SORT_FIELDS = Object.freeze(['name', 'creationDate', 'lastModified', 'datasetCount']);
@@ -50,16 +53,44 @@ export function organizationRow(org) {
     };
 }
 
+// What the user may do with an organization: the one rule of each action, for every page and dialog that offers it (the
+// Organizations page, the header of an organization's datasets, the report settings). Each asks can() first, then the
+// server's feature switches, which are not part of the permission matrix: read-only organizations (the Hub option, which
+// the Registry does not enforce: this is the only place it applies) and member management.
+
+/** @typedef {{ slug?: string | null, permissions?: object | null } | null | undefined} OrganizationLike */
+
+/** The instance hides the edit, delete and member actions of every organization (the Read-Only Organizations option). */
+const organizationsReadOnly = () => !!(/** @type {any} */ (globalThis).HubOptions?.readOnlyOrgs);
+
 /**
- * Whether the user administers an organization, and so changes its settings (the report settings among them): its
- * permissions allow Edit organization, or the user is an administrator of the instance. An instance whose organizations
- * are read-only has no administrator of them.
- * @param {{ permissions?: object | null } | null | undefined} org  the server's organization
- * @param {boolean} [instanceAdmin]
+ * Whether the user may edit an organization: its name, description, visibility, logo and report settings. The Registry
+ * allows it to an Admin of the organization, its owner and an administrator of the instance, the owner of the Public
+ * organization included.
+ * @param {OrganizationLike} org  the server's organization
+ * @param {boolean} [instanceAdmin]  the user administers the instance
  */
-export function administersOrganization(org, instanceAdmin = false) {
-    if (/** @type {any} */ (globalThis).HubOptions?.readOnlyOrgs) return false;
-    return can('organization.edit', org?.permissions) || instanceAdmin;
+export function mayEditOrganization(org, instanceAdmin = false) {
+    return (can('organization.edit', org?.permissions) || instanceAdmin) && !organizationsReadOnly();
+}
+
+/**
+ * Whether the user may add, change and remove the members of an organization: an Admin of it, while the instance manages
+ * members (Enable Organization Member Management).
+ * @param {OrganizationLike} org  the server's organization
+ */
+export function mayManageMembers(org) {
+    return can('organization.manageMembers', org?.permissions) && !organizationsReadOnly()
+        && !!reg.features.get(Features.ORGANIZATION_MEMBER_MANAGEMENT);
+}
+
+/**
+ * Whether the user may delete an organization. The Registry refuses the owner of the Public organization (whom it lets
+ * edit it), and that organization is never offered for deletion.
+ * @param {OrganizationLike} org  the server's organization
+ */
+export function mayDeleteOrganization(org) {
+    return can('organization.delete', org?.permissions) && !organizationsReadOnly() && !organizationDeleteBlockReason(org);
 }
 
 /** @param {unknown} value @returns {value is number} */

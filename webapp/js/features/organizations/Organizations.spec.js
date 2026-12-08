@@ -306,9 +306,10 @@ describe('the actions of an organization at each level of the user', () => {
         }
     });
 
-    it('never offers Edit or Delete on the Public organization, whatever the user may do', async () => {
+    // The Registry lets the owner of the Public organization edit it and refuses its deletion
+    it('offers Edit but never Delete on the Public organization, whatever the user may do', async () => {
         await renderPage([member(3, 'public', { isPublic: true })]);
-        expect(actions('public')).toEqual(['Manage members', 'Report settings']);
+        expect(actions('public')).toEqual(['Manage members', 'Report settings', 'Edit organization']);
     });
 
     it('takes the admin permission from canManageMembers when an older Registry sends no canAdmin', async () => {

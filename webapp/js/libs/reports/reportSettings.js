@@ -22,7 +22,7 @@ import { SECTION_KINDS } from '@/libs/reports/reportDefinition';
 import { SECTION_LABELS, DEFAULT_SCHEMA, DEFAULT_TEMPLATE, BREAKDOWN_CHARTS, breakdownChartOf, cloneSettings } from '@/libs/reports/reportDefaults';
 import { DARK_TEXT, readableTextOnChannels } from '@/libs/readableText';
 import { LOGO_TYPES, logoProblem as logoFileProblem } from '@/libs/logoCheck';
-import { administersOrganization } from '@/libs/organizationList';
+import { mayEditOrganization } from '@/libs/organizationList';
 
 export { SECTION_KINDS, SECTION_LABELS, DEFAULT_SCHEMA, DEFAULT_TEMPLATE, BREAKDOWN_CHARTS, breakdownChartOf, cloneSettings, LOGO_TYPES };
 
@@ -116,14 +116,14 @@ export async function datasetReportSettings(dataset) {
 
 /**
  * Whether the user can change the report settings of the organization of a dataset: an administrator of it
- * (administersOrganization). False when the organization cannot be read.
+ * (mayEditOrganization). False when the organization cannot be read.
  * @param {{ registry: any, org: string }} dataset
  * @returns {Promise<boolean>}
  */
 export async function canEditReportSettings(dataset) {
     try {
         const organization = await dataset.registry.Organization(dataset.org).info({ skipUnauthorized: true });
-        return administersOrganization(organization, !!dataset.registry.isAdmin?.());
+        return mayEditOrganization(organization, !!dataset.registry.isAdmin?.());
     } catch {
         return false;
     }

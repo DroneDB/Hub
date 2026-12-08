@@ -1,7 +1,14 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import {
-    ORG_SORT_FIELDS, ORG_SORT_OPTIONS, SORT_DIRECTIONS, administersOrganization, organizationRow, sortOrganizations
-} from './organizationList';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
+
+// Whether the instance manages the members of organizations (the feature the server lists)
+const reg = vi.hoisted(() => ({ memberManagement: true, features: { get: () => reg.memberManagement } }));
+vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
+
+const {
+    ORG_SORT_FIELDS, ORG_SORT_OPTIONS, SORT_DIRECTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers,
+    organizationRow, sortOrganizations
+} = await import('./organizationList');
 
 const org = (slug, extra = {}) => ({ slug, name: slug, creationDate: null, lastModified: null, datasetCount: null, ...extra });
 const slugs = list => list.map(o => o.slug);
@@ -137,20 +144,48 @@ describe('organizationRow', () => {
     });
 });
 
-describe('administersOrganization', () => {
-    const member = canManageMembers => ({ slug: 'acme', permissions: { canRead: true, canWrite: true, canDelete: false, canManageMembers } });
-    afterEach(() => { delete globalThis.HubOptions; });
-
-    it('is an administrator of the organization or of the instance', () => {
-        expect(administersOrganization(member(true))).toBe(true);
-        expect(administersOrganization(member(false))).toBe(false);
-        expect(administersOrganization(member(false), true)).toBe(true);
-        expect(administersOrganization({ slug: 'acme' })).toBe(false);
-        expect(administersOrganization(null)).toBe(false);
+describe('the actions of an organization', () => {
+    const member = (level, slug = 'acme') => ({ slug, permissions: { ...permissionsOfLevel(level), canManageMembers: level >= 3 } });
+    afterEach(() => {
+        delete globalThis.HubOptions;
+        reg.memberManagement = true;
     });
 
-    it('is nobody when the organizations of the instance are read-only', () => {
+    it.each([0, 1, 2, 3])('follow the rows of the matrix at level %s', level => {
+        const allowed = permissionsOfLevel(level);
+        expect(mayEditOrganization(member(level))).toBe(can('organization.edit', allowed));
+        expect(mayManageMembers(member(level))).toBe(can('organization.manageMembers', allowed));
+        expect(mayDeleteOrganization(member(level))).toBe(can('organization.delete', allowed));
+        expect(mayEditOrganization(member(level))).toBe(level === 3);
+    });
+
+    it('let an administrator of the instance edit, and nobody without permissions', () => {
+        expect(mayEditOrganization(member(1), true)).toBe(true);
+        expect(mayEditOrganization({ slug: 'acme' })).toBe(false);
+        expect(mayEditOrganization(null)).toBe(false);
+        expect(mayManageMembers(null)).toBe(false);
+        expect(mayDeleteOrganization(undefined)).toBe(false);
+    });
+
+    it('are none when the organizations of the instance are read-only, for an Admin and an administrator of the instance', () => {
         globalThis.HubOptions = { readOnlyOrgs: true };
-        expect(administersOrganization(member(true), true)).toBe(false);
+        expect(mayEditOrganization(member(3), true)).toBe(false);
+        expect(mayManageMembers(member(3))).toBe(false);
+        expect(mayDeleteOrganization(member(3))).toBe(false);
+    });
+
+    it('have no member management when the instance does not manage members, and keep edit and delete', () => {
+        reg.memberManagement = false;
+        expect(mayManageMembers(member(3))).toBe(false);
+        expect(mayEditOrganization(member(3))).toBe(true);
+        expect(mayDeleteOrganization(member(3))).toBe(true);
+    });
+
+    // The Registry lets the owner of the Public organization edit it and manage its members, and refuses its deletion
+    it('let an Admin of the Public organization edit it and manage its members, never delete it', () => {
+        expect(mayEditOrganization(member(3, 'public'))).toBe(true);
+        expect(mayManageMembers(member(3, 'public'))).toBe(true);
+        expect(mayDeleteOrganization(member(3, 'public'))).toBe(false);
+        expect(mayDeleteOrganization(member(3, 'Public'))).toBe(false);
     });
 });

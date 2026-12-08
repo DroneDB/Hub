@@ -44,8 +44,8 @@
                         </div>
                     </div>
                     <!-- Right: what the user can do in the organization -->
-                    <div v-if="(memberManagementEnabled && canManageMembers) || canCreateDataset" class="org-actions">
-                        <Button v-if="memberManagementEnabled && canManageMembers" severity="secondary" outlined size="small" class="org-secondary-action"
+                    <div v-if="canManageMembers || canCreateDataset" class="org-actions">
+                        <Button v-if="canManageMembers" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Manage Members" aria-label="Manage members" icon="fa-solid fa-users" label="Members" @click.stop="openMembersDialog()" />
                         <Button v-if="canCreateDataset" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Import Dataset" aria-label="Import dataset" icon="fa-solid fa-download" label="Import" @click.stop="openImportDialog()" />
@@ -244,6 +244,7 @@ import ActionButton from '@/components/ActionButton.vue';
 import RowActionSlot from '@/components/RowActionSlot.vue';
 import { actionsOfAnyRow } from '@/libs/rowActions';
 import { can, organizationPermissionsOf, roleOf } from '@/libs/datasetPermissions';
+import { mayEditOrganization, mayManageMembers } from '@/libs/organizationList';
 import ResourceState from '@/components/ResourceState.vue';
 import VisibilityTag from '@/components/VisibilityTag.vue';
 import OrgLogo from '@/components/OrgLogo.vue';
@@ -284,7 +285,6 @@ import { ref } from 'vue';
 
 // Typing in the search box asks the server once the user pauses
 const SEARCH_DELAY_MS = 300;
-import { Features } from '@/libs/features';
 import { Visibility } from 'ddb';
 import { visibilityLabel } from '@/libs/visibility';
 import { formatDateTime, countOf } from '@/libs/format';
@@ -418,19 +418,17 @@ export default {
         orgPermissions: function () {
             return organizationPermissionsOf(this.orgInfo);
         },
-        // The pencil of the header and the logo of its dialog: the one rule of Edit organization (the Organizations page has it too)
+        // The pencil of the header and the logo of its dialog, and the Members button: the rules of libs/organizationList,
+        // which the Organizations page follows too (the read-only organizations and member management switches included)
         canEditOrg: function () {
-            return can('organization.edit', this.orgPermissions);
+            return mayEditOrganization(this.orgInfo, reg.isAdmin());
         },
         canManageMembers: function () {
-            return can('organization.manageMembers', this.orgPermissions);
+            return mayManageMembers(this.orgInfo);
         },
         // The tag of the header: the role of the highest level the user's permissions grant (none without permissions)
         userRole: function () {
             return this.orgInfo?.permissions ? roleOf(this.orgPermissions) : null;
-        },
-        memberManagementEnabled: function () {
-            return reg.features.get(Features.ORGANIZATION_MEMBER_MANAGEMENT);
         },
         // The page state of an organization that did not load (loadErrorKind), or null
         loadKind: function () {
