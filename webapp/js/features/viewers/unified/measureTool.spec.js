@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as THREE from 'three';
 import { MeasureTool, trimDrawnPoints } from './measureTool';
 
 const p = (x, y = 0, z = 0) => ({ x, y, z });
@@ -82,6 +83,20 @@ class FakeDrawTool {
     dispose() {}
 }
 
+// A stand-in for Giro3D's Shape: what a saved shape is built from
+const restored = [];
+class FakeShape {
+    constructor(options) {
+        this.options = options;
+        this.userData = {};
+        this.points = [];
+        this.setPoints = vi.fn(list => { this.points = list; });
+        this.makeClosed = vi.fn(() => { this.points = [...this.points, this.points[0]]; });
+        this.rebuildLabels = vi.fn();
+        restored.push(this);
+    }
+}
+
 const fire = (type, init = {}) => domElement.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, detail: 1, ...init }));
 const click = () => { fire('mousedown'); fire('mouseup'); fire('click'); };
 const rightClick = (x = 10, y = 10, upX = x, upY = y) => {
@@ -96,11 +111,12 @@ beforeEach(() => {
     document.body.appendChild(domElement);
     created = [];
     counts = [];
-    instance = { domElement, notifyChange: vi.fn(), remove: vi.fn() };
+    instance = { domElement, notifyChange: vi.fn(), remove: vi.fn(), add: vi.fn() };
     scene = {
         instance, lengthScale: 1, view: { activeTool: null }, setNavigationEnabled: vi.fn(),
-        libs: { DrawTool: FakeDrawTool }
+        libs: { DrawTool: FakeDrawTool, Shape: FakeShape, THREE }
     };
+    restored.length = 0;
     tool = new MeasureTool(scene, n => counts.push(n));
 });
 afterEach(() => { tool.dispose(); domElement.remove(); });
@@ -335,5 +351,97 @@ describe('label size and line width follow the canvas', () => {
         height(1440);
         tool.measure('distance');
         expect(tool.shapes[0]).toMatchObject({ fontSize: 16, lineWidth: 3 });
+    });
+});
+
+
+describe('the shapes that are saved and loaded', () => {
+    const draw = async kind => {
+        const drawing = tool.measure(kind);
+        click(); click(); click();
+        rightClick();
+        await drawing;
+    };
+
+    it('exports the kind and the points of the shapes it drew, with the object that carries their identity', async () => {
+        await draw('distance');
+        expect(tool.exportShapes()).toEqual([{ kind: 'distance', points: [p(0), p(3), p(6)], holder: shape.userData }]);
+        expect(shape.userData.kind).toBe('distance');
+    });
+
+    it('exports an area without the point that closes its ring', async () => {
+        await draw('area');
+        // What makeClosed of Giro3D does (the stand-in only counts the call)
+        shape.points = [...shape.points, shape.points[0]];
+        expect(shape.points).toHaveLength(4);
+        expect(tool.exportShapes()[0].kind).toBe('area');
+        expect(tool.exportShapes()[0].points).toEqual([p(0), p(3), p(6)]);
+    });
+
+    it('exports the shapes in the order they were drawn, a point included, and leaves out what is no measurement', async () => {
+        await draw('distance');
+        tool.shapes.push({ rebuildLabels: vi.fn() });
+        const drawing = tool.measure('point');
+        click();
+        await drawing;
+        expect(tool.exportShapes().map(s => s.kind)).toEqual(['distance', 'point']);
+    });
+
+    it.each([['point', 1], ['distance', 2], ['area', 3]])('draws a saved %s with the options of a drawn one and counts it', (kind, n) => {
+        const points = [p(1), p(2, 5), p(3, 0, 4)].slice(0, n);
+        const bag = { id: 'x' };
+        const result = tool.restore(kind, points, { ddbProperties: bag });
+
+        expect(result).toBe(restored[0]);
+        expect(instance.add).toHaveBeenCalledWith(result);
+        expect(result.setPoints).toHaveBeenCalledTimes(1);
+        expect(result.points.map(v => ({ x: v.x, y: v.y, z: v.z }))).toEqual(kind === 'area' ? [...points, points[0]] : points);
+        expect(result.points[0]).toBeInstanceOf(THREE.Vector3);
+        expect(result.makeClosed).toHaveBeenCalledTimes(kind === 'area' ? 1 : 0);
+        expect(result.rebuildLabels).toHaveBeenCalled();
+        expect(result.userData).toEqual({ kind, ddbProperties: bag });
+        expect(tool.shapes).toEqual([result]);
+        expect(counts).toEqual([1]);
+        expect(instance.notifyChange).toHaveBeenCalled();
+        // What it shows is what the shape the DrawTool draws shows
+        const drawn = tool.shapeOptions(kind);
+        expect(result.options).toEqual(drawn);
+        if (kind === 'distance') expect(drawn).toMatchObject({ showVertices: true, showSegmentLabels: true });
+        if (kind === 'area') expect(drawn).toMatchObject({ showSurface: true, showSurfaceLabel: true });
+    });
+
+    it('draws a drawn shape and a restored one with the same options', async () => {
+        await draw('distance');
+        const drawn = created[0];
+        const restoredShape = tool.restore('distance', [p(0), p(1)]);
+        for (const key of ['color', 'fontSize', 'lineWidth', 'showVertices', 'showSegmentLabels', 'segmentLabelFormatter']) {
+            expect(restoredShape.options[key]).toBe(drawn[key]);
+        }
+    });
+
+    it('exports what it restored, so that a save of an untouched view writes what was loaded', () => {
+        tool.restore('area', [p(0), p(4), p(4, 3)], { ddbProperties: { id: 'a' } });
+        tool.restore('distance', [p(0), p(2)], { ddbProperties: { id: 'd' } });
+        expect(tool.exportShapes().map(s => [s.kind, s.points.length, s.holder.ddbProperties.id])).toEqual([['area', 3, 'a'], ['distance', 2, 'd']]);
+    });
+
+    it('labels a restored shape again when the units change, and clears it with the others', () => {
+        const saved = tool.restore('distance', [p(0), p(2)]);
+        tool.relabel();
+        expect(saved.rebuildLabels).toHaveBeenCalledTimes(2);
+        tool.clear();
+        expect(instance.remove).toHaveBeenCalledWith(saved);
+        expect(tool.shapes).toEqual([]);
+        expect(counts.at(-1)).toBe(0);
+        expect(tool.exportShapes()).toEqual([]);
+    });
+
+    it('restores nothing without a scene, for an unknown kind or with too few points', () => {
+        expect(tool.restore('distance', [p(0)])).toBeNull();
+        expect(tool.restore('area', [p(0), p(1)])).toBeNull();
+        expect(tool.restore('circle', [p(0), p(1), p(2)])).toBeNull();
+        const gone = new MeasureTool({ instance: null, lengthScale: 1, libs: scene.libs }, () => {});
+        expect(gone.restore('point', [p(0)])).toBeNull();
+        expect(restored).toHaveLength(0);
     });
 });

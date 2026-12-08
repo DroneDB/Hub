@@ -352,6 +352,36 @@ describe('groundGlobeTileset', () => {
         expect(shifted.min.distanceTo(box.min)).toBeLessThan(0.01);
         expect(scene.notify.info).not.toHaveBeenCalled();
     });
+
+    describe('its measurements', () => {
+        const lon = -81.75;
+        const lat = 41.3;
+
+        it('are kept at the height the model has, not at the one it is shown at: the shift that rests it on the ground is not in them', () => {
+            const { scene, tileset, box } = globeScene(lon, lat, 208, 258);
+            expect(scene.modelFrame()).toBeNull();
+            scene.groundGlobeTileset(tileset, box);
+            const shift = tileset.object3d.position.length();
+            expect(shift).toBeCloseTo(209, 0);
+
+            // The vertex 25 m above the lowest one, where it is on screen
+            const shown = earthPoint(lon, lat, 233).addScaledVector(earthPoint(lon, lat, 1).sub(earthPoint(lon, lat, 0)), -shift);
+            const stored = scene.modelFrame().toStored(shown);
+            expect(stored[0]).toBeCloseTo(lon, 6);
+            expect(stored[1]).toBeCloseTo(lat, 6);
+            expect(stored[2]).toBeCloseTo(233, 0);
+            expect(scene.modelFrame().name).toBe('wgs84');
+            // And a point saved there is shown again where the model is in this scene
+            const back = scene.modelFrame().fromStored('wgs84', stored);
+            expect(back.distanceTo(shown)).toBeLessThan(0.01);
+        });
+
+        it('keep the height when the model needed no shift', () => {
+            const { scene, tileset, box } = globeScene(25, 60, -1, 49);
+            scene.groundGlobeTileset(tileset, box);
+            expect(scene.modelFrame().toStored(earthPoint(25, 60, 20))[2]).toBeCloseTo(20, 0);
+        });
+    });
 });
 
 describe('a georeferenced tileset slower than the wait of the loading indicator', () => {
@@ -577,5 +607,64 @@ describe('configureTilesetStreaming', () => {
 
     it('takes the 4 GB of deviceMemoryGb() for a browser that does not say', () => {
         expect(cacheOf(undefined).maxBytesSize).toBe(1 * GIB);
+    });
+});
+
+
+describe('the placement of a tileset', () => {
+    const tilesetIn = () => ({ object3d: new THREE.Group(), tiles: { root: { transform: undefined } } });
+
+    it('is told by the grounding on the globe, even when the model needed no shift, and by the standing up in a flat scene', () => {
+        const globe = makeScene().scene;
+        globe.globe = { ellipsoid: Ellipsoid.WGS84 };
+        const onGlobe = tilesetIn();
+        expect(globe.placement).toBeNull();
+        globe.groundGlobeTileset(onGlobe, new THREE.Box3());
+        expect(globe.placement).toEqual({ tileset: onGlobe, mode: 'globe' });
+
+        const flat = makeScene({ strategy: 'free' }).scene;
+        const local = tilesetIn();
+        local.object3d.add(new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), new THREE.MeshBasicMaterial()));
+        flat.uprightTileset(local, new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)));
+        expect(flat.placement).toEqual({ tileset: local, mode: 'local' });
+        expect(flat.modelFrame().name).toBe('local');
+    });
+
+    it('is waited for: what asked runs once the tileset is placed, and at once when it already is', () => {
+        const { scene } = makeScene({ strategy: 'free' });
+        const early = vi.fn();
+        const cancelled = vi.fn();
+        scene.whenPlaced(early);
+        scene.whenPlaced(cancelled)();
+        expect(early).not.toHaveBeenCalled();
+
+        scene.placeTileset(tilesetIn(), 'local');
+        expect(early).toHaveBeenCalledTimes(1);
+        expect(cancelled).not.toHaveBeenCalled();
+
+        const late = vi.fn();
+        scene.whenPlaced(late);
+        expect(late).toHaveBeenCalledTimes(1);
+        // Placing it again does not run what has run
+        scene.placeTileset(tilesetIn(), 'local');
+        expect(early).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows the error of what waited for it, and does not throw it into the code that placed the tileset', () => {
+        const { scene } = makeScene({ strategy: 'free' });
+        scene.notify.error = vi.fn();
+        const failure = new Error('could not load');
+        scene.whenPlaced(() => { throw failure; });
+        expect(() => scene.placeTileset(tilesetIn(), 'local')).not.toThrow();
+        expect(scene.notify.error).toHaveBeenCalledWith(failure);
+    });
+
+    it('goes with the scene', () => {
+        const { scene } = makeScene({ strategy: 'free' });
+        scene.whenPlaced(() => {});
+        scene.placeTileset(tilesetIn(), 'local');
+        scene.dispose();
+        expect(scene.placement).toBeNull();
+        expect(scene.modelFrame()).toBeNull();
     });
 });

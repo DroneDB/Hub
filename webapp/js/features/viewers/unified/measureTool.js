@@ -11,6 +11,10 @@
  * The DrawTool keeps a temporary point at the pointer, which a gesture that ends the shape leaves in it
  * as a last point: it is taken out (and any last segment of length 0) before the shape is kept, so the
  * result is the points that were clicked and one length.
+ *
+ * What a model's measurements are saved from and loaded to: exportShapes gives the kind and the points of every
+ * shape, restore draws a shape from them with the look and the labels of a drawn one. The shapes carry their kind and
+ * the property bag of the file's feature in their `userData`.
  */
 import { measureFormatters, measureColor } from './sceneUtils';
 import { isRightClick, RIGHT_BUTTON } from '@/libs/mouse';
@@ -21,6 +25,9 @@ import { measureLabelPx, MEASURE_LINE_PX } from '@/libs/measureScale';
 const MIN_POINTS = { point: 1, distance: 2, area: 3 };
 
 const samePoint = (a, b) => a.x === b.x && a.y === b.y && a.z === b.z;
+
+/** The points of a finished area without the one that closes the ring. @param {{ x: number, y: number, z: number }[]} points */
+const withoutClosingPoint = points => (points.length > 1 && samePoint(points[0], points[points.length - 1]) ? points.slice(0, -1) : points);
 
 // The Giro3D condition for a double click with the main button, when the libraries do not give it
 const isDoubleClick = e => e.type === 'dblclick' && e.button === 0;
@@ -102,20 +109,14 @@ export class MeasureTool {
         window.addEventListener('keydown', this.onKey);
 
         const options = {
-            signal, color: measureColor(), ...this.look(), endCondition: e => this.endCondition(e), pick: at => this.pick(at),
+            signal, ...this.shapeOptions(kind), endCondition: e => this.endCondition(e), pick: at => this.pick(at),
             onPointCreated: (shape, index) => { this.placed = index + 1; }
         };
         let shape = null;
         try {
-            if (kind === 'point') {
-                shape = await this.drawTool.createPoint(options);
-            } else if (kind === 'distance') {
-                shape = await this.drawTool.createLineString({ ...options, showVertices: true, showSegmentLabels: true,
-                    segmentLabelFormatter: this.format.length });
-            } else if (kind === 'area') {
-                shape = await this.drawTool.createPolygon({ ...options, showSurface: true, showSurfaceLabel: true,
-                    surfaceLabelFormatter: this.format.area });
-            }
+            if (kind === 'point') shape = await this.drawTool.createPoint(options);
+            else if (kind === 'distance') shape = await this.drawTool.createLineString(options);
+            else if (kind === 'area') shape = await this.drawTool.createPolygon(options);
         } catch {
             // Cancelled
         }
@@ -125,11 +126,62 @@ export class MeasureTool {
         this.abort = null;
         scene.view.activeTool = null;
         if (shape && this.endedByGesture) shape = this.trim(shape, kind);
-        if (shape && scene.instance) {
-            this.shapes.push(shape);
-            this.onCount(this.shapes.length);
-            scene.instance.notifyChange();
-        }
+        if (shape && scene.instance) this.keep(shape, kind);
+    }
+
+    /**
+     * The options of a shape of `kind`: how it looks and which labels it shows. The DrawTool draws it with them, and
+     * restore draws a saved one with the same, so a loaded shape is a drawn one.
+     */
+    shapeOptions(kind) {
+        const options = { color: measureColor(), ...this.look() };
+        if (kind === 'distance') return { ...options, showVertices: true, showSegmentLabels: true, segmentLabelFormatter: this.format.length };
+        if (kind === 'area') return { ...options, showSurface: true, showSurfaceLabel: true, surfaceLabelFormatter: this.format.area };
+        return options;
+    }
+
+    /** Takes a finished shape in: it counts, and it says what kind it is. */
+    keep(shape, kind) {
+        (shape.userData ??= {}).kind = kind;
+        this.shapes.push(shape);
+        this.onCount(this.shapes.length);
+        this.scene.instance.notifyChange();
+    }
+
+    /**
+     * Draws a shape that was saved: `kind` and `points` (in the scene) as exportShapes gives them, `userData` what the
+     * shape carries besides (the property bag of its feature). It is counted, labelled in the user's units and cleared
+     * like a shape that was drawn.
+     * @param {'point' | 'distance' | 'area'} kind
+     * @param {{ x: number, y: number, z: number }[]} points  an area without the point that closes the ring
+     * @param {Record<string, any>} [userData]
+     * @returns the shape, or null when the scene is gone or the points are too few for the kind
+     */
+    restore(kind, points, userData = {}) {
+        const { scene } = this;
+        if (!scene.instance || !Object.hasOwn(MIN_POINTS, kind) || points.length < MIN_POINTS[kind]) return null;
+        const { Shape, THREE } = scene.libs;
+        const shape = new Shape(this.shapeOptions(kind));
+        Object.assign(shape.userData ??= {}, userData);
+        scene.instance.add(shape);
+        shape.setPoints(points.map(p => new THREE.Vector3(p.x, p.y, p.z)));
+        if (kind === 'area') shape.makeClosed();
+        shape.rebuildLabels?.();
+        this.keep(shape, kind);
+        return shape;
+    }
+
+    /**
+     * The shapes that are shown, to be saved: the kind and the points of each (an area without the point that closes
+     * it), and the object that carries the property bag of its feature.
+     * @returns {{ kind: 'point' | 'distance' | 'area', points: { x: number, y: number, z: number }[], holder: Record<string, any> }[]}
+     */
+    exportShapes() {
+        return this.shapes.filter(shape => shape.userData?.kind).map(shape => {
+            const { kind } = shape.userData;
+            const points = kind === 'area' ? withoutClosingPoint(shape.points) : shape.points;
+            return { kind, points: points.map(p => ({ x: p.x, y: p.y, z: p.z })), holder: shape.userData };
+        });
     }
 
     /**

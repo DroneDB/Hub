@@ -14,6 +14,7 @@ import {
 } from './navControls';
 import { navigateByKey } from './navKeys';
 import { alignContentUpAxis, localizeGeocentricContent } from './contentOrientation';
+import { createModelFrame } from './modelFrame';
 import { applyClayShading, createClayMatcap, ModelShading } from './tileShading';
 import { deviceMemoryGb } from '@/libs/responsive';
 import { createRangeGetter } from '@/libs/http/rangeRequests';
@@ -107,6 +108,10 @@ export class UnifiedScene {
         this.stopPixelRatio = null;
         // Stops the updates the ends of the layers' image requests ask for (followLayerRequests)
         this.stopLayerRequests = null;
+        // The tileset once it is where the user sees it (grounded on the globe, upright in a flat scene) and which of the two: what
+        // a measurement of the model is kept in depends on it (modelFrame). The runs that wait for it (whenPlaced)
+        this.placement = null;
+        this.placementWaiters = [];
     }
 
     // ---- Pixel ratio ------------------------------------------------
@@ -489,6 +494,14 @@ export class UnifiedScene {
      * at the ground. Returns the shifted box.
      */
     groundGlobeTileset(tileset, box) {
+        const grounded = this.restOnEllipsoid(tileset, box);
+        // Shifted or not, the tileset is where it stays
+        this.placeTileset(tileset, 'globe');
+        return grounded;
+    }
+
+    /** What groundGlobeTileset does: the shift and the clipping plane; the box it returns is the box of the tileset where it is now. */
+    restOnEllipsoid(tileset, box) {
         const { THREE } = this.libs;
         const ellipsoid = this.globe && this.globe.ellipsoid;
         if (!ellipsoid) return box;
@@ -545,7 +558,58 @@ export class UnifiedScene {
         const framed = !drawn.isEmpty() && isFiniteBox(drawn) ? drawn : (rotation ? box.clone().applyMatrix4(rotation) : box);
         if (!this.userInteracted && isFiniteBox(framed)) this.frameBox(framed);
         this.instance.notifyChange(camera);
+        this.placeTileset(tileset, 'local');
         return framed;
+    }
+
+    /**
+     * Says that a tileset is where the user sees it: on the globe, rested on the ground, or in a flat scene, brought to
+     * its local frame and stood up. What waited for it (whenPlaced) runs now.
+     * @param {any} tileset
+     * @param {'globe' | 'local'} mode
+     */
+    placeTileset(tileset, mode) {
+        this.placement = { tileset, mode };
+        for (const run of this.placementWaiters.splice(0)) this.runPlaced(run);
+    }
+
+    /**
+     * Runs `run` once the tileset is placed (placeTileset): now when it already is. What needs the place of the model (its
+     * saved measurements: the shift that rests it on the ground is not known before) waits for it.
+     * @param {() => void} run
+     * @returns {() => void} cancels it
+     */
+    whenPlaced(run) {
+        if (this.placement) {
+            this.runPlaced(run);
+            return () => {};
+        }
+        this.placementWaiters.push(run);
+        return () => { this.placementWaiters = this.placementWaiters.filter(waiting => waiting !== run); };
+    }
+
+    /** An error of a run that waited for the placement is shown, not thrown into the code that placed the tileset. */
+    runPlaced(run) {
+        try {
+            run();
+        } catch (e) {
+            if (this.notify.error) this.notify.error(e);
+            else throw e;
+        }
+    }
+
+    /**
+     * The frame of the placed tileset, in which the points of its measurements are saved and loaded (modelFrame); null
+     * until it is placed.
+     * @returns {import('./modelFrame').ModelFrame | null}
+     */
+    modelFrame() {
+        if (!this.placement) return null;
+        const { tileset, mode } = this.placement;
+        tileset.object3d.updateMatrixWorld(true);
+        return createModelFrame(this.libs, {
+            world: tileset.object3d.matrixWorld, rootTransform: tileset.tiles && tileset.tiles.root && tileset.tiles.root.transform, mode
+        });
     }
 
     /**
@@ -805,6 +869,8 @@ export class UnifiedScene {
         if (this.clayMatcap) this.clayMatcap.dispose();
         this.clayMatcap = null;
         this.dblClickDispose = this.keyDispose = this.controls = this.instance = this.map = this.globe = this.homePose = null;
+        this.placement = null;
+        this.placementWaiters = [];
         this.lights = {};
         this.layerSetters = {};
     }

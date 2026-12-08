@@ -7,7 +7,7 @@ import { withColorDepth } from './pointCloudColors';
 export async function loadGiro3dLibs() {
     const [
         THREE, arcball, Instance, GMap, Extent, CoordinateSystem, ColorLayer,
-        TiledImageSource, VectorTileSource, PointCloud, COPCSource, Tiles3D, DrawTool,
+        TiledImageSource, VectorTileSource, PointCloud, COPCSource, Tiles3D, DrawTool, Shape,
         XYZ, OSM, olStyle, olProj, ColorMap, ColorMapMode, lasConfig, Globe,
         FeatureCollection, OlVectorSource, OlGeoJSON, olTilegrid, RequestQueue
     ] = await Promise.all([
@@ -25,6 +25,7 @@ export async function loadGiro3dLibs() {
         import(/* webpackChunkName: "giro3d" */ '@giro3d/giro3d/sources/COPCSource.js'),
         import(/* webpackChunkName: "giro3d" */ '@giro3d/giro3d/entities/Tiles3D.js'),
         import(/* webpackChunkName: "giro3d" */ '@giro3d/giro3d/interactions/DrawTool.js'),
+        import(/* webpackChunkName: "giro3d" */ '@giro3d/giro3d/entities/Shape.js'),
         import(/* webpackChunkName: "giro3d" */ 'ol/source/XYZ.js'),
         import(/* webpackChunkName: "giro3d" */ 'ol/source/OSM.js'),
         import(/* webpackChunkName: "giro3d" */ 'ol/style.js'),
@@ -59,6 +60,8 @@ export async function loadGiro3dLibs() {
         COPCSource: withColorDepth(COPCSource.default, THREE.Uint8BufferAttribute),
         Tiles3D: Tiles3D.default,
         DrawTool: DrawTool.default,
+        // A saved measurement is a shape of its own, drawn as the DrawTool draws one (MeasureTool.restore)
+        Shape: Shape.default,
         // The conditions of its end of a drawing (the double click is its own; the right click is ours, libs/mouse)
         DrawConditions: DrawTool.conditions,
         XYZ: XYZ.default,
