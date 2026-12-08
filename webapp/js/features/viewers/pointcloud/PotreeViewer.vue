@@ -75,7 +75,7 @@ import { attachPotreeScale } from '@/libs/potree/potreeScale';
 import { PotreeMeasureGestures } from '@/libs/potree/measureGestures';
 import { HUB_VERSION } from '@/libs/hubUpdateChecker';
 import { cloudUnitsOf, LINEAR_UNITS } from '@/libs/map/crsProjection';
-import { labelCircleRadii } from '@/libs/potree/circleRadiusLabel';
+import { localiseMeasureLabels } from '@/libs/potree/measureLabelText';
 import { refuseUnsupportedDrops } from '@/libs/potree/unsupportedDrops';
 import { notify } from '@/libs/notify';
 import { escapeHtml } from '@/libs/sanitize';
@@ -311,7 +311,7 @@ onMounted(async () => {
         await loadResources(versioned(POTREE_RESOURCES, potreeVersion(HUB_VERSION)));
         if (unmounted) return;
         fixPotreePaths(window.Potree, window.location.origin);
-        labelCircleRadii(window.Potree);
+        localiseMeasureLabels(window.Potree);
         await loadViewer();
     } catch (e) {
         if (!unmounted) error.value = e.message;

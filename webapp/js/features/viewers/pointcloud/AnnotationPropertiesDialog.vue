@@ -54,6 +54,7 @@ import CopyableCoordinates from '@/components/measurements/CopyableCoordinates.v
 import AnnotationFields from '@/components/measurements/AnnotationFields.vue';
 import AnnotationTabs from '@/components/measurements/AnnotationTabs.vue';
 import { htmlToText } from '@/libs/sanitize';
+import { formatNumberList } from '@/libs/format';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportSettings';
 import { FIELD_LIMITS, inspectionSummary, storedFields } from '@/libs/map/annotationIds';
 import { storedPhotos } from '@/libs/reports/annotationPhotos';
@@ -145,12 +146,11 @@ export default {
         inspectionText() {
             return inspectionSummary(this.fields, this.schema) || 'Nothing set';
         },
+        // In the browser's locale, as the labels of the measures are (measureLabelText): "500.123,456; 4.500.000,100" in it-IT
         coordsText() {
             const pos = this.annotation?.position;
             if (!pos || !pos.toArray) return '';
-            return pos.toArray()
-                .map(c => parseFloat(c).toFixed(3).replace(/\B(?=(\d{3})+(?!\d))/g, ','))
-                .join(', ');
+            return formatNumberList(pos.toArray().map(c => parseFloat(c)), 3);
         },
         // Plain comma-separated numbers (no grouping commas), to paste elsewhere
         coordsCopyText() {

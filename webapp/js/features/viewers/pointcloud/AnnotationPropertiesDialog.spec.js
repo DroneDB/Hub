@@ -41,6 +41,23 @@ describe('the annotation dialog without a photo context', () => {
     });
 });
 
+describe('the position of the annotation', () => {
+    const inLocale = locale => Object.defineProperty(navigator, 'language', { value: locale, configurable: true });
+    afterEach(() => { delete navigator.language; });
+    const position = { toArray: () => [500123.4561, 4500000.1, 215.03] };
+
+    it.each([
+        ['it-IT', '500.123,456; 4.500.000,100; 215,030'],
+        ['de-DE', '500.123,456; 4.500.000,100; 215,030'],
+        ['en-US', '500,123.456, 4,500,000.100, 215.030']
+    ])('%s: is shown in the locale of the browser, and copied as plain numbers', async (locale, shown) => {
+        inLocale(locale);
+        await show({ annotation: { ...annotation(), position } });
+        expect(dialog().querySelector('.coords-text').textContent).toBe(shown);
+        expect(wrapper.findComponent({ name: 'CopyableCoordinates' }).props('copyText')).toBe('500123.456, 4500000.100, 215.030');
+    });
+});
+
 describe('the Photos tab of the annotation dialog', () => {
     it('is next to the details, and an item that is not georeferenced makes no coverage request', async () => {
         const ctx = context({ geometry: null });
