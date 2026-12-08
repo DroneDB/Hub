@@ -15,7 +15,8 @@ import { renameDataset } from '@/libs/api/registryUtils';
 import BuildManager from '@/libs/build/buildManager';
 import taskMonitor, { BUSY_TOOLS, RESCAN_TOOL_ID, RESCAN_ENTRIES_TOOL_ID, URL_IMPORT_KIND } from '@/libs/tasks/taskMonitor';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
-import { applyCoverChange, coverFiles } from '@/libs/datasetCover';
+import { applyCoverChange, coverChangeRefusal, coverFiles } from '@/libs/datasetCover';
+import { can } from '@/libs/datasetPermissions';
 import { itemFor } from '@/libs/dataset/explorerItems';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import { CONFIRM_RESCAN, CONFIRM_REBUILD, confirmRescanEntries, deleteFilesConfirmation } from '@/libs/dataset/confirmations';
@@ -62,9 +63,8 @@ const { pathutils } = ddb;
  * @param {ReturnType<typeof import('./useDatasetListing').useDatasetListing>} ctx.listing
  * @param {ReturnType<typeof import('./useDialogs').useDialogs>} ctx.dialogs
  * @param {import('vue').Ref<boolean>} ctx.busy  the page's loader
- * @param {import('vue').Ref<boolean>} ctx.canWrite
- * @param {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} [ctx.permissions]  the dataset's permissions, which the dialogs
- *   of Settings, Extract and Merge decide their options by (none grants nothing)
+ * @param {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} [ctx.permissions]  the dataset's permissions: the dialogs
+ *   of Settings, Extract and Merge decide their options by them, and the text editor opens read-only without the right to edit (none grants nothing)
  * @param {{ org: string, ds: string }} ctx.route
  * @param {(item: any) => void} ctx.openItem   opens an item as a double click does
  * @param {() => string} [ctx.addressFolder]  the folder of the address of the page ('' is the root): where a renamed dataset loads
@@ -73,7 +73,7 @@ const { pathutils } = ddb;
  * @param {(path: string) => void} [ctx.showFolder]  the tree refreshes and opens a folder ('' is the root)
  * @param {() => void} [ctx.rootChanged]    the dataset's own entry changed (its name, tagline, visibility, README): the page reads it again
  */
-export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, permissions, route, openItem, addressFolder, refresh, showFolder, rootChanged }) {
+export function useDatasetActions({ dataset, listing, dialogs, busy, permissions, route, openItem, addressFolder, refresh, showFolder, rootChanged }) {
     const notify = useNotify();
     const confirm = useConfirm(dialogs);
     const confirmReplace = useConfirmReplace(dialogs);
@@ -480,12 +480,15 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, p
     /** The file's thumbnail becomes the dataset cover (replacing any cover, after asking). */
     async function setAsCover(file) {
         try {
+            // A user who may not delete is told before the question that the cover cannot be replaced by this image
+            const refusal = await coverChangeRefusal(dataset, { entryPath: file.entry.path }, permissions?.value);
+            if (refusal) return notify.warn(refusal, { summary: 'Set as Dataset Cover' });
             if ((await coverFiles(dataset)).length && !await confirm({
                 title: 'Replace Dataset Cover', danger: true, confirmText: 'Replace',
                 message: 'A dataset cover already exists. Do you want to replace it? This action is irreversible.'
             })) return;
             await withBusy(async () => {
-                const { written, removed } = await applyCoverChange(dataset, { entryPath: file.entry.path });
+                const { written, removed } = await applyCoverChange(dataset, { entryPath: file.entry.path }, permissions?.value);
                 showCoverFiles(written, removed);
                 notify.success(`Saved as ${written} in the dataset root`, { summary: 'Cover Set' });
                 rootChanged?.();
@@ -698,7 +701,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, canWrite, p
 
     function editText(entry, readonly = false) {
         dialogs.open(TextEditorDialog, {
-            dataset, entry, readonly: readonly || !canWrite.value,
+            dataset, entry, readonly: readonly || !can('entry.edit', permissions?.value),
             onSaved: path => {
                 notify.success(`File saved: ${path}`, { summary: 'File Saved' });
                 // The README of the dataset is shown on its page: it reads the file again

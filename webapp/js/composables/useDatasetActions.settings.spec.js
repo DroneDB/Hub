@@ -23,7 +23,7 @@ const { permissionsOfLevel } = await import('@/libs/datasetPermissions');
 const README = { path: 'README.md', type: 8, size: 1 };
 let dialogs, listing, openItem, rootChanged, dataset, busy;
 
-function setup(extra = {}) {
+function setup(extra = {}, level = 1) {
     const settingsDialog = { close: vi.fn() };
     dialogs = { open: vi.fn(component => (component.name === 'SettingsDialog' ? settingsDialog : Promise.resolve('confirm'))) };
     listing = { uploaded: vi.fn(), addEntry: vi.fn().mockResolvedValue(), removed: vi.fn(), files: ref([]), currentPath: ref('sub') };
@@ -36,7 +36,7 @@ function setup(extra = {}) {
         thumbUrl: () => '/thumb', registry: { fetchRaw: vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['x'], { type: 'image/webp' }) }) },
         ...extra
     };
-    const actions = useDatasetActions({ dataset, listing, dialogs, busy, canWrite: ref(true), permissions: ref(permissionsOfLevel(1)), route: { org: 'acme', ds: 'site' }, openItem, refresh: vi.fn(), rootChanged });
+    const actions = useDatasetActions({ dataset, listing, dialogs, busy, permissions: ref(permissionsOfLevel(level)), route: { org: 'acme', ds: 'site' }, openItem, refresh: vi.fn(), rootChanged });
     actions.settings();
     const props = dialogs.open.mock.calls[0][1];
     return { actions, settingsDialog, props: typeof props === 'function' ? props() : props };
@@ -226,7 +226,7 @@ describe('Set as Dataset Thumbnail', () => {
     });
 
     it('a cover that is replaced leaves the list and the tree: the new one is written over its own name, the others are deleted after it', async () => {
-        const { actions } = setup();
+        const { actions } = setup({}, 2);
         dataset.list.mockResolvedValue([{ path: 'thumbnail.webp' }, { path: 'cover.jpg' }, { path: 'other.jpg' }]);
 
         await actions.setAsCover({ entry: { path: 'odm_orthophoto.tif' } });
@@ -236,6 +236,40 @@ describe('Set as Dataset Thumbnail', () => {
         expect(dataset.uploadObj.mock.invocationCallOrder[0]).toBeLessThan(dataset.deleteObjs.mock.invocationCallOrder[0]);
         expect(listing.removed).toHaveBeenCalledWith(['cover.jpg']);
         expect(listing.addEntry).toHaveBeenCalledWith('thumbnail.webp');
+    });
+});
+
+describe('Set as Dataset Thumbnail without delete access', () => {
+    it('replaces the cover in place, deleting nothing, at Read/Write', async () => {
+        const { actions } = setup({}, 1);
+        dataset.list.mockResolvedValue([{ path: 'thumbnail.webp' }]);
+
+        await actions.setAsCover({ entry: { path: 'odm_orthophoto.tif' } });
+
+        expect(dataset.uploadObj).toHaveBeenCalledWith('thumbnail.webp', expect.any(File), { overwrite: true });
+        expect(dataset.deleteObjs).not.toHaveBeenCalled();
+        expect(listing.addEntry).toHaveBeenCalledWith('thumbnail.webp');
+    });
+
+    it('says why, before it asks or changes anything, when the cover has another type and the user may not delete', async () => {
+        const { actions } = setup({}, 1);
+        dataset.list.mockResolvedValue([{ path: 'cover.jpg' }]);
+
+        await actions.setAsCover({ entry: { path: 'odm_orthophoto.tif' } });
+
+        expect(notify.warn).toHaveBeenCalledWith(expect.stringMatching(/cover\.jpg: an image of another type.*delete access/), { summary: 'Set as Dataset Cover' });
+        expect(dataset.uploadObj).not.toHaveBeenCalled();
+        expect(dataset.deleteObjs).not.toHaveBeenCalled();
+        // Only the Settings window of the dialogs mock was opened: no question was asked
+        expect(dialogs.open.mock.calls.filter(c => c[0] && c[0].name !== 'SettingsDialog')).toEqual([]);
+    });
+});
+
+describe('The text editor opens read-only without the right to edit', () => {
+    it.each([[0, true], [1, false], [2, false], [3, false]])('at level %i read-only is %s', (level, readonly) => {
+        const { actions } = setup({}, level);
+        actions.editText({ path: 'notes.txt', type: 8, size: 1 });
+        expect(editorCall()[1].readonly).toBe(readonly);
     });
 });
 

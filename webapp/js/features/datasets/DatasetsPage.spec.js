@@ -124,11 +124,12 @@ describe('DatasetsPage map view', () => {
         datasetThumbUrl: vi.fn((size, version) => `/thumb?size=${size}&v=${version}`)
     };
 
-    async function render(view) {
+    // The dataset of the row has the permissions of `level` (a user who may delete in it by default)
+    async function render(view, level = 2) {
         if (view) localStorage.setItem(PREF.DATASET_TABLE, JSON.stringify({ view }));
         reg.Organization = vi.fn(() => ({
             info: () => Promise.resolve({ name: 'Org', slug: 'org', permissions: {} }),
-            datasetsPage: () => Promise.resolve({ items: [serverDataset()], total: 1 }),
+            datasetsPage: () => Promise.resolve({ items: [serverDataset({ permissions: permissionsOfLevel(level) })], total: 1 }),
             datasetLocations: locations,
             datasets: () => Promise.resolve([]),
             Dataset: () => datasetApi
@@ -339,6 +340,36 @@ describe('DatasetsPage map view', () => {
         const row = wrapper.vm.datasets[0];
         expect(row.hasThumbnail).toBe(true);
         expect(wrapper.vm.getDatasetThumbUrl(row)).toBe(`/thumb?size=150&v=${row.thumbVersion}`);
+    });
+
+    it('replaces a cover of the same type in place for a user without delete access, and sends no delete', async () => {
+        pendingLocations();
+        await render(undefined, 1);
+        for (const fn of Object.values(datasetApi)) fn.mockClear();
+        datasetApi.list.mockResolvedValueOnce([{ path: 'cover.jpg' }]);
+        wrapper.vm.handleEdit(wrapper.vm.datasets[0]);
+        const file = new File(['x'], 'roof.jpg', { type: 'image/jpeg' });
+
+        await wrapper.vm.saveDataset({ name: 'Roof', visibility: 0, tagline: '', slug: 'ds', changeSlug: false, cover: { file } });
+
+        expect(datasetApi.uploadObj).toHaveBeenCalledWith('cover.jpg', file, { overwrite: true });
+        expect(datasetApi.deleteObjs).not.toHaveBeenCalled();
+    });
+
+    it('says in the dialog, before writing the cover, that a user without delete access cannot replace it by another type or remove it', async () => {
+        pendingLocations();
+        await render(undefined, 1);
+        for (const fn of Object.values(datasetApi)) fn.mockClear();
+        datasetApi.list.mockResolvedValue([{ path: 'cover.webp' }]);
+        wrapper.vm.handleEdit(wrapper.vm.datasets[0]);
+        const png = new File(['x'], 'roof.png', { type: 'image/png' });
+
+        await expect(wrapper.vm.saveDataset({ name: 'Roof', visibility: 0, tagline: '', slug: 'ds', changeSlug: false, cover: { file: png } }))
+            .rejects.toThrow(/^The other settings are saved, the thumbnail is not: The thumbnail is cover\.webp: an image of another type/);
+        await expect(wrapper.vm.saveDataset({ name: 'Roof', visibility: 0, tagline: '', slug: 'ds', changeSlug: false, cover: { remove: true } }))
+            .rejects.toThrow('The other settings are saved, the thumbnail is not: Removing the thumbnail deletes its file, which needs delete access to the dataset.');
+        expect(datasetApi.uploadObj).not.toHaveBeenCalled();
+        expect(datasetApi.deleteObjs).not.toHaveBeenCalled();
     });
 
     it('a cover that cannot be written is said in the dialog, with the other settings saved', async () => {

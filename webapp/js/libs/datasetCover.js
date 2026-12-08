@@ -8,6 +8,7 @@
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
 import { fetchImageBlob } from '@/libs/imageBlob';
+import { can } from '@/libs/datasetPermissions';
 
 /**
  * The server's default candidates, used only when the features did not load: the order is the server's (the first one
@@ -16,6 +17,11 @@ import { fetchImageBlob } from '@/libs/imageBlob';
 const FALLBACK_CANDIDATES = Object.freeze([
     'thumbnail.webp', 'thumbnail.jpg', 'thumbnail.png', 'cover.webp', 'cover.jpg', 'cover.png'
 ]);
+
+/**
+ * @typedef {Partial<import('@/libs/datasetPermissions').Permissions> | null | undefined} Perm
+ *   the user's permissions in the dataset, as `can()` takes them
+ */
 
 /** The file name extensions of each image type a cover can have. */
 const EXTENSIONS_OF_TYPE = Object.freeze({
@@ -83,29 +89,91 @@ export async function coverFiles(dataset) {
  *   `written`: the file the cover was saved as; `removed`: the cover files deleted
  */
 
+/** What a user without delete access is told when removing the cover is asked of them. */
+export const COVER_REMOVE_NEEDS_DELETE = 'Removing the thumbnail deletes its file, which needs delete access to the dataset.';
+
 /**
- * Makes `image` the cover: it is written first, then the other cover files are deleted (one of them would be shown in
- * its place), so a failure leaves the dataset with a cover.
- * @param {any} dataset
- * @param {Blob} image
- * @returns {Promise<CoverResult>}
+ * The file a new cover of `type` is written to, and the cover files it replaces. The new cover is written first and the
+ * other cover files are deleted after it (one of them would be shown in its place), so a failure leaves a cover.
+ *
+ * Without delete access nothing can be deleted, so the cover is made without removing a file: no cover yet gets the
+ * first candidate of the type, and the one cover file of the same image type is written over in place (the server
+ * takes the file named so as a replace). Another image type, or several cover files, would leave two files that compete
+ * for the cover, or none: that is refused with the reason, before anything is written.
+ * @param {string[]} existing  the cover files the dataset has
+ * @param {string | null} type  the MIME type of the new cover (null when the thumbnail of a file is not read yet)
+ * @param {Perm} permissions  the user's in the dataset
+ * @returns {{ name: string | null, removes: string[] }}  `name` is null when only the type is missing to decide
+ * @throws {Error} when the cover cannot be replaced by this user, with the plain reason
  */
-export async function setCover(dataset, image) {
-    const name = coverNameFor(image.type);
-    // Read before the write: the new file is one of them
-    const existing = await coverFiles(dataset);
-    await dataset.uploadObj(name, image instanceof File ? image : new File([image], name, { type: image.type }), { overwrite: true });
-    const others = existing.filter(p => p.toLowerCase() !== name.toLowerCase());
-    if (others.length) await dataset.deleteObjs(others);
-    return { written: name, removed: others };
+export function coverPlan(existing, type, permissions) {
+    if (can('entry.delete', permissions)) {
+        if (type === null) return { name: null, removes: [] };
+        const name = coverNameFor(type);
+        return { name, removes: existing.filter(p => p.toLowerCase() !== name.toLowerCase()) };
+    }
+    if (!existing.length) return { name: type === null ? null : coverNameFor(type), removes: [] };
+    if (existing.length > 1) {
+        throw new Error(`The dataset has several thumbnail files (${existing.join(', ')}): making a new one the thumbnail deletes the others, which needs delete access to the dataset.`);
+    }
+    const [current] = existing;
+    if (type === null) return { name: null, removes: [] };
+    const extensions = EXTENSIONS_OF_TYPE[/** @type {keyof typeof EXTENSIONS_OF_TYPE} */ ((type || '').toLowerCase())];
+    if (!extensions) throw new Error('Choose a WebP, JPEG or PNG image');
+    if (!extensions.includes(extensionOf(current))) {
+        throw new Error(`The thumbnail is ${current}: an image of another type would need that file deleted, which needs delete access to the dataset. Choose a ${extensionOf(current).toUpperCase()} image instead.`);
+    }
+    return { name: current, removes: [] };
 }
 
 /**
- * Deletes every cover file of the dataset.
+ * Why `change` cannot be applied by this user, or null: the same decision as applyCoverChange, asked before anything is
+ * chosen or changed so a window can say it at once. A user with delete access is never refused here.
  * @param {any} dataset
+ * @param {CoverChange} change
+ * @param {Perm} permissions
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<string | null>}
+ */
+export async function coverChangeRefusal(dataset, change, permissions, { signal } = {}) {
+    if (can('entry.delete', permissions)) return null;
+    try {
+        if ('remove' in change) throw new Error(COVER_REMOVE_NEEDS_DELETE);
+        const existing = await coverFiles(dataset);
+        // The type of the thumbnail of a file is known once it is read, and only a cover to replace needs it
+        const type = 'file' in change ? change.file.type : existing.length ? (await entryCoverImage(dataset, change.entryPath, { signal })).type : null;
+        coverPlan(existing, type, permissions);
+        return null;
+    } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+    }
+}
+
+/**
+ * Makes `image` the cover (see coverPlan for what a user without delete access can do).
+ * @param {any} dataset
+ * @param {Blob} image
+ * @param {Perm} permissions  the user's in the dataset
  * @returns {Promise<CoverResult>}
  */
-export async function removeCover(dataset) {
+export async function setCover(dataset, image, permissions) {
+    // Read before the write: the new file is one of them
+    const existing = await coverFiles(dataset);
+    const { name, removes } = coverPlan(existing, image.type, permissions);
+    const target = /** @type {string} */ (name);
+    await dataset.uploadObj(target, image instanceof File ? image : new File([image], target, { type: image.type }), { overwrite: true });
+    if (removes.length) await dataset.deleteObjs(removes);
+    return { written: target, removed: removes };
+}
+
+/**
+ * Deletes every cover file of the dataset: it needs delete access, and a user without it is told so before any request.
+ * @param {any} dataset
+ * @param {Perm} permissions  the user's in the dataset
+ * @returns {Promise<CoverResult>}
+ */
+export async function removeCover(dataset, permissions) {
+    if (!can('entry.delete', permissions)) throw new Error(COVER_REMOVE_NEEDS_DELETE);
     const existing = await coverFiles(dataset);
     if (existing.length) await dataset.deleteObjs(existing);
     return { written: null, removed: existing };
@@ -126,10 +194,11 @@ export function entryCoverImage(dataset, path, { signal } = {}) {
  * Applies a change of the cover.
  * @param {any} dataset
  * @param {CoverChange} change
+ * @param {Perm} permissions  the user's in the dataset
  * @returns {Promise<CoverResult>}
  */
-export async function applyCoverChange(dataset, change) {
-    if ('remove' in change) return removeCover(dataset);
+export async function applyCoverChange(dataset, change, permissions) {
+    if ('remove' in change) return removeCover(dataset, permissions);
     const image = 'file' in change ? change.file : await entryCoverImage(dataset, change.entryPath);
-    return setCover(dataset, image);
+    return setCover(dataset, image, permissions);
 }

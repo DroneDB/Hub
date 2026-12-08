@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import DatasetDialog from './DatasetDialog.vue';
 import OrganizationDialog from '@/features/organizations/OrganizationDialog.vue';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 let wrapper;
 afterEach(() => {
@@ -49,6 +50,16 @@ describe('The thumbnail of a dataset in its Edit dialog', () => {
 
         await render(DatasetDialog, { mode: 'new', save: () => {} });
         expect(document.querySelector('#dataset-dialog-thumbnail-label')).toBeNull();
+    });
+
+    it('offers Remove to the permissions of the dataset that delete: not at Read/Write, at Read/Write/Delete and Admin', async () => {
+        for (const level of [1, 2, 3]) {
+            await render(DatasetDialog, { mode: 'edit', save: () => {}, editedDataset, model: { slug: 's', name: 'S', thumbnailUrl: '/cover', permissions: permissionsOfLevel(level) } });
+            const remove = [...document.querySelectorAll('.cover-actions button')].some(b => b.textContent.trim() === 'Remove');
+            expect(remove, `level ${level}`).toBe(level >= 2);
+            wrapper.unmount();
+            document.body.innerHTML = '';
+        }
     });
 
     it('sends the cover the user chose with Save, and none when it stays', async () => {

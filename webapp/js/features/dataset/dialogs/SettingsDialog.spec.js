@@ -394,7 +394,7 @@ describe('SettingsDialog README', () => {
 
 describe('SettingsDialog thumbnail', () => {
     it('writes the cover the user chose at once, with no Save, and tells the page which files changed', async () => {
-        await render();
+        await render({ level: 2 });
         dataset.list = vi.fn(async () => [{ path: 'cover.webp' }]);
         dataset.uploadObj = vi.fn(async () => ({}));
         dataset.deleteObjs = vi.fn(async () => ({}));
@@ -415,7 +415,7 @@ describe('SettingsDialog thumbnail', () => {
     });
 
     it('removes every cover file, and says a failure in the window', async () => {
-        await render();
+        await render({ level: 2 });
         dataset.list = vi.fn(async () => [{ path: 'thumbnail.webp' }, { path: 'cover.png' }]);
         dataset.deleteObjs = vi.fn(async () => ({}));
 
@@ -430,5 +430,56 @@ describe('SettingsDialog thumbnail', () => {
         await flushPromises();
         expect(wrapper.vm.error).toBe('Could not change the thumbnail: busy');
         expect(wrapper.vm.coverChange).toBeNull();
+    });
+});
+
+describe('SettingsDialog thumbnail by level', () => {
+    const jpeg = () => new File(['x'], 'roof.jpg', { type: 'image/jpeg' });
+    async function renderWithCover(level, covers) {
+        await render({ level });
+        dataset.list = vi.fn(async () => covers.map(path => ({ path })));
+        dataset.uploadObj = vi.fn(async () => ({}));
+        dataset.deleteObjs = vi.fn(async () => ({}));
+    }
+
+    it('offers Remove to Read/Write/Delete and Admin only, and a user who may not delete is not offered it', async () => {
+        for (const level of [1, 2, 3]) {
+            await render({ level });
+            await wrapper.setProps({});
+            wrapper.vm.coverUrl = '/thumb';
+            await flushPromises();
+            expect(!!button('Remove'), `level ${level}`).toBe(level >= 2);
+            wrapper.unmount();
+        }
+    });
+
+    it.each([[2], [3]])('replaces a cover of another type at level %i: the new file is written, the old one deleted after it', async level => {
+        await renderWithCover(level, ['cover.webp']);
+        wrapper.vm.coverChange = { file: jpeg() };
+        await flushPromises();
+        expect(dataset.uploadObj).toHaveBeenCalledWith('thumbnail.jpg', expect.any(File), { overwrite: true });
+        expect(dataset.deleteObjs).toHaveBeenCalledWith(['cover.webp']);
+    });
+
+    it('replaces a cover of the same type over its own file at Read/Write, sending no delete', async () => {
+        await renderWithCover(1, ['cover.jpg']);
+        wrapper.vm.coverChange = { file: jpeg() };
+        await flushPromises();
+        expect(dataset.uploadObj).toHaveBeenCalledWith('cover.jpg', expect.any(File), { overwrite: true });
+        expect(dataset.deleteObjs).not.toHaveBeenCalled();
+        expect(wrapper.emitted('fileSaved')).toEqual([['cover.jpg']]);
+        expect(wrapper.emitted('filesRemoved')).toBeUndefined();
+    });
+
+    it('says in the window, and changes nothing, when Read/Write replaces a cover by another type, or removes it', async () => {
+        await renderWithCover(1, ['cover.webp']);
+        wrapper.vm.coverChange = { file: jpeg() };
+        await flushPromises();
+        expect(wrapper.vm.error).toMatch(/^Could not change the thumbnail: The thumbnail is cover\.webp: an image of another type/);
+        wrapper.vm.coverChange = { remove: true };
+        await flushPromises();
+        expect(wrapper.vm.error).toBe('Could not change the thumbnail: Removing the thumbnail deletes its file, which needs delete access to the dataset.');
+        expect(dataset.uploadObj).not.toHaveBeenCalled();
+        expect(dataset.deleteObjs).not.toHaveBeenCalled();
     });
 });

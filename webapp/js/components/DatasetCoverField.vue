@@ -10,7 +10,7 @@
                         @click="fileInput.click()" />
                 <Button severity="secondary" icon="fa-solid fa-images" label="Choose from dataset" :disabled="busy"
                         :aria-expanded="String(picking)" :aria-controls="`${uid}-picker`" @click="picking = !picking" />
-                <Button v-if="previewUrl" severity="danger" text icon="fa-solid fa-trash" label="Remove" :disabled="busy"
+                <Button v-if="previewUrl && mayRemove" severity="danger" text icon="fa-solid fa-trash" label="Remove" :disabled="busy"
                         @click="change({ remove: true })" />
                 <Button v-if="modelValue && !busy" severity="secondary" text icon="fa-solid fa-rotate-left" label="Undo"
                         @click="change(null)" />
@@ -29,16 +29,19 @@
 <script setup>
 /**
  * The cover of a dataset (its thumbnail in the dataset list): a preview, Upload (an image of the user's), Choose from
- * dataset (an image or a raster of the dataset, whose thumbnail becomes the cover) and Remove. The field only says what
- * the user chose, as `v-model` (a CoverChange of libs/datasetCover, null for none): the window it is in applies it,
- * on Save (Edit dataset) or at once (Dataset Settings, which sets it back to null when it is done). Undo drops a change
- * that is not applied.
+ * dataset (an image or a raster of the dataset, whose thumbnail becomes the cover) and Remove. Remove deletes the cover
+ * file, so it is offered only to a user who may delete in the dataset; a user without that access can still replace the
+ * cover by an image of the type it has, which is checked when the image is chosen. The field only says what the user
+ * chose, as `v-model` (a CoverChange of libs/datasetCover, null for none): the window it is in applies it, on Save
+ * (Edit dataset) or at once (Dataset Settings, which sets it back to null when it is done). Undo drops a change that is
+ * not applied.
  */
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 import Button from 'primevue/button';
 import FieldError from '@/components/FieldError.vue';
 import DatasetImagePicker from '@/components/DatasetImagePicker.vue';
-import { COVER_ACCEPT, coverNameFor, isCoverPath } from '@/libs/datasetCover';
+import { COVER_ACCEPT, coverChangeRefusal, coverNameFor, isCoverPath } from '@/libs/datasetCover';
+import { can } from '@/libs/datasetPermissions';
 import { fileThumbnailTypes } from '@/libs/entryTypeCapabilities';
 
 /** The image of a dataset without a cover, from the site's images (as the dataset list uses it) */
@@ -52,6 +55,8 @@ const props = defineProps({
     currentUrl: { type: String, default: null },
     /** @type {import('vue').PropType<import('@/libs/datasetCover').CoverChange | null>} */
     modelValue: { type: Object, default: null },
+    /** The user's permissions in the dataset (what they may delete decides Remove and a replacement by another type) */
+    permissions: { type: Object, default: null },
     /** A change is being applied: the actions wait */
     busy: { type: Boolean, default: false },
     /** The id of the label of the field */
@@ -61,6 +66,8 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue']);
 
 const uid = useId();
+// Removing the cover deletes its file
+const mayRemove = computed(() => can('entry.delete', props.permissions));
 const fileInput = ref(/** @type {HTMLInputElement | null} */ (null));
 const picking = ref(false);
 const fileError = ref('');
@@ -104,6 +111,17 @@ function change(value) {
     emit('update:modelValue', value);
 }
 
+// A replacement the user may not make (it would delete a file) is said when it is chosen, not when it is saved
+async function choose(value) {
+    fileError.value = '';
+    const refusal = await coverChangeRefusal(props.dataset, value, props.permissions);
+    if (refusal) {
+        fileError.value = refusal;
+        return;
+    }
+    change(value);
+}
+
 function onFile(event) {
     const file = event.target.files?.[0];
     // The same file can be chosen again
@@ -115,12 +133,12 @@ function onFile(event) {
         fileError.value = e.message;
         return;
     }
-    change({ file });
+    choose({ file });
 }
 
 function onPick(path) {
     picking.value = false;
-    change({ entryPath: path });
+    choose({ entryPath: path });
 }
 </script>
 

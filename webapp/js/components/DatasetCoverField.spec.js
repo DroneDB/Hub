@@ -6,22 +6,26 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: () => undefined } } }));
 const { default: DatasetCoverField } = await import('./DatasetCoverField.vue');
 
-function makeDataset() {
+function makeDataset(covers = []) {
     return {
+        list: vi.fn(async () => covers.map(path => ({ path }))),
+        registry: { fetchRaw: vi.fn(async () => ({ ok: true, blob: async () => new Blob(['w'], { type: 'image/webp' }) })) },
         thumbUrl: vi.fn((path, size) => `/thumb?path=${path}&size=${size}`),
         search: vi.fn(async (_q, { type }) => (type === 4 ? [{ path: 'odm/ortho.tif' }] : type === 6 ? [{ path: 'cover.jpg' }] : []))
     };
 }
 
 let wrapper;
-async function show(props = {}) {
-    const dataset = makeDataset();
+// A user who may delete in the dataset, unless a test says otherwise
+async function show({ covers = [], ...props } = {}) {
+    const dataset = makeDataset(covers);
     wrapper = mount(DatasetCoverField, {
-        props: { dataset, currentUrl: null, modelValue: null, ...props, 'onUpdate:modelValue': value => wrapper.setProps({ modelValue: value }) },
+        props: { dataset, currentUrl: null, modelValue: null, permissions: permissionsOfLevel(2), ...props, 'onUpdate:modelValue': value => wrapper.setProps({ modelValue: value }) },
         attachTo: document.body,
         global: { plugins: [PrimeVue] }
     });
@@ -118,5 +122,52 @@ describe('DatasetCoverField', () => {
         expect(button('Upload').attributes('disabled')).toBeDefined();
         expect(button('Choose from dataset').attributes('disabled')).toBeDefined();
         expect(button('Undo')).toBeUndefined();
+    });
+});
+
+describe('DatasetCoverField without delete access', () => {
+    it.each([[0], [1]])('offers no Remove at level %i, and Remove at levels 2 and 3', async level => {
+        await show({ currentUrl: '/cover', permissions: permissionsOfLevel(level) });
+        expect(button('Remove')).toBeUndefined();
+        expect(button('Upload')).toBeDefined();
+        wrapper.unmount();
+        for (const withDelete of [2, 3]) {
+            await show({ currentUrl: '/cover', permissions: permissionsOfLevel(withDelete) });
+            expect(button('Remove'), `level ${withDelete}`).toBeDefined();
+            wrapper.unmount();
+        }
+    });
+
+    it('takes an image of the type of the cover it has, and changes it', async () => {
+        await show({ currentUrl: '/cover', covers: ['thumbnail.png'], permissions: permissionsOfLevel(1) });
+        const file = new File(['x'], 'roof.png', { type: 'image/png' });
+        await chooseFile(file);
+        expect(lastChange()).toEqual({ file });
+        expect(wrapper.find('.field-error').exists()).toBe(false);
+    });
+
+    it('refuses an image of another type at the field, with the reason, and chooses nothing', async () => {
+        await show({ currentUrl: '/cover', covers: ['thumbnail.png'], permissions: permissionsOfLevel(1) });
+        await chooseFile(new File(['x'], 'roof.jpg', { type: 'image/jpeg' }));
+        expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+        expect(wrapper.find('.field-error').text()).toContain('The thumbnail is thumbnail.png: an image of another type would need that file deleted');
+    });
+
+    it('lets Read/Write/Delete choose an image of another type', async () => {
+        await show({ currentUrl: '/cover', covers: ['thumbnail.png'], permissions: permissionsOfLevel(2) });
+        const file = new File(['x'], 'roof.jpg', { type: 'image/jpeg' });
+        await chooseFile(file);
+        expect(lastChange()).toEqual({ file });
+    });
+
+    it('checks a file of the dataset by the type of its thumbnail before it is chosen', async () => {
+        const dataset = await show({ currentUrl: '/cover', covers: ['cover.png'], permissions: permissionsOfLevel(1) });
+        await button('Choose from dataset').trigger('click');
+        await flushPromises();
+        await button('Use odm/ortho.tif').trigger('click');
+        await flushPromises();
+        expect(dataset.registry.fetchRaw).toHaveBeenCalled();
+        expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+        expect(wrapper.find('.field-error').text()).toContain('cover.png');
     });
 });

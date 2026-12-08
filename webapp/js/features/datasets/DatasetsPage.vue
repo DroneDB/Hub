@@ -724,7 +724,9 @@ export default {
                 visibility: ds.visibility !== undefined ? ds.visibility : Visibility.PRIVATE,
                 tagline: ds.tagline || '',
                 // The cover it has: the dialog shows it at the address the row uses
-                thumbnailUrl: ds.hasThumbnail ? this.org.Dataset(ds.slug).datasetThumbUrl(256, ds.thumbVersion) : null
+                thumbnailUrl: ds.hasThumbnail ? this.org.Dataset(ds.slug).datasetThumbUrl(256, ds.thumbVersion) : null,
+                // What the user may do there decides what the cover can be changed to
+                permissions: ds.permissions
             };
             this.dsDialogMode = "edit";
             this.dsDialogOpen = true;
@@ -905,7 +907,7 @@ export default {
         async changeCover(dsobj, dsitem, change, model) {
             let result;
             try {
-                result = await applyCoverChange(dsobj, change);
+                result = await applyCoverChange(dsobj, change, model.permissions);
             } catch (e) {
                 throw new Error(`The other settings are saved, the thumbnail is not: ${e.message}`, { cause: e });
             }

@@ -86,7 +86,7 @@
                 <div class="settings-field">
                     <span id="settings-thumbnail-label" class="settings-label"><i class="fa-solid fa-image" aria-hidden="true" />Thumbnail</span>
                     <div class="settings-control">
-                        <DatasetCoverField v-model="coverChange" :dataset="dataset" :current-url="coverUrl" :busy="coverSaving"
+                        <DatasetCoverField v-model="coverChange" :dataset="dataset" :current-url="coverUrl" :busy="coverSaving" :permissions="permissions"
                                            labelledby="settings-thumbnail-label" />
                     </div>
                 </div>
@@ -397,7 +397,7 @@ export default {
             this.coverSaving = true;
             this.error = '';
             try {
-                const { written, removed } = await applyCoverChange(this.dataset, change);
+                const { written, removed } = await applyCoverChange(this.dataset, change, this.permissions);
                 this.coverUrl = written ? this.dataset.datasetThumbUrl(256, Date.now()) : null;
                 if (removed.length) this.$emit('filesRemoved', removed);
                 if (written) {

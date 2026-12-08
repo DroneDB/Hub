@@ -73,6 +73,7 @@
             <div v-if="!isNew && editedDataset" class="mb-3">
                 <span id="dataset-dialog-thumbnail-label" class="d-block mb-1 fw-semibold">Thumbnail</span>
                 <DatasetCoverField v-model="coverChange" :dataset="editedDataset" :current-url="model?.thumbnailUrl ?? null" :busy="busy"
+                                   :permissions="model?.permissions"
                                    labelledby="dataset-dialog-thumbnail-label" />
             </div>
             <div v-if="isNew" class="mb-3">
@@ -125,8 +126,9 @@ const SLUG_TAKEN = 'A dataset with this slug already exists in this organization
  *
  * Props:
  *   mode           - 'new' or 'edit'
- *   model          - the dataset of an edit ({ slug, name, visibility, tagline, thumbnailUrl }; thumbnailUrl: the
- *                    address of its cover, null when it has none)
+ *   model          - the dataset of an edit ({ slug, name, visibility, tagline, thumbnailUrl, permissions }; thumbnailUrl: the
+ *                    address of its cover, null when it has none; permissions: the user's in the dataset, which decide
+ *                    what the cover field offers)
  *   editedDataset  - the dataset of an edit (a ddb Dataset): its cover and its files
  *   save           - async ({ name, slug, visibility, tagline, changeSlug, openAfterCreate, cover }) => ...; throws when it fails
  *   forbiddenSlugs - the slugs of the datasets of the organization (the loaded list)
