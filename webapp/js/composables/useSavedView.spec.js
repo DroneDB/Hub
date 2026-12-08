@@ -4,7 +4,7 @@ import ddb from 'ddb';
 import { b64encode, b64urlEncode } from '@/libs/base64';
 import { defaultState, buildEntryState, newLayer, MAX_VIEWS } from '@/libs/views/viewState';
 import { removeLayer, addLayer } from '@/libs/views/layerRules';
-import { permissionsOf } from '@/libs/datasetPermissions';
+import { can, permissionsOf, permissionsOfLevel } from '@/libs/datasetPermissions';
 import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 
 const ctx = vi.hoisted(() => ({ route: null, dataset: null }));
@@ -154,7 +154,7 @@ describe('useSavedView file route', () => {
         expect(view.identity.value).toBe('file:f/a.tif');
         expect(view.linkTarget.value).toEqual({ path: 'f/a.tif' });
         expect(view.baseEntry.value).toEqual(rasterEntry('f/a.tif'));
-        expect(view.canWrite.value).toBe(true);
+        expect(can('entry.edit', view.permissions.value)).toBe(true);
         expect(view.dirty.value).toBe(false);
         expect(view.shareNote.value).toBe(false);
     });
@@ -476,7 +476,7 @@ describe('useSavedView saved view route', () => {
         expect(view.error.value).toBe('');
         expect(view.state.value.layers.map(l => l.path)).toEqual(['f/a.tif', 'f/b.tif']);
         expect(view.baseEntry.value).toBeNull();
-        expect(view.canWrite.value).toBe(true);
+        expect(can('entry.edit', view.permissions.value)).toBe(true);
     });
 
     it('prefers the working state of the history entry for the same view', async () => {
@@ -497,20 +497,20 @@ describe('useSavedView saved view route', () => {
         expect(view.state.value.layers.map(l => l.path)).toEqual(['f/a.tif', 'f/b.tif']);
     });
 
-    it('has writers from the dataset permissions', async () => {
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('has the permissions of the dataset at level %i (%s): the view is saved by whoever may edit, its measurements deleted by whoever may delete', async level => {
         const item = savedItem('v_1', 'S', twoLayers());
-        expect((await open(viewUrl('v_1'), { dataset: fakeDataset({ items: [item], canWrite: false }) })).view.canWrite.value).toBe(false);
-        expect(permissionsOf(null).canWrite).toBe(false);
+        const granted = permissionsOfLevel(level);
+        const { view } = await open(viewUrl('v_1'), { dataset: fakeDataset({ items: [item], canWrite: granted.canWrite, canDelete: granted.canDelete }) });
+        expect([can('entry.edit', view.permissions.value), can('entry.delete', view.permissions.value)]).toEqual([level >= 1, level >= 2]);
     });
 
-    it('has the delete permission of the dataset, apart from the write one', async () => {
-        const item = savedItem('v_1', 'S', twoLayers());
-        const writer = (await open(viewUrl('v_1'), { dataset: fakeDataset({ items: [item], canDelete: false }) })).view;
-        expect(writer.canWrite.value).toBe(true);
-        expect(writer.canDelete.value).toBe(false);
-        scope.stop();
-        const deleter = (await open(viewUrl('v_1'), { dataset: fakeDataset({ items: [item], canWrite: false, canDelete: true }) })).view;
-        expect(deleter.canDelete.value).toBe(true);
+    it('has no permissions when the dataset has none', async () => {
+        expect(permissionsOf(null).canWrite).toBe(false);
     });
 });
 

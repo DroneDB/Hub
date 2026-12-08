@@ -12,6 +12,7 @@ import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 import { b64encode, b64urlEncode } from '@/libs/base64';
 import { buildEntryState, defaultState } from '@/libs/views/viewState';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const T = ddb.entry.type;
 const ctx = vi.hoisted(() => ({ dataset: null, setTitle: vi.fn(), mapMounts: 0 }));
@@ -40,7 +41,8 @@ const enc = path => b64urlEncode(path);
 const fileUrl = (path, search = '') => `/r/acme/site/view/${encodeURIComponent(b64encode(path))}/map${search}`;
 
 /** A dataset whose meta list `views` behaves like the server's. */
-function fakeDataset({ items = [], missing = [], canWrite = true } = {}) {
+function fakeDataset({ items = [], missing = [], canWrite = true, level = null } = {}) {
+    const granted = level === null ? { canRead: true, canWrite, canDelete: canWrite } : permissionsOfLevel(level);
     let seq = 100;
     const ds = {
         org: 'acme',
@@ -52,7 +54,7 @@ function fakeDataset({ items = [], missing = [], canWrite = true } = {}) {
             if (ds.missing.has(path)) throw new Error(`Cannot find: ${path}.`);
             return path.endsWith('.geojson') ? vectorEntry(path) : rasterEntry(path);
         }),
-        info: vi.fn(async () => [{ path: '', properties: { permissions: { canRead: true, canWrite, canDelete: canWrite } } }]),
+        info: vi.fn(async () => [{ path: '', properties: { permissions: granted } }]),
         metaGet: vi.fn(async () => {
             if (!ds.items.length) throw Object.assign(new Error('No metadata found'), { status: 404 });
             return ds.items.map(i => ({ ...i, data: JSON.stringify(i.data) }));
@@ -178,6 +180,19 @@ describe('MapViewer on a file', () => {
         expect(mapProps()).toMatchObject({ canWrite: false, canDelete: false, canSave: false });
         expect(viewBar().exists()).toBe(true);
         expect(viewBar().findAll('button')).toHaveLength(0);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) gives the map Save, measurements and their deletion exactly when can() allows entry.edit and entry.delete', async level => {
+        await open(fileUrl('f/a.tif'), { dataset: fakeDataset({ level }) });
+        const granted = permissionsOfLevel(level);
+        expect(mapProps()).toMatchObject({ canWrite: can('entry.edit', granted), canDelete: can('entry.delete', granted), canSave: can('entry.edit', granted) });
+        expect([mapProps().canWrite, mapProps().canDelete]).toEqual([level >= 1, level >= 2]);
+        expect(!!barButton('Save view')).toBe(can('entry.edit', granted));
     });
 
     it('starts from the add values in order, split, and takes add off the address', async () => {

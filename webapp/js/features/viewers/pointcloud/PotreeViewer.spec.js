@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { ref } from 'vue';
 import { readSource } from '@/specs/cssSource';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 import { US_FOOT_WKT, FOOT_WKT, UTM_33N_WKT, METRE_US_FOOT_HEIGHT_WKT } from '@/libs/map/crs.fixtures';
 import { notify } from '@/libs/notify';
 
@@ -41,7 +42,7 @@ vi.mock('@/composables/useViewerEntry', () => ({
     useViewerEntry: () => ({
         entry: ref({ path: opened.path }),
         dataset: ref({ Entry: e => ({ path: e.path, getCopc: () => 'https://hub.test/cloud.copc.laz' }) }),
-        canWrite: (access.canWrite = ref(true)), canDelete: (access.canDelete = ref(true)), loading: ref(false), error: (shown.error = ref('')), loadError: ref(null),
+        permissions: (access.permissions = ref(permissionsOfLevel(2))), loading: ref(false), error: (shown.error = ref('')), loadError: ref(null),
         entryLoaded: Promise.resolve(true)
     })
 }));
@@ -323,7 +324,7 @@ describe('PotreeViewer undo and Save, in the measuring toolbar once there are me
         measurements.savingMeasurements.value = true;
         await flushPromises();
         expect(button('measure-save').attributes('disabled')).toBeDefined();
-        access.canWrite.value = false;
+        access.permissions.value = permissionsOfLevel(0);
         await flushPromises();
         expect(button('measure-save').exists()).toBe(false);
     });
@@ -355,10 +356,28 @@ describe('PotreeViewer undo and Save, in the measuring toolbar once there are me
     it('does not offer it to a user who cannot delete in the dataset', async () => {
         await mountViewer();
         measurements.hasSavedMeasurements.value = true;
-        access.canDelete.value = false;
+        access.permissions.value = permissionsOfLevel(1);
         await flushPromises();
         expect(button('measure-save').exists()).toBe(true);
         expect(more().exists()).toBe(false);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) offers Save and the deletion of the saved measurements exactly when can() allows entry.edit and entry.delete', async level => {
+        await mountViewer();
+        access.permissions.value = permissionsOfLevel(level);
+        measurements.hasMeasurements.value = true;
+        measurements.hasSavedMeasurements.value = true;
+        await flushPromises();
+        expect(button('measure-save').exists()).toBe(can('entry.edit', permissionsOfLevel(level)));
+        // The group of the saved measurements is not there at all when neither is allowed
+        const deletable = saved().exists() && more().exists();
+        expect(deletable).toBe(can('entry.delete', permissionsOfLevel(level)));
+        expect([button('measure-save').exists(), deletable]).toEqual([level >= 1, level >= 2]);
     });
 
     it('shows Save as its icon on a phone (below sm), with its accessible name', async () => {

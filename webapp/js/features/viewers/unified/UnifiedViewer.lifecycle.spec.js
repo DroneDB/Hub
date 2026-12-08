@@ -10,7 +10,7 @@ const gate = vi.hoisted(() => ({ libs: null, load: null, check: null, scenes: []
 
 vi.mock('@/composables/useViewerEntry', () => ({
     useViewerEntry: () => ({
-        entry: ref({ path: 'model.3tz', type: 'model' }), dataset: ref({}), canWrite: ref(false), loading: ref(false), error: ref(''),
+        entry: ref({ path: 'model.3tz', type: 'model' }), dataset: ref({}), permissions: ref({ canRead: true, canWrite: false, canDelete: false, canAdmin: false }), loading: ref(false), error: ref(''),
         loadError: ref(null), entryLoaded: Promise.resolve(true)
     })
 }));

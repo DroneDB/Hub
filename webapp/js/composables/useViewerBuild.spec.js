@@ -14,6 +14,7 @@ vi.mock('@/libs/tasks/taskMonitor', () => ({
 const { default: taskMonitor } = await import('@/libs/tasks/taskMonitor');
 const { default: BuildManager } = await import('@/libs/build/buildManager');
 const { useViewerBuild, isBuildWait, notGeneratedWords } = await import('./useViewerBuild');
+const { can, permissionsOfLevel } = await import('@/libs/datasetPermissions');
 
 const PATH = 'model/OfficePlan.obj';
 const dataset = { baseApi: '/orgs/o/ds/d', org: 'o', ds: 'd' };
@@ -26,9 +27,9 @@ function listChanges(tasks) {
     handler({ dataset });
 }
 
-function setup({ canWrite = true, reload = vi.fn(), alternative = undefined } = {}) {
+function setup({ canWrite = true, level = canWrite ? 1 : 0, reload = vi.fn(), alternative = undefined } = {}) {
     const scope = effectScope();
-    const wait = scope.run(() => useViewerBuild({ dataset, path: () => PATH, canWrite: ref(canWrite), reload, alternative }));
+    const wait = scope.run(() => useViewerBuild({ dataset, path: () => PATH, permissions: ref(permissionsOfLevel(level)), reload, alternative }));
     return { wait, reload, scope };
 }
 
@@ -84,6 +85,29 @@ describe('useViewerBuild', () => {
         expect(reader.wait.notice.value).toMatchObject({ status: 'queued', canBuild: false });
         expect(reader.wait.notice.value.text).toContain('Somebody who can write');
         reader.scope.stop();
+    });
+
+    it.each([
+        [0, 'Read Only', false],
+        [1, 'Read/Write', true],
+        [2, 'Read/Write/Delete', true],
+        [3, 'Admin', true]
+    ])('offers Build and Rebuild at level %i (%s) exactly when the permissions allow a build: %s', (level, _name, allowed) => {
+        for (const status of ['queued', 'rebuild', 'failed']) {
+            const { wait, scope } = setup({ level });
+            wait.setAvailability(availability(status));
+            expect(wait.notice.value.canBuild).toBe(allowed);
+            expect(wait.notice.value.canBuild).toBe(can('entry.build', permissionsOfLevel(level)));
+            scope.stop();
+        }
+    });
+
+    it('offers no build when the permissions are not known yet', () => {
+        const scope = effectScope();
+        const wait = scope.run(() => useViewerBuild({ dataset, path: () => PATH, reload: vi.fn() }));
+        wait.setAvailability(availability('queued'));
+        expect(wait.notice.value.canBuild).toBe(false);
+        scope.stop();
     });
 
     it('offers Rebuild after a failed build', () => {

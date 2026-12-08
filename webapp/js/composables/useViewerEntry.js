@@ -11,7 +11,8 @@
  *   async mounted() { if (await this.entryLoaded) this.startViewer(); }
  *
  * Returns refs, so they are reactive in templates and Options-API code alike: `entry`,
- * `dataset`, `ddbURI`, `canRead`, `canWrite`, `canDelete`, `loading`, `error` (the view's
+ * `dataset`, `ddbURI`, `permissions` (those of the dataset: the viewer asks `can(action, permissions.value)` for what
+ * it shows), `loading`, `error` (the view's
  * one error, shown by ViewerShell), `loadError` (the error the entry did not load with, for
  * ViewerShell's `load-error`: a missing file or dataset, no access, sign in, a link whose path
  * cannot be read give its page state) and `entryLoaded`, a promise of whether the entry
@@ -49,9 +50,8 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
     const entry = shallowRef(null);
     const dataset = shallowRef(null);
     const ddbURI = ref('');
-    const canRead = ref(false);
-    const canWrite = ref(false);
-    const canDelete = ref(false);
+    /** @type {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} */
+    const permissions = ref({ ...NO_PERMISSIONS });
     const loading = ref(true);
     const error = ref('');
     /** @type {import('vue').ShallowRef<unknown>} */
@@ -103,10 +103,10 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         }
         if (e && ((types && !types.includes(e.type)) || (accepts && !accepts(e)))) throw new Error(`${e.path} cannot be opened as ${typeLabel}`);
 
-        let permissions = { ...NO_PERMISSIONS };
+        let granted = { ...NO_PERMISSIONS };
         try {
             const root = (await ds.info())[0];
-            permissions = permissionsOf(root);
+            granted = permissionsOf(root);
             // The header's breadcrumb names the dataset from it, as on the dataset page
             if (!unmounted) {
                 session.setRootEntry(root);
@@ -115,9 +115,7 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         } catch (permError) {
             console.warn('Could not load dataset permissions:', permError);
         }
-        canRead.value = permissions.canRead;
-        canWrite.value = permissions.canWrite;
-        canDelete.value = permissions.canDelete;
+        permissions.value = granted;
         dataset.value = ds;
         entry.value = e;
 
@@ -135,5 +133,5 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         return false;
     }).finally(() => { loading.value = false; });
 
-    return { entry, dataset, ddbURI, canRead, canWrite, canDelete, loading, error, loadError, entryLoaded };
+    return { entry, dataset, ddbURI, permissions, loading, error, loadError, entryLoaded };
 }

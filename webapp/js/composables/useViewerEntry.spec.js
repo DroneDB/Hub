@@ -4,6 +4,7 @@ import { mount } from '@vue/test-utils';
 import ddb from 'ddb';
 import { ApiError, loadErrorKind, LoadErrorKind } from '@/libs/ddb/apiError';
 import { b64encode } from '@/libs/base64';
+import { can, permissionsOfLevel, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 
 const route = { params: {} };
 const dataset = { listOne: vi.fn(), info: vi.fn(), remoteUri: vi.fn(path => `ddb://o/d/${path}`) };
@@ -38,10 +39,32 @@ describe('useViewerEntry from the route', () => {
         expect(dataset.listOne).toHaveBeenCalledWith('f/a.tif');
         expect(v.entry.value).toEqual(entryOf('f/a.tif'));
         expect(v.ddbURI.value).toBe('ddb://o/d/f/a.tif');
-        expect([v.canRead.value, v.canWrite.value, v.canDelete.value]).toEqual([true, true, false]);
+        expect(v.permissions.value).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false });
         expect(setSelectedFiles).toHaveBeenCalledWith([{ path: 'ddb://o/d/f/a.tif' }]);
         expect(setTitle).toHaveBeenCalledWith('a.tif - Map');
         expect(v.loading.value).toBe(false);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('gives the permissions of level %i (%s), as `can()` reads them', async level => {
+        const granted = permissionsOfLevel(level);
+        dataset.info.mockResolvedValue(rootWith({ canRead: granted.canRead, canWrite: granted.canWrite, canDelete: granted.canDelete }));
+        const v = useViewerEntry({ title: 'Map' });
+        await v.entryLoaded;
+        // Edit is a write, Delete needs the third level
+        expect([can('entry.edit', v.permissions.value), can('entry.delete', v.permissions.value)]).toEqual([level >= 1, level >= 2]);
+    });
+
+    it('grants nothing when the permissions cannot be read', async () => {
+        dataset.info.mockRejectedValue(new Error('no info'));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const v = useViewerEntry({ title: 'Map' });
+        await v.entryLoaded;
+        expect(v.permissions.value).toEqual(NO_PERMISSIONS);
     });
 
     it('puts the root entry of the dataset in the session, for the name in the breadcrumb, and takes it out when the viewer goes', async () => {
@@ -196,7 +219,7 @@ describe('useViewerEntry allowMissing', () => {
         expect(v.error.value).toBe('');
         expect(v.entry.value).toBeNull();
         expect(v.dataset.value).toBe(dataset);
-        expect(v.canWrite.value).toBe(true);
+        expect(v.permissions.value.canWrite).toBe(true);
         expect(setSelectedFiles).not.toHaveBeenCalled();
         expect(setTitle).not.toHaveBeenCalled();
     });

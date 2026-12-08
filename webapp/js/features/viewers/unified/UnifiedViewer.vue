@@ -72,13 +72,13 @@ import { NAV_GESTURES, showNavHintOnce } from './navKeys';
 defineOptions({ name: 'UnifiedViewer' });
 
 // Type checks are the viewer's own (several types; .3tz indexed as generic)
-const { entry, dataset, canWrite, loading, error, loadError, entryLoaded } = useViewerEntry({ title: '3D Viewer' });
+const { entry, dataset, permissions, loading, error, loadError, entryLoaded } = useViewerEntry({ title: '3D Viewer' });
 // A file that is not built (yet) shows its build state with Build / Rebuild, and opens when the build ends
 // A model whose 3D Tiles could not be generated is offered in the model viewer, which shows its bm3d output; from an
 // embedded viewer (Viewer only) the model viewer opens as Viewer only too
 const embed = inject('embed', false);
 const { notice: buildNotice, setAvailability, build: startBuild } = useViewerBuild({
-    dataset, path: () => entry.value?.path, canWrite, reload: reloadAfterBuild,
+    dataset, path: () => entry.value?.path, permissions, reload: reloadAfterBuild,
     alternative: () => notGeneratedAlternative(dataset.value, entry.value, { viewerOnly: !!embed })
 });
 const { settings, resetSettings } = useViewerSettings(PREF.UNIFIED_VIEWER, PREF_DEFAULTS[PREF.UNIFIED_VIEWER]);

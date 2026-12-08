@@ -2,8 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { EditorView } from '@codemirror/view';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
-const source = vi.hoisted(() => ({ text: '', path: 'readme.md', canWrite: false, writeObj: null, refused: '', readError: null }));
+const source = vi.hoisted(() => ({ text: '', path: 'readme.md', level: 0, writeObj: null, refused: '', readError: null }));
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const guards = vi.hoisted(() => ({ leave: null, update: null }));
 vi.mock('vue-router', async importOriginal => ({
@@ -28,7 +29,7 @@ vi.mock('@/composables/useViewerEntry', async () => {
             return false;
         });
         return {
-            entry: shallowRef(null), dataset: shallowRef(null), canWrite: ref(false), loading, error, loadError, entryLoaded
+            entry: shallowRef(null), dataset: shallowRef(null), permissions: ref(permissionsOfLevel(0)), loading, error, loadError, entryLoaded
         };
     };
     return {
@@ -38,7 +39,7 @@ vi.mock('@/composables/useViewerEntry', async () => {
                 getFileContents: () => (source.readError ? Promise.reject(source.readError) : Promise.resolve(source.text)), writeObj: source.writeObj,
                 downloadUrl: (path, { inline } = {}) => `/orgs/o/ds/d/download/${path}${inline ? '?inline=1' : ''}`
             }),
-            canWrite: ref(source.canWrite),
+            permissions: ref(permissionsOfLevel(source.level)),
             loading: ref(true),
             error: ref(''),
             loadError: shallowRef(null),
@@ -52,7 +53,7 @@ const { default: MarkdownViewer } = await import('./MarkdownViewer.vue');
 beforeEach(() => {
     notify.success.mockClear();
     source.path = 'readme.md';
-    source.canWrite = false;
+    source.level = 0;
     source.writeObj = vi.fn(() => Promise.resolve());
     source.refused = '';
     source.readError = null;
@@ -76,7 +77,7 @@ afterEach(() => {
 
 /** Opens the editor of a writer on `text`, and types `typed` when given. */
 async function editAndType(text, typed) {
-    source.canWrite = true;
+    source.level = 1;
     await render(text);
     await clickEdit();
     if (typed !== undefined) await typeInEditor(typed);
@@ -119,7 +120,7 @@ describe('MarkdownViewer', () => {
     const isFullWidth = el => NARROW.forEach(c => expect(el.classes()).not.toContain(c));
 
     it('shows the text across the whole width with Edit in a toolbar row above it', async () => {
-        source.canWrite = true;
+        source.level = 1;
         const content = await render('# Title\n\nA paragraph.');
         isFullWidth(content);
         const toolbar = wrapper.find('.view-toolbar');
@@ -127,6 +128,18 @@ describe('MarkdownViewer', () => {
         expect(toolbar.find('button[aria-label="Edit"]').exists()).toBe(true);
         // before the text, so it is the first row
         expect(toolbar.element.nextElementSibling).toBe(content.element);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) shows Edit exactly when can() allows entry.edit', async level => {
+        source.level = level;
+        await render('# Title');
+        expect(wrapper.find('button[aria-label="Edit"]').exists()).toBe(can('entry.edit', permissionsOfLevel(level)));
+        expect(wrapper.find('button[aria-label="Edit"]').exists()).toBe(level >= 1);
     });
 
     it('has no toolbar row for a user who cannot write', async () => {
@@ -158,7 +171,7 @@ describe('MarkdownViewer', () => {
     });
 
     it('offers no Edit for a file that could not be read: Save would replace it with only what is typed', async () => {
-        source.canWrite = true;
+        source.level = 1;
         source.readError = new Error('503 Service Unavailable');
         await render('');
         expect(wrapper.find('.view-toolbar').exists()).toBe(false);
@@ -171,7 +184,7 @@ describe('MarkdownViewer', () => {
     });
 
     it('labels Edit and Save with visible text, not only an icon', async () => {
-        source.canWrite = true;
+        source.level = 1;
         await render('# Old');
         expect(wrapper.find('button[aria-label="Edit"]').text()).toBe('Edit');
         await clickEdit();
@@ -179,7 +192,7 @@ describe('MarkdownViewer', () => {
     });
 
     it('lets a writer edit the source, saves it and renders the new text', async () => {
-        source.canWrite = true;
+        source.level = 1;
         await render('# Old');
 
         await clickEdit();

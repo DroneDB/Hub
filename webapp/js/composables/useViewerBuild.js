@@ -3,10 +3,10 @@
  * useViewerBuild - what a viewer does with a file that cannot open yet because its build is missing, running, on hold or
  * failed. The viewer asks the availability check, and hands the result of a file that cannot open to
  * `setAvailability`; the composable gives `notice`, which ViewerShell shows (the build state, 'Building… 40 %', and the
- * Build / Rebuild button for somebody who can write), and calls `reload` when the build ends (useBuildCompletion on the
+ * Build / Rebuild button for somebody who may build), and calls `reload` when the build ends (useBuildCompletion on the
  * BuildManager's event: no poll and no taskMonitor subscription of its own), so the viewer loads the file by itself.
  *
- *   const buildWait = useViewerBuild({ dataset, path: () => entry.value?.path, canWrite, reload });
+ *   const buildWait = useViewerBuild({ dataset, path: () => entry.value?.path, permissions, reload });
  *   // in load(): if (!availability.available) { buildWait.setAvailability(availability); return; }
  *   // template: <ViewerShell :build="buildWait.notice.value" @build="buildWait.build">
  */
@@ -15,6 +15,7 @@ import BuildManager from '@/libs/build/buildManager';
 import { isTerminalState } from '@/libs/tasks/taskStates';
 import { formatNumber } from '@/libs/format';
 import { useBuildCompletion } from '@/composables/useBuildCompletion';
+import { can, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 
 /** The statuses of the availability check that are a build state the viewer waits on (the others are errors). */
 export const BUILD_WAIT_STATUSES = Object.freeze(['building', 'queued', 'rebuild', 'not-generated', 'blocked', 'failed', 'unknown']);
@@ -28,7 +29,7 @@ export const isBuildWait = availability => !!availability && BUILD_WAIT_STATUSES
  * @property {string} title
  * @property {string} text
  * @property {number | null} percent  how far a running build is (0-100), or null
- * @property {boolean} canBuild  the Build / Rebuild button is offered (the user can write, nothing is starting)
+ * @property {boolean} canBuild  the Build / Rebuild button is offered (the permissions allow a build, nothing is starting)
  * @property {string} actionLabel  'Build' for a file never built, 'Rebuild' otherwise
  * @property {string} error  why the build could not be started, or ''
  * @property {ViewerAlternative | null} link  another viewer that shows the file (offered when this one cannot), or null
@@ -57,14 +58,15 @@ export function notGeneratedWords({ output, reason } = {}) {
  * @param {object} options
  * @param {any} options.dataset  the ddb Dataset, a ref or a getter of it (null until it loaded)
  * @param {() => string | null | undefined} options.path  the dataset path of the file
- * @param {boolean | import('vue').Ref<boolean> | (() => boolean)} [options.canWrite]
+ * @param {import('@/libs/datasetPermissions').Permissions | import('vue').Ref<import('@/libs/datasetPermissions').Permissions> | (() => import('@/libs/datasetPermissions').Permissions)} [options.permissions]
+ *   the dataset's permissions (a ref or getter of them, from useViewerEntry); none offers no build
  * @param {() => Promise<void> | void} options.reload  loads the file again: lists it, checks it, opens it (called when the build ends)
  * @param {() => ViewerAlternative | null} [options.alternative]  another viewer of the file, offered when the build could
  *   not generate what this one needs
  */
-export function useViewerBuild({ dataset, path, canWrite = false, reload, alternative = () => null }) {
+export function useViewerBuild({ dataset, path, permissions = NO_PERMISSIONS, reload, alternative = () => null }) {
     const currentDataset = () => toValue(dataset) ?? null;
-    const mayWrite = () => !!toValue(canWrite);
+    const mayBuild = () => can('entry.build', toValue(permissions));
 
     /** The availability result of a file that cannot open yet, or null. */
     const availability = ref(null);
@@ -126,17 +128,17 @@ export function useViewerBuild({ dataset, path, canWrite = false, reload, altern
     const notice = computed(() => {
         const result = availability.value;
         if (!result) return null;
-        const writer = mayWrite();
+        const builder = mayBuild();
         // A build that runs now (this page started it, or the task list says so) is the state, whatever the check found before
         const status = completion.building.value ? 'building' : /** @type {ViewerBuildNotice['status']} */ (result.status);
         const percent = status === 'building' ? completion.percent.value : null;
         const never = status === 'queued';
         const words = {
             building: ['Building…', 'The file is being built. It opens here when the build ends.'],
-            queued: ['Not built yet', writer ? 'This file has no build to show yet. Build it to open it here.' : 'This file has no build to show yet. Somebody who can write to the dataset can build it.'],
+            queued: ['Not built yet', builder ? 'This file has no build to show yet. Build it to open it here.' : 'This file has no build to show yet. Somebody who can write to the dataset can build it.'],
             // Built before this viewer could show it (a model with only its Nexus output): only a rebuild makes what it needs
-            rebuild: ['Rebuild needed', writer ? 'The build of this file has no output this viewer can show. Rebuild it to open it here.' : 'The build of this file has no output this viewer can show. Somebody who can write to the dataset can rebuild it.'],
-            failed: ['The build failed', writer ? 'The build of this file failed. Rebuild it to try again.' : 'The build of this file failed. Somebody who can write to the dataset can rebuild it.'],
+            rebuild: ['Rebuild needed', builder ? 'The build of this file has no output this viewer can show. Rebuild it to open it here.' : 'The build of this file has no output this viewer can show. Somebody who can write to the dataset can rebuild it.'],
+            failed: ['The build failed', builder ? 'The build of this file failed. Rebuild it to try again.' : 'The build of this file failed. Somebody who can write to the dataset can rebuild it.'],
             // The build tried to make the output and the tool failed on the file: a rebuild fails the same way
             'not-generated': notGeneratedWords(/** @type {any} */ (result)),
             blocked: [/** @type {any} */ (result).title || 'The build is on hold', String(/** @type {any} */ (result).message || '').replace(/^The file '[^']*' cannot be opened yet\.\s*/, '')],
@@ -149,7 +151,7 @@ export function useViewerBuild({ dataset, path, canWrite = false, reload, altern
             text,
             percent,
             // A build that waits for files starts by itself when they arrive: one started now builds nothing
-            canBuild: writer && status !== 'building' && status !== 'not-generated' &&
+            canBuild: builder && status !== 'building' && status !== 'not-generated' &&
                 /** @type {any} */ (result).awaitingFiles !== true,
             actionLabel: never ? 'Build' : 'Rebuild',
             error: startError.value,
@@ -165,7 +167,7 @@ export function useViewerBuild({ dataset, path, canWrite = false, reload, altern
     async function build() {
         const ds = currentDataset();
         const file = path();
-        if (!ds || !file || !mayWrite()) return;
+        if (!ds || !file || !mayBuild()) return;
         startError.value = '';
         try {
             await BuildManager.startBuild(ds, file, availability.value?.status !== 'queued');

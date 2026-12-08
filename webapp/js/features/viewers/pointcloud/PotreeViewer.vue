@@ -82,12 +82,16 @@ import { escapeHtml } from '@/libs/sanitize';
 import { useRoute } from 'vue-router';
 import { replaceQueryKeys } from '@/libs/routeQuery';
 import { ITEM_GONE, itemFromQuery } from '@/libs/views/itemQuery';
+import { can } from '@/libs/datasetPermissions';
 
 defineOptions({ name: 'PotreeViewer' });
 
-const { entry, dataset, canWrite, canDelete, loading, error, loadError, entryLoaded } = useViewerEntry({
+const { entry, dataset, permissions, loading, error, loadError, entryLoaded } = useViewerEntry({
     types: [ddb.entry.type.POINTCLOUD], typeLabel: 'a point cloud', title: 'Point Cloud'
 });
+// Saving the measurements edits their file; deleting the saved ones deletes an entry
+const canWrite = computed(() => can('entry.edit', permissions.value));
+const canDelete = computed(() => can('entry.delete', permissions.value));
 const dialogs = useDialogs();
 // Save ends the measure being drawn first, as a right click does (endMeasure, below)
 const m = usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs, endDrawing: () => endMeasure() });

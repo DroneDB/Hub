@@ -41,6 +41,7 @@ import ddb from 'ddb';
 import ViewerShell from '@/components/ViewerShell.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import { useViewerEntry } from '@/composables/useViewerEntry';
+import { can } from '@/libs/datasetPermissions';
 import { useDialogs } from '@/composables/useDialogs';
 import { useConfirm } from '@/composables/useConfirm';
 import { useLeaveGuard } from '@/composables/useLeaveGuard';
@@ -53,9 +54,11 @@ const MarkdownSplitEditor = defineAsyncComponent(() => import(/* webpackChunkNam
 
 defineOptions({ name: 'MarkdownViewer' });
 
-const { entry, dataset, canWrite, loading, error, loadError, entryLoaded } = useViewerEntry({
+const { entry, dataset, permissions, loading, error, loadError, entryLoaded } = useViewerEntry({
     types: [ddb.entry.type.MARKDOWN], typeLabel: 'markdown', title: 'Markdown'
 });
+// The text is saved over its file
+const canWrite = computed(() => can('entry.edit', permissions.value));
 const dialogs = useDialogs();
 const confirm = useConfirm(dialogs);
 const notify = useNotify();

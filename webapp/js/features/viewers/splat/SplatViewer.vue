@@ -102,6 +102,7 @@ import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import LoadProgress from '@/components/LoadProgress.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import { useViewerEntry } from '@/composables/useViewerEntry';
+import { can } from '@/libs/datasetPermissions';
 import { useViewerBuild, isBuildWait } from '@/composables/useViewerBuild';
 import { useEventListener, useListenerBag } from '@/composables/useEventListener';
 import { useChoicePreference, usePreference } from '@/composables/usePreference';
@@ -143,12 +144,14 @@ import { useSplatScene } from './useSplatScene';
 
 defineOptions({ name: 'SplatViewer' });
 
-const { entry, dataset, ddbURI, canWrite, loading, error, loadError, entryLoaded } = useViewerEntry({
+const { entry, dataset, ddbURI, permissions, loading, error, loadError, entryLoaded } = useViewerEntry({
     types: [ddb.entry.type.GAUSSIAN_SPLAT], typeLabel: 'a Gaussian Splat', title: 'Gaussian Splat'
 });
+// The cameras, pins and scale are saved over their file
+const canWrite = computed(() => can('entry.edit', permissions.value));
 // A splat that is not built (yet) shows its build state with Build / Rebuild, and opens when the build ends
 const { notice: buildNotice, setAvailability, build: startBuild } = useViewerBuild({
-    dataset, path: () => entry.value?.path, canWrite, reload: reloadAfterBuild
+    dataset, path: () => entry.value?.path, permissions, reload: reloadAfterBuild
 });
 const notify = useNotify();
 const dialogs = useDialogs();

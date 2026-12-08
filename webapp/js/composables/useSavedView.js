@@ -43,6 +43,7 @@ import { listViews, saveNewView, updateView, viewChange } from '@/libs/views/vie
 import { fileViewUrl, savedViewUrl } from '@/libs/views/viewLinks';
 import { itemFromQuery } from '@/libs/views/itemQuery';
 import { useViewerEntry } from '@/composables/useViewerEntry';
+import { can } from '@/libs/datasetPermissions';
 import { askViewName } from '@/composables/useViewActions';
 import { useNotify } from '@/composables/useNotify';
 import { useLeaveGuard } from '@/composables/useLeaveGuard';
@@ -157,7 +158,9 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
             return view && !problem ? view.data.base.path : null;
         } : undefined
     });
-    const { entry, canWrite, canDelete } = viewerEntry;
+    const { entry, permissions } = viewerEntry;
+    // Saving the view writes the metadata of the dataset (and the measurements their file): an edit of an entry
+    const canWrite = computed(() => can('entry.edit', permissions.value));
 
     /** @param {string} wanted */
     async function lookup(wanted) {
@@ -502,7 +505,7 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
     });
 
     return {
-        dataset, loading, error, loadError, loaded, canWrite, canDelete, state, setState, saved, isNew, dirty, shareNote, name, pageTitle, identity,
+        dataset, loading, error, loadError, loaded, permissions, state, setState, saved, isNew, dirty, shareNote, name, pageTitle, identity,
         baseEntry, busy, pickOnLoad, itemOnLoad, linkTarget, save, saveAsNew
     };
 }

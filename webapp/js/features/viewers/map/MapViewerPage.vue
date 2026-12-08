@@ -9,7 +9,7 @@
         <div v-if="shown" class="viewer-layout">
             <div class="viewer-map-area">
                 <MapCore ref="mapCore" :files="layers.files.value" :view="state" :view-info="viewInfo" :changed-paths="layers.changedPaths.value" :saved-layers="savedLayers" :dataset="dataset"
-                         standalone :can-write="canWrite" :can-delete="!!canDelete"
+                         standalone :can-write="canWrite" :can-delete="canDelete"
                          can-add-layers :add-layer-disabled="layers.atLimit.value" :add-layer-title="layers.addTitle.value"
                          :link-target="linkTarget" :share-note="shareNote" :can-save="canWrite && !embed" :focus-item="itemOnLoad"
                          @update:view="onMapUpdate" @add-layer="layers.add"
@@ -36,6 +36,7 @@ import { setTitle } from '@/libs/utils';
 import { useDialogs } from '@/composables/useDialogs';
 import { useSavedView } from '@/composables/useSavedView';
 import { useViewLayers } from '@/composables/useViewLayers';
+import { can } from '@/libs/datasetPermissions';
 import MapCore from './MapCore.vue';
 import ViewBar from './ViewBar.vue';
 
@@ -50,7 +51,7 @@ const mapCore = ref(null);
 // The view needs the hashes of the layers to save, the layers need the view: one is set after the other exists
 const hashOf = shallowRef(null);
 const {
-    dataset, loading, error, loadError, canWrite, canDelete, state, setState, saved, dirty, shareNote, name, pageTitle, identity,
+    dataset, loading, error, loadError, permissions, state, setState, saved, dirty, shareNote, name, pageTitle, identity,
     baseEntry, busy, pickOnLoad, itemOnLoad, linkTarget, save, saveAsNew
 } = useSavedView({
     route, router: useRouter(), dialogs, embed, hashOf,
@@ -60,6 +61,9 @@ const {
         save: () => mapCore.value.saveMeasurements()
     }
 });
+// The view and its measurements are saved by whoever may edit; the saved measurements are deleted by whoever may delete
+const canWrite = computed(() => can('entry.edit', permissions.value));
+const canDelete = computed(() => can('entry.delete', permissions.value));
 // A layer added where the map is not looking is told, with the way there
 const layers = useViewLayers({
     dataset, state, setState, baseEntry, savedData: () => saved.value?.data ?? null, dialogs, embed,
