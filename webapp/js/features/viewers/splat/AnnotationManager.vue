@@ -1,5 +1,5 @@
 <template>
-    <Window id="splat-pins" title="Pins" fixed-size size-class="dialog-md" @close="emit('close')">
+    <Window id="splat-pins" title="Pins" fixed-size size-class="dialog-md" :visible="!placing" @close="emit('close')">
         <div class="pins-manager">
             <SavedItemList :items="pins" name-key="title" :active-index="activeIndex" :can-write="canWrite" noun="pin"
                            empty-text="No pins yet. Add one, then click where it goes on the scene."
@@ -40,6 +40,8 @@
  * (a name, the view the pin flies to, the order of the tour) and, for the pin on show, its text,
  * link and image. A link must be a web address and an image a path inside the dataset; a value
  * that is neither is refused with a message instead of being kept and dropped when the file is read.
+ * While a new pin is being placed (`placing`: after Add a pin, until the click on the scene or Escape) the panel is
+ * hidden, so the whole scene takes the click; it comes back with the new pin to name.
  */
 import { ref, computed, watch, useId } from 'vue';
 import Window from '@/components/HubWindow.vue';
@@ -53,7 +55,9 @@ const props = defineProps({
     pins: { type: Array, required: true },
     canWrite: { type: Boolean, default: false },
     dirty: { type: Boolean, default: false },
-    activeIndex: { type: Number, default: null }
+    activeIndex: { type: Number, default: null },
+    /** A new pin is being placed on the scene: the panel is hidden meanwhile */
+    placing: { type: Boolean, default: false }
 });
 const emit = defineEmits(['goto', 'update-view', 'move', 'delete', 'rename', 'edit', 'add', 'save', 'close']);
 

@@ -43,6 +43,17 @@ describe('the panel of pins', () => {
         expect(wrapper.emitted('rename')[0]).toEqual([{ index: 1, name: 'Back door' }]);
     });
 
+    it('is out of the way of the scene while a new pin is being placed, and back with it after', async () => {
+        const shown = { props: ['visible'], template: '<div v-if="visible !== false" class="pins-window"><slot /></div>' };
+        const wrapper = mount(AnnotationManager, { props: { pins, canWrite: true, activeIndex: 0 }, global: { stubs: { ...stubs, Window: shown } } });
+        expect(wrapper.find('.pins-window').exists()).toBe(true);
+        await wrapper.setProps({ placing: true });
+        expect(wrapper.find('.pins-window').exists()).toBe(false);
+        await wrapper.setProps({ placing: false, pins: [...pins, { id: 3, title: 'Pin 3', text: '', link: '', image: '', position: [2, 0, 0], view: null }], activeIndex: 2 });
+        expect(wrapper.find('.pins-window').exists()).toBe(true);
+        expect(wrapper.findAll('input.name').map(i => i.element.value)).toEqual(['Gate', 'Door', 'Pin 3']);
+    });
+
     it('keeps the pin when the question of Remove is cancelled', async () => {
         const wrapper = manager();
         await wrapper.findAll('[aria-label="Remove this pin"]')[0].trigger('click');

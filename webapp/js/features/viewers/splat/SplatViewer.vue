@@ -80,7 +80,7 @@
                        :active-index="activeCameraIndex" @goto="flyTo" @add-current="addCurrentCamera" @update-current="updateCameraToCurrent"
                        @delete="deleteCamera" @move="moveCamera" @rename="renameCamera" @save="saveCameras"
                        @close="showCameraManager = false" />
-        <AnnotationManager v-if="showPins" :pins="annotations" :can-write="canWrite" :dirty="camerasDirty" :active-index="activePin"
+        <AnnotationManager v-if="showPins" :pins="annotations" :can-write="canWrite" :dirty="camerasDirty" :active-index="activePin" :placing="placingPin"
                            @goto="selectPin" @update-view="updatePinView" @move="movePin" @delete="removePin" @rename="renamePin"
                            @edit="({ index, changes }) => editPin(index, changes)" @add="addPin" @save="saveCameras"
                            @close="showPins = false" />
@@ -165,6 +165,8 @@ const progress = ref(null);
 const showSettings = ref(false);
 const showCameraManager = ref(false);
 const showPins = ref(false);
+// A new pin is being placed: its panel is hidden until the click on the scene (or Escape)
+const placingPin = ref(false);
 const showInfo = ref(false);
 const streaming = ref(false);
 // The view settings start at the defaults (most INRIA/3DGS scenes render upside down without the
@@ -259,7 +261,7 @@ let unmounted = false;
 let userInteracted = false;
 
 // Any dialog: the settings, the camera views, or one opened through the dialog host (a confirmation)
-const dialogOpen = computed(() => showSettings.value || showCameraManager.value || showPins.value || dialogs.stack.value.length > 0);
+const dialogOpen = computed(() => showSettings.value || showCameraManager.value || (showPins.value && !placingPin.value) || dialogs.stack.value.length > 0);
 
 // Explicit navigation stops the presentation and leaves the camera on show
 function onUserInteract() {
@@ -582,13 +584,17 @@ function selectPin(index) {
     activePin.value = index;
 }
 
-// The place of a new pin is picked on the splats, then its panel opens to name it
+// The place of a new pin is picked on the splats, with the panel out of the way, then the panel comes back to name it
 async function addPin() {
     if (!measureTool || !canWrite.value) return;
     onUserInteract();
-    const picked = await measureTool.measure('pin');
-    if (!picked) return;
-    views.addPin({ position: picked.points[0] });
+    placingPin.value = true;
+    try {
+        const picked = await measureTool.measure('pin');
+        if (picked) views.addPin({ position: picked.points[0] });
+    } finally {
+        placingPin.value = false;
+    }
 }
 
 // ---- Keyboard and pad -------------------------------------------------------------------
