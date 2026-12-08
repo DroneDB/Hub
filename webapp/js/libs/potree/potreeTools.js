@@ -103,6 +103,18 @@ export function colorOptions(pointcloud, current) {
 }
 
 /**
+ * What a cloud opens coloured by: its colour when it has one, else the elevation. Potree opens every cloud by its
+ * colour, which a cloud without RGB (a LAS point format 0, a COPC of format 6) draws black, and Colour is then not
+ * among the choices of the cloud (colorOptions).
+ * @param {any} pointcloud  a Potree point cloud, as loaded (its nodes not yet)
+ * @returns {'rgba' | 'elevation'}
+ */
+export function openingColorBy(pointcloud) {
+    const attribute = pointcloud?.getAttribute?.('rgba');
+    return attribute && hasColour(pointcloud, attribute) ? 'rgba' : 'elevation';
+}
+
+/**
  * The ranges the options are made of, as one value that changes when the loading of a node widens one of them.
  * @param {any} pointcloud
  * @returns {string}

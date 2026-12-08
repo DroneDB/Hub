@@ -168,6 +168,26 @@ describe('PotreeViewer on a HiDPI screen', () => {
         expect(material.size).toBe(1);
         expect(material.minSize).toBe(2);
     });
+
+    it('opens a cloud with colour by its colour, and one without RGB by its elevation, without offering Colour', async () => {
+        await mountViewer();
+        expect(viewer.scene.pointclouds[0].material.activeAttributeName).toBe('rgba');
+        wrapper.unmount();
+        wrapper = null;
+
+        stubPotree();
+        // A LAS of point format 0 in a COPC of format 6: no rgba attribute that varies, no colour in the point format
+        const load = globalThis.Potree.loadPointCloud;
+        globalThis.Potree.loadPointCloud = (url, name, cb) => load(url, name, e => {
+            const attributes = { rgba: { range: [Infinity, -Infinity] }, intensity: { range: [0, 812] } };
+            e.pointcloud.getAttribute = attr => attributes[attr] ?? null;
+            e.pointcloud.pcoGeometry.copc.header.pointDataRecordFormat = 6;
+            cb(e);
+        });
+        await mountViewer();
+        expect(viewer.scene.pointclouds[0].material.activeAttributeName).toBe('elevation');
+        expect(button('color-by').findAll('option').map(o => o.text())).toEqual(['Elevation', 'Intensity']);
+    });
 });
 
 describe('PotreeViewer tool panel', () => {

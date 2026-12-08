@@ -2,7 +2,7 @@
  * The point-cloud-only tools: each one calls what the icon of the Potree menu calls.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { VIEWS, COLOR_BY, CLIP_HINT, setView, startClipVolume, placeClipVolume, clipVolumeCount, colorOptions, rangeSignature, setColorBy } from './potreeTools';
+import { VIEWS, COLOR_BY, CLIP_HINT, setView, startClipVolume, placeClipVolume, clipVolumeCount, colorOptions, openingColorBy, rangeSignature, setColorBy } from './potreeTools';
 
 const attribute = (min, max) => ({ range: [min, max] });
 // What Potree declares for a COPC cloud before a node is loaded (PointAttribute: range [Infinity, -Infinity])
@@ -186,6 +186,16 @@ describe('colour by', () => {
         load(pc.attributes.classification, 6, 6);
         load(pc.attributes['return number'], 1, 3);
         expect(colorOptions(pc).map(o => o.name)).toEqual(['rgba', 'elevation', 'intensity', 'classification', 'return number']);
+    });
+
+    it('opens a cloud by its colour when it has one, else by its elevation (a cloud without RGB is black by its colour)', () => {
+        expect(openingColorBy(copcCloud(7))).toBe('rgba');
+        expect(openingColorBy(copcCloud(8))).toBe('rgba');
+        expect(openingColorBy(cloud())).toBe('rgba');
+        expect(openingColorBy(copcCloud(6))).toBe('elevation');
+        expect(openingColorBy(cloud({ intensity: attribute(0, 9) }))).toBe('elevation');
+        expect(openingColorBy(cloud({ rgba: attribute(0, 0) }))).toBe('elevation');
+        expect(openingColorBy(null)).toBe('elevation');
     });
 
     it('always keeps the current colouring, in its place', () => {

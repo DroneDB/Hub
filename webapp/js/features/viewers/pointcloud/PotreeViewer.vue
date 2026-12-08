@@ -73,6 +73,7 @@ import { POTREE_RESOURCES, versioned, potreeVersion, fixPotreePaths } from '@/li
 import { labelPotreeControls } from '@/libs/potree/potreeControls';
 import { localiseMoveSpeed } from '@/libs/potree/moveSpeedLabel';
 import { attachPotreeScale } from '@/libs/potree/potreeScale';
+import { openingColorBy } from '@/libs/potree/potreeTools';
 import { PotreeMeasureGestures } from '@/libs/potree/measureGestures';
 import { HUB_VERSION } from '@/libs/hubUpdateChecker';
 import { cloudUnitsOf, LINEAR_UNITS } from '@/libs/map/crsProjection';
@@ -224,6 +225,8 @@ async function addPointCloud(ddbEntry) {
             material.pointSizeType = Potree.PointSizeType.ADAPTIVE;
             material.size = 1;
             material.minSize = 2;
+            // By its colour when it has one, else by its elevation (a cloud without RGB is black by its colour)
+            material.activeAttributeName = openingColorBy(e.pointcloud);
             resolve(coordinateSystemOf(e.pointcloud.pcoGeometry?.copc));
         });
     });
