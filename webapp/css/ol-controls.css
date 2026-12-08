@@ -149,10 +149,13 @@
 
 /* The rail: every button of the map, the measure tools and the tools of the saved measurements (18 with a report
    and measurements) are taller than a map in a 1280 x 720 window, and a compact map's open tools than a small frame.
-   The zone stops at the bottom of the map (max-height) and its buttons scroll inside it, at any size of the map. */
+   The zone stops above the attribution button of OpenLayers at the bottom right (--map-bottom-reserve, which is its 3rem and
+   the inset of 0.5rem, with air over it), not at the bottom of the map, and its buttons scroll inside it, at any size
+   of the map: a phone, held either way, has no tool under the attribution and none out of reach. */
 .ol-zone-top-right {
     top: 0.5rem;
     right: 0.5rem;
+    max-height: calc(100% - 0.5rem - var(--map-bottom-reserve));
     align-items: flex-end;
     overflow-y: auto;
     scrollbar-width: none;

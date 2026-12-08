@@ -317,3 +317,18 @@ describe('the colour legend of the styled rasters', () => {
             .toMatch(/visibility:\s*hidden/);
     });
 });
+
+describe('the toolbar rail on the right', () => {
+    const rail = ruleOf(css, '.ol-zone-top-right');
+
+    it('stops above the attribution button, not at the bottom of the map, so a phone held either way has no tool over it', () => {
+        // The rail scrolls inside what it is given: the attribution button stands at the bottom right, in the reserve of the bottom row
+        expect(rail).toMatch(/max-height:\s*calc\(100% - 0\.5rem - var\(--map-bottom-reserve\)\)/);
+        expect(rail).toMatch(/overflow-y:\s*auto/);
+    });
+
+    it('keeps the reserve as high as the attribution button and its inset', () => {
+        // 0.5rem of inset and the button of 3rem (a control of 2rem with its padding and margin), with air over it
+        expect(rem(ruleOf(css, '.map-container'), /--map-bottom-reserve:\s*([\d.]+)rem/)).toBeGreaterThanOrEqual(0.5 + 3);
+    });
+});
