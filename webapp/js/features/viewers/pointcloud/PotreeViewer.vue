@@ -71,6 +71,7 @@ import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { PotreeSession, pointBudgetFor } from '@/libs/potree/potreeSession';
 import { POTREE_RESOURCES, versioned, potreeVersion, fixPotreePaths } from '@/libs/potree/potreeResources';
 import { labelPotreeControls } from '@/libs/potree/potreeControls';
+import { localiseMoveSpeed } from '@/libs/potree/moveSpeedLabel';
 import { attachPotreeScale } from '@/libs/potree/potreeScale';
 import { PotreeMeasureGestures } from '@/libs/potree/measureGestures';
 import { HUB_VERSION } from '@/libs/hubUpdateChecker';
@@ -129,6 +130,8 @@ let session = new PotreeSession({ onReadRefused });
 let viewer = null;
 // Stops following the ratio of the screen (potreeScale)
 let stopScale = () => {};
+// Stops writing the speed of the menu in the locale (the menu of the viewer that goes)
+let stopSpeedLabel = () => {};
 // The key F toggles fullscreen (ViewerShell), but not in fly mode, where it flies down (FirstPersonControls of Potree)
 const fullscreenKeyFree = () => !viewer?.fpControls || viewer.getControls() !== viewer.fpControls;
 
@@ -276,6 +279,8 @@ async function loadViewer() {
         potree.setLanguage('en');
         $('#menu_tools').next().show();
         labelPotreeControls(container.value, session);
+        // The speed of the Navigation section in the browser's locale, as Potree writes it with toFixed
+        stopSpeedLabel = localiseMoveSpeed(potree, sidebar.value);
         m.onGuiLoaded($);
     });
 
@@ -329,6 +334,8 @@ onBeforeUnmount(() => {
     toolsViewer.value = null;
     stopScale();
     stopScale = () => {};
+    stopSpeedLabel();
+    stopSpeedLabel = () => {};
     session.dispose();
     if (window.viewer === viewer) delete window.viewer;
     viewer = gestures = null;
