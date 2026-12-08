@@ -96,6 +96,22 @@ describe('the basemap of the map viewer', () => {
         expect(urlOf(layers)).toBe(drawn);
     });
 
+    // The map of a file records the basemap it draws in its state, the preference: the Default basemap changed in
+    // Preferences applies to it at once, as the docs say of every preference
+    it('follows the preference when the basemap of the view is the preference', () => {
+        setPref(PREF.BASEMAP, 'satellite');
+        const { basemap, layers } = start();
+        basemap.applyBasemap('satellite');
+        const before = urlOf(layers);
+        applyAccountValue(PREF.BASEMAP, 'osm');
+        expect(basemap.selectedBasemap.value).toBe('osm');
+        expect(urlOf(layers)).not.toBe(before);
+        // The state the map reports then names the new preference: it still follows
+        basemap.applyBasemap('osm');
+        applyAccountValue(PREF.BASEMAP, 'hybrid');
+        expect(basemap.selectedBasemap.value).toBe('hybrid');
+    });
+
     it('follows the preference again after a view without basemap, or after a pick', () => {
         setPref(PREF.BASEMAP, 'satellite');
         const { basemap } = start();

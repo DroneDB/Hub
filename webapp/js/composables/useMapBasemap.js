@@ -7,7 +7,7 @@
  * The selection is what the map draws; the user's preference is where it starts from and where a
  * basemap the user picks is saved. A basemap a saved view carries is drawn with `applyBasemap`
  * and leaves the preference alone; while it is drawn, a change of the preference from elsewhere
- * does not replace it (the view would change without anything done on this map).
+ * does not replace it (the view would change without anything done on this map), unless it is the preference itself.
  *
  *   const basemap = useMapBasemap(map);    // map: ShallowRef<ol/Map|null>
  *   new Map({ layers: [basemap.createBasemapLayer(), ...] })
@@ -141,11 +141,13 @@ export function useMapBasemap(map) {
 
     /**
      * Draws a basemap without saving it as the preference (the one a saved view carries), and
-     * keeps it when the preference changes elsewhere; none draws, and follows, the preference.
+     * keeps it when the preference changes elsewhere; none draws, and follows, the preference. A basemap that is the
+     * preference (the state of a new view of a file records the basemap it draws) follows it too: a change of the
+     * Default basemap in Preferences applies to the open map, as the other preferences do.
      * @param {string|null|undefined} name
      */
     function applyBasemap(name) {
-        ownBasemap = !!name;
+        ownBasemap = !!name && name !== preferredBasemap.value;
         selectedBasemap.value = name || preferredBasemap.value;
     }
 
