@@ -63,14 +63,14 @@
                     <label for="contour-options-dialog-min-elevation" class="form-label">Min {{ noun }}</label>
                     <InputNumber v-model="minElev" input-id="contour-options-dialog-min-elevation"
                                  :max-fraction-digits="3"
-                                 :placeholder="rasterMin != null ? String(rasterMin) : ''"
+                                 :placeholder="rangePlaceholder(rasterMin)"
                                  class="form-input" />
                 </div>
                 <div>
                     <label for="contour-options-dialog-max-elevation" class="form-label">Max {{ noun }}</label>
                     <InputNumber v-model="maxElev" input-id="contour-options-dialog-max-elevation"
                                  :max-fraction-digits="3"
-                                 :placeholder="rasterMax != null ? String(rasterMax) : ''"
+                                 :placeholder="rangePlaceholder(rasterMax)"
                                  class="form-input" />
                 </div>
             </div>
@@ -214,6 +214,14 @@ export default {
         }
     },
     methods: {
+        /**
+         * The value of the raster an empty Min or Max field stands for, written as the field writes a number: in the locale
+         * of the browser, with at most the three decimals the field takes, as the spacing hint ("217,569" in it-IT)
+         * @param {number|null|undefined} value
+         */
+        rangePlaceholder(value) {
+            return formatNumber(value, 3, { trim: true, placeholder: '' });
+        },
         applyInitial() {
             const o = this.initialOptions || {};
             if (o.interval != null && o.interval > 0) {

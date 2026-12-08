@@ -79,6 +79,37 @@ describe('ContourOptionsDialog', () => {
         });
     });
 
+    describe('the Min and Max placeholders in the locale of the browser', () => {
+        const inLocale = locale => Object.defineProperty(navigator, 'language', { value: locale, configurable: true });
+        afterEach(() => { delete navigator.language; });
+        const placeholders = async props => {
+            const w = mount(ContourOptionsDialog, {
+                props: { visible: true, unit: 'm', ...props },
+                attachTo: document.body,
+                global: { plugins: [PrimeVue], stubs: { transition: false } }
+            });
+            await flushPromises();
+            const shown = ['min', 'max'].map(side => document.querySelector(`#contour-options-dialog-${side}-elevation`).getAttribute('placeholder'));
+            w.unmount();
+            return shown;
+        };
+
+        it.each([
+            ['it-IT', ['217,569', '1.269,447']],
+            ['de-DE', ['217,569', '1.269,447']],
+            ['en-US', ['217.569', '1,269.447']]
+        ])('%s: the values of the raster with the decimal sign of the locale, as the spacing hint', async (locale, expected) => {
+            inLocale(locale);
+            expect(await placeholders({ rasterMin: 217.5691, rasterMax: 1269.447 })).toEqual(expected);
+        });
+
+        it('has no placeholder when the range of the raster is not known, and drops trailing zeros', async () => {
+            inLocale('it-IT');
+            expect(await placeholders({})).toEqual(['', '']);
+            expect(await placeholders({ rasterMin: 145, rasterMax: 402.5 })).toEqual(['145', '402,5']);
+        });
+    });
+
     // A thermal mosaic is not an elevation model
     describe('wording', () => {
         const labels = () => [...document.querySelectorAll('.contour-dialog-body label.form-label')].map(l => l.textContent.trim());
