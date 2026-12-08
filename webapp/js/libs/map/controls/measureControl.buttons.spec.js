@@ -7,6 +7,7 @@ import OlMap from 'ol/Map';
 import Feature from 'ol/Feature';
 import LineString from 'ol/geom/LineString';
 import MeasureControls from './measureControl';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 let control;
 let map;
@@ -79,11 +80,24 @@ describe('MeasureControls buttons', () => {
     });
 
     it('follows the permissions', () => {
-        const readOnly = new MeasureControls({ canWrite: false, canDelete: false });
+        const readOnly = new MeasureControls({ canSave: false, canDeleteSaved: false });
         readOnly.source.addFeature(line());
         readOnly.setSavedState(true);
         expect(shown(readOnly.btnSave)).toBe(false);
         expect(shown(readOnly.btnDelete)).toBe(false);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) shows Save and Delete saved exactly when can() allows entry.edit and entry.delete', (level) => {
+        const granted = permissionsOfLevel(level);
+        const levelled = new MeasureControls({ canSave: can('entry.edit', granted), canDeleteSaved: can('entry.delete', granted) });
+        levelled.source.addFeature(line());
+        levelled.setSavedState(true);
+        expect([shown(levelled.btnSave), shown(levelled.btnDelete)]).toEqual([level >= 1, level >= 2]);
     });
 
     it('tells unsaved changes from the saved measurements', () => {

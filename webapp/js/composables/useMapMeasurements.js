@@ -125,8 +125,8 @@ const definition = {
                     onFeatureRemoved(feature);
                 },
                 onFeatureModified,
-                canWrite: this.canWrite,
-                canDelete: this.canDelete
+                canSave: this.canWrite,
+                canDeleteSaved: this.canDelete
             });
             // lifetime: owner (the measure control: its source goes with it, and the control is made once per map)
             this.measureControls.source.on('change', () => { this._changeTick++; });

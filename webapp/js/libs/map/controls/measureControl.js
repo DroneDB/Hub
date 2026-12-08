@@ -183,8 +183,10 @@ class MeasureControls extends Control {
         this.btnToggle = btnToggle;
         this.onToolSelected = options.onToolSelected || (() => { });
         this.onToolDeselected = options.onToolDeselected || (() => { });
-        this.canWrite = options.canWrite !== undefined ? options.canWrite : true;
-        this.canDelete = options.canDelete !== undefined ? options.canDelete : true;
+        // What the page decided with can(): Save is for whoever may edit the dataset's files (entry.edit), and deleting the saved
+        // measurements, which deletes their file, for whoever may delete (entry.delete). Both are on when the page says nothing
+        this.canSave = options.canSave !== undefined ? options.canSave : true;
+        this.canDeleteSaved = options.canDeleteSaved !== undefined ? options.canDeleteSaved : true;
         this.onSave = options.onSave || (() => { });
         this.onClearAll = options.onClearAll || (() => { });
         this.onExport = options.onExport || (() => { });
@@ -575,11 +577,11 @@ class MeasureControls extends Control {
         this.btnList.style.display = show(hasMeasurements);
         this.btnCallouts.style.display = show(this.source.getFeatures().some(f => f.get('measurementType') === 'point'));
         this.btnReferences.style.display = show(hasMeasurements);
-        this.btnSave.style.display = show((hasMeasurements || this.hasSaved) && this.canWrite);
+        this.btnSave.style.display = show((hasMeasurements || this.hasSaved) && this.canSave);
         this.btnClear.style.display = show(hasMeasurements);
         this.btnExport.style.display = show(hasMeasurements);
         this.btnExportCsv.style.display = show(hasMeasurements);
-        this.btnDelete.style.display = show(this.hasSaved && this.canDelete);
+        this.btnDelete.style.display = show(this.hasSaved && this.canDeleteSaved);
     }
 
     /**
