@@ -134,4 +134,10 @@ describe('itemViewerUrls', () => {
         expect(urls()(item({ owner: 'pointCloud', pointCloudFile: 'f/cloud.laz' }))).toBe(`/r/acme/site/view/${encodeURIComponent(b64encode('f/cloud.laz'))}/pointcloud?item=i1`);
         expect(urls()(item({ owner: 'pointCloud', pointCloudFile: null }))).toBeNull();
     });
+
+    it('has none for an item of the 3D viewer of models, even in the file of the cover or of a map', () => {
+        const ownerRoutes = new Map([['g/dsm_measurements.geojson', { path: 'g/dsm.tif', add: [] }]]);
+        expect(urls()(item({ owner: 'model' }))).toBeNull();
+        expect(urls({ ownerRoutes })(item({ owner: 'model', file: 'g/dsm_measurements.geojson' }))).toBeNull();
+    });
 });

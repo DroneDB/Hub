@@ -1,9 +1,33 @@
 /**
  * The share of a count in its group, as the summary of a report writes it: a whole percentage that never says a part is
- * nothing or everything.
+ * nothing or everything. And the totals of the items, by the viewer they were made in.
  */
 import { describe, it, expect } from 'vitest';
-import { shareText } from './reportTotals';
+import { computeTotals, shareText } from './reportTotals';
+
+/** An item of the report model that adds to the length or the area total. */
+const measuredItem = (owner, kind, value) => ({
+    owner, kind, measurementType: kind === 'length' ? 'distance' : 'area', properties: {},
+    measured: { length: kind === 'length' ? value : null, area: kind === 'area' ? value : null, unconvertible: false }
+});
+
+describe('the totals of the items', () => {
+    it('count the measurements of the 3D viewer of models, alone too', () => {
+        const { totals } = computeTotals([measuredItem('model', 'length', 4), measuredItem('model', 'area', 600)], 'metric');
+        const byKey = Object.fromEntries(totals.map(t => [t.key, t]));
+        expect(byKey.length).toMatchObject({ value: 4, count: 1, partsText: '' });
+        expect(byKey.area).toMatchObject({ value: 600, count: 1, partsText: '' });
+        expect(byKey.length.parts).toEqual([expect.objectContaining({ owner: 'model', tag: '3D model', value: 4 })]);
+    });
+
+    it('write one part for each viewer, the point cloud\'s and the model\'s told apart', () => {
+        const items = [measuredItem('map', 'length', 12), measuredItem('pointCloud', 'length', 3), measuredItem('model', 'length', 4)];
+        const [length] = computeTotals(items, 'metric').totals;
+        expect(length).toMatchObject({ key: 'length', value: 19, count: 3 });
+        expect(length.parts.map(p => [p.owner, p.tag, p.value])).toEqual([['map', '2D', 12], ['pointCloud', '3D', 3], ['model', '3D model', 4]]);
+        expect(length.partsText).toBe(`${length.parts[0].text} 2D, ${length.parts[1].text} 3D, ${length.parts[2].text} 3D model`);
+    });
+});
 
 describe('the share of a count', () => {
     it('is a whole percentage of its group', () => {

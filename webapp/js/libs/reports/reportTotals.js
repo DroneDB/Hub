@@ -1,21 +1,20 @@
 // @ts-check
 /**
  * The totals and the counts of a report: the length, area, net volume, weight and cost of its items (what each
- * kind adds to: reportKinds), kept apart by 2D and 3D, and how many items there are by kind, category, status and
+ * kind adds to: reportKinds), kept apart by the viewer they were made in, and how many items there are by kind, category, status and
  * severity. Every number comes with the text the report shows, so that the page and the PDF write the same.
  */
 import { formatLength, formatArea, formatVolume, formatWeight, formatMoney, formatNumber, normalizeCurrency } from '@/libs/format';
 import { choiceLabel } from '@/libs/map/annotationIds';
 import { totalKeyOf, KIND_ORDER, KIND_LABELS, OWNER_TAGS } from '@/libs/reports/reportKinds';
-import { VIEW } from '@/libs/map/measurementFormat';
 
 /** What an item without a value counts as. */
 export const NOT_SET = 'Not set';
 
 /**
  * @typedef {object} TotalPart
- * @property {string} owner  'map' or 'pointCloud'
- * @property {'2D' | '3D'} tag
+ * @property {string} owner  'map', 'pointCloud' or 'model'
+ * @property {string} tag  the owner's tag (OWNER_TAGS)
  * @property {number} value  metres, square metres or cubic metres
  * @property {string} text
  * @property {number} count  the items that make it
@@ -27,8 +26,8 @@ export const NOT_SET = 'Not set';
  * @property {number} value
  * @property {string} text
  * @property {number} count  the items that make it
- * @property {TotalPart[]} parts  the same by 2D and 3D, the owners that have items
- * @property {string} partsText  the parts as the report writes them ("12 m 2D, 3 m 3D"); empty when there is one only
+ * @property {TotalPart[]} parts  the same by owner (2D map, 3D point cloud, 3D model), the owners that have items
+ * @property {string} partsText  the parts as the report writes them ("12 m 2D, 3 m 3D, 4 m 3D model"); empty when there is one only
  */
 
 /**
@@ -37,9 +36,10 @@ export const NOT_SET = 'Not set';
  * @returns {{ value: number, text: string, count: number, parts: TotalPart[], partsText: string }}
  */
 function partsOf(byOwner, format) {
-    const parts = [VIEW.MAP, VIEW.POINT_CLOUD].filter(owner => byOwner.has(owner)).map(owner => {
+    // Every owner a report knows, in the order of its tags: an owner left out here would be summed and then dropped
+    const parts = /** @type {(keyof typeof OWNER_TAGS)[]} */ (Object.keys(OWNER_TAGS)).filter(owner => byOwner.has(owner)).map(owner => {
         const { value, count } = /** @type {{ value: number, count: number }} */ (byOwner.get(owner));
-        return { owner, tag: /** @type {'2D' | '3D'} */ (OWNER_TAGS[owner]), value, text: format(value), count };
+        return { owner, tag: OWNER_TAGS[owner], value, text: format(value), count };
     });
     const value = parts.reduce((sum, p) => sum + p.value, 0);
     const partsText = parts.length > 1 ? parts.map(p => `${p.text} ${p.tag}`).join(', ') : '';

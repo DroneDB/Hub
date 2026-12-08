@@ -64,8 +64,12 @@ export const KIND_SINGULAR = Object.freeze(/** @type {Record<MeasurementKind, st
     measure3d: '3D measurement'
 }));
 
-/** The tag of the owner of an item: the 2D map, or the point cloud and model viewers. */
-export const OWNER_TAGS = Object.freeze({ [VIEW.MAP]: '2D', [VIEW.POINT_CLOUD]: '3D', [VIEW.MODEL]: '3D' });
+/**
+ * The tag of the owner of an item, in the order the totals list their parts: the 2D map, the 3D point cloud viewer,
+ * and the 3D viewer of models. The model's tag is told from the point cloud's, so that a total of both writes two parts
+ * that can be told apart ("3 m 3D, 4 m 3D model"), and the tables and item pages say which viewer an item is of.
+ */
+export const OWNER_TAGS = Object.freeze({ [VIEW.MAP]: '2D', [VIEW.POINT_CLOUD]: '3D', [VIEW.MODEL]: '3D model' });
 
 /** @type {Record<string, Record<string, MeasurementKind>>} */
 const KIND_BY_TYPE = {

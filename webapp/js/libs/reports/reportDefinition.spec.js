@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { defaultState } from '@/libs/views/viewState';
+import { VIEW } from '@/libs/map/measurementFormat';
 import {
     DEFINITION_VERSION, SECTION_KINDS, MEASUREMENT_KINDS, OWNERS, MAX_TEXT_LENGTH, MAX_NOTES_LENGTH,
     emptyFilter, passesFilter, nextSourceLabel, addSource, sectionsFromTemplate, newDefinition, validateDefinition
@@ -109,6 +110,11 @@ describe('validateDefinition', () => {
                 delete filter[list];
                 expect(problem({ filter })).toMatch(new RegExp(`the filter ${list} are not a list`));
             }
+        });
+
+        it('takes a filter on the 3D viewer of models, the owners a measurement file knows', () => {
+            expect(problem({ filter: { ...emptyFilter(), owners: ['model'] } })).toBeNull();
+            expect([...OWNERS].sort()).toEqual(Object.values(VIEW).sort());
         });
 
         it('takes the measurement kinds and owners it knows, and text for the others', () => {

@@ -8,13 +8,16 @@
  *   (`<name>_measurements.geojson`) or, for a `measurements.geojson` of a folder, two files of that folder (a map of
  *   several files keeps its measurements there). Which map file an owner is, is found by listing the folder, and
  *   checked with the rule the map itself saves by (libs/map/measurementOwner), so the two cannot drift apart.
- * - A 3D item: the point cloud viewer on the cloud its file names.
+ * - A 3D item of the point cloud viewer: the point cloud viewer on the cloud its file names.
+ * - An item of the 3D viewer of models: none. It is not on the map, and an item does not carry the model its file
+ *   names, so there is no viewer to open it in.
  *
  * The functions here are pure; `findOwnerRoute` reads one folder listing.
  */
 import { pathutils } from 'ddb';
 import { canOpenInMap, isGeoraster } from '@/libs/entryTypes';
 import { isMeasurementFile } from '@/libs/map/measurementStorage';
+import { VIEW } from '@/libs/map/measurementFormat';
 import { measurementFileOf } from '@/libs/map/measurementOwner';
 import { fileViewUrl, savedViewUrl, viewerUrl } from '@/libs/views/viewLinks';
 
@@ -108,9 +111,11 @@ export async function findOwnerRoute(dataset, file) {
 export function itemViewerUrls({ dataset, cover, coverState, ownerRoutes }) {
     const coverFile = viewMeasurementFile(coverState);
     return item => {
-        if (item.owner === 'pointCloud') {
+        if (item.owner === VIEW.POINT_CLOUD) {
             return item.pointCloudFile ? viewerUrl({ baseUrl: '', org: dataset.org, ds: dataset.ds, path: item.pointCloudFile, view: 'pointcloud', item: item.id }) : null;
         }
+        // Only the map's items open on the map: any other owner's geometry is no place the map can frame
+        if (item.owner !== VIEW.MAP) return null;
         if (coverState && cover && item.file === coverFile) {
             if ('viewId' in cover) return savedViewUrl(dataset, cover.viewId, { item: item.id });
             const { path, add } = viewRoute(coverState);

@@ -36,7 +36,7 @@
 /**
  * The filter and the sections of the report editor. The filter lists are the groups of the sources (with their source
  * label), the categories, severities and statuses of the organization's schema, the measurement kinds and the owner
- * (2D map or 3D viewer).
+ * (2D map, 3D point cloud viewer or 3D model viewer).
  */
 import { computed } from 'vue';
 import Button from 'primevue/button';
@@ -45,7 +45,7 @@ import { SECTION_LABELS } from '@/libs/reports/reportSettings';
 import { KIND_LABELS } from '@/libs/reports/reportKinds';
 import { injectReportEditor } from './useReportEditor';
 
-const OWNER_LABELS = { map: '2D map', pointCloud: '3D point cloud viewer' };
+const OWNER_LABELS = { map: '2D map', pointCloud: '3D point cloud viewer', model: '3D model viewer' };
 
 const editor = injectReportEditor();
 const { draft } = editor;

@@ -25,8 +25,11 @@ export const SECTION_KINDS = Object.freeze(/** @type {import('./reportSettings')
 export const isSectionKind = kind => /** @type {readonly unknown[]} */ (SECTION_KINDS).includes(kind);
 /** The measurement kinds a report groups its items into. */
 export const MEASUREMENT_KINDS = Object.freeze(['point', 'length', 'area', 'volume', 'profile', 'measure3d']);
-/** Who owns an annotation: the 2D map or the point cloud viewer. */
-export const OWNERS = Object.freeze(['map', 'pointCloud']);
+/**
+ * Who owns an annotation: the 2D map, the 3D point cloud viewer or the 3D viewer of models (the views of
+ * libs/map/measurementFormat, not imported here so that a definition is checked without the measurement format).
+ */
+export const OWNERS = Object.freeze(['map', 'pointCloud', 'model']);
 export const UNITS = Object.freeze(['metric', 'imperial']);
 
 export const MAX_TEXT_LENGTH = 200;
