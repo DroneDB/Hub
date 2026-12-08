@@ -541,6 +541,31 @@ describe('the fit to the files', () => {
     });
 });
 
+// The files of the dataset map change while another tab shows it hidden (a file replaced, another folder): a map with no
+// size would fit at the deepest zoom; it fits the files when it is on show again, as a map loaded then does
+describe('the fit while the Map tab is hidden', () => {
+    it('waits until the map is on show, then fits the new files', async () => {
+        await mountMap([file(MAIN)], { standalone: false });
+        const target = wrapper.vm.map.getTargetElement();
+        let shown = false;
+        target.checkVisibility = () => shown;
+        const fit = vi.spyOn(wrapper.vm.map.getView(), 'fit');
+        await wrapper.setProps({ files: [file(ADDED)] });
+        wrapper.vm.reloadFileLayers();
+        await settle();
+        expect(fit).not.toHaveBeenCalled();
+
+        shown = true;
+        wrapper.vm.map.setSize([800, 600]);
+        await settle();
+        expect(fit).toHaveBeenCalledTimes(1);
+        expect(near(wrapper.vm.map.getView().getCenter(), farCenter)).toBe(true);
+        // Once: the next change of size moves nothing
+        wrapper.vm.map.setSize([700, 600]);
+        expect(fit).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('the scale bar', () => {
     afterEach(() => setPref(PREF.MEASURE_UNIT, 'metric'));
     const scaleLine = () => wrapper.vm.map.getControls().getArray().find(c => c instanceof ScaleLine);

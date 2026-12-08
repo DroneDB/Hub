@@ -209,6 +209,9 @@ function fileFitOptions(extent) {
     return extentWidth(extent) === 0 && extentHeight(extent) === 0 ? { ...FILE_FIT_OPTIONS, minResolution: POINT_FIT_MIN_RESOLUTION } : FILE_FIT_OPTIONS;
 }
 
+/** Whether an element is laid out on the page (not under display: none); a browser without checkVisibility says yes */
+const laidOut = el => !el || typeof el.checkVisibility !== 'function' || el.checkVisibility();
+
 /** The ScaleLine units of a measurement-units preference: metric or imperial (anything else reads as metric) */
 const scaleLineUnits = unit => (unit === 'imperial' ? 'imperial' : 'metric');
 
@@ -599,7 +602,8 @@ export default {
                     this.loadSplatFootprints();
                     this.updateVisibleBbox();
                 }),
-                this.map.on('contextmenu', e => this.onContextMenu(e))
+                this.map.on('contextmenu', e => this.onContextMenu(e)),
+                this.map.on('change:size', () => { if (this.hiddenFitExtent) this.fitFiles(this.hiddenFitExtent); })
             ]);
             this.listeners.bus(emitter, 'addItems', () => this.reloadFileLayers());
 
@@ -870,11 +874,25 @@ export default {
             if (!isEmptyExtent(ext)) {
                 // Remember the first extent for Reset view
                 if (!this.initialExtent) this.initialExtent = ext.slice();
-                this.later(() => this.map.getView().fit(ext, fileFitOptions(ext)), 10);
+                this.later(() => this.fitFiles(ext), 10);
             } else if (this.vectorLayers.length === 0 && this.files.length === 0) {
+                this.hiddenFitExtent = null;
                 this.map.getView().setCenter([0, 0]);
                 this.map.getView().setZoom(2);
             }
+        },
+
+        // The map fits the extent of its files. A map that is not on show (the Map tab is hidden: a file was replaced or
+        // another folder opened while another tab shows) has no size, so the fit, its size less the padding below zero,
+        // would stop at the deepest zoom: it fits when it is on show again (its size changes), as a map loaded then does
+        fitFiles: function (ext) {
+            if (!this.map) return;
+            if (!laidOut(this.map.getTargetElement())) {
+                this.hiddenFitExtent = ext;
+                return;
+            }
+            this.hiddenFitExtent = null;
+            this.map.getView().fit(ext, fileFitOptions(ext));
         },
 
         // The footprint (EPSG:3857) of the file of the raster layer of `path` (rasterFootprint); null while it is not drawn yet.
