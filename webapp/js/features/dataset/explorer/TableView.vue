@@ -16,7 +16,7 @@
             <DataTable :value="sortedFiles" :paginator="false" scrollable scroll-height="flex" size="small"
                        data-key="path" striped-rows
                        :row-class="rowClass"
-                       :pt="{ bodyRow: rowPt, table: tablePt }"
+                       :pt="{ bodyRow: rowPt, table: tablePt, column: { bodyCell: cellPt } }"
                        @row-click="onRowClick"
                        @row-dblclick="onRowDblClick"
                        @row-contextmenu="onRowContextMenu">
@@ -24,7 +24,7 @@
                     <template #body="{ data }">
                         <i v-if="isBuildLoading(data)" class="fa-solid fa-circle-notch fa-spin loading-icon" />
                         <template v-else-if="expandedGrid">
-                            <img v-if="getThumbnail(data)" class="thumb-preview" loading="lazy" decoding="async" :src="getThumbnail(data)" :alt="data.label + ' preview'" @error="onThumbError(data)">
+                            <img v-if="getThumbnail(data)" class="thumb-preview" draggable="false" loading="lazy" decoding="async" :src="getThumbnail(data)" :alt="data.label + ' preview'" @error="onThumbError(data)">
                             <i v-else class="icon" :class="data.icon" />
                         </template>
                         <i v-else class="icon" :class="data.icon" />
@@ -253,9 +253,14 @@ export default {
                 onDragleave: e => {
                     const file = fileOf(e);
                     if (file) this.itemDragLeave(e, file);
-                },
-                draggable: this.canMove
+                }
             });
+        },
+        // A row is dragged by its cells: the table resets the draggable of the row itself on every mousedown
+        // (its own row reordering, DataTable onRowMouseDown), a cell it leaves alone. The drag still starts
+        // at the row's dragstart handler, as the event bubbles up
+        cellPt: function () {
+            return { draggable: this.canMove };
         }
     },
     watch: {
