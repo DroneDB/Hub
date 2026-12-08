@@ -3,6 +3,7 @@
  * The form of the upload page: where the files go (organization), what the dataset is called and who may
  * see it. Pure functions: the page keeps the state.
  */
+import { can, organizationPermissionsOf } from '@/libs/datasetPermissions';
 
 /**
  * The longest dataset name the Registry accepts (`DatasetDto`): the default name made from a file name is
@@ -11,12 +12,12 @@
 export const DATASET_NAME_MAX_LENGTH = 256;
 
 /**
- * The organizations the user may upload to. `GET /orgs` also lists the Public organizations of other users, which can
- * only be read: they are not destinations.
- * @param {Array<{ slug: string, name?: string, owner?: string, permissions?: { canWrite?: boolean } }>} organizations
+ * The organizations the user may upload to: those where the permissions allow a new dataset. `GET /orgs` also lists the
+ * Public organizations of other users, which can only be read: they are not destinations.
+ * @param {Array<{ slug: string, name?: string, owner?: string, permissions?: any }>} organizations
  */
 export function writableOrganizations(organizations) {
-    return (organizations ?? []).filter(org => org?.permissions?.canWrite === true);
+    return (organizations ?? []).filter(org => can('dataset.create', organizationPermissionsOf(org)));
 }
 
 /**

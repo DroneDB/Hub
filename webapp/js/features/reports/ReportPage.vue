@@ -1,9 +1,9 @@
 <template>
     <ViewerShell v-model:error="error" class="report-viewer" :loading="loading" :load-error="loadError" :name="model?.name || null">
         <template v-if="model" #bar>
-            <ReportBar :name="model.name" :can-write="canWrite" @edit="edit" @delete="remove">
+            <ReportBar :name="model.name" :can-write="canEdit" @edit="edit" @delete="remove">
                 <template #export>
-                    <ReportExport :model="model" :dataset="dataset" :uid="String(uid)" :can-write="canWrite" :dialogs="dialogs" />
+                    <ReportExport :model="model" :dataset="dataset" :uid="String(uid)" :can-write="canPublish" :dialogs="dialogs" />
                 </template>
             </ReportBar>
         </template>
@@ -57,6 +57,7 @@ import ReportExport from './ReportExport.vue';
 import ReportSection from './ReportSection.vue';
 import { provideReportContext } from './reportContext';
 import { useReport } from './useReport';
+import { can } from '@/libs/datasetPermissions';
 
 defineOptions({ name: 'ReportPage' });
 
@@ -70,7 +71,10 @@ takeReturnFolderFromAddress(route);
 const returnLocation = computed(() => returnLocationOf(route));
 
 const report = useReport({ org: String(org), ds: String(ds), uid: String(uid) });
-const { loading, loadError, missing, unreadable, canWrite, model, dataset } = report;
+const { loading, loadError, missing, unreadable, permissions, model, dataset } = report;
+// Edit and Delete change the report, a meta item of the dataset; Publish PDF writes a file into it
+const canEdit = computed(() => can('entry.edit', permissions.value));
+const canPublish = computed(() => can('entry.upload', permissions.value));
 const error = ref('');
 // A failure that is no page state (a network error, a 500): the shell shows its message and the way back
 watch(loadError, e => { if (e && !loadErrorKind(e)) error.value = report.errorMessage.value; });

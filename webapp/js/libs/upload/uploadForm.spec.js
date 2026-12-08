@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
     DATASET_NAME_MAX_LENGTH, writableOrganizations, defaultOrganization, defaultDatasetName, fieldErrorOf
 } from './uploadForm';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const orgs = [
     { slug: 'alice', name: 'alice', permissions: { canWrite: true } },
@@ -14,6 +15,17 @@ const orgs = [
 describe('writableOrganizations', () => {
     it('keeps only the organizations the user may write: the list also holds Public ones that can only be read', () => {
         expect(writableOrganizations(orgs).map(o => o.slug)).toEqual(['alice', 'drone-lab']);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('has the organization where the user has level %i (%s) exactly when can() allows dataset.create', (level) => {
+        const org = { slug: 'o', permissions: permissionsOfLevel(level) };
+        expect(writableOrganizations([org]).length === 1).toBe(can('dataset.create', permissionsOfLevel(level)));
+        expect(writableOrganizations([org]).length === 1).toBe(level >= 1);
     });
 
     it('is empty without a list', () => {

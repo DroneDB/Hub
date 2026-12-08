@@ -11,6 +11,7 @@ import { ApiError } from '@/libs/ddb/apiError';
 import { defaultState, newLayer } from '@/libs/views/viewState';
 import { DEFAULT_SCHEMA, DEFAULT_TEMPLATE } from '@/libs/reports/reportSettings';
 import { definitionOf, documentOf, mapFeature, cloudFeature } from '@/libs/reports/reportModel.fixtures';
+import { can } from '@/libs/datasetPermissions';
 
 const m = vi.hoisted(() => ({ dataset: null, listReports: vi.fn(), listViews: vi.fn(), settings: vi.fn() }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
@@ -79,14 +80,14 @@ describe('a report that opens', () => {
         expect(report.model.value.name).toBe('North pit');
         expect(report.model.value.datasetName).toBe('North site');
         expect(report.model.value.items.map(i => i.displayRef)).toEqual(['1', '2']);
-        expect(report.canWrite.value).toBe(true);
+        expect(can('entry.edit', report.permissions.value)).toBe(true);
         expect(m.listReports).toHaveBeenCalledWith(m.dataset, { fresh: true });
     });
 
     it('is read-only for a user who cannot write', async () => {
         m.dataset.info.mockResolvedValue([root(false)]);
         await open();
-        expect(report.canWrite.value).toBe(false);
+        expect(can('entry.edit', report.permissions.value)).toBe(false);
         expect(report.model.value).not.toBeNull();
     });
 

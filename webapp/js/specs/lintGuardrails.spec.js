@@ -165,10 +165,10 @@ describe('the permissions guard', () => {
         expect(await hits(read, 'webapp/js/composables/useSample.spec.js')).toEqual([]);
     });
 
-    it('lists only files that exist, that are in the scope of the rule and that still read the booleans (the list only shrinks)', async () => {
+    it('exempts no file: every surface asks can() (a file added to the allow-list must be named here, and still read the booleans)', async () => {
         const { GUARDS } = await import(path.join(ROOT, 'eslint-rules', 'guards.mjs'));
         const guard = GUARDS.find(g => g.id === 'permissions');
-        expect(guard.allow.length).toBeGreaterThan(0);
+        expect(guard.allow).toEqual([]);
         expect(new Set(guard.allow).size).toBe(guard.allow.length);
         expect(GUARDS.find(g => g.id === 'template-permissions').allow).toEqual(guard.allow);
         for (const file of guard.allow) {

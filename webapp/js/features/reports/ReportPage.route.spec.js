@@ -14,6 +14,7 @@ import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';
 import { buildReportModel } from '@/libs/reports/reportModel';
 import { definitionOf, inputOf } from '@/libs/reports/reportModel.fixtures';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const m = vi.hoisted(() => ({ opened: [], actions: [], missing: false }));
 vi.mock('./useReport', () => ({ useReport: params => { m.opened.push(params); return reportOf(params.uid); } }));
@@ -32,7 +33,7 @@ function reportOf(uid) {
     const model = buildReportModel(inputOf([], { definition: definitionOf(['a.geojson'], { uid, name: NAMES[uid] }) }));
     return {
         dataset: { thumbUrl: () => '/thumb' },
-        loading: ref(false), loadError: shallowRef(null), missing: ref(m.missing), unreadable: ref(''), canWrite: ref(true),
+        loading: ref(false), loadError: shallowRef(null), missing: ref(m.missing), unreadable: ref(''), permissions: ref(permissionsOfLevel(1)),
         model: shallowRef(model), entry: shallowRef({ uid, name: NAMES[uid], data: {} }), reload: vi.fn(),
         errorMessage: computed(() => '')
     };

@@ -10,6 +10,7 @@ import PrimeVue from 'primevue/config';
 import { buildReportModel } from '@/libs/reports/reportModel';
 import { NO_REF } from '@/libs/reports/reportItems';
 import { cloudFeature, definitionOf, documentOf, inputOf, mapFeature, settings, template } from '@/libs/reports/reportModel.fixtures';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const m = vi.hoisted(() => ({ report: null, route: null, push: vi.fn(), actions: null, photoEntries: vi.fn() }));
 vi.mock('vue-router', () => ({ useRoute: () => m.route, useRouter: () => ({ push: m.push }) }));
@@ -45,7 +46,7 @@ let wrapper;
 async function render(model, { canWrite = true, ...state } = {}) {
     m.report = {
         dataset: { thumbUrl: () => '/thumb' },
-        loading: ref(false), loadError: shallowRef(null), missing: ref(false), unreadable: ref(''), canWrite: ref(canWrite),
+        loading: ref(false), loadError: shallowRef(null), missing: ref(false), unreadable: ref(''), permissions: ref(permissionsOfLevel(canWrite ? 1 : 0)),
         model: shallowRef(model), entry: shallowRef({ uid: 'r_k3x9q2m7', name: 'North pit', data: {} }), reload: vi.fn(),
         errorMessage: computed(() => ''), ...state
     };

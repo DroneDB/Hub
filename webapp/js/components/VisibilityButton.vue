@@ -1,6 +1,6 @@
 <template>
     <span v-if="shown" class="visibility-control">
-        <!-- A user who can write the dataset changes its visibility here; anyone else sees what it is -->
+        <!-- A user who can edit the dataset changes its visibility here; anyone else sees what it is -->
         <template v-if="canWrite">
             <button type="button" class="visibility-button" :aria-label="`Visibility: ${label}. Change the visibility`"
                     :title="description" aria-haspopup="menu" :aria-controls="menuId" :aria-expanded="String(menuOpen)"
@@ -47,7 +47,7 @@ import DialogHost from '@/components/DialogHost.vue';
 import { useDialogs } from '@/composables/useDialogs';
 import { useConfirm } from '@/composables/useConfirm';
 import { useVisibilityChange } from '@/composables/useVisibilityChange';
-import { permissionsOf } from '@/libs/datasetPermissions';
+import { can, permissionsOf } from '@/libs/datasetPermissions';
 import { VISIBILITY_OPTIONS, visibilityDescription, visibilityLabel, visibilityLook } from '@/libs/visibility';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 
@@ -73,7 +73,7 @@ const visibility = computed(() => {
     const data = currentRoot()?.properties?.meta?.visibility?.data;
     return data == null ? null : Number(data);
 });
-const canWrite = computed(() => permissionsOf(currentRoot()).canWrite);
+const canWrite = computed(() => can('dataset.edit', permissionsOf(currentRoot())));
 const label = computed(() => visibilityLabel(visibility.value));
 const description = computed(() => visibilityDescription(visibility.value));
 

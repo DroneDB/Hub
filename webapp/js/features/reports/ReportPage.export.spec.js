@@ -7,6 +7,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { computed, defineComponent, h, ref, shallowRef } from 'vue';
 import PrimeVue from 'primevue/config';
 import { pdfModel } from '@/libs/reports/pdf/pdfDocument.fixtures';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const m = vi.hoisted(() => ({ report: null }));
 vi.mock('vue-router', () => ({ useRoute: () => ({ params: { org: 'acme', ds: 'site', uid: 'r_k3x9q2m7' }, hash: '' }), useRouter: () => ({ push: vi.fn() }) }));
@@ -22,11 +23,11 @@ const ViewerShellStub = defineComponent({
 });
 
 let wrapper;
-async function render({ canWrite }) {
+async function render({ canWrite, level = canWrite ? 1 : 0 }) {
     window.HubOptions = { appName: 'DroneDB' };
     m.report = {
         dataset: { thumbUrl: () => '/thumb' }, loading: ref(false), loadError: shallowRef(null), missing: ref(false), unreadable: ref(''),
-        canWrite: ref(canWrite), model: shallowRef(pdfModel()), entry: shallowRef({ uid: 'r_k3x9q2m7', name: 'North pit', data: {} }),
+        permissions: ref(permissionsOfLevel(level)), model: shallowRef(pdfModel()), entry: shallowRef({ uid: 'r_k3x9q2m7', name: 'North pit', data: {} }),
         reload: vi.fn(), errorMessage: computed(() => '')
     };
     wrapper = mount(ReportPage, { global: { plugins: [PrimeVue], stubs: { ViewerShell: ViewerShellStub, DialogHost: true, ResourceState: true } } });
@@ -44,6 +45,20 @@ describe('the exports of the report page', () => {
     it('are Download PDF and Publish PDF, with Edit and Delete, for a user who can write', async () => {
         await render({ canWrite: true });
         for (const id of ['report-download-pdf', 'report-publish-pdf', 'report-edit', 'report-delete']) expect(wrapper.find(`[data-testid="${id}"]`).exists(), id).toBe(true);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) show Publish PDF, Edit and Delete exactly when can() allows entry.upload and entry.edit', async level => {
+        await render({ level });
+        const shown = id => wrapper.find(`[data-testid="${id}"]`).exists();
+        expect(shown('report-download-pdf')).toBe(true);
+        expect([shown('report-publish-pdf'), shown('report-edit'), shown('report-delete')]).toEqual([level >= 1, level >= 1, level >= 1]);
+        expect(shown('report-publish-pdf')).toBe(can('entry.upload', permissionsOfLevel(level)));
+        expect(shown('report-edit')).toBe(can('entry.edit', permissionsOfLevel(level)));
     });
 
     it('sit in the toolbar of the bar, before Edit and Delete', async () => {

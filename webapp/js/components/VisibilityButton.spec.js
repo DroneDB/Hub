@@ -9,6 +9,7 @@ import path from 'node:path';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import PrimeVue from 'primevue/config';
+import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const h = vi.hoisted(() => ({ dataset: null, Organization: null, notify: { success: () => {}, error: () => {} } }));
 vi.mock('@/libs/api/sharedRegistry', () => {
@@ -34,8 +35,9 @@ const WindowStub = { props: ['title'], emits: ['close'], template: '<div class="
 
 let wrapper;
 let root;
-function rootEntry({ visibility = 0, canWrite = true, name = 'Brighton Beach' } = {}) {
-    return { path: '', properties: { meta: { name: { data: name }, visibility: { id: 'v', data: visibility } }, permissions: { canRead: true, canWrite, canDelete: canWrite } } };
+function rootEntry({ visibility = 0, canWrite = true, level = null, name = 'Brighton Beach' } = {}) {
+    const permissions = level === null ? { canRead: true, canWrite, canDelete: canWrite } : permissionsOfLevel(level);
+    return { path: '', properties: { meta: { name: { data: name }, visibility: { id: 'v', data: visibility } }, permissions } };
 }
 async function render(entry) {
     root = entry;
@@ -78,6 +80,18 @@ describe('VisibilityButton', () => {
         expect(wrapper.find('button').exists()).toBe(false);
         expect(wrapper.find('.p-tag').text()).toBe('Public');
         expect(wrapper.find('.menu-stub').exists()).toBe(false);
+    });
+
+    it.each([
+        [0, 'Read Only'],
+        [1, 'Read/Write'],
+        [2, 'Read/Write/Delete'],
+        [3, 'Admin']
+    ])('at level %i (%s) is a button exactly when can() allows dataset.edit, the tag alone otherwise', async level => {
+        await render(rootEntry({ visibility: 1, level }));
+        expect(wrapper.find('button.visibility-button').exists()).toBe(can('dataset.edit', permissionsOfLevel(level)));
+        expect(wrapper.find('button.visibility-button').exists()).toBe(level >= 1);
+        expect(wrapper.find('.p-tag').exists()).toBe(true);
     });
 
     it('is a button with a menu for a user who can write it', async () => {

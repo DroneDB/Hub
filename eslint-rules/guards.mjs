@@ -32,24 +32,6 @@ const CAPABILITY_READS = [
     "MemberExpression[property.name='OrganizationPermissions']"
 ];
 
-// The files that still read the capability booleans off the server's permissions and are not converted yet: the viewers,
-// the map, the reports, the upload and the shared state of the viewers, where the booleans decide
-// what the tools of a viewer show. Delete a file from this list when it is converted: the lists only shrink
-const PERMISSION_READERS = [
-    'webapp/js/components/VisibilityButton.vue',
-    'webapp/js/composables/useSavedView.js',
-    'webapp/js/composables/useViewerEntry.js',
-    'webapp/js/features/reports/ReportPage.vue',
-    'webapp/js/features/reports/useReport.js',
-    'webapp/js/features/viewers/map/MapViewerPage.vue',
-    'webapp/js/features/viewers/markdown/MarkdownViewer.vue',
-    'webapp/js/features/viewers/pointcloud/PotreeViewer.vue',
-    'webapp/js/features/viewers/splat/SplatViewer.vue',
-    'webapp/js/features/viewers/unified/UnifiedViewer.vue',
-    'webapp/js/libs/map/controls/measureControl.js',
-    'webapp/js/libs/upload/uploadForm.js'
-];
-
 export const GUARDS = [
     {
         id: 'mixins',
@@ -114,14 +96,14 @@ export const GUARDS = [
         everywhere: true,
         exempt: ['webapp/js/libs/datasetPermissions.js'],
         entries: CAPABILITY_READS.map(selector => ({ selector, message: CAPABILITY_MESSAGE })),
-        allow: PERMISSION_READERS
+        allow: []
     },
     {
         // Templates are not covered by no-restricted-syntax
         id: 'template-permissions',
         rule: 'vue/no-restricted-syntax',
         entries: CAPABILITY_READS.map(selector => ({ selector, message: CAPABILITY_MESSAGE })),
-        allow: PERMISSION_READERS
+        allow: []
     },
     {
         id: 'network',

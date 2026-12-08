@@ -13,7 +13,7 @@
  */
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
 import reg from '@/libs/api/sharedRegistry';
-import { permissionsOf } from '@/libs/datasetPermissions';
+import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 import { getPref, PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { instanceLogoUrl } from '@/libs/hubBranding';
 import { absoluteUrl, itemAnchor, reportUrl } from '@/libs/views/viewLinks';
@@ -77,7 +77,9 @@ export function useReport({ org, ds, uid }) {
     const loadError = shallowRef(null);
     const missing = ref(false);
     const unreadable = ref('');
-    const canWrite = ref(false);
+    // The permissions of the dataset: the page asks can() what it shows
+    /** @type {import('vue').Ref<import('@/libs/datasetPermissions').Permissions>} */
+    const permissions = ref({ ...NO_PERMISSIONS });
     /** @type {import('vue').ShallowRef<import('@/libs/metaList/metaListStore').MetaEntry | null>} */
     const entry = shallowRef(null);
     /** @type {import('vue').ShallowRef<ReturnType<typeof buildReportModel> | null>} */
@@ -130,7 +132,7 @@ export function useReport({ org, ds, uid }) {
         unreadable.value = '';
         try {
             const root = (await dataset.info())[0];
-            canWrite.value = permissionsOf(root).canWrite;
+            permissions.value = permissionsOf(root);
             session.setRootEntry(root);
             sessionRoot = root;
 
@@ -157,7 +159,7 @@ export function useReport({ org, ds, uid }) {
 
     const loaded = load();
     return {
-        dataset, loading, loadError, missing, unreadable, canWrite, entry, model, loaded, reload: load,
+        dataset, loading, loadError, missing, unreadable, permissions, entry, model, loaded, reload: load,
         ready: computed(() => !!model.value && !loading.value),
         errorMessage: computed(() => (loadError.value ? messageOf(loadError.value) : ''))
     };
