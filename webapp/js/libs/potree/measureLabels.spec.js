@@ -218,6 +218,33 @@ describe('measureAt', () => {
         expect(at(500, 400)).toBeNull();
     });
 
+    // A double click on the length of a distance or on the area of an area opens its properties, as on its markers and
+    // its card: those labels are the measure too (they are not the cloud the camera would fly to)
+    it('finds a measure by a label of its values that Potree shows, and not by one it hides', () => {
+        const lineOf = (points, options) => {
+            const measure = new Potree.Measure();
+            Object.assign(measure, { name: '' }, options);
+            points.forEach(([x, y, z]) => measure.addMarker(new globalThis.THREE.Vector3(x, y, z)));
+            measure.update();
+            return measure;
+        };
+        const distance = lineOf([[-20, 0, 0], [20, 0, 0]], { showDistances: true, showArea: false, closed: false });
+        const area = lineOf([[-20, 10, 0], [-10, 10, 0], [-10, 20, 0], [-20, 20, 0]], { showDistances: false, showArea: true, closed: true });
+        const { camera, at, place } = scene(distance, area);
+        for (const label of [...distance.edgeLabels, area.areaLabel]) {
+            const scale = 70 / (800 / (2 * Math.tan(Math.PI / 6) * camera.position.distanceTo(label.position)));
+            label.scale.set(scale, scale, scale);
+        }
+        place();
+        const length = onScreen(camera, distance.edgeLabels[0].position);
+        expect(at(length.x, length.y)).toBe(distance);
+        const size = onScreen(camera, area.areaLabel.position);
+        expect(at(size.x, size.y)).toBe(area);
+        // The lengths of the area's sides are not shown: the middle of its upper side is nobody's
+        const side = onScreen(camera, area.edgeLabels[2].position);
+        expect(at(side.x, side.y)).toBeNull();
+    });
+
     it('finds the nearer of two measures under the pointer, whichever comes first in the scene', () => {
         const far = point({ name: '' });
         const near = point({ name: '' });

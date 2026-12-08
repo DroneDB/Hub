@@ -24,8 +24,9 @@ function pointerRaycaster(viewer, event) {
 }
 
 /**
- * The measure under the pointer, or null: one of its marker spheres or its label (the card of its name, category and
- * description, the part a user points at) is there. The nearest one when several are; a hidden measure is not picked.
+ * The measure under the pointer, or null: one of its marker spheres, its label (the card of its name, category and
+ * description, the part a user points at) or a label of its values that Potree shows (a length, an area, a height, an
+ * angle, a radius) is there. The nearest one when several are; a hidden measure is not picked.
  */
 export function measureAt(viewer, event) {
     const raycaster = pointerRaycaster(viewer, event);
@@ -33,7 +34,7 @@ export function measureAt(viewer, event) {
     let nearestDistance = Infinity;
     for (const measure of viewer.scene.measurements || []) {
         if (measure.visible === false) continue;
-        const targets = [...(measure.spheres || []), ...(measure._itemLabel ? [measure._itemLabel] : [])];
+        const targets = [...(measure.spheres || []), ...(measure._itemLabel ? [measure._itemLabel] : []), ...shownValueLabelsOf(measure)];
         if (!targets.length) continue;
         const [hit] = raycaster.intersectObjects(targets, true);
         if (hit && hit.distance < nearestDistance) {
