@@ -55,6 +55,16 @@ export function notGeneratedWords({ output, reason } = {}) {
 }
 
 /**
+ * The words of a build that failed, with why when its build task says (the availability check read it from the task's
+ * error).
+ * @param {string} [reason]
+ * @returns {string}
+ */
+export function failedText(reason) {
+    return reason ? `The build of this file failed: ${reason.replace(/\.?$/, '.')}` : 'The build of this file failed.';
+}
+
+/**
  * @param {object} options
  * @param {any} options.dataset  the ddb Dataset, a ref or a getter of it (null until it loaded)
  * @param {() => string | null | undefined} options.path  the dataset path of the file
@@ -138,7 +148,7 @@ export function useViewerBuild({ dataset, path, permissions = NO_PERMISSIONS, re
             queued: ['Not built yet', builder ? 'This file has no build to show yet. Build it to open it here.' : 'This file has no build to show yet. Somebody who can write to the dataset can build it.'],
             // Built before this viewer could show it (a model with only its Nexus output): only a rebuild makes what it needs
             rebuild: ['Rebuild needed', builder ? 'The build of this file has no output this viewer can show. Rebuild it to open it here.' : 'The build of this file has no output this viewer can show. Somebody who can write to the dataset can rebuild it.'],
-            failed: ['The build failed', builder ? 'The build of this file failed. Rebuild it to try again.' : 'The build of this file failed. Somebody who can write to the dataset can rebuild it.'],
+            failed: ['The build failed', `${failedText(/** @type {any} */ (result).reason)} ${builder ? 'Rebuild it to try again.' : 'Somebody who can write to the dataset can rebuild it.'}`],
             // The build tried to make the output and the tool failed on the file: a rebuild fails the same way
             'not-generated': notGeneratedWords(/** @type {any} */ (result)),
             blocked: [/** @type {any} */ (result).title || 'The build is on hold', String(/** @type {any} */ (result).message || '').replace(/^The file '[^']*' cannot be opened yet\.\s*/, '')],

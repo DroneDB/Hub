@@ -10,7 +10,7 @@ import BuildManager from '@/libs/build/buildManager';
 import taskMonitor from '@/libs/tasks/taskMonitor';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
 import { buildWarningOf, isNeededOutput, notGeneratedOutputOf } from '@/libs/build/buildWarnings';
-import { skippedOutputOf } from '@/libs/build/skippedOutputs';
+import { failureReasonOf, skippedOutputOf } from '@/libs/build/skippedOutputs';
 import { isLocalVector } from '@/libs/openItemDefaults';
 import { ArtifactRole, findArtifactIn } from '@/libs/ddb/buildArtifacts';
 import { currentEntry, isBuilt } from '@/libs/build/entryBuild';
@@ -60,7 +60,8 @@ const VIEW_ARTIFACT_ROLES = {
  * @property {boolean} [awaitingFiles] - 'blocked' because the build waits for files the dataset lacks: no build is offered
  * @property {string} [hint] - What the administrator of the server does about it ('unsupported'), shown in the details
  * @property {string} [output] - The output the build could not generate ('not-generated'), as libddb names it
- * @property {string} [reason] - Why, in the words of the tool that failed ('not-generated'; '' when libddb does not say)
+ * @property {string} [reason] - Why, in the words of the tool that failed ('not-generated', and 'failed' when its build task says; '' or
+ *   absent when it does not)
  */
 
 class FileAvailabilityChecker {
@@ -193,9 +194,9 @@ class FileAvailabilityChecker {
 
             // The job says why a build ended without its output: it failed, or left a state we do not know
             if (job && job.currentState !== 'Succeeded')
-                return this.handleExistingBuildState(job, entry);
+                return this.withFailureReason(dataset, entry.path, this.handleExistingBuildState(job, entry));
             if (listed.buildStatus === 'failed')
-                return this.handleExistingBuildState({ path: entry.path, currentState: 'Failed' }, entry);
+                return this.withFailureReason(dataset, entry.path, this.handleExistingBuildState({ path: entry.path, currentState: 'Failed' }, entry));
 
             // 3. Built, but without the artifact this viewer needs. The build may have tried to make it and failed
             // (the tiler cannot read the file): a rebuild fails the same way, so the reason is shown instead. libddb
@@ -261,13 +262,42 @@ class FileAvailabilityChecker {
      */
     async skippedOutput(dataset, path, roles) {
         try {
-            const latest = tasks => latestTaskByPath((tasks || []).filter(t => t && t.toolId === 'build' && t.path === path && t.taskId)).get(path) || null;
-            const task = latest(taskMonitor.getTasks(dataset)) || latest(await dataset.getTasks({ toolId: 'build', take: SKIPPED_TASKS_TAKE }));
+            const task = await this.latestBuildTask(dataset, path);
             if (!task || task.state !== 'Succeeded') return null;
             const log = await dataset.getTaskLog(task.taskId);
             return skippedOutputOf(log && log.lines, path, output => isNeededOutput(output, roles));
         } catch {
             return null;
+        }
+    }
+
+    /**
+     * The last build task of `path`: the one in the task list of the page, else the one the server lists among the
+     * dataset's latest builds, or null.
+     * @param {any} dataset
+     * @param {string} path
+     */
+    async latestBuildTask(dataset, path) {
+        const latest = tasks => latestTaskByPath((tasks || []).filter(t => t && t.toolId === 'build' && t.path === path && t.taskId)).get(path) || null;
+        return latest(taskMonitor.getTasks(dataset)) || latest(await dataset.getTasks({ toolId: 'build', take: SKIPPED_TASKS_TAKE }));
+    }
+
+    /**
+     * A 'failed' result with why the build failed (`reason`), from the error of its last build task, when that task
+     * failed and says why; any other result as it is. A task list that cannot be read leaves the result without a reason.
+     * @param {any} dataset
+     * @param {string} path
+     * @param {AvailabilityResult} result
+     * @returns {Promise<AvailabilityResult>}
+     */
+    async withFailureReason(dataset, path, result) {
+        if (result.status !== 'failed') return result;
+        try {
+            const task = await this.latestBuildTask(dataset, path);
+            const reason = task && task.state === 'Failed' ? failureReasonOf(task.error) : '';
+            return reason ? { ...result, reason } : result;
+        } catch {
+            return result;
         }
     }
 

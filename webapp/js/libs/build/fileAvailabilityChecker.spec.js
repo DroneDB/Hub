@@ -227,6 +227,27 @@ describe('model viewer gate: either multiresolution model opens it', () => {
         expect(result).toMatchObject({ available: false, status: 'rebuild' });
     });
 
+    it('says a build failed, with why from the error of its build task', async () => {
+        const error = 'Could not build bm3d file for [server path][dataset]/house.obj: bm3d exited with code 2: bm3d: building ' +
+            '[server path][dataset]/house.obj (0 s) bm3d: invalid input: The input holds no triangles: [server path][dataset]/house.obj';
+        const dataset = { ...datasetListing(null), getTasks: vi.fn(async () => [{ taskId: '7', toolId: 'build', path: 'house.obj', state: 'Failed', error }]) };
+        const result = await checker.check(dataset, model({ buildStatus: 'failed' }), 'model', { current: true });
+        expect(result).toMatchObject({ available: false, status: 'failed', reason: 'The input holds no triangles' });
+        // The task list of the page is read first
+        taskMonitor.getTasks.mockReturnValue([{ taskId: '8', toolId: 'build', path: 'house.obj', state: 'Failed', error: 'Could not build bm3d file for /x/house.obj: bm3d: out of memory' }]);
+        expect(await checker.check(dataset, model({ buildStatus: 'failed' }), 'model', { current: true })).toMatchObject({ reason: 'bm3d: out of memory' });
+        expect(dataset.getTasks).toHaveBeenCalledTimes(1);
+    });
+
+    it('says a build failed without a reason when its task does not say, or the tasks cannot be read', async () => {
+        const silent = { ...datasetListing(null), getTasks: vi.fn(async () => [{ taskId: '7', toolId: 'build', path: 'house.obj', state: 'Failed' }]) };
+        const result = await checker.check(silent, model({ buildStatus: 'failed' }), 'model', { current: true });
+        expect(result.status).toBe('failed');
+        expect(result.reason).toBeUndefined();
+        const unreadable = { ...datasetListing(null), getTasks: vi.fn(async () => { throw new Error('403'); }) };
+        expect(await checker.check(unreadable, model({ buildStatus: 'failed' }), 'model', { current: true })).toMatchObject({ status: 'failed' });
+    });
+
     it('lists the entry again when its snapshot has no model: a build may have finished since', async () => {
         const dataset = datasetListing(model({ artifacts: [BM3D] }));
         const result = await checker.check(dataset, model(), 'model');

@@ -36,6 +36,32 @@ function reasonOf(text) {
 }
 
 /**
+ * Why a build failed, from the error of its task, or '' when it does not say. libddb writes "Could not build <output> for
+ * <path>: <tool> exited with code <n>: <the end of the tool's output>", and a tool ends its output with the reason it
+ * failed, after its progress lines ("bm3d: building <path> (0 s) bm3d: invalid input: The input holds no triangles:
+ * <path>"): the reason is the last message of the tool, without its kind ("invalid input") and the path of the file.
+ * @param {unknown} error  the error of the build task
+ * @returns {string}
+ */
+export function failureReasonOf(error) {
+    if (typeof error !== 'string' || !error.trim()) return '';
+    // The lines of the tool's output are one text, but for the exception a tool writes on a line of its own
+    let reason = reasonOf(error.includes('!> Exception:') ? error : error.replace(/\s*\n\s*/g, ' '));
+    const exit = /^(\S+) exited with code -?\d+[^:]*:\s*/.exec(reason);
+    if (exit) {
+        const rest = reason.slice(exit[0].length);
+        const mark = `${exit[1]}: `;
+        const last = rest.lastIndexOf(mark);
+        reason = last >= 0 ? rest.slice(last + mark.length) : rest;
+    }
+    return reason
+        .replace(/^invalid input:\s*/i, '')
+        // The path of the file at the end, as the server gives it ("[server path]...", or an absolute path)
+        .replace(/:\s*(?:\[server path\]|\/|[A-Za-z]:[\\/]).*$/, '')
+        .trim();
+}
+
+/**
  * The output the build of `path` skipped, read from the lines of its build log (the last mention
  * wins), or null when the log names none.
  * @param {unknown} lines  the `lines` of the task log

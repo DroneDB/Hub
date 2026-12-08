@@ -2,7 +2,7 @@
  * skippedOutputs: the output a model build could not generate, and why, read from its build log.
  */
 import { describe, it, expect } from 'vitest';
-import { skippedOutputOf } from './skippedOutputs';
+import { failureReasonOf, skippedOutputOf } from './skippedOutputs';
 
 const PATH = 'obj-edge-cases/blender/cubes_vertex_colors.obj';
 // The log of the build of the visual check: bm3d made, 3D Tiles skipped (Obj2Tiles failed on the file)
@@ -47,5 +47,29 @@ describe('skippedOutputOf', () => {
         expect(skippedOutputOf(LOG, PATH.replace(/\.obj$/, ''))).toBeNull();
         expect(skippedOutputOf(undefined, PATH)).toBeNull();
         expect(skippedOutputOf(LOG, '')).toBeNull();
+    });
+});
+
+describe('failureReasonOf', () => {
+    it('reads the last message of the tool, without its kind and the path of the file', () => {
+        const error = 'Could not build bm3d file for [server path][dataset]/refused/testpoints.obj: bm3d exited with code 2: bm3d: building ' +
+            '[server path][dataset]/refused/testpoints.obj (0 s) bm3d: invalid input: The input holds no triangles: [server path][dataset]/refused/testpoints.obj';
+        expect(failureReasonOf(error)).toBe('The input holds no triangles');
+        expect(failureReasonOf(error.replace(/ bm3d: invalid/, '\nbm3d: invalid'))).toBe('The input holds no triangles');
+        expect(failureReasonOf('Could not build bm3d file for /data/house.obj: bm3d exited with code 2: bm3d: invalid input: Not a model: /data/house.obj'))
+            .toBe('Not a model');
+    });
+
+    it('keeps an error that is not a tool output as it is, after the file', () => {
+        expect(failureReasonOf('Could not build bm3d file for /data/house.obj: bm3d not found; set DDB_BM3D or install bm3d next to ddb'))
+            .toBe('bm3d not found; set DDB_BM3D or install bm3d next to ddb');
+        expect(failureReasonOf('Could not build bm3d file for /data/house.obj: bm3d exited with code 137')).toBe('bm3d exited with code 137');
+        expect(failureReasonOf('Out of disk space')).toBe('Out of disk space');
+    });
+
+    it('has no reason for an error that is not there', () => {
+        expect(failureReasonOf(undefined)).toBe('');
+        expect(failureReasonOf('   ')).toBe('');
+        expect(failureReasonOf(null)).toBe('');
     });
 });

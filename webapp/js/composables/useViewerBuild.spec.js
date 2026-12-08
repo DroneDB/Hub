@@ -114,7 +114,22 @@ describe('useViewerBuild', () => {
         const { wait, scope } = setup();
         wait.setAvailability(availability('failed'));
         expect(wait.notice.value).toMatchObject({ status: 'failed', title: 'The build failed', canBuild: true, actionLabel: 'Rebuild' });
+        expect(wait.notice.value.text).toBe('The build of this file failed. Rebuild it to try again.');
         scope.stop();
+    });
+
+    it('says why a build failed when its task says, to a writer and to a reader', () => {
+        const writer = setup();
+        writer.wait.setAvailability(availability('failed', { reason: 'The input holds no triangles' }));
+        expect(writer.wait.notice.value.text).toBe('The build of this file failed: The input holds no triangles. Rebuild it to try again.');
+        writer.scope.stop();
+        const reader = setup({ canWrite: false });
+        reader.wait.setAvailability(availability('failed', { reason: 'The input holds no triangles.' }));
+        expect(reader.wait.notice.value).toMatchObject({
+            canBuild: false,
+            text: 'The build of this file failed: The input holds no triangles. Somebody who can write to the dataset can rebuild it.'
+        });
+        reader.scope.stop();
     });
 
     // A model built before 3D Tiles has its Nexus output only; libddb skips a build that is complete, so only a
