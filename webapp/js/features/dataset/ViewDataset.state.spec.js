@@ -229,7 +229,12 @@ describe('ViewDataset keyboard shortcuts', () => {
         // The draggable popup of a file on the map, shown: an overlay, but not a modal one
         const target = document.createElement('div');
         document.body.appendChild(target);
-        const map = { addOverlay: o => target.appendChild(o.getElement().parentElement), removeOverlay: vi.fn(), getTargetElement: () => target };
+        // A map not drawn yet, as OpenLayers answers before its first frame: no pixel for a point and no size, so the
+        // popup opens on its default side
+        const map = {
+            addOverlay: o => target.appendChild(o.getElement().parentElement), removeOverlay: vi.fn(), getTargetElement: () => target,
+            getPixelFromCoordinate: () => null, getSize: () => undefined
+        };
         const popup = mount(MapFilePopup, { props: { map }, attachTo: document.body });
         popup.vm.show({ path: 'ddb://localhost/org/ds/a.txt', entry: { path: 'a.txt', type: 2, properties: {}, point_geom: { type: 'Point', coordinates: [9, 45] } } }, [0, 0]);
         await flushPromises();
