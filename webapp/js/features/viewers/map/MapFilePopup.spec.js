@@ -20,16 +20,28 @@ const photo = name => ({
     entry: { path: name, type: ddb.entry.type.GEOIMAGE, properties: {}, point_geom: { type: 'Point', coordinates: [9, 45, 100] } }
 });
 
-async function popupOf(file) {
+const MAP_SIZE = [1146, 891];
+
+/** Mounts the popup over a map of MAP_SIZE (a coordinate is its own pixel) and shows `file` at `coordinate` */
+async function popupOf(file, coordinate = [0, 0], maxWidth = '') {
     const target = document.createElement('div');
     target.tabIndex = -1;
     document.body.appendChild(target);
+    let overlay = null;
     // OpenLayers wraps the popup in the overlay's own element, which the map puts in the page
-    const map = { addOverlay: vi.fn(o => target.appendChild(o.getElement().parentElement)), removeOverlay: vi.fn(), getTargetElement: () => target };
+    const map = {
+        addOverlay: vi.fn(o => { overlay = o; target.appendChild(o.getElement().parentElement); }),
+        removeOverlay: vi.fn(),
+        getTargetElement: () => target,
+        getPixelFromCoordinate: c => c,
+        getSize: () => MAP_SIZE
+    };
     const w = mount(MapFilePopup, { props: { map }, attachTo: document.body });
-    w.vm.show(file, [0, 0]);
+    // The width the popup reaches at a window (--ddb-popup-width), which a test has no stylesheet to give
+    if (maxWidth) w.find('.image-popup').element.style.maxWidth = maxWidth;
+    w.vm.show(file, coordinate);
     await flushPromises();
-    return w;
+    return Object.assign(w, { overlay });
 }
 
 describe('MapFilePopup', () => {
@@ -52,6 +64,72 @@ describe('MapFilePopup', () => {
         await flushPromises();
         expect(w.find('.image-popup-title').text()).toBe('a.jpg');
         w.unmount();
+    });
+});
+
+describe('MapFilePopup placement', () => {
+    // The toolbar rail stands over the right 4rem (64 px) of the map: a Close button under it takes no click
+    const stands = async x => {
+        const w = await popupOf(photo('a.jpg'), [x, 450], '320px');
+        const placement = [w.overlay.getPositioning(), w.overlay.getOffset()];
+        w.unmount();
+        return placement;
+    };
+
+    it('opens right of its point and above it where the map has room', async () => {
+        expect(await stands(100)).toEqual(['bottom-left', [150, -150]]);
+    });
+
+    it('opens left of its point where its right side would reach into the toolbar rail', async () => {
+        // The point at 1000: 1000 + 150 + 320 = 1470, past the 1082 where the rail begins
+        expect(await stands(1000)).toEqual(['bottom-right', [-150, -150]]);
+        // The last point that fits: its right side ends on the rail
+        expect(await stands(1082 - 150 - 320)).toEqual(['bottom-left', [150, -150]]);
+        expect(await stands(1082 - 150 - 320 + 1)).toEqual(['bottom-right', [-150, -150]]);
+    });
+
+    it('stays on the right of a point near the top: the pan, not a move below the point, brings it into view', async () => {
+        const w = await popupOf(photo('a.jpg'), [100, 20], '320px');
+        expect(w.overlay.getPositioning()).toBe('bottom-left');
+        w.unmount();
+    });
+
+    it('is placed before it is positioned, so the pan that the position starts is of the side it stands on', async () => {
+        const order = [];
+        const target = document.createElement('div');
+        document.body.appendChild(target);
+        const map = {
+            addOverlay: o => {
+                target.appendChild(o.getElement().parentElement);
+                const { setPosition, setPositioning } = o;
+                o.setPosition = (...a) => { order.push('position'); return setPosition.apply(o, a); };
+                o.setPositioning = (...a) => { order.push('positioning'); return setPositioning.apply(o, a); };
+            },
+            removeOverlay: vi.fn(),
+            getTargetElement: () => target,
+            getPixelFromCoordinate: c => c,
+            getSize: () => MAP_SIZE
+        };
+        const w = mount(MapFilePopup, { props: { map }, attachTo: document.body });
+        w.find('.image-popup').element.style.maxWidth = '320px';
+        w.vm.show(photo('a.jpg'), [1000, 450]);
+        await flushPromises();
+        expect(order.indexOf('positioning')).toBeGreaterThanOrEqual(0);
+        expect(order.indexOf('positioning')).toBeLessThan(order.indexOf('position'));
+        w.unmount();
+    });
+});
+
+describe('MapFilePopup layer', () => {
+    const source = fs.readFileSync(path.join(__dirname, 'MapFilePopup.vue'), 'utf8');
+    const css = fs.readFileSync(path.join(__dirname, '../../../../css/ol-controls.css'), 'utf8');
+
+    it('is above the toolbar zones of the map, so a Close button under a control still takes the click', () => {
+        // Unscoped (the container is OpenLayers'), after the scoped block
+        const unscoped = source.slice(source.lastIndexOf('<style>'));
+        expect(unscoped).toMatch(/\.ol-overlay-container:has\(> \.image-popup\)\s*\{\s*z-index:\s*2;/);
+        // The zones are at 1 (and the container of the controls, which holds the popup too, at the layer of the controls)
+        expect(/\.ol-zone \{[^}]*z-index:\s*1;/.test(css)).toBe(true);
     });
 });
 

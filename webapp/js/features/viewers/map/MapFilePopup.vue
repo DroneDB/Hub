@@ -69,6 +69,7 @@ import { formatDateTime, latLonText, UNKNOWN } from '@/libs/format';
 import { useCopyText } from '@/composables/useCopyText';
 import { useTimeout } from '@/composables/useTimers';
 import { useOverlay } from '@/composables/useOverlay';
+import { mapRailReserve, placeOverlay } from '@/libs/map/overlayPlacement';
 import { useResizeObserver } from '@/composables/useEventListener';
 import { shouldRetry, retryDelayMs, stripRetryParam } from '@/libs/build/thumbRetryPolicy';
 
@@ -106,21 +107,41 @@ useOverlay({
 // The widest the popup gets, in CSS px, when its box cannot be measured (the largest --ddb-popup-width, 40rem)
 const POPUP_FALLBACK_CSS_PX = 640;
 
-/**
- * The size to request for the photo: the popup is as wide as its max-width allows
- * (--ddb-popup-width, which grows with the screen) and the photo fills it, so the bitmap has that CSS width
- * times the pixel ratio, in the steps of the helper, not a fixed 512 px.
- */
-function photoRequestSize() {
+/** The widest the popup gets, in CSS px: its max-width (--ddb-popup-width, which grows with the screen) */
+function maxPopupWidth() {
     const el = element.value;
     const max = el && typeof getComputedStyle === 'function' ? parseFloat(getComputedStyle(el).maxWidth) : NaN;
-    return thumbnailRequestSize(max > 0 ? max : POPUP_FALLBACK_CSS_PX);
+    return max > 0 ? max : POPUP_FALLBACK_CSS_PX;
+}
+
+/**
+ * The size to request for the photo: the popup is as wide as its max-width allows and the photo fills it, so the
+ * bitmap has that CSS width times the pixel ratio, in the steps of the helper, not a fixed 512 px.
+ */
+function photoRequestSize() {
+    return thumbnailRequestSize(maxPopupWidth());
 }
 
 // Where the popup sits from its point before it is dragged, in pixels
 const DEFAULT_OFFSET = [150, -150];
+const DEFAULT_PLACEMENT = { positioning: 'bottom-left', offset: DEFAULT_OFFSET };
 const dragging = ref(false);
 const PAN = { animation: { duration: 250 } };
+
+/**
+ * Where the popup goes for a point of the map: right of the point and above it, as far as the map has room; where it
+ * would reach into the toolbar rail on the right (its Close button under the buttons of the rail, out of the click) it
+ * goes to the left of the point. The width is the widest it gets, so it does not move when the photo loads. Only the
+ * horizontal rule applies: the vertical one is the map's own pan (the popup grows upwards when the photo has loaded, and
+ * a popup moved below its point would run out of the bottom of the map), so the point is taken to be low enough.
+ * @param {number[]} coordinate
+ */
+function placementFor(coordinate) {
+    const pixel = props.map?.getPixelFromCoordinate(coordinate);
+    const mapSize = props.map?.getSize();
+    if (!pixel || !mapSize) return DEFAULT_PLACEMENT;
+    return placeOverlay({ pixel: [pixel[0], Infinity], size: [maxPopupWidth(), 0], mapSize, railReserve: mapRailReserve(props.map), base: DEFAULT_PLACEMENT });
+}
 
 function clearRetry() {
     if (retryTimer) retryTimer.clear();
@@ -168,12 +189,15 @@ function show(file, coordinate) {
                 element: element.value,
                 autoPan: PAN,
                 offset: DEFAULT_OFFSET,
-                positioning: 'bottom-left'
+                positioning: DEFAULT_PLACEMENT.positioning
             });
             props.map.addOverlay(overlay);
         }
         if (overlay) {
-            overlay.setOffset(DEFAULT_OFFSET);
+            // The side is set before the position, so the pan that the position starts takes the popup where it will stand
+            const placement = placementFor(coordinate);
+            overlay.setPositioning(/** @type {any} */ (placement.positioning));
+            overlay.setOffset(placement.offset);
             overlay.setPosition(coordinate);
         }
     });
@@ -417,5 +441,15 @@ defineExpose({ show, close, closeUnlessIn });
 .video-popup-row {
     font-size: var(--ddb-font-size-sm);
     color: var(--ddb-text-secondary);
+}
+</style>
+
+<style>
+/* OpenLayers moves the element that holds the popup with a transform, which makes it a layer of its own at the bottom of
+   the controls of the map: the toolbar zones (z-index 1) stood over a popup that reached under them (the buttons at the
+   top centre over its Close button) and took its clicks. The popup is above them: where it overlaps a control, the
+   popup is the one that is pressed. Not scoped: the container is OpenLayers' */
+.ol-overlay-container:has(> .image-popup) {
+    z-index: 2;
 }
 </style>
