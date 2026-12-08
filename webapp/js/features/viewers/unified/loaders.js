@@ -17,6 +17,8 @@ import { fetchMvtMetadata } from '@/composables/useMvtLayer';
 import { appliedPixelRatio } from '@/libs/pixelRatio';
 import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
 import { opensOnGlobe } from './globePlacement';
+import { readDefaultBands } from '@/libs/map/rasterDefaultBands';
+import { withDefaultBands } from '@/libs/map/rgbBands';
 
 // Screen-space error target (px) of DroneDB-built model tiles. Obj2Tiles >= 1.8 writes a
 // geometricError from the mesh edge length: at 6 close-ups match the finest LOD while the
@@ -48,14 +50,29 @@ async function addTileset(scene, url, errorTarget) {
     return tileset;
 }
 
+/**
+ * The tile address template of a georaster, drawn as the map draws it with no style chosen: with its default bands
+ * (a merged multispectral raster whose bands are Blue, Green, Red, ... shows its red, green and blue bands, not its first
+ * three), the plain tiles for a raster with no default bands. A plain colour image is not read for them
+ * (readDefaultBands), and a failed read draws the plain tiles.
+ * @param {any} dataset @param {any} entry
+ * @returns {Promise<string>}
+ */
+export async function georasterTileUrl(dataset, entry) {
+    const style = withDefaultBands(null, await readDefaultBands(dataset, entry.path, entry));
+    return style
+        ? dataset.tileExUrl(entry.path, '{z}', '{x}', '{y}', style)
+        : dataset.tileUrl(entry.path, '{z}', '{x}', '{y}', { hash: entry.hash });
+}
+
 async function loadGeoraster(scene, entry, dataset) {
     scene.view.loadingText = 'Loading orthophoto...';
     const data = scene.computeExtent(entry);
     if (!data) throw new Error('This georaster has no geographic footprint');
+    const url = await georasterTileUrl(dataset, entry);
     scene.setupInstance(scene.libs.CoordinateSystem.epsg3857, { nav: 'constrained' });
     scene.addBasemap(data.extent);
     const { ColorLayer, TiledImageSource, XYZ } = scene.libs;
-    const url = dataset.tileUrl(entry.path, '{z}', '{x}', '{y}', { hash: entry.hash });
     const layer = new ColorLayer({
         name: entry.path,
         extent: data.extent,
