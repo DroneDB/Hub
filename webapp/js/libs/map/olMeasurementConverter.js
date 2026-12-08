@@ -16,7 +16,7 @@ import { STOCKPILE_PROPERTIES } from './stockpileStorage';
 import { contourLevelText, CONTOUR_PROPERTIES, UNSAVED_FLAG } from './contourStorage';
 import { write, sectionOf, VIEW } from './measurementFormat';
 import { ANALYSIS_MEASUREMENT_TYPES, currentAnalysisColour } from './analysisStyles';
-import { ANNOTATION_KEYS, annotationProperties, unknownProperties } from './annotationIds';
+import { ANNOTATION_KEYS, annotationProperties, isAnnotationType, unknownProperties } from './annotationIds';
 import { safeColour } from './measurementColour';
 
 /**
@@ -278,6 +278,15 @@ function geoJSONToFeature(geoJsonFeature, unitPref) {
 }
 
 /**
+ * Whether the label of a measurement shows only while its feature is hovered: the measurements a tool makes (the contours,
+ * by the hundred) and the analysis overlays (a stockpile, a profile), which would cover the map. The label of an annotation
+ * the user draws (a length, an area) shows its value at all times, when it is drawn and when the file is loaded again.
+ * @param {unknown} measurementType
+ */
+export const labelShowsOnHover = measurementType =>
+    !isAnnotationType(measurementType) || ANALYSIS_MEASUREMENT_TYPES.includes(/** @type {any} */ (measurementType));
+
+/**
  * Update the tooltip content for a feature (e.g., after editing properties)
  * @param {ol.Feature} feature - Feature to update tooltip for
  */
@@ -423,10 +432,9 @@ function createStaticTooltip(feature, text, map) {
 
     // Create tooltip element
     const measureTooltipElement = document.createElement('div');
-    // ol-tooltip-hidden makes the label invisible until the host toggles the
-    // class off on hover - this keeps the map readable when many measurements
-    // (especially many contour LineStrings) are present at once.
-    measureTooltipElement.className = 'ol-tooltip ol-tooltip-static ol-tooltip-hidden';
+    // ol-tooltip-hidden makes the label invisible until the host toggles the class off on hover, for the measurements whose
+    // labels would cover the map (labelShowsOnHover); an annotation shows its value as when it was drawn
+    measureTooltipElement.className = `ol-tooltip ol-tooltip-static${labelShowsOnHover(feature.get('measurementType')) ? ' ol-tooltip-hidden' : ''}`;
 
     // Build tooltip content with optional name
     measureTooltipElement.innerHTML = measurementTooltipHtml(name, text);

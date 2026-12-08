@@ -21,7 +21,7 @@ import { startDrawingSession } from '@/libs/map/drawingSession';
 import { LineString, Polygon, Point } from 'ol/geom';
 import { toLonLat, fromLonLat } from 'ol/proj';
 import { containsCoordinate, createEmpty, extend, getHeight, getWidth } from 'ol/extent';
-import { exportMeasurements, importMeasurements, measurementSizeText, updateFeatureTooltip } from '@/libs/map/olMeasurementConverter';
+import { exportMeasurements, importMeasurements, labelShowsOnHover, measurementSizeText, updateFeatureTooltip } from '@/libs/map/olMeasurementConverter';
 import MeasurementPropertiesDialog from '@/components/measurements/MeasurementPropertiesDialog.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { deleteConfirmation } from '@/libs/deleteConfirmation';
@@ -67,14 +67,15 @@ export function isDegenerateMeasurement(geometry) {
 const stockpileText = (props, unitPref) => (typeof props.netVolume === 'number' ? stockpileLabel(props, unitPref) : null);
 
 /**
- * The label of a measurement that shows only while its feature is hovered (`ol-tooltip`), or null:
- * the popup of a point annotation (`ol-point-popup`) is always on show, so hovering its point
- * neither reveals nor hides it.
+ * The label of a measurement that shows only while its feature is hovered (`ol-tooltip` of a measurement that
+ * labelShowsOnHover), or null: the label of a length or an area and the popup of a point annotation (`ol-point-popup`)
+ * are always on show, so hovering their feature neither reveals nor hides them.
  * @param {any} feature
  * @returns {HTMLElement | null}
  */
 function hoverLabelOf(feature) {
     const element = feature.get && feature.get('measureTooltipElement');
+    if (!labelShowsOnHover(feature.get('measurementType'))) return null;
     return element && element.classList && element.classList.contains('ol-tooltip') ? element : null;
 }
 

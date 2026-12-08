@@ -55,6 +55,12 @@ const LINE = {
     properties: { measurementType: 'length' }
 };
 
+const CONTOUR = {
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates: [[31.1361, -23.9395], [31.1371, -23.9395]] },
+    properties: { measurementType: 'contour', level: 10 }
+};
+
 /** The popups of the points on the map */
 const popups = () => map.getOverlays().getArray().map(o => o.getElement()).filter(el => el.classList.contains('ol-point-popup'));
 const button = (popup, action) => /** @type {HTMLElement} */ (popup.querySelector(`.ol-point-popup-${action}`));
@@ -165,8 +171,25 @@ describe('hovering a measurement', () => {
         expect(popups()[0].classList.contains('ol-tooltip-hidden')).toBe(false);
     });
 
-    it('still shows the label of another measurement only while it is hovered', () => {
-        const [line] = importSaved(LINE);
+    // A loaded length or area shows its value as it did when it was drawn, hovered or not; the contours (made by a tool, by
+    // the hundred) and the analysis overlays show theirs while hovered only
+    it('shows the value of a loaded length and area at all times, as when they were drawn', () => {
+        const AREA = {
+            type: 'Feature',
+            geometry: { type: 'Polygon', coordinates: [[[31.1361, -23.9395], [31.1371, -23.9395], [31.1371, -23.9385], [31.1361, -23.9395]]] },
+            properties: { measurementType: 'area', ref: 3 }
+        };
+        for (const feature of importSaved(LINE, AREA)) {
+            const label = feature.get('measureTooltipElement');
+            expect(label.classList.contains('ol-tooltip-hidden')).toBe(false);
+            control._setHoveredFeature(feature);
+            control._setHoveredFeature(null);
+            expect(label.classList.contains('ol-tooltip-hidden')).toBe(false);
+        }
+    });
+
+    it('still shows the label of a contour only while it is hovered', () => {
+        const [line] = importSaved(CONTOUR);
         const label = line.get('measureTooltipElement');
         expect(label.classList.contains('ol-tooltip-hidden')).toBe(true);
         control._setHoveredFeature(line);
@@ -222,7 +245,7 @@ describe('the callouts toggle', () => {
     });
 
     it('on hover: a callout shows while its point is hovered, and the labels of the other measurements as before', () => {
-        const [point, line] = importSaved(SAVED_POINT, LINE);
+        const [point, line] = importSaved(SAVED_POINT, CONTOUR);
         toggle().click();
         const [popup] = popups();
         expect(shown(popup)).toBe(false);
