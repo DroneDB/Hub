@@ -441,3 +441,70 @@ describe('a save before the model is placed', () => {
         expect(stored[PATH]).toBeDefined();
     });
 });
+
+describe('Save and Delete saved at the same time', () => {
+    // Holds the next call of a dataset method until it is let go: `reached` resolves when the call is made
+    function hold(method) {
+        const run = dataset[method].getMockImplementation();
+        let release;
+        const released = new Promise(resolve => { release = resolve; });
+        let arrive;
+        const reached = new Promise(resolve => { arrive = resolve; });
+        dataset[method].mockImplementationOnce(async (...args) => {
+            arrive();
+            await released;
+            return run(...args);
+        });
+        return { reached, release };
+    }
+    const savedShapes = () => (file() ? file().features.length : 0);
+
+    it('a Delete saved confirmed while a save writes the file does not start: the file and the view keep what the save wrote', async () => {
+        const { m, view } = open();
+        await loaded(m);
+        view.tool.draw('distance', CONTENT.slice(0, 2));
+        await m.save();
+        view.tool.draw('point', CONTENT.slice(0, 1));
+
+        const write = hold('writeObj');
+        const saving = m.save();
+        await write.reached;
+        expect(m.savingMeasurements.value).toBe(true);
+        // The menu does not open the question now, and an answer given to one asked before does nothing
+        m.requestDelete();
+        expect(m.deleteDialogOpen.value).toBe(false);
+        await m.onDeleteDialogClose('confirm');
+        write.release();
+        await saving;
+
+        expect(savedShapes()).toBe(2);
+        expect(view.tool.shapes).toHaveLength(2);
+        expect(m.isDirty.value).toBe(false);
+        expect(m.savingMeasurements.value).toBe(false);
+        expect(dataset.deleteObj).not.toHaveBeenCalled();
+    });
+
+    it('a Save while Delete saved removes the file does not start: the file and the view are both empty', async () => {
+        const { m, view } = open();
+        await loaded(m);
+        view.tool.draw('distance', CONTENT.slice(0, 2));
+        await m.save();
+
+        const removal = hold('deleteObj');
+        const write = hold('writeObj');
+        const deleting = m.onDeleteDialogClose('confirm');
+        await removal.reached;
+        expect(m.savingMeasurements.value).toBe(true);
+        const saving = m.save();
+        removal.release();
+        await deleting;
+        write.release();
+        await saving;
+
+        expect(stored[PATH]).toBeUndefined();
+        expect(view.tool.shapes).toEqual([]);
+        expect(m.hasSavedMeasurements.value).toBe(false);
+        expect(m.isDirty.value).toBe(false);
+        expect(m.savingMeasurements.value).toBe(false);
+    });
+});

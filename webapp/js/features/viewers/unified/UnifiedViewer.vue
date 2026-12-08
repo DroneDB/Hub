@@ -124,7 +124,8 @@ const {
 // undone, so it is not a button: it is in the menu beside Save
 const canSave = computed(() => savesMeasurements.value && (hasMeasurements.value || hasSavedMeasurements.value) && canWrite.value);
 const canDeleteSaved = computed(() => savesMeasurements.value && hasSavedMeasurements.value && canDelete.value);
-const SAVED_ACTIONS = Object.freeze([{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true }]);
+// Save and Delete saved are both off while either writes the file: one at a time (useModelMeasurements)
+const SAVED_ACTIONS = computed(() => [{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true, disabled: savingMeasurements.value }]);
 // On a phone (below sm) Save is its icon, as the tools beside it
 const compact = useStackedLayout();
 // Leaving with measurements that are not in the file asks first

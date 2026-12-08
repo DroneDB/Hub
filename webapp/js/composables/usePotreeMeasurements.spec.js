@@ -296,6 +296,61 @@ describe('usePotreeMeasurements', () => {
         expect(flash).toHaveBeenLastCalledWith('Saved 2 measurements to "cloud_measurements.geojson"');
     });
 
+    describe('Save and Delete saved at the same time', () => {
+        // Holds the next write of the file until it is let go: `reached` resolves when it is made
+        function holdWrite() {
+            const run = dataset.writeObj.getMockImplementation();
+            let release;
+            const released = new Promise(resolve => { release = resolve; });
+            let arrive;
+            const reached = new Promise(resolve => { arrive = resolve; });
+            dataset.writeObj.mockImplementationOnce(async (...args) => {
+                arrive();
+                await released;
+                return run(...args);
+            });
+            return { reached, release };
+        }
+
+        it('a Delete saved confirmed while a save writes the file does not start: the file and the viewer keep what the save wrote', async () => {
+            const m = start();
+            await m.load();
+            viewer.scene.addMeasurement({ name: 'v2' });
+            const write = holdWrite();
+            const saving = m.save();
+            await write.reached;
+            expect(m.savingMeasurements.value).toBe(true);
+            // The menu does not ask now, and an answer given to a question asked before does nothing
+            m.requestDelete();
+            expect(m.deleteDialogOpen.value).toBe(false);
+            await m.onDeleteDialogClose('confirm');
+            write.release();
+            await saving;
+            expect(inFile()).toEqual(['v1', 'v2', 'm1']);
+            expect(viewer.scene.measurements.map(x => x.name)).toEqual(['v1', 'v2']);
+            expect(m.savingMeasurements.value).toBe(false);
+        });
+
+        it('a Save while Delete saved writes the file does not start: the viewer\'s measurements are out of both', async () => {
+            const m = start();
+            await m.load();
+            const removal = holdWrite();
+            const write = holdWrite();
+            const deleting = m.onDeleteDialogClose('confirm');
+            await removal.reached;
+            expect(m.savingMeasurements.value).toBe(true);
+            const saving = m.save();
+            removal.release();
+            await deleting;
+            write.release();
+            await saving;
+            expect(inFile()).toEqual(['m1']);
+            expect(viewer.scene.measurements).toEqual([]);
+            expect(m.hasSavedMeasurements.value).toBe(false);
+            expect(m.savingMeasurements.value).toBe(false);
+        });
+    });
+
     describe('after a read of the file that failed', () => {
         let refused;
         beforeEach(() => {

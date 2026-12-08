@@ -163,6 +163,48 @@ describe('Save and Delete saved', () => {
         expect(save().exists()).toBe(false);
     });
 
+    it('Save and Delete saved are both off while either writes the file', async () => {
+        await open({ level: 2 });
+        const held = (method) => {
+            const run = gate.dataset[method].getMockImplementation();
+            let release;
+            const released = new Promise(resolve => { release = resolve; });
+            gate.dataset[method].mockImplementationOnce(async (...args) => { await released; return run(...args); });
+            return release;
+        };
+        const deleteItem = async () => {
+            if (!wrapper.find('[data-testid="overlay-menu-delete-saved"]').exists()) await menuButton().trigger('click');
+            return wrapper.find('[data-testid="overlay-menu-delete-saved"]');
+        };
+        expect(save().attributes('disabled')).toBeUndefined();
+        expect((await deleteItem()).attributes('disabled')).toBeUndefined();
+
+        // A save writes the file
+        gate.tool.draw();
+        const endWrite = held('writeObj');
+        await save().trigger('click');
+        await flushPromises();
+        expect(save().attributes('disabled')).toBeDefined();
+        expect((await deleteItem()).attributes('disabled')).toBeDefined();
+        endWrite();
+        await flushPromises();
+        expect(save().attributes('disabled')).toBeUndefined();
+        expect((await deleteItem()).attributes('disabled')).toBeUndefined();
+
+        // Delete saved removes it
+        const endRemoval = held('deleteObj');
+        await (await deleteItem()).trigger('click');
+        await flushPromises();
+        await wrapper.find('[data-testid="confirm-delete"]').trigger('click');
+        await flushPromises();
+        expect(save().attributes('disabled')).toBeDefined();
+        await save().trigger('click');
+        endRemoval();
+        await flushPromises();
+        expect(stored[PATH]).toBeUndefined();
+        expect(gate.tool.shapes).toEqual([]);
+    });
+
     it('a user who may only read asks about nothing before leaving, whatever it draws', async () => {
         await open({ level: 0, file: false });
         gate.tool.draw();

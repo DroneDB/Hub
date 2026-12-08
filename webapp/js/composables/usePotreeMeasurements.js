@@ -57,6 +57,9 @@ import { useStackedLayout } from '@/composables/useStackedLayout';
 export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs, endDrawing = () => {} }) {
     const measurementCount = ref(0);
     const hasSavedMeasurements = ref(false);
+    // A Save or a Delete saved is writing the file. Each reads the file, changes it and writes it, and then sets the view: two at
+    // once would both start from the file as it was, and the file and the view would keep what each was left by a different one.
+    // So one at a time: while one runs the other does not start (Save is off, and the menu does not ask about a delete)
     const savingMeasurements = ref(false);
     const deleteDialogOpen = ref(false);
     const deleteToolActive = ref(false);
@@ -510,6 +513,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     }
 
     async function save() {
+        if (savingMeasurements.value) return;
         if (!canWrite.value) {
             error.value = 'You do not have permission to save measurements in this dataset';
             return;
@@ -553,7 +557,8 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
 
     async function onDeleteDialogClose(result) {
         deleteDialogOpen.value = false;
-        if (result !== 'confirm') return;
+        if (result !== 'confirm' || savingMeasurements.value) return;
+        savingMeasurements.value = true;
         try {
             const result = await storageFor().deleteSaved();
             clearMeasurements();
@@ -562,6 +567,8 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             console.error('Error deleting measurements:', e);
             // The storage says "Failed to delete measurements: <reason>"
             error.value = e.message;
+        } finally {
+            savingMeasurements.value = false;
         }
     }
 
@@ -576,6 +583,6 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
         measurementCount, hasMeasurements: computed(() => measurementCount.value > 0),
         hasSavedMeasurements, savingMeasurements, deleteDialogOpen, deleteToolActive, canUndo, canRedo,
         attach, onGuiLoaded, load, save, onDeleteDialogClose, undo, redo, toggleDeleteTool, discardMeasure, focusItem,
-        requestDelete: () => { deleteDialogOpen.value = true; }
+        requestDelete: () => { if (!savingMeasurements.value) deleteDialogOpen.value = true; }
     };
 }
