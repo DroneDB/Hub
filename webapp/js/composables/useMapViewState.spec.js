@@ -485,6 +485,115 @@ describe('applying the state of the parent', () => {
     });
 });
 
+// A GeoImage is drawn as a raster (a row of the map) and is the base of the view, but no layer of it: the style and the
+// position of the view are those of the base
+describe('a base that is drawn as a raster and is no layer', () => {
+    const IMAGE = 'bands/merged.tif';
+    const imageState = (extra = {}) => ({
+        v: 1,
+        base: { path: IMAGE, hash: 'h-image' },
+        layers: [],
+        split: { enabled: false, positions: [] },
+        view: { center: [10, 20], zoom: 5, rotation: 0 },
+        display: { basemap: null },
+        analysis: { target: null },
+        ...extra
+    });
+    const NDVI = { formula: 'NDVI', colormap: 'rdylgn', rescale: '-0.062,0.353' };
+
+    it('reports the position of the map, which the saved view keeps', async () => {
+        start(imageState(), { draw: [IMAGE] });
+        await settle();
+        olMap.getView().setCenter([30, 40]);
+        olMap.getView().setZoom(7);
+        olMap.dispatchEvent('moveend');
+        expect(emit).toHaveBeenCalledTimes(1);
+        expect(reported().view).toEqual({ center: [30, 40], zoom: 7, rotation: 0 });
+        expect(reported().layers).toEqual([]);
+    });
+
+    it('reports its style as the style of the base, with no layer for it', async () => {
+        start(imageState(), { draw: [IMAGE] });
+        await settle();
+        viz.value = { [IMAGE]: NDVI };
+        await settle();
+        expect(reported().base).toEqual({ path: IMAGE, hash: 'h-image', vizParams: NDVI });
+        expect(reported().layers).toEqual([]);
+        // Removing the style leaves a base as the parent has it with none
+        emit.mockClear();
+        viz.value = {};
+        await settle();
+        expect(reported().base).toEqual({ path: IMAGE, hash: 'h-image' });
+    });
+
+    it('applies the style and the position of the state to the map', async () => {
+        start(imageState(), { draw: [IMAGE] });
+        await settle();
+        target.value = imageState({
+            base: { path: IMAGE, hash: 'h-image', vizParams: NDVI },
+            view: { center: [100, 200], zoom: 8, rotation: 0.5 }
+        });
+        await settle();
+        expect(viz.value[IMAGE]).toEqual(NDVI);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        const v = olMap.getView();
+        expect([v.getCenter(), v.getZoom(), v.getRotation()]).toEqual([[100, 200], 8, 0.5]);
+        // The state is the parent's: nothing to report
+        expect(emit).not.toHaveBeenCalled();
+        // A state without a style draws the base plain again
+        target.value = imageState({ view: { center: [100, 200], zoom: 8, rotation: 0.5 } });
+        await settle();
+        expect(viz.value[IMAGE]).toBeUndefined();
+        expect(refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it('applies the style of a view that opens with it, once the map has drawn the base', async () => {
+        start(imageState({ base: { path: IMAGE, hash: 'h-image', vizParams: NDVI } }), { draw: null });
+        await settle();
+        drawRows([IMAGE]);
+        await settle();
+        expect(viz.value[IMAGE]).toEqual(NDVI);
+        expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('reports the layers added beside it without the base among them', async () => {
+        start(imageState({ layers: [layer(DSM)] }), { draw: [DSM, IMAGE] });
+        await settle();
+        setRow(DSM, { opacity: 0.4 });
+        await settle();
+        expect(reported().layers.map(l => l.path)).toEqual([DSM]);
+        expect(reported().base).toEqual({ path: IMAGE, hash: 'h-image' });
+    });
+
+    it('does not take the style of a layer for the style of the base', async () => {
+        start(stateOf([DSM]), { draw: [DSM] });
+        await settle();
+        viz.value = { [DSM]: NDVI };
+        await settle();
+        expect(reported().layers[0].vizParams).toEqual(NDVI);
+        expect(reported().base).toEqual({ path: DSM, hash: `h-${DSM}` });
+    });
+});
+
+describe('a Missing layer in a saved view', () => {
+    it('does not change the view when the elevation model it records became the one the tools pick', async () => {
+        // The layer above the recorded model is missing: the model is the topmost one that is drawn
+        start(stateOf([DTM, DSM], { analysis: { target: DSM } }), { draw: null });
+        rasters.syncRasterLayers([
+            { file: { path: `ddb://x/${DSM}`, entry: { path: DSM, type: ddb.entry.type.GEORASTER } }, olLayer: Object.assign(new TileLayer(), { file: { path: `ddb://x/${DSM}` } }) },
+            { file: { path: `ddb://x/${DTM}`, entry: null, placeholder: { path: DTM, kind: 'missing', text: `Missing: ${DTM}` } }, olLayer: null }
+        ]);
+        await settle();
+        expect(analysis.targetPath.value).toBe(DSM);
+        expect(analysis.defaultTarget()).toBe(DSM);
+        expect(emit).not.toHaveBeenCalled();
+        // A change of the user is reported with the model the view records
+        setRow(DSM, { opacity: 0.4 });
+        await settle();
+        expect(reported().analysis).toEqual({ target: DSM });
+    });
+});
+
 describe('a state that the map has applied', () => {
     it('is not reported back, and the state the parent made from a report is not applied again', async () => {
         start();

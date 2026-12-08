@@ -14,7 +14,9 @@
  *   too: the parent keeps the position of the map but does not count it as a change.
  *
  * Hashes and the base file always come from the parent's state: the parent owns them, the map
- * only knows the files it draws.
+ * only knows the files it draws. A base that is drawn as a raster but is no layer (a GeoImage) is a row of
+ * the map and no layer of the state: its row is left out of the layers, and its style is the `vizParams` of the
+ * base, which the map applies and reports like the style of a layer.
  *
  * The map's own controls keep working as on any map: this binding only translates between them
  * and the state, both ways, and never emits a state that matches the parent's. Nothing is
@@ -27,7 +29,7 @@
  */
 import { watch, onScopeDispose } from 'vue';
 import { unByKey } from 'ol/Observable';
-import { MAX_LAYERS, VIEW_VERSION, georasterState, sameView, samePosition, splitFor } from '@/libs/views/viewState';
+import { MAX_LAYERS, VIEW_VERSION, georasterState, sameView, samePosition, splitFor, baseWithStyle } from '@/libs/views/viewState';
 import { sameVizParams } from '@/libs/map/rasterLayers';
 
 /** @typedef {import('@/libs/views/viewState').ViewState} ViewState */
@@ -76,7 +78,14 @@ export function useMapViewState(ctx) {
     // rebuilt them yet: the rows are the old order, not a reorder by the user
     let orderPending = false;
 
-    const rowPaths = () => rasterLayerList.value.map(r => r.path);
+    /** The path of the base file when the map draws it as a raster that is no layer of the state, else null. @param {ViewState|null} target */
+    const baseOnlyPath = target => (target && !target.layers.some(l => l.path === target.base.path) ? target.base.path : null);
+    // Every row of the map, and the rows that are layers of the state (the base that is no layer is left out)
+    const drawnPaths = () => rasterLayerList.value.map(r => r.path);
+    const rowPaths = () => {
+        const baseOnly = baseOnlyPath(view());
+        return drawnPaths().filter(p => p !== baseOnly);
+    };
     const targetPaths = (/** @type {ViewState} */ target) => target.layers.map(l => l.path);
     /** The rows are the state's layers in the state's order. @param {ViewState} target */
     const inOrder = target => {
@@ -98,17 +107,22 @@ export function useMapViewState(ctx) {
 
     /** The elevation model the state records. */
     function analysisTarget() {
-        return analysisTargetPath.value ? chosenTarget() : heldTarget;
+        const path = analysisTargetPath.value;
+        if (!path) return heldTarget;
+        // The model the state records stays recorded when it became the one the tools pick (a layer above it is missing): the
+        // user did not change it, and the view must not show as changed
+        return path === view()?.analysis.target ? path : chosenTarget();
     }
 
     /** The state the map shows now. @param {ViewState} target */
     function currentState(target) {
         const hashes = new Map(target.layers.map(l => [l.path, l.hash]));
         const position = map.value ? positionOf(map.value.getView()) : null;
+        const baseOnly = baseOnlyPath(target);
         return {
             v: VIEW_VERSION,
-            base: { path: target.base.path, hash: target.base.hash },
-            layers: rasterLayerList.value.map(r => {
+            base: baseWithStyle(target.base, baseOnly ? vizParamsByPath.value[baseOnly] : null),
+            layers: rasterLayerList.value.filter(r => r.path !== baseOnly).map(r => {
                 const viz = vizParamsByPath.value[r.path];
                 return {
                     path: r.path,
@@ -163,7 +177,9 @@ export function useMapViewState(ctx) {
 
         const viz = { ...vizParamsByPath.value };
         let vizChanged = false;
-        for (const l of target.layers) {
+        const baseOnly = baseOnlyPath(target);
+        const styled = baseOnly ? [...target.layers, { path: baseOnly, vizParams: target.base.vizParams ?? null }] : target.layers;
+        for (const l of styled) {
             if (sameVizParams(viz[l.path], l.vizParams)) continue;
             if (l.vizParams) viz[l.path] = { ...l.vizParams };
             else delete viz[l.path];
@@ -225,7 +241,7 @@ export function useMapViewState(ctx) {
     watch(rasterLayerList, () => {
         const target = view();
         if (!target) return;
-        const paths = rowPaths().sort().join('\n');
+        const paths = drawnPaths().sort().join('\n');
         const rebuilt = orderPending && inOrder(target);
         if (rebuilt) orderPending = false;
         if (rebuilt || paths !== shownPaths) {

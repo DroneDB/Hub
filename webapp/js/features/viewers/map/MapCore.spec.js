@@ -19,6 +19,7 @@ import { b64encode } from '@/libs/base64';
 import { PREF, setPref } from '@/libs/preferences';
 import { notify } from '@/libs/notify';
 import { startDrawingSession } from '@/libs/map/drawingSession';
+import { sameView, validateState } from '@/libs/views/viewState';
 
 const T = ddb.entry.type;
 const POLYGON = { type: 'Polygon', coordinates: [[[10, 45], [10.01, 45], [10.01, 45.01], [10, 45.01], [10, 45]]] };
@@ -542,6 +543,78 @@ describe('the state of a view', () => {
         await wrapper.setProps({ view: viewOf(MAIN, [ADDED, MAIN], { view: wrapper.props('view').view }) });
         await settle();
         expect(reported).toEqual([]);
+    });
+});
+
+// What a saved view of a GeoImage keeps and what a view with a Missing layer shows, through the real map: the state the map reports
+// is what the viewer saves (as JSON, validated), and the map opened on that state shows it again
+describe('a saved view of the map', () => {
+    const IMAGE = { path: 'bands/merged.tif', type: T.GEOIMAGE, hash: 'h-image', polygon_geom: POLYGON, properties: { bands: ['Blue', 'Green', 'Red', 'NIR', 'Rededge'].map(band) } };
+    const NDVI = { formula: 'NDVI', colormap: 'rdylgn', rescale: '-0.062,0.353' };
+
+    it('keeps the formula, the range and the position of a GeoImage base, and shows them again when it is opened', async () => {
+        await mountView([], { base: IMAGE });
+        wrapper.vm.vizParamsByPath = { [IMAGE.path]: NDVI };
+        wrapper.vm.map.getView().setCenter([1670100, 5645700]);
+        wrapper.vm.map.getView().setZoom(18);
+        await moved();
+        const stored = JSON.parse(JSON.stringify(reported.at(-1)));
+        expect(stored.layers).toEqual([]);
+        expect(stored.base).toEqual({ path: IMAGE.path, hash: IMAGE.hash, vizParams: NDVI });
+        expect(stored.view).toMatchObject({ center: [1670100, 5645700], zoom: 18 });
+        expect(validateState(stored).error).toBeNull();
+        wrapper.unmount();
+        reported.length = 0;
+
+        wrapper = mount(MapCore, {
+            props: { files: [file(IMAGE)], dataset, standalone: true, view: stored, savedLayers: [IMAGE.path], 'onUpdate:view': next => { reported.push(next); wrapper?.setProps({ view: next }); } },
+            global: { stubs, mocks: { $router: { push: vi.fn() } } },
+            attachTo: document.body
+        });
+        await settle();
+        await moved();
+        expect(wrapper.vm.vizParamsByPath[IMAGE.path]).toEqual(NDVI);
+        expect(wrapper.vm.rasterLayer.getLayers().getArray()[0].getSource().vizParams).toEqual(NDVI);
+        const shown = wrapper.vm.map.getView();
+        expect(shown.getCenter()).toEqual([1670100, 5645700]);
+        expect(shown.getZoom()).toBe(18);
+        // It shows the state it was given: nothing to report
+        expect(reported).toEqual([]);
+    });
+
+    it('opens a view saved before the base kept a style with the plain tiles, and reports nothing', async () => {
+        await mountView([], { base: IMAGE, state: { view: SAVED_POSITION }, extra: { savedLayers: [IMAGE.path] } });
+        expect(wrapper.vm.vizParamsByPath).toEqual({});
+        expect(wrapper.vm.rasterLayer.getLayers().getArray()[0].getSource().vizParams).toBeNull();
+        expect(reported).toEqual([]);
+    });
+
+    // The elevation model the view records is the second DEM; the first one is missing, so it is now the one the tools pick
+    it('opens clean when its first elevation layer is missing, and is changed only by what the user does', async () => {
+        const missing = { path: `ddb://acme/site/${THIRD.path}`, entry: null, selected: false, placeholder: { path: THIRD.path, kind: 'missing', text: `Missing: ${THIRD.path}` } };
+        const layer = (e, extra = {}) => ({ path: e.path, hash: e.hash, opacity: 1, visible: true, vizParams: null, ...extra });
+        const saved = viewOf(MAIN, [THIRD, MAIN], {
+            view: SAVED_POSITION,
+            layers: [layer(THIRD), layer(MAIN)],
+            analysis: { target: MAIN.path }
+        });
+        wrapper = mount(MapCore, {
+            props: { files: [file(MAIN), missing], dataset, standalone: true, view: saved, savedLayers: [MAIN.path, THIRD.path], 'onUpdate:view': next => { reported.push(next); wrapper?.setProps({ view: next }); } },
+            global: { stubs, mocks: { $router: { push: vi.fn() } } },
+            attachTo: document.body
+        });
+        await settle();
+        await moved();
+        expect(reported).toEqual([]);
+
+        layerPanel().vm.$emit('update:layers', wrapper.vm.rasterLayerList.map(r => (r.path === MAIN.path ? { ...r, opacity: 0.4 } : r)));
+        await settle();
+        expect(reported.length).toBeGreaterThan(0);
+        const changed = reported.at(-1);
+        expect(sameView(changed, saved)).toBe(false);
+        // The model of the view stays the one it records
+        expect(changed.analysis).toEqual({ target: MAIN.path });
+        expect(changed.layers.map(l => [l.path, l.opacity])).toEqual([[THIRD.path, 1], [MAIN.path, 0.4]]);
     });
 });
 
