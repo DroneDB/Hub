@@ -73,6 +73,7 @@ vi.mock('./loaders', async () => {
 });
 
 const { default: UnifiedViewer } = await import('./UnifiedViewer.vue');
+const { flash } = await import('@/composables/useMapAlerts');
 
 const T = ddb.entry.type;
 const PATH = 'odm/model_measurements.geojson';
@@ -104,6 +105,20 @@ async function open({ type = T.MODEL, level = 2, file = true } = {}) {
     await flushPromises();
 }
 const save = () => wrapper.find('[data-testid="measure-save"]');
+// Holds the next call of a method of the dataset until it is let go: `reached` resolves when the call is made
+function hold(method) {
+    const run = gate.dataset[method].getMockImplementation();
+    let release;
+    const released = new Promise(resolve => { release = resolve; });
+    let arrive;
+    const reached = new Promise(resolve => { arrive = resolve; });
+    gate.dataset[method].mockImplementationOnce(async (...args) => {
+        arrive();
+        await released;
+        return run(...args);
+    });
+    return { reached, release };
+}
 const menuButton = () => wrapper.find('[data-testid="overlay-menu-button"]');
 
 beforeEach(() => { stored = {}; });
@@ -165,13 +180,7 @@ describe('Save and Delete saved', () => {
 
     it('Save and Delete saved are both off while either writes the file', async () => {
         await open({ level: 2 });
-        const held = (method) => {
-            const run = gate.dataset[method].getMockImplementation();
-            let release;
-            const released = new Promise(resolve => { release = resolve; });
-            gate.dataset[method].mockImplementationOnce(async (...args) => { await released; return run(...args); });
-            return release;
-        };
+        const held = method => hold(method).release;
         const deleteItem = async () => {
             if (!wrapper.find('[data-testid="overlay-menu-delete-saved"]').exists()) await menuButton().trigger('click');
             return wrapper.find('[data-testid="overlay-menu-delete-saved"]');
@@ -220,6 +229,49 @@ describe('Save and Delete saved', () => {
         await gate.guard.save();
         expect(stored[PATH]).toBeDefined();
         expect(gate.guard.isDirty.value).toBe(false);
+    });
+});
+
+describe('a viewer left while its file is written', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('a Save that ends after the viewer is left writes the file and changes nothing of the viewer: no error, no notice', async () => {
+        await open({ file: false });
+        gate.tool.draw();
+        await flushPromises();
+        const write = hold('writeObj');
+        await save().trigger('click');
+        await write.reached;
+        const errors = vi.spyOn(console, 'error');
+        wrapper.unmount();
+        wrapper = null;
+        flash.mockClear();
+        write.release();
+        await flushPromises();
+        expect(JSON.parse(stored[PATH]).features).toHaveLength(1);
+        expect(flash).not.toHaveBeenCalled();
+        expect(errors).not.toHaveBeenCalled();
+        expect(gate.error.value).toBe('');
+    });
+
+    it('a Delete saved that ends after the viewer is left removes the file and changes nothing of the viewer: no error', async () => {
+        await open({ level: 2 });
+        await menuButton().trigger('click');
+        await wrapper.find('[data-testid="overlay-menu-delete-saved"]').trigger('click');
+        await flushPromises();
+        const removal = hold('deleteObj');
+        await wrapper.find('[data-testid="confirm-delete"]').trigger('click');
+        await removal.reached;
+        const errors = vi.spyOn(console, 'error');
+        wrapper.unmount();
+        wrapper = null;
+        flash.mockClear();
+        removal.release();
+        await flushPromises();
+        expect(stored[PATH]).toBeUndefined();
+        expect(flash).not.toHaveBeenCalled();
+        expect(errors).not.toHaveBeenCalled();
+        expect(gate.error.value).toBe('');
     });
 });
 

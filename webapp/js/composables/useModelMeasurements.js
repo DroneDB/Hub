@@ -58,6 +58,16 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
 
     const storageFor = () => storage || (storage = new MeasurementStorage(dataset.value, entry.value, MeasurementOwner.MODEL));
 
+    /**
+     * What an answer of the file that comes later asks before it changes the view: whether the viewer is left (or its scene
+     * replaced) since the question was asked. The answer is then for no view: the file is as it says, the view is not there.
+     * @returns {() => boolean}
+     */
+    function goneCheck() {
+        const forTool = tool;
+        return () => !alive || tool !== forTool;
+    }
+
     /** What shapes are: their kinds and points (a shape changes by being added or taken away only). @param {{ kind: string, points: any[] }[]} shapes */
     const signatureOf = shapes => JSON.stringify(shapes.map(s => [s.kind, s.points.map(p => [p.x, p.y, p.z])]));
     /** What the view shows. */
@@ -101,8 +111,7 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
 
     async function load() {
         // The viewer can be left (or replaced) while the file is read: what the file brings is for the viewer that asked
-        const forTool = tool;
-        const gone = () => !alive || tool !== forTool;
+        const gone = goneCheck();
         const current = storageFor();
         // What the file holds is what this read brings: a shape the user drew before it came is not in the file
         let inFile = signatureOf([]);
@@ -162,13 +171,15 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
         // What the file will hold: a shape drawn while it is written stays unsaved
         const written = signature();
         const document = exportModelMeasurements(shapes, frame, { modelFile: entry.value.path, scale: scene.lengthScale });
+        const gone = goneCheck();
         savingMeasurements.value = true;
         try {
-            afterFileChange(await current.save(document), shapes, written);
+            const result = await current.save(document);
+            if (!gone()) afterFileChange(result, shapes, written);
         } catch (e) {
             console.error('Error saving measurements:', e);
             // The storage says "Failed to save measurements: <reason>": the message is shown as it is
-            error.value = e instanceof Error ? e.message : String(e);
+            if (!gone()) error.value = e instanceof Error ? e.message : String(e);
         } finally {
             savingMeasurements.value = false;
         }
@@ -188,15 +199,17 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
     async function onDeleteDialogClose(result) {
         deleteDialogOpen.value = false;
         if (result !== 'confirm' || !tool || savingMeasurements.value) return;
+        const gone = goneCheck();
         savingMeasurements.value = true;
         try {
             const deleted = await storageFor().deleteSaved();
+            if (gone()) return;
             tool.clear();
             afterFileChange(deleted, [], signature());
         } catch (e) {
             console.error('Error deleting measurements:', e);
             // The storage says "Failed to delete measurements: <reason>"
-            error.value = e instanceof Error ? e.message : String(e);
+            if (!gone()) error.value = e instanceof Error ? e.message : String(e);
         } finally {
             savingMeasurements.value = false;
         }
