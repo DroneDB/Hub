@@ -2,7 +2,7 @@
  * Unit tests for libs/propertiesUtils.js.
  * Run with: npx vitest run webapp/js/libs/propertiesUtils.spec.js
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import ddb from 'ddb';
 import { formatCadCrs, tidyProperties, formatDimensions, beautifyKey, isUrl, linkCrsCodes, pointCoordinatesText, buildCopyableValues, buildRowNotes, buildAllProperties, visibleMeta, formatModifiedDate, HIDDEN_META_KEYS } from './propertiesUtils';
 
@@ -58,6 +58,26 @@ describe('formatDimensions', () => {
     it('leaves the megapixels out when a side is not a positive number', () => {
         expect(formatDimensions(0, 300)).toBe('0 x 300');
         expect(formatDimensions('a', 300)).toBe('a x 300');
+    });
+});
+
+describe('the megapixels in the locale of the browser', () => {
+    const inLocale = locale => Object.defineProperty(navigator, 'language', { value: locale, configurable: true });
+    afterEach(() => { delete navigator.language; });
+
+    it.each([
+        ['it-IT', '3581 x 3854 ~ 13,8Mpx', '8000 x 6000 ~ 48,0Mpx'],
+        ['de-DE', '3581 x 3854 ~ 13,8Mpx', '8000 x 6000 ~ 48,0Mpx'],
+        ['en-US', '3581 x 3854 ~ 13.8Mpx', '8000 x 6000 ~ 48.0Mpx']
+    ])('%s: the decimal sign of the locale and always one decimal', (locale, photo, round) => {
+        inLocale(locale);
+        expect(formatDimensions(3581, 3854)).toBe(photo);
+        expect(formatDimensions(8000, 6000)).toBe(round);
+    });
+
+    it('writes the Dimensions row of a file the same way', () => {
+        inLocale('de-DE');
+        expect(tidyProperties({ width: 4000, height: 3277 }).Dimensions).toBe('4000 x 3277 ~ 13,1Mpx');
     });
 });
 

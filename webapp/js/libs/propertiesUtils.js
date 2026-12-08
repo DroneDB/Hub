@@ -456,8 +456,9 @@ function mergeCameraProperties(props) {
 }
 
 /**
- * Width and height in pixels with the megapixels they make: "3581 x 3854 ~ 13.8Mpx".
- * The megapixels are left out when either side is not a positive number.
+ * Width and height in pixels with the megapixels they make: "3581 x 3854 ~ 13.8Mpx" ("13,8Mpx" in a locale that
+ * writes a decimal comma). The megapixels always have one decimal ("48.0Mpx"). They are left out when either side
+ * is not a positive number.
  * @param {number} width
  * @param {number} height
  * @returns {string}
@@ -466,7 +467,7 @@ export function formatDimensions(width, height) {
     const text = `${width} x ${height}`;
     const pixels = Number(width) * Number(height);
     if (!(pixels > 0)) return text;
-    return `${text} ~ ${(pixels / 1e6).toFixed(1)}Mpx`;
+    return `${text} ~ ${formatNumber(pixels / 1e6, 1)}Mpx`;
 }
 
 /**
