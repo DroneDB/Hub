@@ -1,6 +1,7 @@
 /** Organization builds its endpoints and reads paged results. */
 import { describe, it, expect, vi } from 'vitest';
 import Organization from './organization';
+import { ApiError, isNotFound, loadErrorKind, LoadErrorKind } from './apiError';
 
 describe('Organization', () => {
     it('builds the dataset list URL from the query', () => {
@@ -28,12 +29,67 @@ describe('Organization', () => {
     });
 
     it('reads the organization descriptor, passing the request options on', async () => {
-        const registry = { getRequest: vi.fn(async () => ({ slug: 'acme' })) };
+        const registry = { getRequest: vi.fn(async () => ({ slug: 'acme' })), isLoggedIn: vi.fn(() => true) };
         const org = new Organization(registry, 'acme');
         expect(await org.info({ skipUnauthorized: true })).toEqual({ slug: 'acme' });
         expect(registry.getRequest).toHaveBeenCalledWith('/orgs/acme/', { skipUnauthorized: true });
         await org.info();
         expect(registry.getRequest).toHaveBeenLastCalledWith('/orgs/acme/', {});
+        // One request each: an ordinary slug never asks for a list
+        expect(registry.getRequest).toHaveBeenCalledTimes(2);
+    });
+
+    describe('the organization "public", whose address the Registry answers with the list of the public organizations', () => {
+        // GET /orgs/public: every public organization, with no permissions of the caller
+        const publicList = [
+            { slug: 'odm', name: 'ODM', permissions: null },
+            { slug: 'public', name: 'Public', permissions: null }
+        ];
+        // GET /orgs of a signed-in user who is not a member: the same organization, with what the user may do
+        const userList = [
+            { slug: 'mine', name: 'Mine', permissions: { canRead: true, canWrite: true } },
+            { slug: 'public', name: 'Public', permissions: { canRead: true, canWrite: false } }
+        ];
+        const registryOf = ({ loggedIn, lists = { '/orgs/public/': publicList, '/orgs': userList } }) => ({
+            getRequest: vi.fn(async url => lists[url]),
+            isLoggedIn: vi.fn(() => loggedIn)
+        });
+
+        it('is taken from the signed-in user\'s list, with their permissions, the options passed on', async () => {
+            const registry = registryOf({ loggedIn: true });
+            const info = await new Organization(registry, 'public').info({ skipUnauthorized: true });
+            expect(info).toEqual(userList[1]);
+            expect(registry.getRequest.mock.calls).toEqual([
+                ['/orgs/public/', { skipUnauthorized: true }],
+                ['/orgs', { skipUnauthorized: true }]
+            ]);
+        });
+
+        it('is taken from the list answered for a visitor, with no second request', async () => {
+            const registry = registryOf({ loggedIn: false });
+            expect(await new Organization(registry, 'public').info()).toEqual(publicList[1]);
+            expect(registry.getRequest).toHaveBeenCalledTimes(1);
+        });
+
+        it('is "not found", as a missing organization, when the list does not have it', async () => {
+            const without = list => list.filter(organization => organization.slug !== 'public');
+            const lists = { '/orgs/public/': without(publicList), '/orgs': without(userList) };
+            for (const loggedIn of [true, false]) {
+                const error = await new Organization(registryOf({ loggedIn, lists }), 'public').info().catch(e => e);
+                expect(error).toBeInstanceOf(ApiError);
+                expect(isNotFound(error)).toBe(true);
+                expect(loadErrorKind(error)).toBe(LoadErrorKind.NOT_FOUND);
+            }
+        });
+
+        it('lets a failure of the user\'s list through', async () => {
+            const registry = registryOf({ loggedIn: true });
+            registry.getRequest.mockImplementation(async url => {
+                if (url === '/orgs') throw new ApiError('Invalid user', 401);
+                return publicList;
+            });
+            await expect(new Organization(registry, 'public').info()).rejects.toMatchObject({ status: 401 });
+        });
     });
 
     it('takes an answer that is not a list for no locations, and lets a failure through', async () => {

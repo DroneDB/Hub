@@ -1,5 +1,6 @@
 import Dataset from './dataset';
 import Visibility from './visibility';
+import { ApiError } from './apiError';
 
 export default class Organization {
     constructor(registry, org) {
@@ -66,12 +67,30 @@ export default class Organization {
     }
 
     /**
-     * The organization descriptor.
+     * The organization descriptor. A missing organization, or one that cannot be told apart, rejects with a 404.
      * @param {object} [opts] request options (see Registry.makeRequest), for example
      *   `{ skipUnauthorized: true }` for a look-up the user did not start
      */
     async info(opts = {}) {
-        return this.registry.getRequest(`/orgs/${this.org}/`, opts);
+        const answer = await this.registry.getRequest(`/orgs/${this.org}/`, opts);
+        return Array.isArray(answer) ? this._fromList(answer, opts) : answer;
+    }
+
+    /**
+     * The organization out of a list, when its own address answers one: the Registry routes GET /orgs/public to the
+     * list of the public organizations, so the organization whose slug is "public" never comes back by its slug. A
+     * signed-in user takes it from their own list (GET /orgs), which carries their permissions and its dataset count
+     * as the organization's own answer does; a visitor cannot ask for that list, and the public list just answered
+     * gives what the organization's answer gives a visitor (no permissions), with no second request. Not in the list:
+     * the "not found" of a missing organization, never the list.
+     * @param {Array<{slug?: string}>} publicList the answer of the organization's address
+     * @param {object} opts the request options of info
+     */
+    async _fromList(publicList, opts) {
+        const list = this.registry.isLoggedIn() ? await this.registry.getRequest('/orgs', opts) : publicList;
+        const found = Array.isArray(list) ? list.find(organization => organization?.slug === this.org) : undefined;
+        if (!found) throw new ApiError('Organization not found', 404);
+        return found;
     }
 
     Dataset(ds) {
