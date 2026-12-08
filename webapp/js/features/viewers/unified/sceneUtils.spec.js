@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { PREF, removePref, setPref } from '@/libs/preferences';
 import { geojsonBbox, isFiniteBox, measureFormatters, fitDistance, canvasNeedsResize } from './sceneUtils';
 
@@ -19,8 +19,8 @@ describe('3D viewer helpers', () => {
     it('labels lengths and areas corrected by the Mercator scale', () => {
         let scale = 0.5;
         const f = measureFormatters(() => scale);
-        expect(f.length({ length: 100 })).toBe('50.0 m');
-        expect(f.length({ length: 4000 })).toBe('2.00 km');
+        expect(f.length({ length: 100 })).toBe('50 m');
+        expect(f.length({ length: 4000 })).toBe('2 km');
         expect(f.area({ area: 400 })).toBe('100 m²');
         scale = 1;
         expect(f.area({ area: 3e6 })).toBe('300 ha');
@@ -48,7 +48,7 @@ describe('3D viewer helpers', () => {
             setPref(PREF.MEASURE_UNIT, 'imperial');
             expect(f.length({ length: 100 })).toBe('328.08 ft');
             setPref(PREF.MEASURE_UNIT, 'metric');
-            expect(f.length({ length: 100 })).toBe('100.0 m');
+            expect(f.length({ length: 100 })).toBe('100 m');
         } finally {
             removePref(PREF.MEASURE_UNIT);
         }
@@ -61,7 +61,7 @@ describe('3D viewer helpers', () => {
 
     it('writes a length below a metre in centimetres, and below a centimetre in millimetres', () => {
         const f = measureFormatters(() => 1);
-        expect(f.length({ length: 1 })).toBe('1.0 m');
+        expect(f.length({ length: 1 })).toBe('1 m');
         expect(f.length({ length: 0.042 })).toBe('4.2 cm');
         expect(f.length({ length: 0.5 })).toBe('50.0 cm');
         expect(f.length({ length: 0.01 })).toBe('1.0 cm');
@@ -72,7 +72,7 @@ describe('3D viewer helpers', () => {
     it('writes an area below a square metre in square centimetres, and below one in square millimetres', () => {
         const f = measureFormatters(() => 1);
         expect(f.area({ area: 1 })).toBe('1 m²');
-        expect(f.area({ area: 0.25 })).toBe('2500 cm²');
+        expect(f.area({ area: 0.25 })).toBe('2,500 cm²');
         expect(f.area({ area: 0.0012 })).toBe('12 cm²');
         expect(f.area({ area: 0.00005 })).toBe('50 mm²');
     });
@@ -81,7 +81,7 @@ describe('3D viewer helpers', () => {
         const f = measureFormatters(() => 1, () => 'units');
         expect(f.length({ length: 0.042 })).toBe('0.04 units');
         expect(f.area({ area: 0.5 })).toBe('0.50 units²');
-        expect(f.length({ length: 4000 })).toBe('4000.00 units');
+        expect(f.length({ length: 4000 })).toBe('4,000.00 units');
     });
 
     it('keeps a sphere inside a portrait view as well as a landscape one', () => {
@@ -116,5 +116,41 @@ describe('canvasNeedsResize', () => {
     it('leaves a canvas with no size on the page alone', () => {
         expect(canvasNeedsResize(canvas(300, 150, 0, 0), 1)).toBe(false);
         expect(canvasNeedsResize(canvas(300, 150, 800, 0), 1)).toBe(false);
+    });
+});
+
+describe('the labels of the measurements in the locale of the browser', () => {
+    const inLocale = locale => Object.defineProperty(navigator, 'language', { value: locale, configurable: true });
+    afterEach(() => { delete navigator.language; });
+
+    it.each([
+        ['it-IT', '45,93 m', '4,2 cm', '1,235 km', '328,08 ft', '1,5 ha'],
+        ['de-DE', '45,93 m', '4,2 cm', '1,235 km', '328,08 ft', '1,5 ha'],
+        ['en-US', '45.93 m', '4.2 cm', '1.235 km', '328.08 ft', '1.5 ha']
+    ])('%s: lengths with the decimal sign and the decimals of the map', (locale, metres, centimetres, kilometres, feet, hectares) => {
+        inLocale(locale);
+        const metric = measureFormatters(() => 1, () => 'm', () => 'metric');
+        expect(metric.length({ length: 45.93 })).toBe(metres);
+        expect(metric.length({ length: 0.042 })).toBe(centimetres);
+        expect(metric.length({ length: 1234.5 })).toBe(kilometres);
+        expect(metric.area({ area: 15000 })).toBe(hectares);
+        expect(measureFormatters(() => 1, () => 'm', () => 'imperial').length({ length: 100 })).toBe(feet);
+    });
+
+    it.each([
+        ['it-IT', '4,2 in', '123.456,70 units', '123.456,70 units²'],
+        ['de-DE', '4,2 in', '123.456,70 units', '123.456,70 units²'],
+        ['en-US', '4.2 in', '123,456.70 units', '123,456.70 units²']
+    ])('%s: inches, the lengths and the areas of a scene with no known scale', (locale, inches, length, area) => {
+        inLocale(locale);
+        expect(measureFormatters(() => 1, () => 'm', () => 'imperial').length({ length: 0.1066 })).toBe(inches);
+        const unknown = measureFormatters(() => 1, () => 'units');
+        expect(unknown.length({ length: 123456.7 })).toBe(length);
+        expect(unknown.area({ area: 123456.7 })).toBe(area);
+    });
+
+    it('writes the small areas in the locale too', () => {
+        inLocale('de-DE');
+        expect(measureFormatters(() => 1, () => 'm', () => 'metric').area({ area: 0.25 })).toBe('2.500 cm²');
     });
 });

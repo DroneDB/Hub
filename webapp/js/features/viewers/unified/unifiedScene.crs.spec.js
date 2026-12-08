@@ -108,13 +108,13 @@ describe('a point cloud with a compound CRS in the 3D viewer', () => {
 });
 
 describe('the lengths of a scene in feet', () => {
-    it('are metres times the unit of the coordinates: 100 ft of a cloud in feet is 30.5 m, or 100 ft', () => {
+    it('are metres times the unit of the coordinates: 100 ft of a cloud in feet is 30.48 m, or 100 ft', () => {
         const scene = sceneWith();
         scene.setUnitsFrom(FOOT_WKT);
         expect(scene.lengthScale).toEqual([0.3048, 0.3048, 0.3048]);
         const metric = measureFormatters(() => scene.lengthScale, () => 'm', () => 'metric');
         const imperial = measureFormatters(() => scene.lengthScale, () => 'm', () => 'imperial');
-        expect(metric.length({ length: 100 })).toBe('30.5 m');
+        expect(metric.length({ length: 100 })).toBe('30.48 m');
         expect(imperial.length({ length: 100 })).toBe('100 ft');
         expect(imperial.area({ area: 1000 })).toBe('1,000 ft²');
     });
@@ -136,10 +136,10 @@ describe('the lengths of a scene with its heights in another unit (metres across
     scene.setUnitsFrom(METRE_US_FOOT_HEIGHT_WKT);
     const metric = measureFormatters(() => scene.lengthScale, () => 'm', () => 'metric');
 
-    it('measures a height of 100 ft as 30.5 m and a level line of 100 m as 100 m, from the ends of the segment', () => {
+    it('measures a height of 100 ft as 30.48 m and a level line of 100 m as 100 m, from the ends of the segment', () => {
         // Giro3D's length is in scene units: 100 for both
-        expect(metric.length({ length: 100, start: v(0, 0, 0), end: v(0, 0, 100) })).toBe('30.5 m');
-        expect(metric.length({ length: 100, start: v(0, 0, 0), end: v(100, 0, 0) })).toBe('100.0 m');
+        expect(metric.length({ length: 100, start: v(0, 0, 0), end: v(0, 0, 100) })).toBe('30.48 m');
+        expect(metric.length({ length: 100, start: v(0, 0, 0), end: v(100, 0, 0) })).toBe('100 m');
     });
 
     it('measures a sloped surface with its heights in metres', () => {

@@ -3,7 +3,7 @@
  * Small pure helpers of the 3D viewer.
  */
 import { PRIMARY, primaryRgba } from '@/libs/palette';
-import { areaParts, lengthParts } from '@/libs/format';
+import { areaParts, formatNumber, lengthParts, PRECISION } from '@/libs/format';
 import { getPref, PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { colorToken } from '@/libs/colorScheme';
 import { pathLength, surfaceArea } from '@/libs/map/scaledGeometry';
@@ -76,21 +76,21 @@ export const measureColor = () => colorToken('--ddb-viewer-accent');
 /**
  * The units of the measurement labels below the scales of the map (libs/format.js), largest
  * first: a value is written in the first unit it reaches (`min`, in metres or square metres),
- * with the unit's decimals. A metric length is in kilometres from 1 km, metres from 1 m, then
- * centimetres and millimetres; an area below a square metre is in square centimetres (square
+ * with the unit's decimals, in the browser's number format. A metric length below a metre is in
+ * centimetres, then millimetres; an area below a square metre is in square centimetres (square
  * millimetres below one), below a square foot in square inches. So the short lengths of a small
  * scene, such as a splat given a scale, do not read "0.0 m" or "0 m²".
  * @typedef {{ min: number, size: number, unit: string, digits: number }} SmallUnit
  */
 /** @type {SmallUnit[]} */
-const METRIC_LENGTHS = [
-    { min: 1000, size: 1000, unit: 'km', digits: 2 },
-    { min: 1, size: 1, unit: 'm', digits: 1 },
+const SMALL_METRIC_LENGTHS = [
     { min: 0.01, size: 0.01, unit: 'cm', digits: 1 },
     { min: 0, size: 0.001, unit: 'mm', digits: 1 }
 ];
 const M_PER_FOOT = 0.3048;
 const M_PER_INCH = 0.0254;
+/** @type {SmallUnit[]} */
+const SMALL_IMPERIAL_LENGTHS = [{ min: 0, size: M_PER_INCH, unit: 'in', digits: 1 }];
 /** @type {SmallUnit[]} */
 const SMALL_METRIC_AREAS = [
     { min: 1e-4, size: 1e-4, unit: 'cm²', digits: 0 },
@@ -102,20 +102,23 @@ const SMALL_IMPERIAL_AREAS = [{ min: 0, size: M_PER_INCH * M_PER_INCH, unit: 'in
 /** A value in the first of these units it reaches. @param {number} v @param {SmallUnit[]} units */
 function formatIn(v, units) {
     const { size, unit, digits } = units.find(u => Math.abs(v) >= u.min) ?? units[units.length - 1];
-    return `${(v / size).toFixed(digits)} ${unit}`;
+    return `${formatNumber(v / size, digits)} ${unit}`;
 }
 
 /** The units the user reads measurements in ('metric' or 'imperial'), at call time */
 const preferredUnits = () => getPref(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]);
 
 /**
- * A length in metres in the user's units: metric as METRIC_LENGTHS, imperial in feet as the map
- * writes them, in inches below a foot.
+ * A length in metres in the user's units, as the map writes it (metres and kilometres, or feet,
+ * with the decimals of the map) from a metre or a foot; below that in SMALL_METRIC_LENGTHS or
+ * SMALL_IMPERIAL_LENGTHS.
  * @param {number} meters @param {string} units
  */
 function groundLength(meters, units) {
-    if (units === 'metric') return formatIn(meters, METRIC_LENGTHS);
-    return Math.abs(meters) >= M_PER_FOOT ? lengthParts(meters, units).text : `${(meters / M_PER_INCH).toFixed(1)} in`;
+    const metric = units === 'metric';
+    const smallest = metric ? 1 : M_PER_FOOT;
+    if (Math.abs(meters) >= smallest) return lengthParts(meters, units).text;
+    return formatIn(meters, metric ? SMALL_METRIC_LENGTHS : SMALL_IMPERIAL_LENGTHS);
 }
 
 /**
@@ -155,7 +158,7 @@ export function measureFormatters(scale, unit = () => 'm', units = preferredUnit
             const common = commonScale(s);
             const v = common !== null || !start || !end ? length * s[0] : pathLength([start, end], s);
             const u = unit();
-            return u === 'm' ? groundLength(v, units()) : `${v.toFixed(2)} ${u}`;
+            return u === 'm' ? groundLength(v, units()) : `${formatNumber(v, PRECISION.length)} ${u}`;
         },
         /** @param {{ area: number, shape?: { points?: any[] } }} m */
         area: ({ area, shape }) => {
@@ -164,7 +167,7 @@ export function measureFormatters(scale, unit = () => 'm', units = preferredUnit
             const points = shape?.points;
             const v = common !== null || !points?.length ? area * s[0] * s[1] : surfaceArea(points, s);
             const u = unit();
-            return u === 'm' ? groundArea(v, units()) : `${v.toFixed(2)} ${u}²`;
+            return u === 'm' ? groundArea(v, units()) : `${formatNumber(v, PRECISION.area)} ${u}²`;
         }
     };
 }
