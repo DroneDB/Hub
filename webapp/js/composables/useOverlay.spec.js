@@ -7,6 +7,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { defineComponent, h, ref, nextTick } from 'vue';
 import { mount } from '@vue/test-utils';
 import { useOverlay, focusTargetIn, hasOpenOverlay, hasOpenModalOverlay } from './useOverlay';
+import { disableUnderFocus } from '@/specs/focusFixup';
 
 const Overlay = defineComponent({
     props: {
@@ -132,6 +133,26 @@ describe('useOverlay focus', () => {
         host.querySelector('[role="menu"]').remove();
         await w.setProps({ active: false });
         expect(document.activeElement.className).toBe('trigger');
+    });
+
+    it('takes the focus back when its focused control disables, and leaves a focus moved elsewhere', async () => {
+        const host = page('<button class="outside">Out</button>');
+        await open({ html: '<button class="fit">Fit</button><button class="close">Close</button>' });
+        const overlay = document.querySelector('.overlay');
+        const fit = overlay.querySelector('.fit');
+        fit.focus();
+        disableUnderFocus(fit);
+        await Promise.resolve();
+        expect(document.activeElement).toBe(overlay);
+        expect(overlay.getAttribute('tabindex')).toBe('-1');
+        // An enabled control that loses the focus (a click on the page) keeps the browser's choice
+        const close = overlay.querySelector('.close');
+        close.focus();
+        close.blur();
+        await Promise.resolve();
+        expect(document.activeElement).toBe(document.body);
+        host.querySelector('.outside').focus();
+        expect(document.activeElement.className).toBe('outside');
     });
 
     it('keeps the focus inside when the menu that opened it takes it back after its command', async () => {

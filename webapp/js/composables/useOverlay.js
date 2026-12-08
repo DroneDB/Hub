@@ -20,6 +20,9 @@
  * - The focus stays inside on open: a menu that opened the overlay can take the focus back
  *   after its command (PrimeVue's Menu focuses its trigger on Enter, a context menu its list),
  *   so the target is focused again on the next frames while the focus is outside.
+ * - The focus stays inside when its control goes away: a focused control of the topmost overlay
+ *   that disables, is removed or hidden drops the focus to the body; the overlay takes it, so
+ *   the keys it handles keep working.
  * - The return on close: to the control that had the focus when the overlay was
  *   pushed (for an overlay opened from a menu, the control focused before the menu), when it
  *   is still in the page; else to the page's h1, else to main. Only when the focus was in the
@@ -206,10 +209,38 @@ function onKeydown(e) {
     top.onEscape(e);
 }
 
+/**
+ * Whether the control that lost the focus can no longer hold it: disabled (Fit to screen once the photo is at the fit),
+ * removed or hidden.
+ * @param {Element} el
+ */
+const droppedFocus = el => !el.isConnected || el.matches(':disabled') || !isVisible(el);
+
+/**
+ * The focused control of the topmost overlay went away under the focus (it disabled, was removed or hidden): the browser
+ * leaves the focus to the body, where the overlay's own keys (a lightbox's arrows) no longer reach it. The overlay takes
+ * it back. A focus that went somewhere (relatedTarget), or that the user took out with a click on the page, stays.
+ * @param {FocusEvent} e
+ */
+function onFocusout(e) {
+    const top = stack[stack.length - 1];
+    const container = top && top.container();
+    const lost = e.target;
+    if (!container || e.relatedTarget || !(lost instanceof Element) || !container.contains(lost) || !droppedFocus(lost)) return;
+    queueMicrotask(() => {
+        const active = document.activeElement;
+        if (stack[stack.length - 1] !== top || !container.isConnected || (active && active !== document.body)) return;
+        focusable(container)?.focus({ preventScroll: true });
+    });
+}
+
 /** @param {Overlay} overlay */
 function push(overlay) {
-    // Capturing: the overlay decides before a Select, which stops Escape even when it is closed
-    if (!stack.length) document.addEventListener('keydown', onKeydown, true);
+    if (!stack.length) {
+        // Capturing: the overlay decides before a Select, which stops Escape even when it is closed
+        document.addEventListener('keydown', onKeydown, true);
+        document.addEventListener('focusout', onFocusout, true);
+    }
     stack.push(overlay);
 }
 
@@ -232,7 +263,10 @@ function remove(overlay) {
     overlay.frames.forEach(id => cancelAnimationFrame(id));
     overlay.frames = [];
     stack.splice(index, 1);
-    if (!stack.length) document.removeEventListener('keydown', onKeydown, true);
+    if (!stack.length) {
+        document.removeEventListener('keydown', onKeydown, true);
+        document.removeEventListener('focusout', onFocusout, true);
+    }
     if (wasTop) returnFocus(overlay);
     overlay.opener = null;
 }

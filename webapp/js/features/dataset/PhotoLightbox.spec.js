@@ -9,6 +9,7 @@ import PrimeVue from 'primevue/config';
 import PhotoLightbox from './PhotoLightbox.vue';
 import VideoLightbox from './VideoLightbox.vue';
 import { pointCoordinatesText } from '@/libs/propertiesUtils';
+import { disableUnderFocus } from '@/specs/focusFixup';
 
 const dataset = {
     thumbUrl: (path, size) => `/thumb/${path}?size=${size}`,
@@ -441,6 +442,24 @@ describe('PhotoLightbox: the gallery', () => {
         expect(w.emitted('update:index').at(-1)).toEqual([2]);
         key('ArrowLeft');
         expect(w.emitted('update:index').at(-1)).toEqual([0]);
+    });
+
+    it('keeps its keys after Fit to screen, whose button disables under the focus', async () => {
+        const w = await open({ index: 1 });
+        await click('Zoom in', w);
+        const fit = q('[aria-label="Fit to screen"]');
+        fit.focus();
+        await click('Fit to screen', w);
+        expect(fit.disabled).toBe(true);
+        disableUnderFocus(fit);
+        await flushPromises();
+        expect(document.activeElement).toBe(q('.photo-lightbox-overlay'));
+        const press = k => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        press('ArrowRight');
+        expect(w.emitted('update:index').at(-1)).toEqual([2]);
+        press('i');
+        await w.vm.$nextTick();
+        expect(q('.photo-lightbox-info')).not.toBeNull();
     });
 
     it('pans with the arrows when zoomed instead of changing the photo', async () => {
