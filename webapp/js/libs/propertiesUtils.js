@@ -123,12 +123,18 @@ export function formatModifiedTimeAgo(mtime) {
     return mtime ? formatTimeAgo(mtime * 1000) : '';
 }
 
-const hasAltitude = coords => typeof coords[2] === 'number';
+/**
+ * Whether the properties show an altitude for these coordinates: a third value that is a number other than 0. The point
+ * of a raster, a point cloud or a drawing is the centre of its footprint, at 0, and has none (the photo viewer leaves it
+ * out for the same reason). The Altitude row and the copy of the coordinates both follow it.
+ * @param {number[]} coords
+ */
+const hasAltitude = coords => typeof coords[2] === 'number' && coords[2] !== 0;
 
 /**
  * The coordinates of a point_geom to paste elsewhere: "latitude, longitude" or
- * "latitude, longitude, altitude" (altitude with two decimals). Latitude comes first, as
- * Google Maps and the OpenStreetMap search read a pasted pair; the row shows GeoJSON order.
+ * "latitude, longitude, altitude" (altitude with two decimals) when the properties show one (hasAltitude). Latitude
+ * comes first, as Google Maps and the OpenStreetMap search read a pasted pair; the row shows GeoJSON order.
  * @param {Object} pointGeom - The point_geom object
  * @returns {string|null}
  */
@@ -162,15 +168,14 @@ function formatCoordinates(pointGeom) {
 
 /**
  * The altitude of a point_geom in the user's units, with 2 decimals ("198.61 m", "651.61 ft"), or null for a 2D point
- * and for an altitude of 0: the point of a raster, a point cloud or a drawing is the centre of its footprint, at 0 (the
- * photo viewer leaves it out for the same reason).
+ * and for an altitude of 0 (hasAltitude).
  * @param {Object} pointGeom - The point_geom object
  * @param {string} [units] - 'metric' or 'imperial'
  * @returns {string|null}
  */
 function formatAltitude(pointGeom, units) {
     const coords = pointLonLat(pointGeom);
-    return coords && hasAltitude(coords) && coords[2] !== 0 ? fixedLengthParts(coords[2], units).text : null;
+    return coords && hasAltitude(coords) ? fixedLengthParts(coords[2], units).text : null;
 }
 
 // EPSG and ESRI codes ("EPSG:32633", "ESRI:102100", the "EPSG::4326" of an OGC URN).

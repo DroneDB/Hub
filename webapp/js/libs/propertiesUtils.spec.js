@@ -272,6 +272,17 @@ describe('buildCopyableValues', () => {
             .toEqual({ text: '46.1, 11.2', label: 'latitude, longitude' });
     });
 
+    it('copies no altitude for a raster, whose point is the centre of its footprint at 0: the properties show none', () => {
+        const raster = pointEntry([11.2, 46.1, 0]);
+        expect(buildAllProperties(raster).altitude).toBeUndefined();
+        expect(buildCopyableValues(raster).coordinates).toEqual({ text: '46.1, 11.2', label: 'latitude, longitude' });
+        expect(pointCoordinatesText(raster.entry.point_geom)).toBe('46.1, 11.2');
+        // An altitude the properties show is copied, a small or a negative one too
+        expect(buildCopyableValues(pointEntry([11.2, 46.1, -3.5])).coordinates)
+            .toEqual({ text: '46.1, 11.2, -3.50', label: 'latitude, longitude, altitude' });
+        expect(buildAllProperties(pointEntry([11.2, 46.1, -3.5])).altitude).toBe('-3.50 m');
+    });
+
     it('has only what the entry has', () => {
         expect(buildCopyableValues({ entry: { type: 1, path: 'dir' } })).toEqual({});
         expect(buildCopyableValues(null)).toEqual({});
