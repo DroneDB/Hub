@@ -91,10 +91,11 @@ function togglePause(u) {
     else uploads.pause(u.org, u.ds);
 }
 
-// The question says what stays
-async function cancel(u) {
-    const ok = await confirm(cancelUploadQuestion({ sent: u.done, discardsBatch: false }));
-    if (ok) await uploads.cancel(u.org, u.ds);
+// The queue is held while the question is open, and the question says what stays
+function cancel(u) {
+    return uploads.cancel(u.org, u.ds, {
+        confirm: ({ staying }) => confirm(cancelUploadQuestion({ sent: staying, discardsBatch: false }))
+    });
 }
 </script>
 

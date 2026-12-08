@@ -246,16 +246,31 @@ async function clickCancel() {
 }
 
 describe('UploadPage cancel', () => {
-    it('rolls the batch back with its token, then says "Upload cancelled" and shows the form again', async () => {
+    // The requests of the files in flight end when the test says so: "Stop upload" waits for them, they are not aborted
+    let open;
+    beforeEach(() => {
+        open = [];
+        mocks.send.mockImplementation(job => new Promise(resolve => {
+            open.push(() => resolve(job.items.map(item => ({ id: item.id, ok: true, entry: { path: item.path } }))));
+        }));
+    });
+    async function stopUpload() {
+        await answer('[data-confirm]');
+        open.splice(0).forEach(end => end());
+        await flushPromises();
+    }
+
+    it('rolls the batch back with its token, then says how many files were uploaded and deleted, and shows the form again', async () => {
         await started();
         expect(wrapper.find('form').exists()).toBe(false);
 
         await clickCancel();
-        await answer('[data-confirm]');
+        await stopUpload();
 
         expect(mocks.reg.share.rollback).toHaveBeenCalledTimes(1);
         expect(mocks.reg.share.rollback).toHaveBeenCalledWith('tok-1');
-        expect(mocks.notify.info).toHaveBeenCalledWith('Upload cancelled');
+        expect(mocks.notify.info).toHaveBeenCalledWith('The upload was stopped: the dataset and the 1 file uploaded were deleted.',
+            expect.objectContaining({ summary: 'Upload cancelled' }));
         expect(mocks.reg.share.commit).not.toHaveBeenCalled();
         expect(wrapper.vm.uploadToken).toBeNull();
         expect(wrapper.find('form').exists()).toBe(true);
@@ -266,20 +281,20 @@ describe('UploadPage cancel', () => {
         await started();
 
         await clickCancel();
-        await answer('[data-confirm]');
+        await stopUpload();
 
         expect(mocks.notify.info).not.toHaveBeenCalled();
         expect(mocks.notify.warn).toHaveBeenCalledWith(expect.stringContaining('24 hours'), { summary: 'Upload cancelled' });
         expect(wrapper.find('form').exists()).toBe(true);
     });
 
-    it('asks before it cancels, and says that nothing is kept: the dataset and the files already sent are deleted', async () => {
+    it('asks before it cancels, and says that nothing is kept: the dataset and the files sent or in flight are deleted', async () => {
+        // The three files go in one request, in flight while the question is open: they finish, and are deleted
         await started([file('a.txt'), file('b.txt'), file('c.txt')]);
-        wrapper.vm.queue.state.value = { ...wrapper.vm.queue.state.value, counts: { ...wrapper.vm.queue.state.value.counts, done: 2 } };
 
         await clickCancel();
 
-        expect(question().textContent).toContain('Stop the upload? The dataset and the 2 files already sent are deleted.');
+        expect(question().textContent).toContain('Stop the upload? The dataset and the 3 files already sent are deleted.');
         // Nothing happened yet
         expect(mocks.reg.share.rollback).not.toHaveBeenCalled();
         expect(wrapper.vm.uploadToken).toBe('tok-1');
@@ -312,7 +327,7 @@ describe('UploadPage cancel', () => {
         expect(wrapper.vm.uploadToken).toBe('tok-1');
         // The answer says that the Stop came too late
         expect(mocks.notify.info).toHaveBeenCalledWith('The upload had finished; nothing was cancelled');
-        expect(mocks.notify.info).not.toHaveBeenCalledWith('Upload cancelled');
+        expect(mocks.notify.info).toHaveBeenCalledTimes(1);
     });
 
     it('says that nothing was cancelled when the commit ended while the question was open', async () => {

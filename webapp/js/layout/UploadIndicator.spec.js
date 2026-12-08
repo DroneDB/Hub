@@ -185,6 +185,34 @@ describe('the indicator', () => {
     });
 });
 
+describe('the indicator holds the queue while Cancel asks', () => {
+    const big = name => ({ file: { size: 2 * 1024 * 1024, name }, path: name });
+
+    it('counts the files in flight as the files that stay, starts no other file meanwhile, and waits for them after Stop upload', async () => {
+        await render();
+        uploads.add('acme', 'site', ['a', 'b', 'c', 'd', 'e', 'f'].map(big));
+        await flush();
+        const inFlight = h.held.length;
+        expect(inFlight).toBeGreaterThan(0);
+        expect(inFlight).toBeLessThan(6);
+        await trigger().trigger('click');
+        await flush();
+
+        [...document.body.querySelectorAll('.upload-row-actions button')].find(b => b.textContent.includes('Cancel')).click();
+        await flush();
+        // The files in flight end while the question is open; no other file takes their slot
+        h.held.forEach(r => r.resolve(r.job.items.map(i => ({ id: i.id, ok: true, entry: { path: i.path } }))));
+        await flush();
+        expect(h.held).toHaveLength(inFlight);
+        expect(document.body.textContent).toContain(`The ${inFlight} files already sent stay in the dataset.`);
+
+        document.body.querySelector('#confirmDialog [data-confirm]').click();
+        await flush();
+        expect(h.held).toHaveLength(inFlight);
+        expect(uploads.active).toBe(false);
+    });
+});
+
 describe('signing out', () => {
     it('shows nothing once signed out, and Resume of the queue that was paused is gone with it', async () => {
         await render();

@@ -4,6 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createUploadScheduler, STATUS, CONNECTION_LOST_MESSAGE } from './uploadScheduler';
+import { createUploadSlots } from './uploadSlots';
 import { createServerReachability, PROBE_INTERVAL_MS, MAX_OFFLINE_WAIT_MS } from './serverReachability';
 import { manualClock } from '@/specs/manualClock';
 import { planNextJob, BUNDLE_MAX_FILES, BUNDLE_MAX_BYTES, SMALL_FILE_BYTES, CHUNKED_FILE_BYTES } from './uploadPlanner';
@@ -485,6 +486,126 @@ describe('uploadScheduler pause and resume', () => {
         scheduler.resume();
 
         expect(scheduler.snapshot().paused).toBe(false);
+    });
+});
+
+describe('uploadScheduler hold and stop', () => {
+    const scheduleHeld = (files = 6, slots = 2) => {
+        const server = heldServer();
+        const scheduler = createUploadScheduler({ send: server.send, maxConcurrency: () => slots, policy: policy() });
+        scheduler.add(Array.from({ length: files }, (_, i) => file(i)));
+        return { server, scheduler };
+    };
+
+    it('starts no file while held, takes no slot, and lets the requests in flight finish', async () => {
+        const slots = createUploadSlots(() => 2);
+        const server = heldServer();
+        const scheduler = createUploadScheduler({ send: server.send, maxConcurrency: () => 2, policy: policy(), slots });
+        scheduler.add(Array.from({ length: 6 }, (_, i) => file(i)));
+        await flush();
+        expect(server.pending).toHaveLength(2);
+
+        scheduler.hold();
+        server.releaseNext(); await flush();
+        server.releaseNext(); await flush();
+
+        // Both finished, and neither freed slot started a file
+        expect(server.started).toHaveLength(2);
+        expect(slots.inUse()).toBe(0);
+        expect(scheduler.snapshot()).toMatchObject({ held: true, counts: { done: 2, pending: 4, uploading: 0 } });
+    });
+
+    it('counts the files that stay: the done ones and those in flight, not those that wait', async () => {
+        const { server, scheduler } = scheduleHeld();
+        await flush();
+        server.releaseNext(); await flush();
+        // f0 is done, f1 and f2 are in flight (the slot f0 freed took f2), f3..f5 wait
+        expect(scheduler.staying()).toBe(3);
+        server.pending[0].hooks.onUploaded([server.pending[0].job.items[0].id]);
+        // A file whose bytes are all sent is still staying
+        expect(scheduler.staying()).toBe(3);
+        expect(scheduler.snapshot().counts).toMatchObject({ done: 1, uploading: 1, processing: 1, pending: 3 });
+    });
+
+    it('unhold starts the files that waited, in queue order', async () => {
+        const { server, scheduler } = scheduleHeld(4, 2);
+        await flush();
+        scheduler.hold();
+        server.releaseNext(); await flush();
+        server.releaseNext(); await flush();
+        expect(server.started).toHaveLength(2);
+
+        scheduler.unhold();
+        await flush();
+
+        expect(scheduler.snapshot().held).toBe(false);
+        expect(server.started.map(j => j.items[0].id)).toEqual(['f0', 'f1', 'f2', 'f3']);
+    });
+
+    it('a file added while held waits for unhold', async () => {
+        const { server, scheduler } = scheduleHeld(1, 2);
+        await flush();
+        scheduler.hold();
+        scheduler.add([file(7)]);
+        await flush();
+        expect(server.started).toHaveLength(1);
+        scheduler.unhold();
+        await flush();
+        expect(server.started).toHaveLength(2);
+    });
+
+    it('finishAndStop drops the files that wait, waits for the requests in flight, and stops for good', async () => {
+        const { server, scheduler } = scheduleHeld(6, 2);
+        await flush();
+        const stopped = vi.fn();
+        const stopping = scheduler.finishAndStop().then(stopped);
+        await flush();
+        expect(stopped).not.toHaveBeenCalled();
+
+        server.releaseNext(); await flush();
+        expect(stopped).not.toHaveBeenCalled();
+        server.releaseNext();
+        await stopping;
+
+        expect(server.started).toHaveLength(2);
+        expect(scheduler.snapshot().counts).toMatchObject({ done: 2, pending: 4, uploading: 0, error: 0 });
+        // Stopped for good: nothing starts, not even after an unhold
+        scheduler.unhold();
+        scheduler.add([file(9)]);
+        await flush();
+        expect(server.started).toHaveLength(2);
+    });
+
+    it('a file in flight that fails while stopping is dropped: no retry, no failure reported', async () => {
+        const onItemFailed = vi.fn();
+        const server = heldServer();
+        const scheduler = createUploadScheduler({ send: server.send, maxConcurrency: () => 2, policy: policy(), onItemFailed });
+        scheduler.add([file(0), file(1), file(2)]);
+        await flush();
+        const stopping = scheduler.finishAndStop();
+        server.releaseNext({ status: 503, error: 'busy' });
+        server.releaseNext();
+        await stopping;
+
+        expect(onItemFailed).not.toHaveBeenCalled();
+        expect(server.started).toHaveLength(2);
+        expect(scheduler.snapshot().counts).toMatchObject({ done: 1, error: 0, pending: 2 });
+    });
+
+    it('stopping a queue with no request in flight resolves at once', async () => {
+        const { scheduler } = scheduleHeld(0, 2);
+        await scheduler.finishAndStop();
+        expect(scheduler.staying()).toBe(0);
+    });
+
+    it('cancelAll ends the wait of a stop that was waiting for a request that does not end', async () => {
+        const { server, scheduler } = scheduleHeld(3, 2);
+        await flush();
+        const stopping = scheduler.finishAndStop();
+        await flush();
+        scheduler.cancelAll();
+        await stopping;
+        expect(server.started).toHaveLength(2);
     });
 });
 

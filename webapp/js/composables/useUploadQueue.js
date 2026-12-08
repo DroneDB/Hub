@@ -104,21 +104,35 @@ export function useUploadQueue(opts) {
         /** @param {string} id @param {{ path?: string, overwrite?: boolean }} changes */
         requeue: (id, changes) => scheduler.requeue(id, changes),
         /**
-         * The one way the Hub cancels an upload. `confirm()` asks the user first: when it answers
-         * false nothing happens. The queue then stops (requests in flight are aborted, queued and retrying files
-         * are dropped), and `cleanup()` undoes what the upload left on the server: /upload rolls its share batch
-         * back (ShareApi.rollback), the dataset page passes none, because the files already sent stay.
-         * The stop is synchronous when there is no `confirm`. A failing cleanup does not throw: the queue is
-         * stopped either way, and the caller gets the error to tell the user.
+         * The one way the Hub cancels an upload. `confirm({ staying })` asks the user first: when it answers false
+         * nothing happens. While it is open the queue is held (no file starts, the requests in flight go on), and
+         * `staying` is the number of files that are in the dataset whatever the answer: the done ones and those in
+         * flight. "Keep uploading" (false) lets the files that wait start again. "Stop" (true) drops the files that
+         * wait, lets the requests in flight finish, and stops the queue for good; `cleanup()` then undoes what the
+         * upload left on the server: /upload rolls its share batch back (ShareApi.rollback), the dataset page passes
+         * none, because the files already sent stay. Without `confirm` the stop is synchronous: the requests in flight are
+         * aborted (the session ended, the page was left). A failing cleanup does not throw: the queue is stopped
+         * either way, and the caller gets the error to tell the user.
          * @param {object} [steps]
-         * @param {() => boolean | Promise<boolean>} [steps.confirm]
+         * @param {(held: { staying: number }) => boolean | Promise<boolean>} [steps.confirm]
          * @param {() => unknown} [steps.cleanup]
-         * @returns {Promise<{ cancelled: boolean, cleanupError: unknown }>}
+         * @returns {Promise<{ cancelled: boolean, cleanupError: unknown, uploaded: number }>}  `uploaded`: the files
+         *   that were added to the dataset when the queue stopped
          */
         async cancel({ confirm, cleanup } = {}) {
-            if (confirm && !(await confirm())) return { cancelled: false, cleanupError: null };
-
-            scheduler.cancelAll();
+            if (confirm) {
+                scheduler.hold();
+                let confirmed = false;
+                try {
+                    confirmed = await confirm({ staying: scheduler.staying() });
+                } finally {
+                    if (!confirmed) scheduler.unhold();
+                }
+                if (!confirmed) return { cancelled: false, cleanupError: null, uploaded: 0 };
+                await scheduler.finishAndStop();
+            } else {
+                scheduler.cancelAll();
+            }
             if (opts.announceActivity !== false) emitter.emit(UPLOAD_ACTIVITY_EVENT, { active: false });
 
             let cleanupError = null;
@@ -129,7 +143,7 @@ export function useUploadQueue(opts) {
                     cleanupError = e;
                 }
             }
-            return { cancelled: true, cleanupError };
+            return { cancelled: true, cleanupError, uploaded: scheduler.snapshot().counts.done };
         },
         rows: filter => (state.value?.items ?? []).filter(filter ?? (() => true)).map(item => ({ ...item }))
     };

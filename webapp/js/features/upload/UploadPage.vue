@@ -88,7 +88,7 @@ import UploadQueueView from '@/features/dataset/upload/UploadQueueView.vue';
 import { bytesToSize } from '@/libs/utils';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialogs } from '@/composables/useDialogs';
-import { cancelUploadQuestion } from '@/libs/upload/cancelQuestion';
+import { cancelUploadQuestion, noticeUploadStopped } from '@/libs/upload/cancelQuestion';
 import { finishWithoutLabel, finishWithoutQuestion } from '@/libs/upload/finishQuestion';
 import reg from '@/libs/api/sharedRegistry';
 import { notify } from '@/libs/notify';
@@ -441,9 +441,9 @@ export default {
             this.asking = true;
             try {
                 // The rollback goes before the token is dropped
-                const { cancelled, cleanupError } = await this.queue.cancel({
-                    confirm: async () => {
-                        const ok = await this.confirm(cancelUploadQuestion({ sent: this.uploadedFiles, discardsBatch: true }));
+                const { cancelled, cleanupError, uploaded } = await this.queue.cancel({
+                    confirm: async ({ staying }) => {
+                        const ok = await this.confirm(cancelUploadQuestion({ sent: staying, discardsBatch: true }));
                         if (!ok) return false;
                         // The upload went on while the question was open: a commit that began is not undone, and the
                         // answer says so
@@ -467,7 +467,7 @@ export default {
                     notify.warn('The upload was stopped, but the Registry could not discard it now. It removes an upload that stays unfinished after 24 hours.',
                         { summary: 'Upload cancelled' });
                 } else {
-                    notify.info('Upload cancelled');
+                    noticeUploadStopped({ uploaded, discardsBatch: true });
                 }
             } finally {
                 this.asking = false;

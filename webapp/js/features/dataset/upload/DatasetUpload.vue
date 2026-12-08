@@ -490,12 +490,13 @@ export default {
             this.queue.retryFailed();
         },
 
-        // Asks first, then stops the queue and removes the chunks the server stores; the files already sent stay
+        // Asks first (the queue is held meanwhile, and the question says how many files stay), then stops the queue
+        // and removes the chunks the server stores; the files already sent stay
         async handleCancel() {
             let declined = false;
             await useUploadsStore().cancel(this.organization, this.dataset, {
-                confirm: async () => {
-                    const ok = await this.confirm(cancelUploadQuestion({ sent: this.counts.done, discardsBatch: false }));
+                confirm: async ({ staying }) => {
+                    const ok = await this.confirm(cancelUploadQuestion({ sent: staying, discardsBatch: false }));
                     declined = !ok;
                     return ok;
                 }

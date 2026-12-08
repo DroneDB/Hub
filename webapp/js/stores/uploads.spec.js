@@ -277,7 +277,7 @@ describe('cancel', () => {
 
         const result = await uploads.cancel('o', 'd');
 
-        expect(result).toEqual({ cancelled: true, cleanupError: null });
+        expect(result).toEqual({ cancelled: true, cleanupError: null, uploaded: 1 });
         expect([...h.deleted].sort()).toEqual(['id-3', 'id-4', 'id-5', 'id-6', 'id-7', 'id-8'].map(id => `o/d:${id}`));
         expect(request('big3').hooks.signal.aborted).toBe(true);
         expect(uploads.uploads).toEqual([]);
@@ -300,27 +300,38 @@ describe('cancel', () => {
 
         const result = await uploads.cancel('o', 'd', { confirm: async () => false });
 
-        expect(result).toEqual({ cancelled: false, cleanupError: null });
+        expect(result).toEqual({ cancelled: false, cleanupError: null, uploaded: 0 });
         expect(h.deleted).toEqual([]);
         expect(uploads.active).toBe(true);
         expect(h.held[0].hooks.signal.aborted).toBe(false);
     });
 
-    it('a file whose commit begins while the user is asked keeps its chunks: they are chosen once the queue has stopped', async () => {
-        uploads.add('o', 'd', [chunked('big1', 'id-commit'), chunked('big2', 'id-sending')]);
+    it('a file whose commit begins while the user is asked keeps its chunks; those of the files that never started go', async () => {
+        // Eight files of 2 MB, one request each: the last ones wait for a slot
+        const big = i => ({ file: { size: 2 * 1024 * 1024, name: `big${i}` }, path: `big${i}`, fileId: `id-${i}` });
+        uploads.add('o', 'd', [1, 2, 3, 4, 5, 6, 7, 8].map(big));
         await flush();
+        const inFlight = h.held.length;
+        const waiting = [1, 2, 3, 4, 5, 6, 7, 8].slice(inFlight).map(i => `o/d:id-${i}`);
+        expect(waiting.length).toBeGreaterThan(0);
         const request = name => h.held.find(r => r.job.items[0].path === name);
 
-        const result = await uploads.cancel('o', 'd', {
+        const cancelling = uploads.cancel('o', 'd', {
             confirm: async () => {
                 // While the question is open, big1's bytes are all sent: the server is adding it
                 request('big1').hooks.onUploaded([request('big1').job.items[0].id]);
                 return true;
             }
         });
+        await flush();
+        // The requests in flight finish, they are not aborted
+        h.held.forEach(r => expect(r.hooks.signal.aborted).toBe(false));
+        h.held.forEach(answerOk);
+        const result = await cancelling;
 
-        expect(result).toEqual({ cancelled: true, cleanupError: null });
-        expect(h.deleted).toEqual(['o/d:id-sending']);
+        expect(result).toEqual({ cancelled: true, cleanupError: null, uploaded: inFlight });
+        expect([...h.deleted].sort()).toEqual(waiting);
+        expect(h.held).toHaveLength(inFlight);
     });
 
     it('an upload the server does not know (404) is already gone; another failure is reported and the queue is stopped', async () => {
@@ -335,6 +346,64 @@ describe('cancel', () => {
         expect(uploads.active).toBe(false);
         expect(h.toasts.map(t => t[0])).toEqual(['warn']);
         expect(h.toasts[0][1]).toContain('within 7 days');
+    });
+
+    describe('the question before Stop upload', () => {
+        const big = i => ({ file: { size: 2 * 1024 * 1024, name: `big${i}` }, path: `big${i}` });
+        const eight = () => [1, 2, 3, 4, 5, 6, 7, 8].map(big);
+
+        it('holds the queue while it is open: the files in flight end, no other starts, and the count is what stays', async () => {
+            uploads.add('o', 'd', eight());
+            await flush();
+            const inFlight = h.held.length;
+            expect(inFlight).toBeLessThan(8);
+            let asked = null;
+            let answer;
+
+            const cancelling = uploads.cancel('o', 'd', {
+                confirm: held => { asked = held; return new Promise(resolve => { answer = resolve; }); }
+            });
+            h.held.forEach(answerOk);
+            await flush();
+            expect(h.held).toHaveLength(inFlight);
+            expect(asked).toEqual({ staying: inFlight });
+
+            answer(true);
+            const result = await cancelling;
+            expect(result.uploaded).toBe(asked.staying);
+            expect(h.held).toHaveLength(inFlight);
+        });
+
+        it('Keep uploading goes on with the files that waited, and says nothing', async () => {
+            uploads.add('o', 'd', eight());
+            await flush();
+            const inFlight = h.held.length;
+
+            const result = await uploads.cancel('o', 'd', { confirm: async () => { h.held.forEach(answerOk); return false; } });
+            await flush();
+
+            expect(result.cancelled).toBe(false);
+            expect(h.held.length).toBeGreaterThan(inFlight);
+            expect(h.toasts).toEqual([]);
+        });
+
+        it('Stop upload says how many files were uploaded', async () => {
+            uploads.add('o', 'd', eight());
+            await flush();
+            const cancelling = uploads.cancel('o', 'd', { confirm: async () => true });
+            await flush();
+            h.held.forEach(answerOk);
+            await cancelling;
+
+            expect(h.toasts).toEqual([['info', `The upload was stopped: ${h.held.length} files uploaded.`, expect.objectContaining({ summary: 'Upload cancelled' })]]);
+        });
+
+        it('a cancel without a question (cancelAll) says nothing', async () => {
+            uploads.add('o', 'd', files('a.txt'));
+            await flush();
+            await uploads.cancelAll();
+            expect(h.toasts).toEqual([]);
+        });
     });
 
     it('cancelAll stops every dataset, and a new upload after it starts a new queue', async () => {

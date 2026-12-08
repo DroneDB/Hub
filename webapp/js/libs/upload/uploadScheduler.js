@@ -19,6 +19,13 @@
  * file is sent again). A file whose bytes are all sent is left to finish: aborting it could not tell whether the server
  * added it. `resume()` pumps again.
  *
+ * Hold and stop: `hold()` is the state of a queue whose user is being asked whether to stop it: no file starts
+ * (the pump checks it before it plans a job, so no slot is taken), and the requests in flight go on and finish.
+ * `staying()` is then the number of files that will be in the dataset whatever the answer: the done ones and those
+ * in flight. `unhold()` goes back to sending. `finishAndStop()` is the answer "stop": the files that wait are dropped, the
+ * requests in flight finish (a file is never half added), and the queue then stops for good (`cancelAll()`). A second
+ * `finishAndStop()` while the first waits, and `cancelAll()`, abort the requests in flight: the way out of one that does not end.
+ *
  * No DOM, no HTTP: `send(job, hooks)` performs the request(s) of a job (see uploadRequests).
  */
 import { planNextJob } from './uploadPlanner';
@@ -76,6 +83,14 @@ export function createUploadScheduler(opts) {
     let active = false;
     let stopped = false;
     let paused = false;
+    // The user is being asked whether to stop: no request starts, those in flight finish
+    let held = false;
+    // The answer was "stop": held for good, and the queue stops when the last request in flight has settled
+    let draining = false;
+    /** @type {(() => void) | null} */
+    let onDrained = null;
+    /** @type {Promise<void> | null} */
+    let drained = null;
     let startedAt = null;
     let endedAt = null;
     // Another queue gave a slot back: this one may start what it has ready
@@ -152,7 +167,7 @@ export function createUploadScheduler(opts) {
     // when a retry delay ends - never on a timer of its own
     function pump() {
         if (stopped) return;
-        while (!paused && inFlight.size < concurrency()) {
+        while (!paused && !held && inFlight.size < concurrency()) {
             const ready = readyItems(clock.now());
             const job = plan(ready);
             if (!job) break;
@@ -227,6 +242,7 @@ export function createUploadScheduler(opts) {
             releaseSlot();
             pump();
             notify(true);
+            endDrainIfSettled();
             return;
         }
 
@@ -235,6 +251,7 @@ export function createUploadScheduler(opts) {
             const r = byItem.get(item.id) ??
                 { id: item.id, ok: false, status: 0, error: error?.message || 'Upload failed', noRetry: error?.name === 'AbortError' };
             if (r.ok) succeed(item, r.entry);
+            else if (draining) drop(item);
             else if (lostConnection(r)) waitForConnection(item, r);
             else fail(item, r);
         }
@@ -242,6 +259,22 @@ export function createUploadScheduler(opts) {
         releaseSlot();
         pump();
         notify();
+        endDrainIfSettled();
+    }
+
+    // A file of a queue that is stopping and was not added: dropped like the files that never started, with no retry
+    // and no report of failure (the queue is being discarded)
+    function drop(item) {
+        rewind(item);
+        item.notBefore = Number.POSITIVE_INFINITY;
+        setStatus(item, STATUS.PENDING);
+    }
+
+    // The last request in flight of a stopping queue has settled: it stops for good
+    function endDrainIfSettled() {
+        if (!draining || inFlight.size > 0) return;
+        notify(true);
+        cancelAll();
     }
 
     function succeed(item, entry) {
@@ -383,6 +416,9 @@ export function createUploadScheduler(opts) {
         if (notifyTimer != null) clock.clearTimeout(notifyTimer);
         notifyTimer = null;
         updateActivity();
+        const waiter = onDrained;
+        onDrained = null;
+        waiter?.();
     }
 
     /** Stops sending: nothing new starts, and the requests whose files are still being sent are aborted. */
@@ -404,6 +440,55 @@ export function createUploadScheduler(opts) {
         paused = false;
         pump();
         notify(true);
+    }
+
+    /** Nothing new starts while the user is asked whether to stop; the requests in flight go on and finish. */
+    function hold() {
+        if (stopped || held) return;
+        held = true;
+        notify(true);
+    }
+
+    /** The answer was "keep uploading": the files that wait start again. */
+    function unhold() {
+        if (stopped || draining || !held) return;
+        held = false;
+        pump();
+        notify(true);
+    }
+
+    /**
+     * The files that are in the dataset once the queue stops, whatever is asked meanwhile: the done ones and those in
+     * flight, which finish. Read from the live counts, not from a snapshot, which can be up to `throttleMs` old.
+     */
+    function staying() {
+        return counts.done + counts.uploading + counts.processing;
+    }
+
+    /**
+     * The answer "stop": the files that wait are dropped, the requests in flight finish, and the queue then stops for
+     * good. Resolves when it has stopped. A queue that stopped already resolves at once.
+     * @returns {Promise<void>}
+     */
+    function finishAndStop() {
+        if (stopped) return Promise.resolve();
+        // A second "stop" while the first waits for the requests in flight is the user's way out of a request that does
+        // not end: those requests are aborted now
+        if (drained) {
+            cancelAll();
+            return drained;
+        }
+        held = true;
+        draining = true;
+        for (const timer of retryTimers) clock.clearTimeout(timer);
+        retryTimers.clear();
+        for (const waiting of connectionWaits) waiting.abort();
+        connectionWaits.clear();
+        drained = new Promise(resolve => {
+            onDrained = resolve;
+            endDrainIfSettled();
+        });
+        return drained;
     }
 
     function isIdle() {
@@ -442,6 +527,7 @@ export function createUploadScheduler(opts) {
             eta: bps > 0 ? remaining / bps : null,
             done: isIdle(),
             paused,
+            held,
             startedAt,
             endedAt,
             items
@@ -480,6 +566,10 @@ export function createUploadScheduler(opts) {
         cancelAll,
         pause,
         resume,
+        hold,
+        unhold,
+        staying,
+        finishAndStop,
         snapshot
     };
 }

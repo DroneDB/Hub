@@ -38,6 +38,7 @@ import reg from '@/libs/api/sharedRegistry';
 import emitter from '@/libs/eventBus';
 import { notify } from '@/libs/notify';
 import { countOf } from '@/libs/format';
+import { noticeUploadStopped } from '@/libs/upload/cancelQuestion';
 import { isNotFound } from '@/libs/ddb/apiError';
 import { useUploadQueue } from '@/composables/useUploadQueue';
 import { createUploadRequests } from '@/libs/upload/uploadRequests';
@@ -371,14 +372,16 @@ export const useUploadsStore = defineStore('uploads', () => {
 
     /**
      * Cancels the dataset's upload: the queue stops, and the chunks that the server stores for the
-     * files not committed are removed. The files already sent stay in the dataset.
+     * files not committed are removed. The files already sent stay in the dataset. With a `confirm` (the user is asked)
+     * the queue is held while it is open, `confirm` gets the number of files that stay (`staying`), the requests in flight
+     * finish after "stop", and a notice says how many files were uploaded.
      * @param {string} org @param {string} ds
-     * @param {{ confirm?: () => boolean | Promise<boolean> }} [steps]
-     * @returns {Promise<{ cancelled: boolean, cleanupError: unknown }>}
+     * @param {{ confirm?: (held: { staying: number }) => boolean | Promise<boolean> }} [steps]
+     * @returns {Promise<{ cancelled: boolean, cleanupError: unknown, uploaded: number }>}
      */
     async function cancel(org, ds, { confirm } = {}) {
         const e = find(org, ds);
-        if (!e) return { cancelled: false, cleanupError: null };
+        if (!e) return { cancelled: false, cleanupError: null, uploaded: 0 };
 
         const result = await e.queue.cancel({
             confirm,
@@ -402,6 +405,7 @@ export const useUploadsStore = defineStore('uploads', () => {
             // A stopped queue cannot be used again (the dialog that shows it is closing): the next upload makes a new one
             e.attached = 0;
             discard(e);
+            if (confirm) noticeUploadStopped({ uploaded: result.uploaded, discardsBatch: false });
             if (result.cleanupError)
                 notify.warn('The upload stopped, but the server could not remove the part of it that it stores. It removes it within 7 days.', { summary: 'Upload cancelled' });
         }

@@ -31,6 +31,26 @@ function heldQueue() {
     return { queue, send, aborted };
 }
 
+/**
+ * A queue of 12 files of 2 MB, one request each (more than the queue sends at once): a request ends when the test
+ * finishes its file, or when it is aborted
+ */
+function controlledQueue() {
+    const open = new Map();
+    const started = [];
+    const aborted = [];
+    const send = vi.fn((job, hooks) => new Promise(resolve => {
+        const id = job.items[0].id;
+        started.push(id);
+        open.set(id, () => resolve([{ id, ok: true, entry: { path: job.items[0].path } }]));
+        hooks?.signal?.addEventListener('abort', () => { aborted.push(id); resolve([]); });
+    }));
+    const queue = useUploadQueue({ send, plan: ready => ({ kind: 'single', items: [ready[0]] }) });
+    queue.add(Array.from({ length: 12 }, (_, i) => ({ file: { size: 2 * 1024 * 1024 }, path: `f${i}.txt` })));
+    // The ids are the queue's: a file is named by the order it was started in
+    return { queue, started, aborted, finishAll: () => { for (const [id, end] of [...open]) { open.delete(id); end(); } } };
+}
+
 describe('useUploadQueue.cancel', () => {
     it('stops the queue, then runs the cleanup, and reports a clean cancel', async () => {
         const { queue, aborted, send } = heldQueue();
@@ -42,7 +62,7 @@ describe('useUploadQueue.cancel', () => {
 
         const result = await queue.cancel({ cleanup });
 
-        expect(result).toEqual({ cancelled: true, cleanupError: null });
+        expect(result).toEqual({ cancelled: true, cleanupError: null, uploaded: 0 });
         expect(cleanup).toHaveBeenCalledTimes(1);
         // The requests in flight were aborted before the cleanup ran: it finds nothing still being sent
         expect(abortedWhenCleaning).toEqual([inFlight]);
@@ -52,7 +72,7 @@ describe('useUploadQueue.cancel', () => {
         const { queue, aborted } = heldQueue();
         await flush();
 
-        expect(await queue.cancel()).toEqual({ cancelled: true, cleanupError: null });
+        expect(await queue.cancel()).toEqual({ cancelled: true, cleanupError: null, uploaded: 0 });
         expect(aborted.length).toBeGreaterThan(0);
     });
 
@@ -77,19 +97,28 @@ describe('useUploadQueue.cancel', () => {
 
         const result = await queue.cancel({ confirm: () => false, cleanup });
 
-        expect(result).toEqual({ cancelled: false, cleanupError: null });
+        expect(result).toEqual({ cancelled: false, cleanupError: null, uploaded: 0 });
         expect(cleanup).not.toHaveBeenCalled();
         expect(aborted).toEqual([]);
     });
 
-    it('a confirm that answers true cancels', async () => {
-        const { queue } = heldQueue();
+    it('a confirm that answers true cancels once the files in flight have finished, and does not abort them', async () => {
+        const { queue, started, aborted, finishAll } = controlledQueue();
         await flush();
+        const inFlight = started.length;
+        expect(inFlight).toBeGreaterThan(0);
+        expect(inFlight).toBeLessThan(12);
         const cleanup = vi.fn();
 
-        const result = await queue.cancel({ confirm: async () => true, cleanup });
+        const cancelling = queue.cancel({ confirm: async () => true, cleanup });
+        await flush();
+        expect(cleanup).not.toHaveBeenCalled();
+        finishAll();
+        const result = await cancelling;
 
-        expect(result.cancelled).toBe(true);
+        expect(aborted).toEqual([]);
+        expect(started.length).toBe(inFlight);
+        expect(result).toMatchObject({ cancelled: true, uploaded: inFlight });
         expect(cleanup).toHaveBeenCalledTimes(1);
     });
 
@@ -100,8 +129,93 @@ describe('useUploadQueue.cancel', () => {
 
         const result = await queue.cancel({ cleanup: async () => { throw failure; } });
 
-        expect(result).toEqual({ cancelled: true, cleanupError: failure });
+        expect(result).toEqual({ cancelled: true, cleanupError: failure, uploaded: 0 });
         expect(aborted.length).toBeGreaterThan(0);
+    });
+});
+
+describe('useUploadQueue.cancel holds the queue while the user is asked', () => {
+    it('starts no file while the question is open, and tells the question the files that stay: the done and those in flight', async () => {
+        const { queue, started, finishAll } = controlledQueue();
+        await flush();
+        const inFlight = started.length;
+        let asked = null;
+        let answer;
+        const cancelling = queue.cancel({
+            confirm: held => { asked = held; return new Promise(resolve => { answer = resolve; }); }
+        });
+
+        // The files in flight end while the question is open, and the slots they free are not taken
+        finishAll();
+        await flush();
+        expect(started.length).toBe(inFlight);
+        expect(queue.state.value.held).toBe(true);
+        expect(asked).toEqual({ staying: inFlight });
+
+        answer(true);
+        const result = await cancelling;
+        // What the question said stays is what was uploaded
+        expect(result.uploaded).toBe(asked.staying);
+        expect(started.length).toBe(inFlight);
+    });
+
+    it('counts the files in flight that finish after the question opened: the answer is what the question said', async () => {
+        const { queue, started, finishAll } = controlledQueue();
+        await flush();
+        const inFlight = started.length;
+        let answer;
+        let staying = -1;
+        const cancelling = queue.cancel({
+            confirm: held => { staying = held.staying; return new Promise(resolve => { answer = resolve; }); }
+        });
+        answer(true);
+        finishAll();
+        const result = await cancelling;
+
+        expect(staying).toBe(inFlight);
+        expect(result.uploaded).toBe(staying);
+    });
+
+    it('keep uploading starts the files that waited, as the question closes', async () => {
+        const { queue, started, finishAll } = controlledQueue();
+        await flush();
+        const inFlight = started.length;
+        let answer;
+        const cancelling = queue.cancel({ confirm: () => new Promise(resolve => { answer = resolve; }) });
+        finishAll();
+        await flush();
+        expect(started.length).toBe(inFlight);
+
+        answer(false);
+        const result = await cancelling;
+        await flush();
+
+        expect(result).toMatchObject({ cancelled: false });
+        expect(queue.state.value.held).toBe(false);
+        expect(started.length).toBeGreaterThan(inFlight);
+    });
+
+    it('releases the hold when the question fails, so the upload is not left held', async () => {
+        const { queue, started, finishAll } = controlledQueue();
+        await flush();
+        const inFlight = started.length;
+        await expect(queue.cancel({ confirm: () => { throw new Error('dialog failed'); } })).rejects.toThrow('dialog failed');
+        finishAll();
+        await flush();
+        expect(started.length).toBeGreaterThan(inFlight);
+    });
+
+    it('a second stop while the first waits for a request that does not end aborts it', async () => {
+        const { queue, started, aborted } = controlledQueue();
+        await flush();
+        const first = queue.cancel({ confirm: async () => true });
+        await flush();
+        expect(aborted).toEqual([]);
+
+        const second = queue.cancel({ confirm: async () => true });
+        await Promise.all([first, second]);
+
+        expect(aborted.length).toBe(started.length);
     });
 });
 

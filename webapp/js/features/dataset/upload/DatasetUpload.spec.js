@@ -363,7 +363,7 @@ describe('DatasetUpload', () => {
             expect(wrapper.text()).not.toContain('All 1');
         });
 
-        it('Cancel removes the chunks of the files not committed and closes; the dialog does not cancel on unmount', async () => {
+        it('Cancel asks first, with the queue held; Stop upload lets the file in flight finish, says how many files were uploaded, and closes; the dialog does not cancel on unmount', async () => {
             server.open = [LAMB];
             server.hold = true;
             mountUpload({ filesToUpload: [lambFile()] });
@@ -371,15 +371,21 @@ describe('DatasetUpload', () => {
 
             await button('Cancel Upload').trigger('click');
             await flush();
-            // It asks first, and says that the files already sent stay
-            expect(document.querySelector('#confirmDialog').textContent).toContain('Stop the upload? No file has been added to the dataset yet.');
+            // It asks first, and says that the file in flight stays (it is not aborted)
+            expect(document.querySelector('#confirmDialog').textContent).toContain('Stop the upload? The 1 file already sent stays in the dataset.');
             expect(server.deleted).toEqual([]);
             document.querySelector('#confirmDialog [data-confirm]').click();
             await flush();
+            // Waiting for the file in flight: nothing is closed yet
+            expect(wrapper.emitted('close')).toBeUndefined();
+            server.held.forEach(release => release());
+            await flush();
 
-            expect(server.deleted).toEqual(['stored-id-0001']);
+            // The file was added, so its chunks are not removed
+            expect(server.deleted).toEqual([]);
             expect(wrapper.emitted('close')).toHaveLength(1);
             expect((await store()).active).toBe(false);
+            expect(server.toasts).toContainEqual(['info', 'The upload was stopped: 1 file uploaded.', expect.objectContaining({ summary: 'Upload cancelled' })]);
         });
 
         it('"Keep uploading" in the question of Cancel leaves the upload and the dialog as they are', async () => {
