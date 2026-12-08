@@ -235,6 +235,34 @@ describe('DatasetUpload', () => {
             expect(sent.map(s => s.path)).toEqual(['a.txt', 'a (2).txt', 'a (3).txt']);
             expect(uploaded).toEqual(['a (2).txt', 'a (3).txt']);
         });
+
+        it('asks nothing more about a file sent with Replace that is refused all the same: the row says why', async () => {
+            server.listing[''] = ['note.txt'];
+            // The name is a folder now: no replace takes it
+            server.answer = item => ({ id: item.id, ok: false, status: 409, noRetry: true, error: "A file or folder named 'note.txt' already exists in this folder", conflictPath: 'note.txt' });
+            mountUpload({ filesToUpload: [new File(['a'], 'note.txt')] });
+            await flush();
+            await click('.conflict-replace');
+
+            expect(sent).toEqual([{ path: 'note.txt', overwrite: true }]);
+            expect(prompt().exists()).toBe(false);
+            expect(wrapper.vm.queue.rows().map(row => [row.status, row.errorMessage]))
+                .toEqual([['error', "A file or folder named 'note.txt' already exists in this folder"]]);
+        });
+
+        it('asks nothing more about a file under the name Keep both gave it that another upload took meanwhile', async () => {
+            server.listing[''] = ['note.txt'];
+            server.answer = item => (item.path === 'note (2).txt'
+                ? { id: item.id, ok: false, status: 409, noRetry: true, error: 'exists', conflictPath: 'note (2).txt' }
+                : null);
+            mountUpload({ filesToUpload: [new File(['a'], 'note.txt'), new File(['b'], 'b.txt')] });
+            await flush();
+            await click('.conflict-keep');
+
+            expect(sent.map(s => s.path)).toEqual(['note (2).txt', 'b.txt']);
+            expect(prompt().exists()).toBe(false);
+            expect(uploaded).toEqual(['b.txt']);
+        });
     });
 
     describe('errors', () => {

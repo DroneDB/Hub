@@ -152,7 +152,10 @@ const joinPath = (folder, name) => (folder ? `${folder}/${name}` : name);
  * listed once, and the files whose names exist there (by the Registry's letter case rule) go to one prompt:
  * Replace (sent with overwrite), Keep both (a free name from freeName) or Skip (not sent). A file
  * the Registry still refuses with 409 and conflictPath (another upload took the name meanwhile)
- * goes back to the prompt once.
+ * goes back to the prompt once, when the user has not decided for its name yet: its Replace or Keep both sends the row
+ * again, which nothing else does without picking the file again. A file the user already decided for (sent with Replace,
+ * or under the name Keep both gave it) is not asked about again: the question would only repeat the answer, and the row
+ * says why it was refused.
  */
 export default {
     components: {
@@ -185,7 +188,8 @@ export default {
             // The chunked uploads that the server stores for this dataset and no queue holds (the resume offer)
             openUploads: [],
             // One prompt at a time; files that 409 wait here for it, each once (raw: bookkeeping)
-            prompts: markRaw({ chain: Promise.resolve(), raced: [], reprompted: new Set(), closed: false }),
+            // decided: the paths of the files queued under the name Keep both chose
+            prompts: markRaw({ chain: Promise.resolve(), raced: [], reprompted: new Set(), decided: new Set(), closed: false }),
             // Stops listening to the store; the list of open uploads being read; the session the dialog was opened
             // in (raw: bookkeeping)
             hooks: markRaw({ unsubscribe: null, opened: Promise.resolve(), session: 0 })
@@ -384,7 +388,9 @@ export default {
                     const folder = parentOf(p.path);
                     const name = freeName(nameOf(p.path), taken.get(folder));
                     taken.get(folder).push(name);
-                    queued.push({ file: p.file, path: joinPath(folder, name) });
+                    const path = joinPath(folder, name);
+                    this.prompts.decided.add(path);
+                    queued.push({ file: p.file, path });
                 } else {
                     queued.push(p);
                 }
@@ -452,9 +458,10 @@ export default {
             return asked;
         },
 
-        // A 409 with conflictPath: another upload took the name after the check; ask once more
+        // A 409 with conflictPath: another upload took the name after the check; ask once more, about a file whose name
+        // the user has not decided for (one sent with Replace or under the name of Keep both keeps the reason of its row)
         onItemFailed(item) {
-            if (!item.conflictPath || this.prompts.reprompted.has(item.id)) return;
+            if (!item.conflictPath || item.overwrite || this.prompts.decided.has(item.path) || this.prompts.reprompted.has(item.id)) return;
             this.prompts.reprompted.add(item.id);
             this.prompts.raced.push({ id: item.id, path: item.path, conflictPath: item.conflictPath });
             // Several files of one run that clash go to one prompt
