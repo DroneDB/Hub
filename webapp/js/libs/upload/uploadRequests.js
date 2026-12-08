@@ -36,13 +36,15 @@
  * guess the intention of a request that carries no flag (an older client replaced silently).
  *
  * The requests carry the session's bearer header themselves, so they do not pass through the client's 401 handling:
- * a 401 goes to `onUnauthorized` (the session is no longer accepted), and `canSend` is asked before each request
+ * a 401, or the 403 of a session the server ended (a deactivated account: `endsSession`), goes to `onUnauthorized` (the
+ * session is no longer accepted), and `canSend` is asked before each request
  * starts (a chunk, a commit, a status read): when it says no, the job stops with an AbortError and nothing is sent.
  */
 import { sendXhr } from './xhrTransport';
 import { newId } from '@/libs/ids';
 import { sha256Hex } from '@/libs/sha256';
 import { bearer, failureMessageOf, bodyMessageOf } from '@/libs/ddb/http/httpClient';
+import { endsSession, SESSION_ENDED_TEXT } from '@/libs/ddb/apiError';
 
 const CHUNK_BYTES = 64 * 1024 * 1024;
 const RECEIPT_POLL_MS = 2000;
@@ -64,7 +66,7 @@ const AMBIGUOUS_STATUSES = new Set([0, 502, 504]);
  *   auth, never throws for HTTP statuses; `signal` aborts it (it then answers status 0)
  * @param {(item) => string} deps.destination the dataset path of an item
  * @param {() => boolean} [deps.canSend] whether a request may start now (the session the upload belongs to goes on)
- * @param {() => void} [deps.onUnauthorized] a request was refused with 401
+ * @param {() => void} [deps.onUnauthorized] a request was refused with 401, or with the 403 of a session that ended
  * @param {(ms: number) => Promise<void>} [deps.sleep]
  * @param {Function} [deps.transport] sendXhr
  * @param {number} [deps.chunkBytes]
@@ -89,14 +91,14 @@ export function createUploadRequests(deps) {
     async function transport(options) {
         mayStart();
         const res = await (deps.transport ?? sendXhr)(options);
-        if (res.status === 401) deps.onUnauthorized?.();
+        if (refusesSession(res)) deps.onUnauthorized?.();
         return res;
     }
 
     async function getJson(/** @type {[string, { signal?: AbortSignal }?]} */ ...request) {
         mayStart();
         const res = await deps.getJson(...request);
-        if (res.status === 401) deps.onUnauthorized?.();
+        if (refusesSession(res)) deps.onUnauthorized?.();
         return res;
     }
 
@@ -401,8 +403,15 @@ function partResults(items, results) {
     });
 }
 
+// The session is not accepted: a 401, or the 403 of a session the server ended (the one rule of the client, endsSession)
+function refusesSession(res) {
+    return res.status === 401 || endsSession(res.status, res.body);
+}
+
 function failure(item, res) {
     const body = res.body && typeof res.body === 'object' ? res.body : null;
+    // The answer of an ended session says that and nothing else, whatever the body carried, and sending again does not help
+    if (endsSession(res.status, body)) return { id: item.id, ok: false, status: res.status, error: SESSION_ENDED_TEXT, noRetry: true, retryAfter: res.retryAfter };
     const result = {
         id: item.id,
         ok: false,

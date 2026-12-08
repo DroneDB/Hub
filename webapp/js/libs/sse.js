@@ -1,6 +1,12 @@
+import reg from '@/libs/api/sharedRegistry';
+import { sessionEndedError } from '@/libs/ddb/apiError';
+import { isSessionEndedResponse } from '@/libs/ddb/http/httpClient';
+
 /**
  * A server-sent events stream read with fetch: EventSource cannot send the
- * Authorization header the Registry needs.
+ * Authorization header the Registry needs. A refusal that says the session ended (a 403 whose body carries `sessionEnded`:
+ * a deactivated account) is reported to the Registry client as any request's is, once, and closes the stream with
+ * that error; any other refusal closes it with its status.
  *
  * @param {object} opts
  * @param {string} opts.url
@@ -10,12 +16,19 @@
  * @param {(error?: Error) => void} [opts.onClose] the stream ended or failed (not when aborted)
  * @param {AbortSignal} [opts.signal] closes the stream
  * @param {typeof fetch} [opts.fetchImpl]
+ * @param {(error: Error) => void} [opts.onSessionEnded] told of a session the server ended (default: the shared Registry client)
  */
-export async function openEventStream({ url, headers = {}, onEvent, onOpen, onClose, signal, fetchImpl }) {
+export async function openEventStream({ url, headers = {}, onEvent, onOpen, onClose, signal, fetchImpl, onSessionEnded }) {
     const doFetch = fetchImpl ?? globalThis.fetch;
     let error;
     try {
         const res = await doFetch(url, { headers: { Accept: 'text/event-stream', ...headers }, signal, cache: 'no-store' });
+        if (!res.ok && await isSessionEndedResponse(res)) {
+            const ended = sessionEndedError();
+            // An aborted stream is one the page closed (a sign-out, another page): it reports nothing
+            if (!signal?.aborted) (onSessionEnded ?? (e => reg.reportUnauthorized(e)))(ended);
+            throw ended;
+        }
         if (!res.ok || !res.body) throw new Error(`Event stream unavailable (HTTP ${res.status})`);
         onOpen?.();
 

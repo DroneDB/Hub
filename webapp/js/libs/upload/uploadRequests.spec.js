@@ -263,6 +263,50 @@ describe('uploadRequests and the session', () => {
         expect(transport).toHaveBeenCalledTimes(1);
     });
 
+    const ENDED = { title: 'Forbidden', status: 403, sessionEnded: true, detail: 'The account of ada@example.org is deactivated' };
+
+    it('a 403 of an ended session of a chunk goes to onUnauthorized, once, as a 401 does, says only that the session ended and is not sent again', async () => {
+        const onUnauthorized = vi.fn();
+        const transport = vi.fn(async () => ({ status: 403, body: ENDED, uploaded: true }));
+
+        const [result] = await requests(transport, undefined, { chunkBytes: 4, onUnauthorized })
+            .send({ kind: 'chunked', items: [item('big')] }, hooks());
+
+        expect(onUnauthorized).toHaveBeenCalledTimes(1);
+        expect(transport).toHaveBeenCalledTimes(1);
+        expect(result).toMatchObject({ id: 'big', ok: false, status: 403, error: 'The session has ended', noRetry: true });
+        expect(JSON.stringify(result)).not.toContain('ada@example.org');
+    });
+
+    it('a 403 of an ended session of a single file, of a bundle and of a status read go to onUnauthorized too', async () => {
+        const onUnauthorized = vi.fn();
+        const transport = vi.fn(async () => ({ status: 403, body: ENDED, uploaded: true }));
+        const getJson = vi.fn(async () => ({ status: 403, body: ENDED }));
+        const r = requests(transport, getJson, { chunkBytes: 4, onUnauthorized });
+
+        await r.send({ kind: 'single', items: [item('a')] }, hooks());
+        expect(onUnauthorized).toHaveBeenCalledTimes(1);
+        await r.send({ kind: 'bundle', items: [item('a'), item('b')] }, hooks());
+        expect(onUnauthorized).toHaveBeenCalledTimes(2);
+        // The list of open uploads and the status read, as for a 401
+        await r.send({ kind: 'chunked', items: [item('big')] }, hooks());
+        expect(onUnauthorized).toHaveBeenCalledTimes(4);
+    });
+
+    it('a plain 403, a 403 that says the session did not end and one with a body that is no JSON are the file\'s refusal: no session end', async () => {
+        const onUnauthorized = vi.fn();
+        for (const body of [{ title: 'Forbidden', status: 403, detail: 'You cannot write here' }, { sessionEnded: false }, 'Forbidden', null]) {
+            const transport = vi.fn(async () => ({ status: 403, body, uploaded: true }));
+            const [result] = await requests(transport, undefined, { onUnauthorized }).send({ kind: 'single', items: [item('a')] }, hooks());
+            expect(result).toMatchObject({ ok: false, status: 403 });
+            expect(result.error).not.toBe('The session has ended');
+        }
+        // Not for another status that carries the member either
+        const transport = vi.fn(async () => ({ status: 500, body: ENDED, uploaded: true }));
+        await requests(transport, undefined, { onUnauthorized }).send({ kind: 'single', items: [item('a')] }, hooks());
+        expect(onUnauthorized).not.toHaveBeenCalled();
+    });
+
     it('asks canSend before each request: once it says no, nothing more is sent and the job ends as aborted', async () => {
         let allowed = 2;
         const canSend = vi.fn(() => allowed-- > 0);
