@@ -196,7 +196,8 @@ export default {
         // The items of the folder that holds the entry at `entryPath`, as the tree lists them (a file picked in the tree
         // is listed alone, as the selection), or null while the tree has not loaded that folder
         folderFilesOf: function (entryPath) {
-            return this.$refs.treeView?.childrenOf(pathutils.getParentFolder(entryPath)) ?? null;
+            const tree = /** @type {any} */ (this.$refs.treeView);
+            return tree?.childrenOf(pathutils.getParentFolder(entryPath)) ?? null;
         },
 
         // Emits an action (context menu or keyboard) for the current tree selection: the page runs it on
