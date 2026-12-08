@@ -23,8 +23,13 @@
             <div class="section">
                 <label id="align-dialog-reference-geotiff-label" for="align-dialog-reference-geotiff" class="section-label">Reference GeoTIFF</label>
                 <Select v-model="selectedReference" input-id="align-dialog-reference-geotiff" aria-labelledby="align-dialog-reference-geotiff-label" :options="referenceOptions" option-label="label" option-value="value"
-                        placeholder="Select reference..." class="w-100" fluid @change="onReferenceChange" />
-                <small v-if="referenceOptions.length === 0" class="hint-error">
+                        :placeholder="loadingReferences ? 'Loading GeoTIFFs...' : 'Select reference...'" :loading="loadingReferences" :disabled="loadingReferences"
+                        class="w-100" fluid @change="onReferenceChange" />
+                <small v-if="referencesError" class="hint-error" data-testid="align-references-error">
+                    The GeoTIFFs of this dataset could not be listed: {{ referencesError }}
+                    <Button label="Try again" severity="secondary" text size="small" @click="loadReferences" />
+                </small>
+                <small v-else-if="!loadingReferences && referenceOptions.length === 0" class="hint-error" data-testid="align-references-empty">
                     No other GeoTIFF in this dataset to use as reference.
                 </small>
             </div>
@@ -105,6 +110,7 @@ import InputText from 'primevue/inputtext';
 import Select    from 'primevue/select';
 import PrimeMessage from 'primevue/message';
 import { useHeavyTask } from '@/composables/useHeavyTask';
+import { useRequestScope, isAbort } from '@/composables/useRequestScope';
 import { useDialogs } from '@/composables/useDialogs';
 import { useHeavyTaskCancel } from '@/composables/useHeavyTaskCancel';
 import {
@@ -131,6 +137,7 @@ export default {
     props: {
         sourceEntry: { type: Object, required: true },
         dataset:     { type: Object, required: true },
+        // The listing in view: the names of the output's folder (the references are listed from the dataset, not from it)
         allEntries:  { type: Array,  required: true }
     },
     emits: ['close', 'aligned'],
@@ -141,7 +148,7 @@ export default {
         const { cancelHeavyTask, cancelling } = useHeavyTaskCancel(() => props.dataset, dialogs);
         return {
             runHeavyTask, heavyTasks, formatNumber, docsLink: DOCS.alignRaster, dialogs, confirmReplace: useConfirmReplace(dialogs),
-            cancelHeavyTask, cancelling
+            cancelHeavyTask, cancelling, requestSignal: useRequestScope().signal
         };
     },
     data() {
@@ -156,6 +163,10 @@ export default {
                 { label: 'Translation only (fast, no rotation)',  value: 'translation' }
             ],
             selectedReference: null,
+            // The paths of the GeoRasters of the whole dataset, null until they are listed: the open folder is not all of them
+            georasterPaths: null,
+            loadingReferences: true,
+            referencesError: null,
             outputName: folder + name,
             outputNameError: null,
 
@@ -185,14 +196,12 @@ export default {
         resultText() {
             return formatAlignResult(this.alignResult);
         },
+        // Every other GeoTIFF of the dataset, whichever folder the dialog was opened from
         referenceOptions() {
             const srcPath = this.sourceEntry.entry.path;
-            return this.allEntries
-                .filter(e => e.entry &&
-                    e.entry.path !== srcPath &&
-                    e.entry.type === ddb.entry.type.GEORASTER &&
-                    /\.tiff?$/i.test(e.entry.path))
-                .map(e => ({ label: e.entry.path, value: e.entry.path }));
+            return (this.georasterPaths ?? [])
+                .filter(path => path !== srcPath && /\.tiff?$/i.test(path))
+                .map(path => ({ label: path, value: path }));
         },
         outputPath() {
             return this.outputName.trim();
@@ -225,7 +234,26 @@ export default {
         }
     },
 
+    mounted() {
+        this.loadReferences();
+    },
+
     methods: {
+        /** Lists the GeoRasters of the whole dataset with one search, for the reference picker */
+        async loadReferences() {
+            this.loadingReferences = true;
+            this.referencesError   = null;
+            try {
+                const found = await this.dataset.search('*', { recursive: true, type: ddb.entry.type.GEORASTER, signal: this.requestSignal });
+                this.georasterPaths = (found || []).map(e => e.path).sort((a, b) => a.localeCompare(b));
+            } catch (e) {
+                // The dialog is gone: nobody waits for the list
+                if (isAbort(e)) return;
+                this.referencesError = e?.message ?? String(e);
+            }
+            this.loadingReferences = false;
+        },
+
         /** Forgets the result and the tasks of the previous run */
         clearRun() {
             this.alignResult = null;

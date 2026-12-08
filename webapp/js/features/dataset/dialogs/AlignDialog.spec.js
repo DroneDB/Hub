@@ -30,9 +30,11 @@ const SOURCE = 'align/sheffield_shifted.tif';
 const REFERENCE = 'align/sheffield_ref.tif';
 const raster = path => ({ entry: { path, type: ddb.entry.type.GEORASTER } });
 
-// entries: what the listing in view shows; folder: what the Registry lists (dataset.list), read after a 409
-async function open({ entries = [], folder = [] } = {}) {
+// entries: what the listing in view shows; folder: what the Registry lists (dataset.list), read after a 409;
+// georasters: what the search of the dataset finds
+async function open({ entries = [], folder = [], georasters = [SOURCE, REFERENCE] } = {}) {
     const dataset = {
+        search: vi.fn().mockResolvedValue(georasters.map(path => ({ path, type: ddb.entry.type.GEORASTER }))),
         validateAlignRaster: vi.fn().mockResolvedValue({ ok: true, summary: { overlapPercent: 90, sourceGsdM: 0.05 } }),
         list: vi.fn().mockResolvedValue(folder)
     };
@@ -182,6 +184,82 @@ describe('AlignDialog submit', () => {
         expect(w.text()).toContain('The dataset is busy: try again');
         expect(confirmReplace).not.toHaveBeenCalled();
         expect(runHeavyTask).toHaveBeenCalledOnce();
+    });
+});
+
+// ---- The references are the GeoRasters of the whole dataset --------------------------
+
+describe('AlignDialog references', () => {
+    const options = w => w.vm.referenceOptions.map(o => o.value);
+    const mountWith = async (dataset, allEntries) => {
+        const w = mount(AlignDialog, {
+            props: { sourceEntry: raster(SOURCE), dataset, allEntries },
+            global: { plugins: [PrimeVue], stubs: { Window: WindowStub } }
+        });
+        return w;
+    };
+
+    const searching = georasters => ({ search: vi.fn().mockResolvedValue(georasters.map(path => ({ path, type: ddb.entry.type.GEORASTER }))) });
+
+    it('lists every other GeoRaster of the dataset, not only those of the listing in view', async () => {
+        // The listing holds the source alone (a file picked in the tree), the GeoRasters are in other folders
+        const dataset = searching([SOURCE, 'odm_dem/dtm.tif', 'odm_dem/dsm.tif', 'ortho/odm_orthophoto.tif', 'notes.txt', 'a/b.tiff']);
+        const w = await mountWith(dataset, [raster(SOURCE)]);
+        await flushPromises();
+        expect(options(w)).toEqual(['a/b.tiff', 'odm_dem/dsm.tif', 'odm_dem/dtm.tif', 'ortho/odm_orthophoto.tif']);
+        expect(dataset.search).toHaveBeenCalledOnce();
+        expect(dataset.search).toHaveBeenCalledWith('*', expect.objectContaining({ recursive: true, type: ddb.entry.type.GEORASTER }));
+    });
+
+    it('is the same list whatever listing the dialog was opened with', async () => {
+        const georasters = [SOURCE, 'x/one.tif', 'y/two.tif'];
+        const fromTree = await mountWith(searching(georasters), [raster(SOURCE)]);
+        const fromFolder = await mountWith(searching(georasters), [raster(SOURCE), raster('x/one.tif')]);
+        await flushPromises();
+        expect(options(fromTree)).toEqual(['x/one.tif', 'y/two.tif']);
+        expect(options(fromFolder)).toEqual(options(fromTree));
+    });
+
+    it('shows the loading state until the search answers, then the references', async () => {
+        let answer;
+        const dataset = { search: vi.fn(() => new Promise(resolve => { answer = resolve; })) };
+        const w = await mountWith(dataset, [raster(SOURCE)]);
+        await flushPromises();
+        expect(w.vm.loadingReferences).toBe(true);
+        expect(w.find('[data-testid="align-references-empty"]').exists()).toBe(false);
+
+        answer([{ path: SOURCE }, { path: REFERENCE }]);
+        await flushPromises();
+        expect(w.vm.loadingReferences).toBe(false);
+        expect(options(w)).toEqual([REFERENCE]);
+    });
+
+    it('says there is no other GeoTIFF when the dataset has none', async () => {
+        const w = await open({ georasters: [SOURCE] });
+        expect(options(w)).toEqual([]);
+        expect(w.find('[data-testid="align-references-empty"]').text()).toBe('No other GeoTIFF in this dataset to use as reference.');
+    });
+
+    it('says the list could not be read, not that there is none, and reads it again on request', async () => {
+        const dataset = { search: vi.fn().mockRejectedValueOnce(new Error('Network down')).mockResolvedValue([{ path: SOURCE }, { path: REFERENCE }]) };
+        const w = await mountWith(dataset, [raster(SOURCE)]);
+        await flushPromises();
+        expect(w.find('[data-testid="align-references-error"]').text()).toContain('Network down');
+        expect(w.find('[data-testid="align-references-empty"]').exists()).toBe(false);
+
+        await w.find('[data-testid="align-references-error"] button').trigger('click');
+        await flushPromises();
+        expect(w.find('[data-testid="align-references-error"]').exists()).toBe(false);
+        expect(options(w)).toEqual([REFERENCE]);
+    });
+
+    it('stops the search when the dialog goes away', async () => {
+        const dataset = { search: vi.fn(() => new Promise(() => {})) };
+        const w = await mountWith(dataset, [raster(SOURCE)]);
+        const { signal } = dataset.search.mock.calls[0][1];
+        expect(signal.aborted).toBe(false);
+        w.unmount();
+        expect(signal.aborted).toBe(true);
     });
 });
 
