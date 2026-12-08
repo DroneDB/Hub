@@ -44,14 +44,14 @@ export default {
                 { id: 'g', label: 'G' },
                 { id: 'b', label: 'B' }
             ],
-            selected: defaultRgbBands(this.bands)
+            selected: defaultRgbBands(/** @type {any[]} */ (this.bands))
         };
     },
     watch: {
         modelValue: {
             handler(val) {
                 if (!val) {
-                    this.selected = defaultRgbBands(this.bands);
+                    this.selected = defaultRgbBands(/** @type {any[]} */ (this.bands));
                     return;
                 }
                 const parts = val.split(',').map(Number);

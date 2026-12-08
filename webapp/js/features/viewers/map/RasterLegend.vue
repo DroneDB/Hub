@@ -44,9 +44,10 @@ const MAX_LEGENDS = 3;
 const read = ref(/** @type {Record<string, { unit: string|null, range: { min: number, max: number }|null }>} */ ({}));
 const asked = new Set();
 
-const automaticPaths = computed(() => automaticRangePaths(props.rows, props.styles));
+const rows = computed(() => /** @type {import('@/libs/map/rasterLegend').LayerRow[]} */ (props.rows));
+const automaticPaths = computed(() => automaticRangePaths(rows.value, props.styles));
 const ranges = computed(() => Object.fromEntries(automaticPaths.value.map(path => [path, read.value[path]?.range ?? null])));
-const layers = computed(() => legendLayers(props.rows, props.styles, ranges.value).slice(0, MAX_LEGENDS));
+const layers = computed(() => legendLayers(rows.value, props.styles, ranges.value).slice(0, MAX_LEGENDS));
 const unitOf = (/** @type {string} */ path) => props.units[path] ?? read.value[path]?.unit;
 const entries = computed(() => layers.value.map(layer => legendEntry(layer, unitOf(layer.path))));
 

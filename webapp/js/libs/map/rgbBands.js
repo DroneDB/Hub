@@ -10,6 +10,7 @@
 const CHANNEL_NAMES = /** @type {const} */ ([['r', 'red'], ['g', 'green'], ['b', 'blue']]);
 
 /** What the bands show when no band has the name of a channel: the first three */
+/** @type {Readonly<RgbBands>} */
 export const FIRST_THREE_BANDS = Object.freeze({ r: 1, g: 2, b: 3 });
 
 /**
@@ -20,6 +21,7 @@ export const FIRST_THREE_BANDS = Object.freeze({ r: 1, g: 2, b: 3 });
  * @returns {RgbBands}
  */
 export function defaultRgbBands(bands) {
+    /** @type {RgbBands} */
     const found = { ...FIRST_THREE_BANDS };
     for (const [channel, name] of CHANNEL_NAMES) {
         const band = (bands || []).find(b => typeof b.name === 'string' && b.name.trim().toLowerCase() === name);
