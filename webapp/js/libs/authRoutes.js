@@ -35,6 +35,7 @@ export const SIGNED_OUT_TEXT = 'You signed out in another tab.';
 export const ENDED_TEXT = `${SESSION_ENDED_TEXT}. Please sign in again.`;
 
 /** The notices the sign-in page shows itself: why the user has to sign in again */
+/** @type {readonly string[]} */
 const SIGN_IN_NOTICES = [Notice.EXPIRED, Notice.ENDED];
 
 /**
@@ -161,7 +162,9 @@ export function handleNotice(to, router) {
 /**
  * Marks the address the app opens at with the `expired` notice: boot() ended a session the
  * server no longer accepts (or whose token had expired). A page that needs a session sends the
- * user to Login with it (guard); any other page says so in a toast.
+ * user to Login with it (guard); any other page says so in a toast. The `ended` notice (the server ended the session)
+ * sends any page to Login.
+ * @param {string} [notice]  Notice.EXPIRED or Notice.ENDED
  */
 export function markSessionExpired(notice = Notice.EXPIRED) {
     replaceQueryKeys({ [NOTICE_QUERY]: notice });
