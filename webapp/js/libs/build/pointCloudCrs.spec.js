@@ -3,7 +3,7 @@
  * of it: only for a COPC built in another CRS than its file; nothing when the build or the server predates the field.
  */
 import { describe, it, expect } from 'vitest';
-import { copcCrsOf, copcSrsOf, streamedInText, copcDownloadNote, unstatedMeasurementCrs } from './pointCloudCrs';
+import { crsLabel, copcCrsOf, copcSrsOf, streamedInText, copcDownloadNote, unstatedMeasurementCrs } from './pointCloudCrs';
 import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
 
 const SOURCE_WKT = 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],UNIT["degree",0.0174532925199433]]';
@@ -78,5 +78,15 @@ describe('copcSrsOf: the CRS of the COPC, for what reads no COPC', () => {
         expect(copcSrsOf(cloud({ ...UTM, epsg: null }, { projection: SOURCE_WKT }))).toBeNull();
         expect(copcSrsOf(cloud(undefined, {}))).toBeNull();
         expect(copcSrsOf(null)).toBeNull();
+    });
+});
+
+describe('crsLabel', () => {
+    it('is the name and the EPSG code, the code once when the name has it, and the code alone without a name', () => {
+        expect(crsLabel({ name: 'WGS 84 / UTM zone 33N', epsg: 32633 })).toBe('WGS 84 / UTM zone 33N (EPSG:32633)');
+        expect(crsLabel({ name: 'EPSG:32633', epsg: 32633 })).toBe('EPSG:32633');
+        expect(crsLabel({ name: 'NAD83 / Ohio North', epsg: null })).toBe('NAD83 / Ohio North');
+        expect(crsLabel({ name: null, epsg: 4326 })).toBe('EPSG:4326');
+        expect(crsLabel({ name: null, epsg: null })).toBeNull();
     });
 });

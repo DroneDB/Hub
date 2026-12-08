@@ -71,6 +71,32 @@ function wktNode(text) {
     return null;
 }
 
+// The names a writer gives a CRS it has no name for (GDAL writes "unnamed", PROJ "unknown")
+const NO_NAME = /^(unnamed|unknown)$/i;
+
+/**
+ * The name and the EPSG code a WKT definition states for the CRS itself (WKT 1 AUTHORITY["EPSG","32617"], WKT 2
+ * ID["EPSG",32617]), as the top level of the definition writes them: the codes of its datum, its units and its
+ * axes are not the CRS's. A writer's placeholder name ("unnamed", "unknown") is no name. Null for text that is not
+ * WKT (a code, a proj string); a field the WKT does not state is null.
+ * @param {unknown} text
+ * @returns {{ name: string | null, epsg: number | null } | null}
+ */
+export function wktIdentity(text) {
+    const node = typeof text === 'string' ? wktNode(text) : null;
+    if (!node) return null;
+    const quoted = /^"((?:[^"]|"")*)"$/.exec(node.members[0] ?? '');
+    const name = quoted ? quoted[1].replace(/""/g, '"').trim() : '';
+    let epsg = null;
+    for (const member of node.members) {
+        const id = wktNode(member);
+        if (!id || (id.keyword !== 'AUTHORITY' && id.keyword !== 'ID')) continue;
+        const [authority, code] = id.members.map(m => m.replace(/^"|"$/g, ''));
+        if (authority.toUpperCase() === 'EPSG' && /^\d+$/.test(code)) epsg = Number(code);
+    }
+    return { name: name && !NO_NAME.test(name) ? name : null, epsg };
+}
+
 // The WKT 1 and WKT 2 keywords of a CRS that can be the horizontal part of a compound one
 const HORIZONTAL_KEYWORDS = new Set(['PROJCS', 'PROJCRS', 'PROJECTEDCRS', 'GEOGCS', 'GEOGCRS', 'GEOGRAPHICCRS', 'GEODCRS', 'GEODETICCRS']);
 const COMPOUND_KEYWORDS = new Set(['COMPD_CS', 'COMPOUNDCRS']);

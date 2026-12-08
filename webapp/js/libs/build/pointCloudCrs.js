@@ -30,6 +30,17 @@ export function copcCrsOf(entry) {
 }
 
 /**
+ * A CRS as people read it: its name and its EPSG code ("WGS 84 / UTM zone 17N (EPSG:32617)"). The code is left out
+ * when the name has it ("EPSG:32617"), and a CRS with a code and no name is the code alone. Null for neither.
+ * @param {{ name?: string | null, epsg?: number | null }} crs
+ * @returns {string | null}
+ */
+export function crsLabel({ name, epsg }) {
+    if (!name) return epsg ? `EPSG:${epsg}` : null;
+    return epsg && !name.includes(`EPSG:${epsg}`) ? `${name} (EPSG:${epsg})` : name;
+}
+
+/**
  * The CRS a COPC that was built in another CRS than its file is in, as people read it ("WGS 84 / UTM
  * zone 33N (EPSG:32633)"), or null when the COPC is in the CRS of the file or the build does not say.
  * @param {any} entry
@@ -37,8 +48,7 @@ export function copcCrsOf(entry) {
  */
 function reprojectedLabel(entry) {
     const crs = copcCrsOf(entry);
-    if (!crs || !crs.transformed) return null;
-    return crs.epsg && !crs.name.includes(`EPSG:${crs.epsg}`) ? `${crs.name} (EPSG:${crs.epsg})` : crs.name;
+    return crs && crs.transformed ? crsLabel(crs) : null;
 }
 
 /**

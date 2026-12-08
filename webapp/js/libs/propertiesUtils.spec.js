@@ -466,6 +466,30 @@ describe('the coordinate system and the location of a point cloud in the propert
         expect(row(located({ crsStatus: 'projected' }, { name: 'NAD83 / Ohio North', epsg: null, transformed: false }))).toBe('NAD83 / Ohio North');
     });
 
+    const WKT2 = 'PROJCRS["NAD83 / Ohio North",BASEGEOGCRS["NAD83",DATUM["North American Datum 1983",ELLIPSOID["GRS 1980",6378137,298.257222101]],ID["EPSG",4269]],CS[Cartesian,2],ID["EPSG",32617]]';
+    const WGS84_WKT = 'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]]';
+
+    it('names the CRS of the file from its WKT when the COPC is not built yet (WKT 1 with AUTHORITY, WKT 2 with ID)', () => {
+        expect(row(located({ crsStatus: 'projected', projection: wkt }))).toBe('WGS 84 / UTM zone 17N (EPSG:32617)');
+        expect(row(located({ crsStatus: 'projected', projection: WKT2 }))).toBe('NAD83 / Ohio North (EPSG:32617)');
+        // An entry indexed before the status was recorded has the WKT alone
+        expect(row(located({ projection: wkt }))).toBe('WGS 84 / UTM zone 17N (EPSG:32617)');
+    });
+
+    it('names the CRS of the FILE, not the one the COPC was built in, for a cloud that was transformed to UTM', () => {
+        const file = located({ crsStatus: 'geographic', projection: WGS84_WKT }, { name: 'WGS 84 / UTM zone 33N', epsg: 32633, transformed: true });
+        const props = tidyProperties(buildAllProperties(file));
+        expect(props['coordinate system']).toBe('WGS 84 (EPSG:4326)');
+        expect(props['streamed in']).toBe('WGS 84 / UTM zone 33N (EPSG:32633) (the uploaded file is unchanged)');
+    });
+
+    it('falls back to the kind when the WKT has no name or code (an unnamed CRS), and ignores the WKT of a local or ignored CRS', () => {
+        const unnamed = 'GEOCCS["unnamed",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]]]]';
+        expect(row(located({ crsStatus: 'geocentric', projection: unnamed }))).toBe('Geocentric: X, Y, Z from the centre of the Earth');
+        expect(row(located({ crsStatus: 'local', projection: 'LOCAL_CS["Site 1"]' }))).toBe('None: a local coordinate system, with no position on the Earth');
+        expect(row(located({ crsStatus: 'implausible', projection: wkt }))).toBeUndefined();
+    });
+
     it('says the kind of the CRS of the file when the COPC has no name for it, or is in another CRS than the file', () => {
         expect(row(located({ crsStatus: 'projected' }))).toBe('Projected');
         expect(row(located({ crsStatus: 'geographic' }, { name: 'WGS 84 / UTM zone 33N', epsg: 32633, transformed: true }))).toBe('Geographic: longitude and latitude');

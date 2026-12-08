@@ -11,7 +11,8 @@ import { Licenses } from '@/libs/licenses';
 import { VIEWS_KEY } from '@/libs/views/viewStore';
 import { REPORTS_KEY } from '@/libs/reports/reportStore';
 import { warningWordsOf } from '@/libs/build/buildWarnings';
-import { copcCrsOf, streamedInText } from '@/libs/build/pointCloudCrs';
+import { copcCrsOf, crsLabel, streamedInText } from '@/libs/build/pointCloudCrs';
+import { wktIdentity } from '@/libs/map/crsProjection';
 import { isPointCloudLocated } from '@/libs/map/pointCloudGeometry';
 import { pointLonLat } from '@/libs/ddb/pointGeom';
 
@@ -274,20 +275,26 @@ const CLOUD_CRS_KINDS = Object.freeze({
     none: 'None: the file states no coordinate system'
 });
 
+// The kinds of CRS whose WKT names a place on the Earth: a local or missing one has nothing to name, and an ignored
+// one is not the CRS of the cloud
+const NAMEABLE_KINDS = new Set([undefined, 'projected', 'geographic', 'geocentric']);
+
 /**
- * The coordinate system of a point cloud as people read it: its name and EPSG code as libddb read them ("WGS 84 / UTM
- * zone 17N (EPSG:32617)"). The name and code are those of the COPC artifact (`crs`), which is the file's own CRS when the
- * COPC was not built in another one. Without them (a cloud not built yet, an older build, or a COPC that was built in
- * UTM from a file in longitude and latitude, which the "Streamed in" row says) the kind libddb recorded for the CRS
- * of the file stands for it. Null when there is nothing to say: no kind recorded, or an ignored CRS (the warning
- * row says that).
+ * The coordinate system of a point cloud as people read it: the name and EPSG code of the CRS of the FILE as libddb
+ * read them ("WGS 84 / UTM zone 17N (EPSG:32617)"). They are those of the COPC artifact (`crs`) when the COPC was not
+ * built in another CRS, and else (a cloud not built yet, an older build, or a COPC built in UTM from a file in
+ * longitude and latitude, which the "Streamed in" row says) those the WKT of the file states (`projection`). Without
+ * a name or a code in it (an unnamed CRS) the kind libddb recorded stands for it. Null when there is nothing to say:
+ * no kind recorded, or an ignored CRS (the warning row says that).
  * @param {any} entry
  * @returns {string | null}
  */
 export function formatPointCloudCrs(entry) {
     const crs = copcCrsOf(entry);
-    if (crs && !crs.transformed) return crs.epsg && !crs.name.includes(`EPSG:${crs.epsg}`) ? `${crs.name} (EPSG:${crs.epsg})` : crs.name;
-    return CLOUD_CRS_KINDS[entry?.properties?.crsStatus] ?? null;
+    if (crs && !crs.transformed) return crsLabel(crs);
+    const kind = entry?.properties?.crsStatus;
+    const stated = NAMEABLE_KINDS.has(kind) ? wktIdentity(entry?.properties?.projection) : null;
+    return (stated && crsLabel(stated)) ?? CLOUD_CRS_KINDS[kind] ?? null;
 }
 
 // The Properties of a point cloud with no place on the Earth (isPointCloudLocated): why the map cannot show it
