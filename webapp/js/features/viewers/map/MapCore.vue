@@ -394,6 +394,8 @@ export default {
             focusInside: false,
             selectPolygon: false,
             initialExtent: null,
+            // The extent of the files of a map that was not on show when they changed: fitted when it shows (fitFiles)
+            hiddenFitExtent: null,
             vectorLayerColors: {},
             // The number of the last build of the vector layers: a layer that finishes loading for an older one is dropped
             vectorGeneration: 0,

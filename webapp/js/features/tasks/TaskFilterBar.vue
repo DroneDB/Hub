@@ -26,9 +26,11 @@ const props = defineProps({
     /**
      * The filters, in the order they are shown. The first option of each is the one that filters nothing (value '');
      * its label is the placeholder of the list. search: the list has a search field (a long list, the users)
-     * @type {import('vue').PropType<{ key: string, ariaLabel: string, options: { label: string, value: string }[], search?: boolean }[]>}
      */
-    filters: { type: Array, required: true },
+    filters: {
+        type: /** @type {import('vue').PropType<{ key: string, ariaLabel: string, options: { label: string, value: string }[], search?: boolean }[]>} */ (Array),
+        required: true
+    },
     /** The value of each filter by its key ('' or null: all) */
     modelValue: { type: Object, required: true },
     /** A filter is set: Clear filters is offered */
