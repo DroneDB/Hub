@@ -1,7 +1,8 @@
 /**
  * useDatasetListing - the items of the folder on show on the dataset page: kept sorted, and every change announced on the event bus
  * so the tree and the map follow (addItems / deleteEntries). The build fields of an item (the
- * artifacts the entry lists, its build status) are read again when its build job ends.
+ * artifacts the entry lists, its build status) are read again when its build job ends, and those of every item shown as
+ * not built, queued or building when any build of the dataset ends.
  *
  *   const listing = useDatasetListing(dataset);
  *   listing.added([itemFor(dataset, entry)]);   listing.removed(['a.jpg']);
@@ -10,7 +11,8 @@ import { ref, computed, getCurrentScope, onScopeDispose } from 'vue';
 import ddb from 'ddb';
 import emitter from '@/libs/eventBus';
 import BuildManager from '@/libs/build/buildManager';
-import { applyBuildFields } from '@/libs/build/entryBuild';
+import { applyBuildFields, shownBuildState } from '@/libs/build/entryBuild';
+import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { isTerminalState } from '@/libs/tasks/taskStates';
 import { itemFor, sortItems, isInFolder, entriesInView } from '@/libs/dataset/explorerItems';
 import { isPathRemoved } from '@/features/dataset/explorer/treeSelection';
@@ -121,15 +123,26 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
      * An entry is a snapshot of the listing that gave it: a build that ends afterwards is not in it.
      * Reads the entry again and copies its build fields (artifacts, build status) onto the item on
      * show, so the badges, the download menu and the viewers' gate follow what the build produced.
-     * A path whose refresh is running is not asked twice (a state change reaches us more than once).
+     * One read of a path at a time: a state change told twice asks once. A read asked for by a later build end while one
+     * runs (`again`) runs once more after it, as the running one may have left the server before that build published.
      */
-    const refreshing = new Set();
-    async function refreshBuild(path) {
-        const item = files.value.find(f => f.entry.path === path);
-        if (!item || refreshing.has(path)) return;
-        refreshing.add(path);
+    const refreshing = new Map();
+    async function refreshBuild(path, { again = false } = {}) {
+        const running = refreshing.get(path);
+        if (running) {
+            running.again ||= again;
+            return;
+        }
+        if (!files.value.some(f => f.entry.path === path)) return;
+        const state = { again: false };
+        refreshing.set(path, state);
         try {
-            applyBuildFields(item.entry, await dataset.listOne(path));
+            do {
+                state.again = false;
+                const fresh = await dataset.listOne(path);
+                const item = files.value.find(f => f.entry.path === path);
+                if (item) applyBuildFields(item.entry, fresh);
+            } while (state.again);
         } catch (e) {
             console.warn(`Could not refresh the build of ${path}:`, e);
         } finally {
@@ -137,8 +150,86 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
         }
     }
 
+    /**
+     * A file the page shows as not built, queued or building, with no build job of its own that runs: its state can
+     * change when any build of the dataset ends, not only one of its own path. Two files of the same content share one
+     * build: the build task of one finds the build of the other running and ends without building, so the file read
+     * at its end is not built yet, and the build that makes it built ends under the other path. A build that runs
+     * under the path of a companion file (the .dbf of a .shp) is not one of the file's own either. A file with a job of
+     * its own that is under way is read when that job ends.
+     */
+    const UNSETTLED_STATES = Object.freeze(['notBuilt', 'queued', 'building']);
+    const isUnsettled = item => isBuildableType(item.entry.type)
+        && !BuildManager.hasActiveBuild(dataset, item.entry.path)
+        && UNSETTLED_STATES.includes(shownBuildState(BuildManager.getBuildState(dataset, item.entry.path), item.entry));
+
+    /** Up to this many files are read one by one; more are read with one listing of the folder on show. */
+    const SINGLE_READS = 4;
+
+    /**
+     * Reads again the files whose builds ended (`ended`) and every file of the list that is unsettled, once per batch of
+     * build ends: the ends a poll of the task list tells together are one sweep, and ends told while a sweep runs are
+     * one more sweep after it. A few files are read one by one; more are read with one listing of the folder on show
+     * (the files listed outside it, picked in the tree, one by one), so a folder of many unbuilt files costs one
+     * request per sweep, never one per file.
+     */
+    const ended = new Set();
+    let sweep = null;
+    function sweepBuilds() {
+        if (sweep) {
+            sweep.again = true;
+            return;
+        }
+        sweep = { again: false };
+        const current = sweep;
+        void (async () => {
+            try {
+                // After the handlers of the build ends told now: they are one sweep
+                await Promise.resolve();
+                do {
+                    current.again = false;
+                    await readBuilds();
+                } while (current.again);
+            } catch (e) {
+                console.warn('Could not refresh the builds of the files on show:', e);
+            } finally {
+                sweep = null;
+            }
+        })();
+    }
+
+    async function readBuilds() {
+        const paths = new Set(ended);
+        ended.clear();
+        for (const item of files.value) if (isUnsettled(item)) paths.add(item.entry.path);
+        const shown = [...paths].filter(path => files.value.some(f => f.entry.path === path));
+        if (shown.length <= SINGLE_READS) {
+            await Promise.all(shown.map(path => refreshBuild(path, { again: true })));
+            return;
+        }
+        const folder = currentPath.value || null;
+        let listed;
+        try {
+            listed = new Map(((await dataset.list(folder || undefined)) || []).map(e => [e.path, e]));
+        } catch (e) {
+            console.warn('Could not refresh the builds of the folder:', e);
+            return;
+        }
+        // The folder on show changed meanwhile: its own reading shows the new one
+        if ((currentPath.value || null) !== folder) return;
+        for (const path of shown) {
+            const fresh = listed.get(path);
+            const item = files.value.find(f => f.entry.path === path);
+            // A read of the path that started before this listing would land after it: it reads once more instead
+            if (fresh && item && !refreshing.has(path)) applyBuildFields(item.entry, fresh);
+            else void refreshBuild(path, { again: true });
+        }
+    }
+
     const onBuildStateChanged = data => {
-        if (isSameDataset(data.dataset, dataset) && isTerminalState(data.newState)) refreshBuild(data.filePath);
+        if (!isSameDataset(data.dataset, dataset) || !isTerminalState(data.newState)) return;
+        ended.add(data.filePath);
+        sweepBuilds();
     };
     BuildManager.on('buildStateChanged', onBuildStateChanged);
     if (getCurrentScope()) onScopeDispose(() => BuildManager.off('buildStateChanged', onBuildStateChanged));

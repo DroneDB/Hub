@@ -6,11 +6,15 @@ import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { effectScope } from 'vue';
 
 const handlers = vi.hoisted(() => ({ buildStateChanged: [] }));
+// The build jobs the page follows, by path (none by default)
+const jobs = vi.hoisted(() => new Map());
 vi.mock('@/libs/build/buildManager', () => ({
     default: {
         on: vi.fn((event, fn) => handlers[event].push(fn)),
         off: vi.fn((event, fn) => { handlers[event] = handlers[event].filter(f => f !== fn); }),
-        onFilesAdded: vi.fn()
+        onFilesAdded: vi.fn(),
+        getBuildState: vi.fn((ds, path) => jobs.get(path) ?? null),
+        hasActiveBuild: vi.fn((ds, path) => ['Created', 'Waiting', 'Enqueued', 'Scheduled', 'Processing'].includes(jobs.get(path)?.currentState))
     }
 }));
 vi.mock('@/libs/eventBus', () => ({ default: { emit: vi.fn() } }));
@@ -32,7 +36,7 @@ function setup(listed, options) {
 const emit = data => handlers.buildStateChanged.forEach(fn => fn(data));
 const flush = () => new Promise(r => setTimeout(r, 0));
 
-beforeEach(() => { handlers.buildStateChanged.length = 0; });
+beforeEach(() => { handlers.buildStateChanged.length = 0; jobs.clear(); });
 
 describe('build refresh', () => {
     it('reads the entry again when its build job ends and copies the build fields onto the item', async () => {
@@ -61,14 +65,22 @@ describe('build refresh', () => {
         expect(listing.files.value[0].entry.buildStatus).toBe('failed');
     });
 
-    it('does nothing for a job that is still running, another dataset or a file not on show', async () => {
+    it('does nothing for a job that is still running, or a build of another dataset', async () => {
         const { dataset, listing } = setup({ ...entry });
         emit({ dataset, filePath: 'ortho.tif', newState: 'Processing' });
         emit({ dataset: { org: 'o', ds: 'another' }, filePath: 'ortho.tif', newState: 'Succeeded' });
-        emit({ dataset, filePath: 'other/x.tif', newState: 'Succeeded' });
         await flush();
         expect(dataset.listOne).not.toHaveBeenCalled();
         expect(listing.files.value[0].entry.buildStatus).toBe('queued');
+    });
+
+    it('does not read a file not on show whose build ended, nor a file on show that is built', async () => {
+        const { dataset, listing } = setup({ ...entry });
+        listing.files.value[0].entry.buildStatus = undefined;
+        listing.files.value[0].entry.artifacts = [COG];
+        emit({ dataset, filePath: 'other/x.tif', newState: 'Succeeded' });
+        await flush();
+        expect(dataset.listOne).not.toHaveBeenCalled();
     });
 
     it('asks once for a state change that arrives twice', async () => {
@@ -88,6 +100,87 @@ describe('build refresh', () => {
         expect(listing.files.value[0].entry.buildStatus).toBe('queued');
         expect(warn).toHaveBeenCalled();
         warn.mockRestore();
+    });
+
+    // Two files of the same content share one build: the task of one finds the build of the other running and ends
+    // without building (the file read then is not built yet); the build that makes it built ends under the other path
+    it('reads again a file shown as not built when the build of another file ends', async () => {
+        const { dataset, listing } = setup({});
+        listing.put([itemFor(dataset, { path: 'b.laz', hash: 'h', type: 5, buildStatus: 'notBuilt' })]);
+        const listed = { 'ortho.tif': { ...entry, buildStatus: undefined, artifacts: [COG] }, 'b.laz': { path: 'b.laz', hash: 'h', type: 5, artifacts: [COG] } };
+        dataset.listOne.mockImplementation(async path => listed[path]);
+        listing.files.value.find(f => f.entry.path === 'ortho.tif').entry.artifacts = [COG];
+        delete listing.files.value.find(f => f.entry.path === 'ortho.tif').entry.buildStatus;
+
+        emit({ dataset, filePath: 'a.laz', newState: 'Succeeded' });
+        await flush();
+
+        expect(dataset.listOne.mock.calls.map(([p]) => p)).toEqual(['b.laz']);
+        const b = listing.files.value.find(f => f.entry.path === 'b.laz').entry;
+        expect(b.artifacts).toEqual([COG]);
+        expect('buildStatus' in b).toBe(false);
+    });
+
+    it('reads again the files shown as queued or building without a job of their own, whatever build of the dataset ends', async () => {
+        const { dataset, listing } = setup({});
+        listing.put([
+            itemFor(dataset, { path: 'a.shp', hash: 'a', type: 14, buildStatus: 'building' }),
+            itemFor(dataset, { path: 'c.laz', hash: 'c', type: 5, buildStatus: 'queued' }),
+            itemFor(dataset, { path: 'own.laz', hash: 'o', type: 5, buildStatus: 'queued' }),
+            itemFor(dataset, { path: 'done.laz', hash: 'd', type: 5, artifacts: [COG] }),
+            itemFor(dataset, { path: 'photo.jpg', hash: 'p', type: 3 })
+        ]);
+        // own.laz has a build job that waits: it is read when that job ends
+        jobs.set('own.laz', { path: 'own.laz', currentState: 'Enqueued' });
+        dataset.listOne.mockImplementation(async path => ({ path, hash: 'x', type: 5, artifacts: [COG] }));
+
+        emit({ dataset, filePath: 'a.dbf', newState: 'Succeeded' });
+        await flush();
+
+        expect(dataset.listOne.mock.calls.map(([p]) => p).sort()).toEqual(['a.shp', 'c.laz', 'ortho.tif']);
+        expect(listing.files.value.find(f => f.entry.path === 'a.shp').entry.artifacts).toEqual([COG]);
+        expect(listing.files.value.find(f => f.entry.path === 'own.laz').entry.buildStatus).toBe('queued');
+    });
+
+    it('reads many unsettled files with one listing of the folder on show, not one request each', async () => {
+        const { dataset, listing } = setup({});
+        const paths = ['a.laz', 'b.laz', 'c.laz', 'd.laz', 'e.laz', 'f.laz'];
+        listing.put(paths.map(path => itemFor(dataset, { path, hash: path, type: 5, buildStatus: 'notBuilt' })));
+        dataset.list = vi.fn(async () => [...paths, 'ortho.tif'].map(path => ({ path, hash: path, type: 5, artifacts: [COG] })));
+
+        emit({ dataset, filePath: 'a.laz', newState: 'Succeeded' });
+        emit({ dataset, filePath: 'z.laz', newState: 'Succeeded' });
+        await flush();
+
+        expect(dataset.list).toHaveBeenCalledTimes(1);
+        expect(dataset.listOne).not.toHaveBeenCalled();
+        for (const f of listing.files.value) expect(f.entry.artifacts, f.entry.path).toEqual([COG]);
+    });
+
+    // A read that left before the other build published can answer after it: a build end told while it runs reads the
+    // file once more after it, so the last answer applied is one asked for after that end
+    it('reads a file once more when a build ends while its read runs, and applies the later answer', async () => {
+        const { dataset, listing } = setup({});
+        listing.files.value[0].entry.buildStatus = 'notBuilt';
+        const answers = [];
+        dataset.listOne.mockImplementation(() => new Promise(resolve => answers.push(resolve)));
+
+        emit({ dataset, filePath: 'ortho.tif', newState: 'Succeeded' });
+        await flush();
+        expect(answers).toHaveLength(1);
+        // The other file's build ends while the first read runs
+        emit({ dataset, filePath: 'copy.tif', newState: 'Succeeded' });
+        await flush();
+        expect(answers).toHaveLength(1);
+        answers[0]({ ...entry, buildStatus: 'notBuilt' });
+        await flush();
+        expect(answers).toHaveLength(2);
+        answers[1]({ ...entry, buildStatus: undefined, artifacts: [COG] });
+        await flush();
+
+        expect(listing.files.value[0].entry.artifacts).toEqual([COG]);
+        expect('buildStatus' in listing.files.value[0].entry).toBe(false);
+        expect(dataset.listOne).toHaveBeenCalledTimes(2);
     });
 
     it('stops listening with its scope', () => {
