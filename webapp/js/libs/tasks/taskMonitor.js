@@ -265,17 +265,23 @@ async function lookUpBusy(ent, taskId) {
 // ----- who reads the list -----
 
 /**
- * Whether the user may read the task list of the dataset of `ent`: the access check, asked once per store (a failed check
- * reads the list, as before there was one). A store whose list may be read opens its event stream once it knows.
- * @returns {Promise<boolean>}
+ * Whether the user may read the task list of the dataset of `ent`: the access check, asked once per store. A check that
+ * fails (the list of the organizations could not be read) answers null: the list is not asked for, and the next poll asks
+ * the check again, so no request goes to a list the user may not read. A store whose list may be read opens its event
+ * stream once it knows.
+ * @returns {Promise<boolean | null>}
  */
 function readable(ent) {
     if (ent.refused) return Promise.resolve(false);
     if (ent.readable !== null) return Promise.resolve(ent.readable);
     ent.access ??= Promise.resolve()
         .then(() => accessCheck(ent.dataset))
-        .then(ok => ok !== false, () => true)
+        .then(ok => ok === true, () => null)
         .then(ok => {
+            if (ok === null) {
+                ent.access = null;
+                return null;
+            }
             if (ent.readable === null) ent.readable = ok;
             if (ent.readable) _updateStream(ent);
             return ent.readable;
@@ -302,7 +308,7 @@ async function _fetch(ent) {
     if (ent.gone || ent.refused) return;
     if (ent.readable !== true) {
         const ok = await readable(ent);
-        if (stores.get(datasetKey(ds)) !== ent) return;
+        if (stores.get(datasetKey(ds)) !== ent || ok === null) return;
         if (!ok) {
             refuse(ent);
             return;
@@ -600,9 +606,9 @@ const TaskMonitor = {
      */
     listReadable(dataset) {
         const ent = peekStore(dataset);
-        if (ent) return readable(ent);
+        if (ent) return readable(ent).then(ok => ok === true);
         if (!accessCheck) return Promise.resolve(true);
-        return Promise.resolve().then(() => accessCheck(dataset)).then(ok => ok !== false, () => true);
+        return Promise.resolve().then(() => accessCheck(dataset)).then(ok => ok === true, () => false);
     },
 
     /** Whether the server has returned this dataset's task list at least once. */

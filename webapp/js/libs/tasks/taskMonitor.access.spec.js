@@ -75,12 +75,17 @@ describe('the task lists a user may not read', () => {
         expect(opened.filter(o => o.url.endsWith(`${dataset.baseApi}/tasks/events`))).toHaveLength(1);
     });
 
-    it('are read as before when the check fails (the list of the organizations could not be read)', async () => {
-        taskMonitor.setAccessCheck(async () => { throw new Error('offline'); });
+    it('are not asked for while the check fails (the list of the organizations could not be read), and are once it answers', async () => {
+        const check = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(true);
+        taskMonitor.setAccessCheck(check);
         const dataset = makeDataset();
         acquire(dataset);
         await vi.advanceTimersByTimeAsync(0);
-        expect(dataset.getTasks).toHaveBeenCalledTimes(1);
+        expect(dataset.getTasks).not.toHaveBeenCalled();
+        await expect(taskMonitor.listReadable(dataset)).resolves.toBe(true);
+        await vi.advanceTimersByTimeAsync(20000);
+        expect(check).toHaveBeenCalledTimes(2);
+        expect(dataset.getTasks).toHaveBeenCalled();
     });
 
     it.each([[403, 'Forbidden'], [401, 'Unauthorized']])('stop after the Registry refuses one with %i, with no error in the console', async status => {

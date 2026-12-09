@@ -273,13 +273,17 @@ class FileAvailabilityChecker {
 
     /**
      * The last build task of `path`: the one in the task list of the page, else the one the server lists among the
-     * dataset's latest builds, or null.
+     * dataset's latest builds, or null. Null, with no request, for a user who may not read the tasks of the dataset (a
+     * visitor, a user who is not a member of its organization: the Registry refuses them the list).
      * @param {any} dataset
      * @param {string} path
      */
     async latestBuildTask(dataset, path) {
         const latest = tasks => latestTaskByPath((tasks || []).filter(t => t && t.toolId === 'build' && t.path === path && t.taskId)).get(path) || null;
-        return latest(taskMonitor.getTasks(dataset)) || latest(await dataset.getTasks({ toolId: 'build', take: SKIPPED_TASKS_TAKE }));
+        const known = latest(taskMonitor.getTasks(dataset));
+        if (known) return known;
+        if (!await taskMonitor.listReadable(dataset)) return null;
+        return latest(await dataset.getTasks({ toolId: 'build', take: SKIPPED_TASKS_TAKE }));
     }
 
     /**

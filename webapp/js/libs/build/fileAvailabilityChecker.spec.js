@@ -7,7 +7,7 @@ import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
 
 const buildManager = vi.hoisted(() => ({ getBuildState: vi.fn() }));
-const taskMonitor = vi.hoisted(() => ({ getTasks: vi.fn() }));
+const taskMonitor = vi.hoisted(() => ({ getTasks: vi.fn(), listReadable: vi.fn(async () => true) }));
 vi.mock('@/libs/build/buildManager', () => ({ default: buildManager }));
 vi.mock('@/libs/tasks/taskMonitor', () => ({ default: taskMonitor }));
 
@@ -139,6 +139,17 @@ describe('unified viewer gate', () => {
             const result = await checker.check(dataset, model({ artifacts: [BM3D] }), 'unified', { current: true });
             expect(result).toMatchObject({ status: 'not-generated' });
             expect(dataset.getTasks).toHaveBeenCalledWith(expect.objectContaining({ toolId: 'build' }));
+        });
+
+        // A visitor or a user who is not a member of the organization: the Registry refuses them the task list
+        it('asks for no task list when the user may not read the tasks of the dataset', async () => {
+            taskMonitor.getTasks.mockReturnValue([]);
+            taskMonitor.listReadable.mockResolvedValueOnce(false);
+            const dataset = withLog([SKIPPED], [buildTask()]);
+            const result = await checker.check(dataset, model({ artifacts: [BM3D] }), 'unified', { current: true });
+            expect(dataset.getTasks).not.toHaveBeenCalled();
+            expect(dataset.getTaskLog).not.toHaveBeenCalled();
+            expect(result).toMatchObject({ status: 'rebuild' });
         });
 
         it('still asks for a rebuild when the log names no skipped output (a build older than 3D Tiles)', async () => {
