@@ -11,13 +11,13 @@
             </button>
         </div>
         <div class="selection-actions">
-            <MenuButton v-if="groups.length" label="Move to" icon="fa-solid fa-folder-open" up :items="moveItems"
+            <MenuButton v-if="canEdit && groups.length" label="Move to" icon="fa-solid fa-folder-open" up :items="moveItems"
                         testid="measurement-move-to" @select="key => $emit('moveTo', key === UNGROUPED ? '' : key)" />
             <Button severity="secondary" outlined size="small" icon="fa-solid fa-crosshairs" label="Show on map"
                     data-testid="measurement-show-on-map" @click="$emit('showOnMap')" />
             <MenuButton label="Export" icon="fa-solid fa-download" up :items="exportItems" testid="measurement-export"
                         @select="key => $emit('export', key)" />
-            <Button severity="danger" outlined size="small" icon="fa-solid fa-trash" label="Delete"
+            <Button v-if="canEdit" severity="danger" outlined size="small" icon="fa-solid fa-trash" label="Delete"
                     data-testid="measurement-delete-selected" @click="$emit('delete')" />
         </div>
     </div>
@@ -42,7 +42,9 @@ export default {
         count: { type: Number, required: true },
         // The text of the totals of the selection, empty when nothing selected has a size
         totals: { type: String, default: '' },
-        groups: { type: Array, default: () => [] }
+        groups: { type: Array, default: () => [] },
+        // The user may change the measurements: Move to and Delete
+        canEdit: { type: Boolean, default: true }
     },
     emits: ['moveTo', 'showOnMap', 'export', 'delete', 'clear'],
     data() {

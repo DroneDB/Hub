@@ -411,6 +411,43 @@ describe('MeasurementListDialog selection', () => {
         w.unmount();
     });
 
+    // A reader of the dataset, or a visitor of a public one, may not change the measurements (the cards and the popups of
+    // the map ask the same): the list shows, selects, shows on the map and exports, and the eye of a group still hides it
+    it('offers no change to a user who may not edit: no Edit, Delete, Rename, Delete group, New group, Move to or drag', async () => {
+        const w = mountList({ canEdit: false });
+        for (const label of ['Edit', 'Delete', 'Rename group', 'Delete group and its measurements']) {
+            expect(w.findAll(`button[aria-label="${label}"]`)).toHaveLength(0);
+        }
+        expect(w.find('[data-testid="measurement-new-group"]').exists()).toBe(false);
+        expect(w.findAll('button[aria-label="Hide group"]')).toHaveLength(2);
+        expect(rows(w).every(r => r.element.parentElement.getAttribute('draggable') === 'false')).toBe(true);
+
+        await rowOf(w, 'A').trigger('click');
+        expect(w.find('[data-testid="measurement-show-on-map"]').exists()).toBe(true);
+        expect(w.find('[data-testid="measurement-export"]').exists()).toBe(true);
+        expect(w.find('[data-testid="measurement-delete-selected"]').exists()).toBe(false);
+        expect(w.find('[data-testid="measurement-move-to"]').exists()).toBe(false);
+
+        // Neither the keys (Enter edits, Delete deletes) nor a double click on a group name change anything
+        await tree(w).trigger('keydown', { key: 'Delete' });
+        await tree(w).trigger('keydown', { key: 'Enter' });
+        await w.find('[data-testid="measurement-group-g1"] .group-name').trigger('dblclick');
+        expect(w.emitted('editMeasurement')).toBeUndefined();
+        expect(w.emitted('renameGroup')).toBeUndefined();
+        expect(w.findComponent({ name: 'ConfirmDialog' }).exists()).toBe(false);
+        w.unmount();
+    });
+
+    it('offers the changes to a user who may edit', async () => {
+        const w = mountList({ canEdit: true });
+        expect(w.findAll('button[aria-label="Edit"]')).toHaveLength(5);
+        expect(w.findAll('button[aria-label="Rename group"]')).toHaveLength(2);
+        expect(w.find('[data-testid="measurement-new-group"]').exists()).toBe(true);
+        await rowOf(w, 'A').trigger('click');
+        expect(w.find('[data-testid="measurement-delete-selected"]').exists()).toBe(true);
+        w.unmount();
+    });
+
     describe('drag and drop onto a group', () => {
         const transfer = () => {
             const data = {};

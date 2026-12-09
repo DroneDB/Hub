@@ -21,12 +21,14 @@
                         @click="$emit('workOnStockpile', item)">
                     <i :class="stockpileIcon" />
                 </button>
-                <button class="btn-icon btn-edit" title="Edit" aria-label="Edit" @click="$emit('edit', item)">
-                    <i class="fa-solid fa-pencil" />
-                </button>
-                <button class="btn-icon btn-delete" title="Delete" aria-label="Delete" @click="$emit('delete', item)">
-                    <i class="fa-solid fa-trash" />
-                </button>
+                <template v-if="canEdit">
+                    <button class="btn-icon btn-edit" title="Edit" aria-label="Edit" @click="$emit('edit', item)">
+                        <i class="fa-solid fa-pencil" />
+                    </button>
+                    <button class="btn-icon btn-delete" title="Delete" aria-label="Delete" @click="$emit('delete', item)">
+                        <i class="fa-solid fa-trash" />
+                    </button>
+                </template>
             </div>
         </div>
     </div>
@@ -57,6 +59,8 @@ export default {
         active: { type: Boolean, default: false },
         nested: { type: Boolean, default: false },
         draggable: { type: Boolean, default: true },
+        // The user may change the measurement: Edit and Delete
+        canEdit: { type: Boolean, default: true },
         canWorkOn: { type: Boolean, default: false }
     },
     emits: ['select', 'edit', 'delete', 'workOnStockpile', 'dragStart', 'dragEnd'],

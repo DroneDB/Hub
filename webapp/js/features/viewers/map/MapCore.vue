@@ -93,7 +93,7 @@
                            :measurements-count="changeUnitsMeasurementsCount" @close="handleChangeUnitsDialogClose" />
         <MeasurementListDialog v-if="measurementListDialogOpen" :measurements="measurementListItems"
                                :groups="measurementGroups" :other-refs="measurementListOtherRefs" :saved-path="measurementsFilePath"
-                               :can-work-on-stockpiles="!!analysisEntry" :units="currentUnitPref"
+                               :can-work-on-stockpiles="!!analysisEntry" :units="currentUnitPref" :can-edit="canWrite"
                                @close="closeMeasurementListDialog"
                                @work-on-stockpile="item => { closeMeasurementListDialog(); workOnStockpile(item.feature); }"
                                @delete-measurements="deleteMeasurements"

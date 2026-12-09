@@ -67,7 +67,7 @@
                                 <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- double click is a shortcut for the Rename button -->
                                 <span class="group-name" @dblclick="startRenameGroup(group)">{{ group.name }}</span>
                                 <span class="group-count">({{ group.items.length }})</span>
-                                <div class="group-actions">
+                                <div v-if="canEdit" class="group-actions">
                                     <button class="btn-icon btn-rename" title="Rename group" aria-label="Rename group" @click="startRenameGroup(group)">
                                         <i class="fa-solid fa-pencil" />
                                     </button>
@@ -111,7 +111,7 @@
             </template>
         </div>
 
-        <MeasurementSelectionBar v-if="selectedCount" :count="selectedCount" :totals="totalsText" :groups="groups"
+        <MeasurementSelectionBar v-if="selectedCount" :count="selectedCount" :totals="totalsText" :groups="groups" :can-edit="canEdit"
                                  @move-to="groupId => $emit('moveMeasurementsToGroup', selectedItems, groupId)"
                                  @show-on-map="$emit('showOnMap', selectedItems)"
                                  @export="format => $emit('exportMeasurements', selectedItems, format)"
@@ -122,7 +122,7 @@
 
         <!-- Footer toolbar -->
         <div class="measurement-list-footer">
-            <Button severity="secondary" outlined size="small" icon="fa-solid fa-folder-plus" :label="newGroupLabel"
+            <Button v-if="canEdit" severity="secondary" outlined size="small" icon="fa-solid fa-folder-plus" :label="newGroupLabel"
                     :title="selectedCount ? 'Make a new group of the selected measurements' : 'Create a new group'"
                     class="btn-new-group" data-testid="measurement-new-group" @click="$emit('createGroup', selectedItems)" />
             <Button label="Close" severity="secondary" @click="$emit('close')" />
@@ -200,6 +200,13 @@ export default {
         units: {
             type: String,
             default: 'metric'
+        },
+        // Whether the user may change the measurements (write the dataset, as the cards and the popups of the map ask):
+        // without it the list only shows them, selects, shows on the map and exports; the eye of a group, which hides
+        // its measurements on this map and is not saved by a reader, stays
+        canEdit: {
+            type: Boolean,
+            default: true
         }
     },
     emits: [
@@ -375,7 +382,8 @@ export default {
                 rowId: index === undefined ? undefined : this.nav.idOf(index),
                 selected: this.selection.has(m),
                 active: index !== undefined && index === this.nav.active.value,
-                draggable: this.groups.length > 0,
+                draggable: this.canEdit && this.groups.length > 0,
+                canEdit: this.canEdit,
                 canWorkOn: this.canWorkOnStockpiles && m.type === 'stockpile' && !!m.feature
             };
         },
@@ -429,7 +437,7 @@ export default {
         },
         editAt(index) {
             const m = this.shownRows[index];
-            if (m) this.$emit('editMeasurement', m);
+            if (m && this.canEdit) this.$emit('editMeasurement', m);
         },
         async reveal(index) {
             await nextTick();
@@ -450,7 +458,7 @@ export default {
                 this.selectAll();
                 return;
             }
-            if (e.key === 'Delete' && this.selectedCount) {
+            if (e.key === 'Delete' && this.selectedCount && this.canEdit) {
                 e.preventDefault();
                 this.confirmDelete(this.selectedItems);
                 return;
@@ -513,7 +521,7 @@ export default {
             this.collapsedGroups = new Set(this.collapsedGroups);
         },
         startRenameGroup(group) {
-            this.$emit('renameGroup', group);
+            if (this.canEdit) this.$emit('renameGroup', group);
         },
 
         // ---- Delete ----
