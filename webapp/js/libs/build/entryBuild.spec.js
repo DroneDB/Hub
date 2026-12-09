@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { isBuilt, canAskForThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS } from './entryBuild';
+import { isBuilt, canAskForThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS, notBuiltText } from './entryBuild';
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif', mediaType: 'image/tiff' };
 
@@ -14,8 +14,8 @@ describe('isBuilt', () => {
         expect(isBuilt(null)).toBe(false);
     });
 
-    it('is not a build the server says is queued, running, on hold or failed, even when an older output remains', () => {
-        for (const buildStatus of ['queued', 'building', 'pending', 'failed']) {
+    it('is not a build the server says is queued, running, on hold, failed or not built, even when an older output remains', () => {
+        for (const buildStatus of ['queued', 'building', 'pending', 'failed', 'notBuilt']) {
             expect(isBuilt({ artifacts: [COG], buildStatus })).toBe(false);
         }
     });
@@ -32,7 +32,7 @@ describe('canAskForThumbnail', () => {
     it('asks for the thumbnail of a raster or a point cloud only once it is built (the Registry draws it from the build)', () => {
         for (const type of [4, 5]) {
             expect(canAskForThumbnail({ type }), `just uploaded ${type}`).toBe(false);
-            for (const buildStatus of ['queued', 'building', 'pending', 'failed']) {
+            for (const buildStatus of ['queued', 'building', 'pending', 'failed', 'notBuilt']) {
                 expect(canAskForThumbnail({ type, buildStatus }), `${buildStatus} ${type}`).toBe(false);
                 expect(canAskForThumbnail({ type, buildStatus, artifacts: [COG] }), `${buildStatus} ${type} with an older output`).toBe(false);
             }
@@ -50,8 +50,9 @@ describe('canAskForThumbnail', () => {
 });
 
 describe('build status shown', () => {
-    it('is the entry status worth a badge: queued, pending or failed', () => {
+    it('is the entry status worth a badge: queued, pending, failed or not built', () => {
         expect(entryBuildStatus({ buildStatus: 'queued' })).toBe('queued');
+        expect(entryBuildStatus({ buildStatus: 'notBuilt' })).toBe('notBuilt');
         expect(entryBuildStatus({ buildStatus: 'pending' })).toBe('pending');
         expect(entryBuildStatus({ buildStatus: 'failed' })).toBe('failed');
         expect(entryBuildStatus({ buildStatus: 'building' })).toBeNull();
@@ -69,6 +70,20 @@ describe('build status shown', () => {
         expect(shownBuildStatus({ currentState: 'Succeeded' }, { buildStatus: 'pending' })).toBe('pending');
         expect(shownBuildStatus({ currentState: 'Succeeded' }, { artifacts: [COG] })).toBeNull();
         expect(shownBuildStatus(null, { buildStatus: 'queued' })).toBe('queued');
+    });
+
+    // The server says "notBuilt" for a file that no task builds: it is no "queued" file, and a job of this page wins
+    it('tells a file that nothing builds from a queued one, until a job of it runs', () => {
+        expect(shownBuildStatus(null, { buildStatus: 'notBuilt' })).toBe('notBuilt');
+        expect(shownBuildState(null, { buildStatus: 'notBuilt' })).toBe('notBuilt');
+        expect(shownBuildState({ currentState: 'Enqueued' }, { buildStatus: 'notBuilt' })).toBe('building');
+        expect(buildWord(null, { buildStatus: 'notBuilt' })).toBe('Not built');
+        expect(buildWord(null, { buildStatus: 'queued' })).toBe('Queued');
+    });
+
+    it('says who builds a file that nothing builds', () => {
+        expect(notBuiltText(true)).toBe('Not built yet: click Build to build it.');
+        expect(notBuiltText(false)).toBe('Not built yet: somebody who can write to the dataset can build it.');
     });
 });
 
@@ -122,7 +137,9 @@ describe('currentEntry', () => {
 
 describe('the words of the build states', () => {
     it('is one table: the badge, the caption and the tooltip read it', () => {
-        expect(BUILD_WORDS).toEqual({ built: 'Built', building: 'Building\u2026', queued: 'Queued', pending: 'On hold', failed: 'Failed' });
+        expect(BUILD_WORDS).toEqual({
+            built: 'Built', building: 'Building\u2026', queued: 'Queued', pending: 'On hold', failed: 'Failed', notBuilt: 'Not built'
+        });
     });
 
     it('says a build that runs is Building…, whatever the entry says, and a job that failed is Failed', () => {

@@ -85,6 +85,46 @@ describe('the Build button of the details panel', () => {
         expect(hasButton(w, 'Build')).toBe(true);
     });
 
+    // The server says "notBuilt" when no task builds the file (its build was dropped, as after a deleted .dbf): the panel
+    // says so and offers Build, never "queued for processing"
+    it('is offered for a file that nothing builds, which the panel says is not built yet', async () => {
+        const w = await panel(model({ buildStatus: 'notBuilt' }));
+
+        expect(hasButton(w, 'Build')).toBe(true);
+        expect(w.find('.build-explanation-section').text()).toBe('Not built yet: click Build to build it.');
+        expect(w.text()).not.toContain('queued for processing');
+    });
+
+    it('puts the not built badge, not the clock of a queued build, on the preview of a file that nothing builds', async () => {
+        const raster = status => ({
+            path: 'ddb://h/org/ds/ortho.tif',
+            entry: { path: 'ortho.tif', type: ddb.entry.type.GEORASTER, size: 1, mtime: 1, hash: 'h', meta: {}, properties: {}, buildStatus: status }
+        });
+
+        const idle = await panel(raster('notBuilt'));
+        expect(idle.find('.build-status').text()).toBe('Not built');
+        expect(idle.find('.build-status').classes()).toContain('not-built');
+        expect(idle.find('.build-status i').classes()).toContain('fa-gear');
+
+        const queued = await panel(raster('queued'));
+        expect(queued.find('.build-status').text()).toBe('Queued');
+        expect(queued.find('.build-status i').classes()).toContain('fa-clock');
+    });
+
+    it('says who can build a file that nothing builds to a reader', async () => {
+        const w = await panel(model({ buildStatus: 'notBuilt' }), 0);
+
+        expect(hasButton(w, 'Build')).toBe(false);
+        expect(w.find('.build-explanation-section').text())
+            .toBe('Not built yet: somebody who can write to the dataset can build it.');
+    });
+
+    it('says a file is queued only when the server says a build task of it waits', async () => {
+        const w = await panel(model({ buildStatus: 'queued' }));
+
+        expect(w.find('.build-explanation-section').text()).toBe('This file is queued for processing.');
+    });
+
     it('is not offered while a build of the file runs', async () => {
         buildManager.hasActiveBuild.mockReturnValue(true);
 

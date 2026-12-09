@@ -188,9 +188,11 @@ class FileAvailabilityChecker {
                 };
             }
 
-            // A build the server sees running that this page has no job for yet (started elsewhere)
-            if (listed.buildStatus === 'building')
-                return this.handleExistingBuildState({ path: entry.path, currentState: 'Processing' }, entry);
+            // A build task the server has that this page has no job for yet (queued elsewhere): it runs, or waits for its
+            // turn and runs by itself
+            if (listed.buildStatus === 'building' || listed.buildStatus === 'queued')
+                return this.handleExistingBuildState(
+                    { path: entry.path, currentState: listed.buildStatus === 'queued' ? 'Enqueued' : 'Processing' }, entry);
 
             // The job says why a build ended without its output: it failed, or left a state we do not know
             if (job && job.currentState !== 'Succeeded')
@@ -227,7 +229,18 @@ class FileAvailabilityChecker {
                 };
             }
 
-            // 4. Buildable file without its build - needs processing
+            // 4. Buildable file without its build - needs processing. The server says when no task builds it: nothing
+            // starts it by itself, so waiting does not help
+            if (listed.buildStatus === 'notBuilt') {
+                return {
+                    available: false,
+                    status: 'queued',
+                    message: `The file '${this.getFileName(entry.path)}' has not been processed yet, and no processing of it is queued.\n\nDo you want to start processing it now?`,
+                    title: 'File Not Processed Yet',
+                    buildState: null,
+                    actions: ['cancel', 'start-build']
+                };
+            }
             return {
                 available: false,
                 status: 'queued',

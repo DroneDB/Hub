@@ -27,7 +27,7 @@
             <!-- What the spinner stands for, in the words of the build states (the badge and the tooltip use them too) -->
             <span v-if="buildLoading" class="build-caption">{{ buildingWord }}</span>
 
-            <!-- Build Status Badges: only for non-default states (queued/pending/failed) -->
+            <!-- Build Status Badges: only for non-default states (queued/pending/failed/not built) -->
             <div v-if="!buildLoading && !loading && shouldShowBuildBadge" class="build-badge" :class="buildBadgeClass">
                 <i class="icon" :class="buildBadgeIcon" />
             </div>
@@ -129,7 +129,7 @@ export default {
         },
         // Effective badge status: the job gives failure (a running build shows the spinner), the
         // entry says whether the build exists. "ready" (built) is the default and never produces
-        // a badge - only queued/pending/failed do.
+        // a badge - only queued/pending/failed/notBuilt do.
         effectiveBuildStatus() {
             return shownBuildStatus(this.buildState, this.file.entry);
         },
@@ -165,6 +165,8 @@ export default {
                     return 'pending';
                 case 'queued':
                     return 'queued';
+                case 'notBuilt':
+                    return 'not-built';
                 default:
                     return '';
             }
@@ -177,6 +179,8 @@ export default {
                     return 'fa-solid fa-triangle-exclamation';
                 case 'queued':
                     return 'fa-solid fa-clock';
+                case 'notBuilt':
+                    return 'fa-solid fa-gear';
                 default:
                     return '';
             }
@@ -633,6 +637,11 @@ export default {
 .build-badge.pending {
     background-color: var(--ddb-warning);
     color: var(--ddb-text-on-warning);
+}
+
+/* A file that nothing builds is neutral: it waits for the user, not for the server */
+.build-badge.not-built {
+    background-color: var(--ddb-text-secondary);
 }
 
 .build-badge i.icon {

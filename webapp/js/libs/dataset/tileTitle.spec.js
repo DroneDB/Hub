@@ -16,6 +16,7 @@ describe('tileTitle', () => {
 
     it('adds the build word of a buildable file', () => {
         expect(tileTitle({ path: 'c.laz', type: T.POINTCLOUD, size: 1024, buildStatus: 'queued' })).toBe('c.laz — Point Cloud — 1 KB — Queued');
+        expect(tileTitle({ path: 'c.laz', type: T.POINTCLOUD, size: 1024, buildStatus: 'notBuilt' })).toBe('c.laz — Point Cloud — 1 KB — Not built');
         expect(tileTitle({ path: 'c.laz', type: T.POINTCLOUD, size: 1024 }, { currentState: 'Processing' })).toBe('c.laz — Point Cloud — 1 KB — Building…');
     });
 });

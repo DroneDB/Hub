@@ -29,6 +29,14 @@ describe('build badge', () => {
         expect(getBuildBadge({}, file({ artifacts: [COG] }))).toBeNull();
     });
 
+    // A file no task builds is not shown as queued: the clock is for a build that comes by itself
+    it('shows a file that nothing builds as not built, not queued', () => {
+        expect(getBuildBadge({}, file({ buildStatus: 'notBuilt' }))).toContain('fa-gear');
+        expect(getBuildBadge({}, file({ buildStatus: 'notBuilt' }))).not.toContain('fa-clock');
+        expect(getBuildBadgeTooltip({}, file({ buildStatus: 'notBuilt' }))).toBe('Not built yet: no build is queued for it');
+        expect(getBuildBadgeTooltip({}, file({ buildStatus: 'queued' }))).toBe('Queued for processing');
+    });
+
     it('shows the failure of the job, and nothing while a job runs', () => {
         buildManager.getBuildState.mockReturnValue({ currentState: 'Failed' });
         expect(getBuildBadge({}, file({}))).toContain('fa-circle-xmark');
@@ -57,7 +65,7 @@ describe('canBuildFile (the Build button and menu item)', () => {
     const model = entry => file({ path: 'site/model.obj', type: ddb.entry.type.MODEL, ...entry });
 
     it('offers a build of a buildable file, built or not, failed or on hold for a retry', () => {
-        for (const entry of [{}, { artifacts: [COG] }, { buildStatus: 'queued' }, { buildStatus: 'failed' },
+        for (const entry of [{}, { artifacts: [COG] }, { buildStatus: 'queued' }, { buildStatus: 'failed' }, { buildStatus: 'notBuilt' },
             { buildStatus: 'pending', buildMissingDependencies: [], buildAwaitingFiles: false }]) {
             expect(canBuildFile({}, model(entry))).toBe(true);
         }

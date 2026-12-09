@@ -2,7 +2,8 @@
 /**
  * What the Hub knows about the build of an entry comes from the entry itself: Registry lists the
  * artifacts that exist (libddb's build manifest) and the build status it could not leave out
- * ("queued", "building", "pending", "failed"; a complete build has none). The Hangfire job of a
+ * ("queued": a build task waits for its turn, "building": a worker runs it, "pending", "failed",
+ * "notBuilt": not built and no task builds it; a complete build has none). The Hangfire job of a
  * build says how far it is and why it failed, not whether its output exists (see buildManager.js).
  */
 
@@ -37,16 +38,21 @@ export function canAskForThumbnail(entry) {
     return !isBuildableType(entry.type) || isBuilt(entry);
 }
 
+/** The statuses of an entry's build that are worth a badge. */
+const BADGE_STATUSES = Object.freeze(['queued', 'pending', 'failed', 'notBuilt']);
+
 /**
- * The status of an entry's build that is worth a badge: queued, on hold (pending) or failed. A
- * complete build, a running one (the spinner shows it) and an entry that is not built by libddb
- * have none.
+ * The status of an entry's build that is worth a badge: queued (a task waits for its turn), on hold (pending), failed,
+ * or not built (no task builds it: the user builds it). A complete build, a running one (the spinner shows it) and an
+ * entry that is not built by libddb have none.
  * @param {{ buildStatus?: string } | null | undefined} entry
- * @returns {'queued' | 'pending' | 'failed' | null}
+ * @returns {'queued' | 'pending' | 'failed' | 'notBuilt' | null}
  */
 export function entryBuildStatus(entry) {
     const status = entry?.buildStatus;
-    return status === 'queued' || status === 'pending' || status === 'failed' ? status : null;
+    return BADGE_STATUSES.includes(/** @type {string} */ (status))
+        ? /** @type {'queued' | 'pending' | 'failed' | 'notBuilt'} */ (status)
+        : null;
 }
 
 /**
@@ -55,7 +61,7 @@ export function entryBuildStatus(entry) {
  * whether the build's output exists.
  * @param {{ currentState: string } | null | undefined} job  the build job of the entry, if any
  * @param {{ buildStatus?: string } | null | undefined} entry
- * @returns {'queued' | 'pending' | 'failed' | null}
+ * @returns {'queued' | 'pending' | 'failed' | 'notBuilt' | null}
  */
 export function shownBuildStatus(job, entry) {
     if (job?.currentState === 'Failed') return 'failed';
@@ -72,16 +78,29 @@ export const BUILD_WORDS = Object.freeze({
     building: 'Building\u2026',
     queued: 'Queued',
     pending: 'On hold',
-    failed: 'Failed'
+    failed: 'Failed',
+    notBuilt: 'Not built'
 });
 
 /**
+ * What a file that is not built and that no task builds tells the user: nothing builds it by itself, so the words say
+ * who starts its build. The badge, its tooltip and the details panel read it.
+ * @param {boolean} mayBuild  the user may build the file (the Build button is there)
+ * @returns {string}
+ */
+export function notBuiltText(mayBuild) {
+    return mayBuild
+        ? 'Not built yet: click Build to build it.'
+        : 'Not built yet: somebody who can write to the dataset can build it.';
+}
+
+/**
  * The state of the entry's build to put in words: 'failed' (the job failed, or the entry says so), 'building' (a job is
- * active, or the server says the build runs), 'queued', 'pending' (on hold), 'built' (the entry has its build), or null
- * for an entry with no build to speak of.
+ * active, or the server says the build runs), 'queued', 'pending' (on hold), 'notBuilt' (no task builds it), 'built'
+ * (the entry has its build), or null for an entry with no build to speak of.
  * @param {{ currentState: string } | null | undefined} job  the build job of the entry, if any
  * @param {{ buildStatus?: string, artifacts?: any[] } | null | undefined} entry
- * @returns {'failed' | 'building' | 'queued' | 'pending' | 'built' | null}
+ * @returns {'failed' | 'building' | 'queued' | 'pending' | 'notBuilt' | 'built' | null}
  */
 export function shownBuildState(job, entry) {
     if (job?.currentState === 'Failed') return 'failed';
@@ -91,7 +110,8 @@ export function shownBuildState(job, entry) {
 }
 
 /**
- * The word for the entry's build state ('Built', 'Building…', 'Queued', 'On hold', 'Failed'), or '' when there is none.
+ * The word for the entry's build state ('Built', 'Building…', 'Queued', 'On hold', 'Failed', 'Not built'), or '' when
+ * there is none.
  * @param {{ currentState: string } | null | undefined} job
  * @param {{ buildStatus?: string, artifacts?: any[] } | null | undefined} entry
  */

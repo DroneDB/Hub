@@ -42,6 +42,8 @@ function getBuildBadge(dataset, file) {
             return 'fa-solid fa-triangle-exclamation build-pending';
         case 'queued':
             return 'fa-solid fa-clock build-queued';
+        case 'notBuilt':
+            return 'fa-solid fa-gear build-not-built';
         default:
             return null;
     }
@@ -62,6 +64,8 @@ function getBuildBadgeTooltip(dataset, file) {
             return describeEntryPendingBuild(file.entry).text;
         case 'queued':
             return 'Queued for processing';
+        case 'notBuilt':
+            return 'Not built yet: no build is queued for it';
         default:
             return '';
     }

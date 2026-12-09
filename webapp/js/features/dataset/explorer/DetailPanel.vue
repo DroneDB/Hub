@@ -49,7 +49,7 @@
                 </div>
             </div>
 
-            <!-- Build status explanation (queued/pending/failed) -->
+            <!-- Build status explanation (queued/pending/not built) -->
             <div v-if="buildExplanation" class="build-explanation-section">
                 <Message :severity="buildExplanation.severity" :closable="false">
                     {{ buildExplanation.text }}
@@ -111,7 +111,7 @@ import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { describeSelection } from '@/libs/dataset/selection';
 import { canBuildFile, isFileBuilt } from '@/libs/build/buildHelpers';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
-import { shownBuildStatus, canAskForThumbnail } from '@/libs/build/entryBuild';
+import { shownBuildStatus, canAskForThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
 import { useBandNames } from '@/composables/useBandNames';
@@ -247,7 +247,7 @@ export default {
         },
         // Effective badge status: the job gives progress and failure, the entry says whether the
         // build exists. "ready" (built) is the default and never produces a badge - only
-        // queued/processing/pending/failed do.
+        // queued/processing/pending/failed/notBuilt do.
         effectiveBuildStatus() {
             if (this.buildState && this.buildState.currentState === 'Processing') return 'processing';
             return shownBuildStatus(this.buildState, this.file && this.file.entry);
@@ -265,6 +265,8 @@ export default {
                     return 'pending';
                 case 'queued':
                     return 'queued';
+                case 'notBuilt':
+                    return 'not-built';
                 default:
                     return '';
             }
@@ -279,6 +281,8 @@ export default {
                     return 'fa-solid fa-triangle-exclamation';
                 case 'queued':
                     return 'fa-solid fa-clock';
+                case 'notBuilt':
+                    return 'fa-solid fa-gear';
                 default:
                     return '';
             }
@@ -289,9 +293,11 @@ export default {
             if (this.buildState) return this.buildState.currentState;
             switch (this.effectiveBuildStatus) {
                 case 'queued':
-                    return 'Queued';
+                    return BUILD_WORDS.queued;
                 case 'failed':
-                    return 'Failed';
+                    return BUILD_WORDS.failed;
+                case 'notBuilt':
+                    return BUILD_WORDS.notBuilt;
                 default:
                     return '';
             }
@@ -309,6 +315,9 @@ export default {
                     return { severity: 'warn', text: this.pendingBuild.text };
                 case 'queued':
                     return { severity: 'info', text: 'This file is queued for processing.' };
+                // Nothing builds it by itself: the Build button below does, for a user who may build
+                case 'notBuilt':
+                    return { severity: 'info', text: notBuiltText(this.canBuild) };
                 default:
                     return null;
             }
@@ -656,6 +665,11 @@ export default {
 .build-status.pending {
     background-color: var(--ddb-warning);
     color: var(--ddb-text-on-warning);
+}
+
+/* A file that nothing builds is neutral: it waits for the user, not for the server */
+.build-status.not-built {
+    background-color: var(--ddb-text-secondary);
 }
 
 .build-explanation-section {

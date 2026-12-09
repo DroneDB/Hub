@@ -383,8 +383,25 @@ describe('buildable file: the artifacts decide, the job explains', () => {
     it('a view without a required artifact is ready when the build is complete', async () => {
         const ready = await checker.check(datasetListing(null), model({ artifacts: [TILES] }), 'map');
         expect(ready.available).toBe(true);
-        const notReady = await checker.check(datasetListing(model({ buildStatus: 'queued' })), model(), 'map');
+        const notReady = await checker.check(datasetListing(model({ buildStatus: 'notBuilt' })), model(), 'map');
         expect(notReady.status).toBe('queued');
+    });
+
+    // "queued" from the server is a build task that waits for its turn: it runs by itself, so none is offered
+    it('waits for a build task the server says is queued that this page has no job for', async () => {
+        const dataset = datasetListing(raster({ buildStatus: 'queued' }));
+        const result = await checker.check(dataset, raster({ buildStatus: 'queued' }), 'map');
+        expect(result).toMatchObject({ available: false, status: 'building' });
+        expect(result.actions).not.toContain('start-build');
+    });
+
+    // "notBuilt": no task builds it, so the user is not told that processing starts by itself, and is not offered to wait
+    it('offers to build a file that nothing builds, and does not say that its processing starts by itself', async () => {
+        const dataset = datasetListing(raster({ buildStatus: 'notBuilt' }));
+        const result = await checker.check(dataset, raster({ buildStatus: 'notBuilt' }), 'map');
+        expect(result).toMatchObject({ available: false, status: 'queued', actions: ['cancel', 'start-build'] });
+        expect(result.message).toContain('no processing of it is queued');
+        expect(result.message).not.toContain('will start automatically');
     });
 
     it('never probes: the registry client is not asked for a file', async () => {

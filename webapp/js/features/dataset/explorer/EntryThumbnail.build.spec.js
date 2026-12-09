@@ -219,4 +219,20 @@ describe('EntryThumbnail tooltip', () => {
         expect(w.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Failed');
         w.unmount();
     });
+
+    // The server says "notBuilt" when no task builds the file: the tile does not show the clock of a queued build
+    it('shows a file that nothing builds as not built, with its own badge, and a queued one with the clock', async () => {
+        const idle = mountTile({ buildStatus: 'notBuilt' });
+        await flushPromises();
+        expect(idle.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Not built');
+        expect(idle.find('.build-badge').classes()).toContain('not-built');
+        expect(idle.find('.build-badge i').classes()).toContain('fa-gear');
+        idle.unmount();
+
+        const queued = mountTile({ buildStatus: 'queued' });
+        await flushPromises();
+        expect(queued.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Queued');
+        expect(queued.find('.build-badge i').classes()).toContain('fa-clock');
+        queued.unmount();
+    });
 });
