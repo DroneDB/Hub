@@ -79,7 +79,7 @@
  * of the view takes its pin out of the map. It is placed in the part of the map on the screen: when it opens or the map
  * changes size (a phone turned) the page is first scrolled to show the whole map, if it is not.
  *
- * The page gives the map its height (the map-fill-column rule of app.scss): the rest of a column that scrolls, at least
+ * The page gives the map its height (the fill-column rule of app.scss): the rest of a column that scrolls, at least
  * 20rem and never more than the column, so all of the map can be brought on the screen.
  */
 import 'ol/ol.css';

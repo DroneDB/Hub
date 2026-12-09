@@ -91,13 +91,60 @@ describe('the column classes of app.scss', () => {
     });
 });
 
+// A phone turned to landscape (740 x 360, 844 x 390): the header of the organizations page and of the datasets of one
+// took most of the screen. The map ran past the bottom of a page that did not scroll; the list kept 46 px of the
+// organizations' rows, 11 px of the datasets' rows, and cut the datasets' pager
+describe('a column with a part that takes the rest of it (fill-column, fill-rest)', () => {
+    const rule = blockAt(scss, scss.indexOf('.fill-column {'));
+
+    it('scrolls, and its part is at least 20rem and never more than the column, under #app so that it outranks a page\'s clip', () => {
+        expect(scss.indexOf('.fill-column {')).toBeGreaterThan(scss.indexOf('\n#app {'));
+        expect(rule).toMatch(/^\s*overflow-y: auto;/);
+        const part = blockAt(rule, rule.indexOf('> .fill-rest {'));
+        expect(part).toMatch(/flex: 1 1 0;/);
+        expect(part).toMatch(/min-height: min\(20rem, 100%\);/);
+    });
+
+    it.each([
+        ['OrganizationsPage', 'organizations', /<div id="organizations" ref="page" class="fill-column">/, ['org-map-area fill-rest', 'org-list-area fill-rest'], 'org-pagination'],
+        ['DatasetsPage', 'datasets', /<div v-else class="ds-content fill-column">/, ['class="fill-rest"', 'ds-list-area fill-rest'], 'ds-pagination']
+    ])('%s: its map, and its list with the pager right below the rows, are the part', (file, dir, column, parts, pager) => {
+        const template = templateOf(`js/features/${dir}/${file}.vue`);
+        expect(template).toMatch(column);
+        for (const part of parts) expect(template).toContain(part);
+        // The pager is inside the list's part: the room the part keeps is below the pager, not between it and the rows
+        const list = template.indexOf(parts[1]);
+        const listEnd = list + blockOfDiv(template, list).length;
+        const pagerAt = template.indexOf(`class="${pager}`) >= 0 ? template.indexOf(`class="${pager}`) : template.indexOf(pager);
+        expect(pagerAt).toBeGreaterThan(list);
+        expect(pagerAt).toBeLessThan(listEnd);
+        // The pages leave the clip to the column: no overflow of their own on it
+        const style = styleOf(`js/features/${dir}/${file}.vue`);
+        const own = dir === 'organizations' ? blockAt(style, style.indexOf('#organizations {')).split('\n    .')[0] : blockAt(style, style.indexOf('.ds-content {'));
+        expect(own).not.toMatch(/overflow/);
+    });
+});
+
+/** The text of the <div> that opens at or just before `at`, up to its closing tag */
+function blockOfDiv(text, at) {
+    const start = text.lastIndexOf('<div', at);
+    let depth = 0;
+    const tags = /<div\b|<\/div>/g;
+    tags.lastIndex = start;
+    for (let match = tags.exec(text); match; match = tags.exec(text)) {
+        depth += match[0] === '</div>' ? -1 : 1;
+        if (depth === 0) return text.slice(start, match.index + match[0].length);
+    }
+    return text.slice(start);
+}
+
 describe('the organization and dataset lists take the whole width', () => {
     it.each(['OrganizationsPage', 'DatasetsPage'])('%s takes the whole width in its list and its map view', file => {
         const id = file === 'OrganizationsPage' ? 'organizations' : 'datasets';
         const dir = file === 'OrganizationsPage' ? 'organizations' : 'datasets';
         const template = templateOf(`js/features/${dir}/${file}.vue`);
-        // No class that narrows it: on a map it is only a column that scrolls (map-fill-column, app.scss)
-        expect(template).toMatch(new RegExp(`<div id="${id}"(?: ref="page")?(?: :class="\\{ 'map-fill-column': view === 'map' \\}")?>`));
+        // No class that narrows it: at most a column that scrolls (fill-column, app.scss)
+        expect(template).toMatch(new RegExp(`<div id="${id}"(?: ref="page")?(?: class="fill-column")?>`));
         expect(template).not.toContain('page-column');
         const style = styleOf(`js/features/${dir}/${file}.vue`);
         // the space around the page is a padding, inside its height of 100%

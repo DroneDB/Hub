@@ -6,8 +6,8 @@
         <!-- The organization is not there, or not for this user: the page state in place of the header, the toolbar and the table.
              While the page loads, its frame is there with placeholder rows: the page size is measured on it -->
         <ResourceState v-if="loadKind" :kind="loadKind" resource="organization" :name="$route.params.org" />
-        <!-- On a map the content scrolls when its header leaves the map less than its least height (map-fill-column, app.scss) -->
-        <div v-else class="ds-content" :class="{ 'map-fill-column': view === 'map' }">
+        <!-- The content scrolls when its header leaves the map, or the table and its pager, less than their least height (fill-column, app.scss) -->
+        <div v-else class="ds-content fill-column">
             <!-- Organization header -->
             <div class="org-header">
                 <div class="org-header-layout">
@@ -64,162 +64,165 @@
                 </template>
             </ListToolbar>
 
-            <!-- While the first page loads: placeholder rows in the place of the table, under its real header -->
-            <DataTable v-if="loading" ref="table" :value="skeletonRows" striped-rows class="ds-table ds-table-skeleton" aria-busy="true">
-                <Column header="" style="width: 3.75rem;">
-                    <template #body><Skeleton width="2.5rem" height="2.5rem" /></template>
-                </Column>
-                <Column>
-                    <template #header><i class="fa-solid fa-database" /> Dataset</template>
-                    <template #body><Skeleton width="70%" /><Skeleton width="50%" height="0.75rem" class="mt-1" /></template>
-                </Column>
-                <Column header="Creation Date" v-bind="columnFrom(COLUMNS_FROM.creationDate)">
-                    <template #body><Skeleton width="6rem" /></template>
-                </Column>
-                <Column header="Modified" v-bind="columnFrom(COLUMNS_FROM.lastModified)">
-                    <template #body><Skeleton width="6rem" /></template>
-                </Column>
-                <Column header="Files" v-bind="columnFrom(COLUMNS_FROM.entries)">
-                    <template #body><Skeleton width="2rem" /></template>
-                </Column>
-                <Column header="Size" v-bind="columnFrom(COLUMNS_FROM.size)">
-                    <template #body><Skeleton width="4rem" /></template>
-                </Column>
-                <Column header="Visibility" v-bind="columnFrom(COLUMNS_FROM.visibility)">
-                    <template #body><Skeleton width="5rem" height="1.5rem" border-radius="1rem" /></template>
-                </Column>
-            </DataTable>
             <!-- Where the datasets are -->
-            <DatasetLocationsMap v-else-if="view === 'map'" class="map-fill" :groups="visibleLocationGroups" :loading="locationsLoading" />
-            <!-- Nothing to list: the empty state, not an empty table with its header -->
-            <EmptyState v-else-if="datasets.length === 0" title="No datasets found" items="datasets" :query="searchQuery"
-                        class="ds-empty" @clear="searchQuery = ''; $refs.searchField?.focus()">
-                <p v-if="canCreateDataset">This organization has no datasets yet. Create one, import one from another Registry, or upload files.</p>
-                <template v-if="canCreateDataset" #actions>
-                    <Button severity="primary" size="small" icon="fa-solid fa-plus" label="Create dataset" @click="handleNew()" />
-                    <Button severity="secondary" size="small" icon="fa-solid fa-download" label="Import" @click="openImportDialog()" />
-                    <Button severity="secondary" size="small" icon="fa-solid fa-upload" label="Upload" @click="upload()" />
-                </template>
-            </EmptyState>
-            <!-- Datasets Table -->
-            <!-- lazy: the server sorts and pages the datasets and the rows show its order; a header only chooses the sort
-                 (the table sorting a page again compared the names in another collation, so the pages disagreed) -->
-            <DataTable v-else ref="table" :value="datasets" lazy :paginator="false" striped-rows
-                       row-hover class="ds-table" scrollable scroll-height="flex"
-                       :sort-field="sortColumn" :sort-order="sortOrderPrimevue"
-                       :row-class="rowClass" @row-click="onRowClick" @row-contextmenu="onRowContextMenu"
-                       @sort="onSort">
-                <Column header="" style="width: 3.75rem;">
-                    <template #body="slotProps">
-                        <ProgressSpinner v-if="slotProps.data.loading" class="ds-row-spinner" stroke-width="4" />
-                        <img v-else :src="slotProps.data.thumbUrl" alt="" class="ds-thumb-img"
-                             :class="{ 'ds-thumb-placeholder': !slotProps.data.thumbLoaded }">
+            <DatasetLocationsMap v-if="view === 'map' && !loading" class="fill-rest" :groups="visibleLocationGroups" :loading="locationsLoading" />
+            <!-- The table, or what stands for it, and its pager take the rest of the content (fill-rest) -->
+            <div v-else class="ds-list-area fill-rest">
+                <!-- While the first page loads: placeholder rows in the place of the table, under its real header -->
+                <DataTable v-if="loading" ref="table" :value="skeletonRows" striped-rows class="ds-table ds-table-skeleton" aria-busy="true">
+                    <Column header="" style="width: 3.75rem;">
+                        <template #body><Skeleton width="2.5rem" height="2.5rem" /></template>
+                    </Column>
+                    <Column>
+                        <template #header><i class="fa-solid fa-database" /> Dataset</template>
+                        <template #body><Skeleton width="70%" /><Skeleton width="50%" height="0.75rem" class="mt-1" /></template>
+                    </Column>
+                    <Column header="Creation Date" v-bind="columnFrom(COLUMNS_FROM.creationDate)">
+                        <template #body><Skeleton width="6rem" /></template>
+                    </Column>
+                    <Column header="Modified" v-bind="columnFrom(COLUMNS_FROM.lastModified)">
+                        <template #body><Skeleton width="6rem" /></template>
+                    </Column>
+                    <Column header="Files" v-bind="columnFrom(COLUMNS_FROM.entries)">
+                        <template #body><Skeleton width="2rem" /></template>
+                    </Column>
+                    <Column header="Size" v-bind="columnFrom(COLUMNS_FROM.size)">
+                        <template #body><Skeleton width="4rem" /></template>
+                    </Column>
+                    <Column header="Visibility" v-bind="columnFrom(COLUMNS_FROM.visibility)">
+                        <template #body><Skeleton width="5rem" height="1.5rem" border-radius="1rem" /></template>
+                    </Column>
+                </DataTable>
+                <!-- Nothing to list: the empty state, not an empty table with its header -->
+                <EmptyState v-else-if="datasets.length === 0" title="No datasets found" items="datasets" :query="searchQuery"
+                            class="ds-empty" @clear="searchQuery = ''; $refs.searchField?.focus()">
+                    <p v-if="canCreateDataset">This organization has no datasets yet. Create one, import one from another Registry, or upload files.</p>
+                    <template v-if="canCreateDataset" #actions>
+                        <Button severity="primary" size="small" icon="fa-solid fa-plus" label="Create dataset" @click="handleNew()" />
+                        <Button severity="secondary" size="small" icon="fa-solid fa-download" label="Import" @click="openImportDialog()" />
+                        <Button severity="secondary" size="small" icon="fa-solid fa-upload" label="Upload" @click="upload()" />
                     </template>
-                </Column>
-                <Column field="name" :sortable="true" :pt="{ bodyCell: { class: 'ds-name-cell' } }">
-                    <template #header>
-                        <i class="fa-solid fa-database" /> Dataset
-                    </template>
-                    <template #body="slotProps">
-                        <!-- A link (Tab, Enter, open in a new tab) over the whole cell; Shift+F10 or the Menu key opens the row menu -->
-                        <!-- The lock first, on the line of the name: it never wraps alone -->
-                        <span class="ds-name-line">
-                            <i v-if="slotProps.data.visibility === Visibility.PRIVATE" class="fa-solid fa-lock d-sm-none"
-                               role="img" :aria-label="visibilityLabel(slotProps.data.visibility)" />
-                            <!-- A busy dataset (an import or a rescan runs) does not open: its name is text -->
-                            <span v-if="slotProps.data.busy" class="ds-name ds-name-busy">
-                                {{ slotProps.data.name || slotProps.data.slug }}
+                </EmptyState>
+                <!-- Datasets Table -->
+                <!-- lazy: the server sorts and pages the datasets and the rows show its order; a header only chooses the sort
+                     (the table sorting a page again compared the names in another collation, so the pages disagreed) -->
+                <DataTable v-else ref="table" :value="datasets" lazy :paginator="false" striped-rows
+                           row-hover class="ds-table" scrollable scroll-height="flex"
+                           :sort-field="sortColumn" :sort-order="sortOrderPrimevue"
+                           :row-class="rowClass" @row-click="onRowClick" @row-contextmenu="onRowContextMenu"
+                           @sort="onSort">
+                    <Column header="" style="width: 3.75rem;">
+                        <template #body="slotProps">
+                            <ProgressSpinner v-if="slotProps.data.loading" class="ds-row-spinner" stroke-width="4" />
+                            <img v-else :src="slotProps.data.thumbUrl" alt="" class="ds-thumb-img"
+                                 :class="{ 'ds-thumb-placeholder': !slotProps.data.thumbLoaded }">
+                        </template>
+                    </Column>
+                    <Column field="name" :sortable="true" :pt="{ bodyCell: { class: 'ds-name-cell' } }">
+                        <template #header>
+                            <i class="fa-solid fa-database" /> Dataset
+                        </template>
+                        <template #body="slotProps">
+                            <!-- A link (Tab, Enter, open in a new tab) over the whole cell; Shift+F10 or the Menu key opens the row menu -->
+                            <!-- The lock first, on the line of the name: it never wraps alone -->
+                            <span class="ds-name-line">
+                                <i v-if="slotProps.data.visibility === Visibility.PRIVATE" class="fa-solid fa-lock d-sm-none"
+                                   role="img" :aria-label="visibilityLabel(slotProps.data.visibility)" />
+                                <!-- A busy dataset (an import or a rescan runs) does not open: its name is text -->
+                                <span v-if="slotProps.data.busy" class="ds-name ds-name-busy">
+                                    {{ slotProps.data.name || slotProps.data.slug }}
+                                </span>
+                                <router-link v-else :to="datasetLocation({ org: String($route.params.org), ds: slotProps.data.slug })"
+                                             class="ds-name stretched-link" @keydown="onNameKeydown($event, slotProps.data)">
+                                    {{ slotProps.data.name || slotProps.data.slug }}
+                                </router-link>
+                                <!-- What keeps it busy, with its progress, from the list and then from the task store -->
+                                <Tag v-if="slotProps.data.busy" severity="info" rounded class="ds-busy" role="status"
+                                     icon="fa-solid fa-circle-notch fa-spin">
+                                    {{ busyLabel(slotProps.data.busy) }}
+                                </Tag>
                             </span>
-                            <router-link v-else :to="datasetLocation({ org: String($route.params.org), ds: slotProps.data.slug })"
-                                         class="ds-name stretched-link" @keydown="onNameKeydown($event, slotProps.data)">
-                                {{ slotProps.data.name || slotProps.data.slug }}
-                            </router-link>
-                            <!-- What keeps it busy, with its progress, from the list and then from the task store -->
-                            <Tag v-if="slotProps.data.busy" severity="info" rounded class="ds-busy" role="status"
-                                 icon="fa-solid fa-circle-notch fa-spin">
-                                {{ busyLabel(slotProps.data.busy) }}
-                            </Tag>
-                        </span>
-                        <div v-if="slotProps.data.tagline" class="ds-tagline">{{ slotProps.data.tagline }}</div>
-                    </template>
-                </Column>
-                <Column field="creationDate" header="Creation Date" :sortable="true" class="ds-col-date"
-                        v-bind="columnFrom(COLUMNS_FROM.creationDate)"
-                        :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
-                    <template #body="slotProps">
-                        <div class="file-date">
-                            <div>{{ formatDateTime(slotProps.data.creationDate) }}</div>
-                            <small class="relative-time">{{ formatCreationDateRel(slotProps.data.creationDate) }}</small>
-                        </div>
-                    </template>
-                </Column>
-                <Column field="lastModified" header="Modified" :sortable="true" class="ds-col-date"
-                        v-bind="columnFrom(COLUMNS_FROM.lastModified)"
-                        :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
-                    <template #body="slotProps">
-                        <div v-if="slotProps.data.lastModified != null" class="file-date">
-                            <div>{{ formatDateTime(slotProps.data.lastModified) }}</div>
-                            <small class="relative-time">{{ formatCreationDateRel(slotProps.data.lastModified) }}</small>
-                        </div>
-                    </template>
-                </Column>
-                <Column field="entries" header="Files" :sortable="true" class="ds-col-count"
-                        v-bind="columnFrom(COLUMNS_FROM.entries)"
-                        :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }" />
-                <Column field="size" header="Size" :sortable="true" class="ds-col-count"
-                        v-bind="columnFrom(COLUMNS_FROM.size)"
-                        :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
-                    <template #body="slotProps">{{ bytesToSize(slotProps.data.size) }}</template>
-                </Column>
-                <Column field="visibility" header="Visibility" :sortable="true" class="ds-col-visibility"
-                        v-bind="columnFrom(COLUMNS_FROM.visibility)" :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
-                    <template #body="slotProps">
-                        <VisibilityTag :visibility="slotProps.data.visibility" />
-                    </template>
-                </Column>
-                <Column v-if="showActionsColumn" header="Actions" :pt="{ bodyCell: { style: 'text-align: center; white-space: nowrap' }, columnHeaderContent: { style: 'display: flex; justify-content: center' } }" style="width: 7rem;">
-                    <template #body="slotProps">
-                        <!-- Each action keeps its place on every row, empty where it does not apply, so the buttons line up -->
-                        <div class="ds-row-buttons">
-                            <RowActionSlot v-if="actionColumns.edit" :shown="rowActions.edit(slotProps.data)">
-                                <ActionButton severity="secondary" outlined size="small" :loading="slotProps.data.editing"
-                                              :disabled="slotProps.data.editing || slotProps.data.deleting || !!slotProps.data.busy"
-                                              :disabled-reason="busyBlockReason(slotProps.data.busy) || ''" icon="fa-solid fa-pencil"
-                                              label="Edit dataset" @click.stop="handleEdit(slotProps.data)" />
-                            </RowActionSlot>
-                            <!-- Not solid: the delete of every row would dominate the list -->
-                            <RowActionSlot v-if="actionColumns.delete" :shown="rowActions.delete(slotProps.data)">
-                                <Button severity="danger" text size="small" :loading="slotProps.data.deleting"
-                                        :disabled="slotProps.data.deleting || slotProps.data.editing" icon="fa-solid fa-trash"
-                                        aria-label="Delete dataset" @click.stop="handleDelete(slotProps.data)" />
-                            </RowActionSlot>
-                        </div>
-                    </template>
-                </Column>
-            </DataTable>
+                            <div v-if="slotProps.data.tagline" class="ds-tagline">{{ slotProps.data.tagline }}</div>
+                        </template>
+                    </Column>
+                    <Column field="creationDate" header="Creation Date" :sortable="true" class="ds-col-date"
+                            v-bind="columnFrom(COLUMNS_FROM.creationDate)"
+                            :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
+                        <template #body="slotProps">
+                            <div class="file-date">
+                                <div>{{ formatDateTime(slotProps.data.creationDate) }}</div>
+                                <small class="relative-time">{{ formatCreationDateRel(slotProps.data.creationDate) }}</small>
+                            </div>
+                        </template>
+                    </Column>
+                    <Column field="lastModified" header="Modified" :sortable="true" class="ds-col-date"
+                            v-bind="columnFrom(COLUMNS_FROM.lastModified)"
+                            :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
+                        <template #body="slotProps">
+                            <div v-if="slotProps.data.lastModified != null" class="file-date">
+                                <div>{{ formatDateTime(slotProps.data.lastModified) }}</div>
+                                <small class="relative-time">{{ formatCreationDateRel(slotProps.data.lastModified) }}</small>
+                            </div>
+                        </template>
+                    </Column>
+                    <Column field="entries" header="Files" :sortable="true" class="ds-col-count"
+                            v-bind="columnFrom(COLUMNS_FROM.entries)"
+                            :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }" />
+                    <Column field="size" header="Size" :sortable="true" class="ds-col-count"
+                            v-bind="columnFrom(COLUMNS_FROM.size)"
+                            :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
+                        <template #body="slotProps">{{ bytesToSize(slotProps.data.size) }}</template>
+                    </Column>
+                    <Column field="visibility" header="Visibility" :sortable="true" class="ds-col-visibility"
+                            v-bind="columnFrom(COLUMNS_FROM.visibility)" :pt="{ bodyCell: { style: 'text-align: right' }, columnHeaderContent: { style: 'display: flex; justify-content: flex-end' } }">
+                        <template #body="slotProps">
+                            <VisibilityTag :visibility="slotProps.data.visibility" />
+                        </template>
+                    </Column>
+                    <Column v-if="showActionsColumn" header="Actions" :pt="{ bodyCell: { style: 'text-align: center; white-space: nowrap' }, columnHeaderContent: { style: 'display: flex; justify-content: center' } }" style="width: 7rem;">
+                        <template #body="slotProps">
+                            <!-- Each action keeps its place on every row, empty where it does not apply, so the buttons line up -->
+                            <div class="ds-row-buttons">
+                                <RowActionSlot v-if="actionColumns.edit" :shown="rowActions.edit(slotProps.data)">
+                                    <ActionButton severity="secondary" outlined size="small" :loading="slotProps.data.editing"
+                                                  :disabled="slotProps.data.editing || slotProps.data.deleting || !!slotProps.data.busy"
+                                                  :disabled-reason="busyBlockReason(slotProps.data.busy) || ''" icon="fa-solid fa-pencil"
+                                                  label="Edit dataset" @click.stop="handleEdit(slotProps.data)" />
+                                </RowActionSlot>
+                                <!-- Not solid: the delete of every row would dominate the list -->
+                                <RowActionSlot v-if="actionColumns.delete" :shown="rowActions.delete(slotProps.data)">
+                                    <Button severity="danger" text size="small" :loading="slotProps.data.deleting"
+                                            :disabled="slotProps.data.deleting || slotProps.data.editing" icon="fa-solid fa-trash"
+                                            aria-label="Delete dataset" @click.stop="handleDelete(slotProps.data)" />
+                                </RowActionSlot>
+                            </div>
+                        </template>
+                    </Column>
+                </DataTable>
+
+                <!-- Pagination; while the first page loads the bar is there, hidden, so that the page size counts it -->
+                <div v-if="view === 'list' && (loading || totalPages > 0)" class="ds-pagination d-flex justify-content-between align-items-center mt-2 p-2"
+                     :class="{ 'ds-pagination-placeholder': loading }" :aria-hidden="loading ? 'true' : undefined">
+                    <span class="ds-pagination-text">
+                        Showing {{ datasets.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0 }} to
+                        {{ Math.min(currentPage * itemsPerPage, shownTotal) }} of {{ countOf(shownTotal, 'dataset') }}<template v-if="filteredOut">, {{ orgTotal }} in the organization</template>
+                    </span>
+                    <Paginator v-if="loading || totalPages > 1" class="ds-paginator"
+                               :rows="Number(itemsPerPage)" :total-records="totalDatasets"
+                               :first="(currentPage - 1) * itemsPerPage" @page="onPageChange">
+                        <!-- The size that fits reads "N (fit)": picking it stores no size -->
+                        <template #end>
+                            <Select :model-value="itemsPerPage" :options="pageSizeChoices" option-label="label" option-value="value"
+                                    aria-label="Datasets per page" class="page-size-select"
+                                    @update:model-value="size => onPageChange({ page: currentPage - 1, rows: size })" />
+                        </template>
+                    </Paginator>
+                </div>
+            </div>
 
             <!-- The row menu of the right click and of Shift+F10 / the Menu key on the name. No button opens it: its items
                  are the name link and the buttons of the Actions column -->
             <PrimeContextMenu ref="datasetContextMenu" :model="datasetContextMenuItems" @hide="onRowMenuHide" />
-
-            <!-- Pagination; while the first page loads the bar is there, hidden, so that the page size counts it -->
-            <div v-if="view === 'list' && (loading || totalPages > 0)" class="ds-pagination d-flex justify-content-between align-items-center mt-2 p-2"
-                 :class="{ 'ds-pagination-placeholder': loading }" :aria-hidden="loading ? 'true' : undefined">
-                <span class="ds-pagination-text">
-                    Showing {{ datasets.length > 0 ? (currentPage - 1) * itemsPerPage + 1 : 0 }} to
-                    {{ Math.min(currentPage * itemsPerPage, shownTotal) }} of {{ countOf(shownTotal, 'dataset') }}<template v-if="filteredOut">, {{ orgTotal }} in the organization</template>
-                </span>
-                <Paginator v-if="loading || totalPages > 1" class="ds-paginator"
-                           :rows="Number(itemsPerPage)" :total-records="totalDatasets"
-                           :first="(currentPage - 1) * itemsPerPage" @page="onPageChange">
-                    <!-- The size that fits reads "N (fit)": picking it stores no size -->
-                    <template #end>
-                        <Select :model-value="itemsPerPage" :options="pageSizeChoices" option-label="label" option-value="value"
-                                aria-label="Datasets per page" class="page-size-select"
-                                @update:model-value="size => onPageChange({ page: currentPage - 1, rows: size })" />
-                    </template>
-                </Paginator>
-            </div>
         </div>
 
         <DialogHost :dialogs="dialogs" />
@@ -1239,6 +1242,12 @@ export default {
         display: flex;
         flex-direction: column;
         min-height: 0;
+    }
+
+    /* Its height: fill-rest (app.scss) */
+    .ds-list-area {
+        display: flex;
+        flex-direction: column;
     }
 
     .org-header {

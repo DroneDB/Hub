@@ -95,14 +95,20 @@ describe('OrganizationsPage map view', () => {
         expect(wrapper.find('.list-toolbar .view-select').exists()).toBe(true);
     });
 
-    // A phone turned: the header took most of the screen and the map, 20rem high, ran past it with nothing to scroll
-    it('makes the page a column that scrolls, which the map fills (map-fill-column, app.scss), in the map view only', async () => {
+    // A phone turned: the header took most of the screen; the map, 20rem high, ran past it with nothing to scroll, and the
+    // list kept 46 px (740 x 360) for rows up to 89 px high
+    it('makes the page a column that scrolls, which the map, or the list with its pager, fills (fill-column, app.scss)', async () => {
         await render();
-        expect(wrapper.find('#organizations').classes()).toContain('map-fill-column');
-        expect(wrapper.find('.org-map-area').classes()).toContain('map-fill');
+        expect(wrapper.find('#organizations').classes()).toContain('fill-column');
+        expect(wrapper.find('#organizations > .org-map-area').classes()).toContain('fill-rest');
         wrapper.vm.view = 'list';
         await flushPromises();
-        expect(wrapper.find('#organizations').classes()).not.toContain('map-fill-column');
+        expect(wrapper.find('#organizations').classes()).toContain('fill-column');
+        const area = wrapper.find('#organizations > .org-list-area');
+        expect(area.classes()).toContain('fill-rest');
+        // The pager is in the part, right below the rows, not after the room the part keeps
+        expect(area.find('.org-list').exists()).toBe(true);
+        expect(area.find('.org-pagination').exists()).toBe(true);
     });
 
     it('asks for every organization the filter leaves, not only the page, four at a time', async () => {

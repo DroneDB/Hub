@@ -454,15 +454,17 @@ div.loading {
         box-sizing: border-box;
     }
 
-    // A column with a map that takes the rest of it (.map-fill: the organizations, or the datasets of one, on a map).
-    // The map is never lower than 20rem nor higher than the column (100%: its height inside its padding), so all of it is
-    // on the screen once the column is scrolled to it; the column scrolls when what is above the map leaves it less (a
-    // phone turned, where the header takes most of the screen). Under #app, as .page-scroll, so that it outranks the
-    // content area's overflow: hidden when the column is the page.
-    .map-fill-column {
+    // A column with a part that takes the rest of it (.fill-rest: a map, or a list with its pager, on the organizations
+    // page and the datasets of one). The part is never lower than 20rem nor higher than the column (100%: its height
+    // inside its padding), so all of it is on the screen once the column is scrolled to it; the column scrolls when what
+    // is above the part leaves it less (a phone turned, where the header takes most of the screen). A list in the part
+    // keeps the height of its rows and scrolls them when they are more, with its pager right below them: the part's room
+    // below the pager is empty. Under #app, as .page-scroll, so that it outranks the content area's overflow: hidden when
+    // the column is the page.
+    .fill-column {
         overflow-y: auto;
 
-        > .map-fill {
+        > .fill-rest {
             flex: 1 1 0;
             min-height: min(20rem, 100%);
         }

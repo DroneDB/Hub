@@ -181,15 +181,20 @@ describe('DatasetsPage map view', () => {
         expect(wrapper.find('.list-toolbar .view-select').exists()).toBe(true);
     });
 
-    // A phone turned: the header took most of the screen and the map, 20rem high, ran past it with nothing to scroll
-    it('makes its content a column that scrolls, which the map fills (map-fill-column, app.scss), in the map view only', async () => {
+    // A phone turned: the header took most of the screen; the map, 20rem high, ran past it with nothing to scroll, and the
+    // table kept 11 px for its rows (844 x 390) and cut its pager (740 x 360)
+    it('makes its content a column that scrolls, which the map, or the table with its pager, fills (fill-column, app.scss)', async () => {
         pendingLocations();
         await render('map');
-        expect(wrapper.find('.ds-content').classes()).toContain('map-fill-column');
-        expect(wrapper.find('.map-stub').classes()).toContain('map-fill');
+        expect(wrapper.find('.ds-content').classes()).toContain('fill-column');
+        expect(wrapper.find('.map-stub').classes()).toContain('fill-rest');
+        expect(wrapper.find('.ds-list-area').exists()).toBe(false);
         wrapper.vm.view = 'list';
         await flushPromises();
-        expect(wrapper.find('.ds-content').classes()).not.toContain('map-fill-column');
+        expect(wrapper.find('.ds-content').classes()).toContain('fill-column');
+        const list = wrapper.find('.ds-content > .ds-list-area');
+        expect(list.classes()).toContain('fill-rest');
+        expect(wrapper.find('.map-stub').exists()).toBe(false);
     });
 
     it('shows the map of the organization instead of the table when that is the stored view', async () => {

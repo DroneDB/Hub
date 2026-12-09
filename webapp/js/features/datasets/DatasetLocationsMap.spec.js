@@ -511,12 +511,12 @@ describe('DatasetLocationsMap height', () => {
         expect(wrap).toMatch(/flex: 1;/);
     });
 
-    it('takes the rest of a column that scrolls, at least 20rem and never more than the column (map-fill-column, app.scss)', () => {
+    it('takes the rest of a column that scrolls, at least 20rem and never more than the column (fill-column, app.scss)', () => {
         const scss = read('../../../css/app.scss');
         // Under #app, so it outranks the content area's overflow: hidden on a page
-        const column = scss.match(/\n#app \{[\s\S]*?\n {4}\.map-fill-column \{([\s\S]*?)\n {4}\}/)?.[1] ?? '';
+        const column = scss.match(/\n#app \{[\s\S]*?\n {4}\.fill-column \{([\s\S]*?)\n {4}\}/)?.[1] ?? '';
         expect(column).toMatch(/^\s*overflow-y: auto;/);
-        const fill = column.match(/> \.map-fill \{([^}]*)\}/)?.[1] ?? '';
+        const fill = column.match(/> \.fill-rest \{([^}]*)\}/)?.[1] ?? '';
         expect(fill).toMatch(/flex: 1 1 0;/);
         // 100%: the height of the column inside its padding, so all of the map is on the screen once it is scrolled to
         expect(fill).toMatch(/min-height: min\(20rem, 100%\);/);
