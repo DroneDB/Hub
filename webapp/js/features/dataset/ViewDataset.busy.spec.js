@@ -39,7 +39,8 @@ vi.mock('@/libs/tasks/taskMonitor', async importOriginal => {
             getTask: (_dataset, taskId) => h_.tasks[taskId] ?? null,
             trackBusy: (...args) => h_.tracked.push(args),
             forceRefresh: () => Promise.resolve(),
-            followCancelled: (...args) => h_.followed(...args)
+            followCancelled: (...args) => h_.followed(...args),
+            listReadable: async () => true
         },
         datasetKey: ds => ds.baseApi
     };

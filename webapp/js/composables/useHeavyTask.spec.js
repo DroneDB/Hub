@@ -318,3 +318,27 @@ describe('what a dialog reads of a task', () => {
         host.$unmount();
     });
 });
+
+// A user who is not a member of the organization (a visitor of a public dataset) may not read its task list, but reads
+// the task they started (an export): it is followed by its id, and the list is never asked for
+describe('a task followed by a user who may not read the task list', () => {
+    afterEach(() => taskMonitor.setAccessCheck(null));
+
+    it('is read by its id until it ends, with no request of the list', async () => {
+        taskMonitor.setAccessCheck(async () => false);
+        let state = 'Processing';
+        const dataset = makeDataset({
+            getTask: vi.fn(async () => ({ taskId: 'e1', toolId: 'export', state, progress: { percent: state === 'Processing' ? 30 : 100, phase: null }, artifact: { resultUrl: '/r' } }))
+        });
+        const host = makeHost();
+        const result = host.trackHeavyTask(dataset, 'e1', { notify: false });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(host.heavyTasks.value.e1).toMatchObject({ state: 'Processing', percent: 30 });
+
+        state = 'Succeeded';
+        await vi.advanceTimersByTimeAsync(5000);
+        await expect(result).resolves.toMatchObject({ taskId: 'e1', state: 'Succeeded' });
+        expect(dataset.getTasks).not.toHaveBeenCalled();
+        host.$unmount();
+    });
+});

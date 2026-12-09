@@ -20,7 +20,7 @@ vi.mock('@/libs/api/sharedRegistry', () => ({
         features: { value: () => null, get: () => false }
     }
 }));
-vi.mock('@/libs/tasks/taskMonitor', () => ({ default: { on: vi.fn(), off: vi.fn() }, datasetKey: ds => ds.baseApi }));
+vi.mock('@/libs/tasks/taskMonitor', () => ({ default: { on: vi.fn(), off: vi.fn(), listReadable: vi.fn(async () => true) }, datasetKey: ds => ds.baseApi }));
 vi.mock('@/libs/build/buildManager', () => ({
     default: { registerDataset: vi.fn(), unregisterDataset: vi.fn(), loadBuilds: () => Promise.resolve() }
 }));

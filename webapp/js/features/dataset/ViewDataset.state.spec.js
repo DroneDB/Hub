@@ -25,7 +25,8 @@ vi.mock('@/libs/api/sharedRegistry', () => ({
 vi.mock('@/libs/tasks/taskMonitor', () => ({
     default: {
         on: (event, fn) => { if (event === 'datasetGone') h_.gone = fn; },
-        off: (event, fn) => { if (event === 'datasetGone' && h_.gone === fn) h_.gone = null; }
+        off: (event, fn) => { if (event === 'datasetGone' && h_.gone === fn) h_.gone = null; },
+        listReadable: async () => true
     },
     datasetKey: ds => ds.baseApi
 }));

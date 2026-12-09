@@ -2,7 +2,8 @@
  * The link of the task notification e-mail is `/r/{org}/{ds}?tab=tasks`: the dataset page opens on its Tasks
  * tab for it, and on its first tab for any other query. The page follows the query afterwards (back/forward, a link to
  * the same dataset) and drops it, with router.replace, once the user switches to another tab: the address it writes is
- * the canonical address of the folder, with the rest of the query and the hash of the address bar.
+ * the canonical address of the folder, with the rest of the query and the hash of the address bar. The tasks are for the
+ * members of the organization: a user who may not read them has no Tasks tab, and the link opens the first tab.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
@@ -11,7 +12,7 @@ import { createPinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 
-const h_ = vi.hoisted(() => ({ dataset: null, route: null, replace: null, walkTarget: null }));
+const h_ = vi.hoisted(() => ({ dataset: null, route: null, replace: null, walkTarget: null, tasksReadable: true }));
 
 vi.mock('vue-router', async importOriginal => ({
     ...(await importOriginal()),
@@ -25,7 +26,7 @@ vi.mock('@/libs/api/sharedRegistry', () => ({
         features: { value: () => null, get: () => false }
     }
 }));
-vi.mock('@/libs/tasks/taskMonitor', () => ({ default: { on: vi.fn(), off: vi.fn() }, datasetKey: ds => ds.baseApi }));
+vi.mock('@/libs/tasks/taskMonitor', () => ({ default: { on: vi.fn(), off: vi.fn(), listReadable: vi.fn(async () => h_.tasksReadable) }, datasetKey: ds => ds.baseApi }));
 vi.mock('@/libs/build/buildManager', () => ({
     default: { registerDataset: vi.fn(), unregisterDataset: vi.fn(), loadBuilds: () => Promise.resolve() }
 }));
@@ -86,6 +87,7 @@ const activeTab = () => wrapper.find('[role="tab"][aria-selected="true"]').text(
 
 beforeEach(() => {
     window.HubOptions = { appName: 'DroneDB' };
+    h_.tasksReadable = true;
 });
 
 afterEach(() => {
@@ -166,5 +168,23 @@ describe('ViewDataset ?tab=tasks', () => {
         await wrapper.findAll('[role="tab"]').find(t => t.text() === 'Tasks').trigger('click');
         await flushPromises();
         expect(h_.replace).not.toHaveBeenCalled();
+    });
+});
+
+// A reader of a public dataset who is not a member of its organization, or a visitor: the Registry refuses them the tasks
+describe('ViewDataset for a user who may not read the tasks', () => {
+    beforeEach(() => { h_.tasksReadable = false; });
+
+    it('has no Tasks tab, and mounts no task list', async () => {
+        await open({});
+        expect(wrapper.findAll('[role="tab"]').map(t => t.text())).toEqual(['Files', 'Map']);
+        expect(wrapper.find('.tasks-stub').exists()).toBe(false);
+    });
+
+    it('opens the link of the task e-mail on the first tab, and drops its query', async () => {
+        await open({ tab: 'tasks', other: '1' });
+        expect(activeTab()).toBe('Files');
+        expect(wrapper.find('.tasks-stub').exists()).toBe(false);
+        expect(h_.replace).toHaveBeenCalledExactlyOnceWith({ path: '/r/acme/site', query: { other: '1' }, hash: '' });
     });
 });

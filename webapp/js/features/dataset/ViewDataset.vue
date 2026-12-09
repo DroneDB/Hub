@@ -17,7 +17,7 @@
                 <!-- The heading of the page, for screen readers: the header of the Hub shows the name, the visibility and
                      the tagline of the dataset, so the tabs start at the top -->
                 <DatasetHeader :entry="rootEntry" />
-                <TabSwitcher ref="tabs" :tabs="mainTabs" :selected-tab="initialTab ?? mainTabs[0].key" position="top"
+                <TabSwitcher ref="tabs" :tabs="mainTabs" :selected-tab="mainTabs[0].key" position="top"
                              :hide-single="false" bottom-nav-phone @tab-change="onTabChange">
                     <template v-if="phoneLayout" #filebrowser>
                         <FileBrowser ref="mobileFileBrowser" v-bind="treeProps" v-on="phoneTreeEvents" />
@@ -48,7 +48,7 @@
                             <DatasetReadme v-if="readmePath && readmeEntry" :dataset="dataset" :path="readmePath" :entry="readmeEntry" :version="readmeVersion" @open="openReadme" />
                         </div>
                     </template>
-                    <template #tasks>
+                    <template v-if="tasksReadable" #tasks>
                         <TaskHistory v-if="openedTabs.tasks" :dataset="dataset" :permissions="permissions" />
                     </template>
                     <template v-if="phoneLayout" #properties>
@@ -181,13 +181,14 @@ const mainTabs = computed(() => [
     { label: 'Files', icon: 'fa-solid fa-folder-open', key: 'explorer' },
     ...(phoneLayout.value ? [{ label: 'Properties', icon: 'fa-solid fa-circle-info', key: 'properties' }] : []),
     { label: 'Map', icon: 'fa-solid fa-map', key: 'map' },
-    { label: 'Tasks', icon: 'fa-solid fa-list-check', key: 'tasks' }
+    // The tasks of a dataset are for the members of its organization (task.read): the store says once it knows
+    ...(tasksReadable.value ? [{ label: 'Tasks', icon: 'fa-solid fa-list-check', key: 'tasks' }] : [])
 ]);
 // The link of the task e-mail opens the Tasks tab: `?tab=tasks`; any other query leaves the first tab.
-// It is read for the first tab; the route is followed afterwards (watch below), and the query goes once the user
-// switches to another tab (onTabChange), so a reload or a shared address does not bring the old tab back.
+// It is read once the store says whether the user may read the tasks (the tab is there then); the route is followed
+// afterwards (watch below), and the query goes once the user switches to another tab (onTabChange), so a reload or a
+// shared address does not bring the old tab back.
 const TASKS_TAB_QUERY = 'tasks';
-const initialTab = route.query?.tab === TASKS_TAB_QUERY ? TASKS_TAB_QUERY : null;
 // The tab on show
 const activeTab = ref(null);
 // Tabs whose code loads on first use stay mounted once opened
@@ -223,6 +224,9 @@ const reports = ref([]);
 const unreadableReports = ref([]);
 
 const tabs = ref(null);
+// Whether the user may read the tasks of the dataset (null until the task store knows): the Tasks tab is shown then
+const tasksAccess = ref(null);
+const tasksReadable = computed(() => tasksAccess.value === true);
 const explorer = ref(null);
 const fileBrowser = ref(null);
 const mobileFileBrowser = ref(null);
@@ -351,7 +355,8 @@ function onMapFileWritten(path) {
 // location is the address as the page writes it (the canonical path of its folder, the hash of the address bar): one
 // without a path would have the router build the path from the route, in its own spelling of a folder name
 function dropTabQuery(key) {
-    if (route.query?.tab !== TASKS_TAB_QUERY || key === TASKS_TAB_QUERY) return;
+    // Not before the access is known: the Tasks tab the address names comes then
+    if (tasksAccess.value === null || route.query?.tab !== TASKS_TAB_QUERY || key === TASKS_TAB_QUERY) return;
     void router.replace(address.addressLocation({ tab: null }));
 }
 
@@ -367,6 +372,23 @@ function onTabChange(key) {
     // The header gates Download / Share on the Files tab
     session.setActiveTab(key);
 }
+
+/**
+ * Asks the task store whether the user may read the tasks of the dataset (again when the store changed: a list the
+ * Registry refused hides the tab). The first answer opens the Tasks tab the address names, or drops the query of a tab
+ * that is not there.
+ */
+async function readTasksAccess() {
+    const first = tasksAccess.value === null;
+    tasksAccess.value = await taskMonitor.listReadable(dataset);
+    if (!first) return;
+    await nextTick();
+    if (tasksAccess.value && route.query?.tab === TASKS_TAB_QUERY) tabs.value?.activateTab(TASKS_TAB_QUERY);
+    else dropTabQuery(activeTab.value);
+}
+const onTasksUpdated = ({ dataset: changed }) => {
+    if (changed && datasetKey(changed) === datasetKey(dataset) && tasksAccess.value) readTasksAccess();
+};
 
 // The photos that go with a photo in the lightbox are those of its folder. The listing is not always that folder: a file
 // picked in the tree is listed alone, as the selection, so the folder is read from the tree (the listing stays the answer
@@ -861,10 +883,12 @@ const pageState = computed(() => loadKind.value ?? (datasetBusy.busy.value ? Loa
 
 onMounted(() => {
     taskMonitor.on('datasetGone', onDatasetGone);
+    taskMonitor.on('tasksUpdated', onTasksUpdated);
     document.getElementById('app').classList.add('fullpage');
     setTitle(params.ds);
     loadCreationDate();
     BuildManager.registerDataset(dataset);
+    readTasksAccess();
     BuildManager.loadBuilds(dataset).catch(e => console.warn('Error loading builds:', e));
     watchBuildEvents(() => dataset, (message, title) => actions.showError(message, title));
 });
@@ -886,6 +910,7 @@ async function loadCreationDate() {
 
 onBeforeUnmount(() => {
     taskMonitor.off('datasetGone', onDatasetGone);
+    taskMonitor.off('tasksUpdated', onTasksUpdated);
     document.getElementById('app').classList.remove('fullpage');
     BuildManager.unregisterDataset(dataset);
     session.setUnavailable(false);

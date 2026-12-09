@@ -44,13 +44,21 @@
  * row and the page that show "Importing… 40 %"; forgetBusy(dataset) lets the tracks go without telling (the user deleted
  * the dataset: nothing ended on its own); followCancelled(dataset, task) records a cancel of the user, and follows the
  * dataset of a cancelled import until the Registry has deleted it.
+ *
+ * Who reads the tasks: the Registry gives the task list of a dataset, its event stream and the tasks of other users to the
+ * members of its organization only (a visitor gets 401, a signed-in user who is not a member 403). The check the app
+ * installs (setAccessCheck, libs/tasks/taskAccess) says whether the user may, once per followed dataset and before its
+ * first list: a dataset whose tasks the user may not read is followed with no request, and its store is loaded and empty;
+ * a list the Registry refuses all the same (401, 403) ends the same way, without an error in the console and without
+ * asking again. listReadable(dataset) tells the readers (the Tasks tab, a dialog that follows the task it started, which it
+ * reads by its id then).
  */
 import { nextPollDelay } from './pollingPolicy';
 import { openEventStream } from '@/libs/sse';
 import emitter from '@/libs/eventBus';
 import { UPLOAD_ACTIVITY_EVENT } from '@/libs/upload/uploadEvents';
 import { datasetKey, isActiveState, isTerminalState } from './taskStates';
-import { isNotFound } from '@/libs/ddb/apiError';
+import { isNotFound, isForbidden, isUnauthorized } from '@/libs/ddb/apiError';
 
 const TAKE        = 200;
 // After the event stream fails, polling alone for this long before trying it again
@@ -116,6 +124,11 @@ export function busyOfTask(task) {
     return { kind, taskId: task.taskId, progress: task.progressPercent ?? null };
 }
 
+// Whether the user may read the task list of a dataset (setAccessCheck): (dataset) => boolean | Promise<boolean>, or null
+// when the app installed none (every list is read)
+/** @type {((dataset: any) => boolean | Promise<boolean>) | null} */
+let accessCheck = null;
+
 const stores = new Map(); // datasetKey -> { tasks: Map, loaded, gone, timerId, dataset, refs, _started }
 
 function getStore(dataset) {
@@ -130,7 +143,10 @@ function getStore(dataset) {
             fetches: 0, applied: 0,
             idleStreak: 0, stream: null, streamUp: false, streamFailedAt: 0,
             // gone: the task list answered 404, the dataset was deleted (see 'datasetGone')
-            gone: false
+            gone: false,
+            // readable: whether the user may read the task list (null until the access check answered), access: that
+            // answer on its way; refused: the list is not read (the check said no, or the Registry refused it)
+            readable: accessCheck ? null : true, access: null, refused: false
         };
         stores.set(k, ent);
     }
@@ -144,8 +160,8 @@ function peekStore(dataset) {
 }
 
 function hasActive(ent) {
-    // A deleted dataset runs nothing any more, whatever its last list said
-    if (ent.gone) return false;
+    // A deleted dataset runs nothing any more, whatever its last list said; a list that is not read shows nothing running
+    if (ent.gone || ent.refused) return false;
     for (const t of ent.tasks.values()) {
         if (isActiveState(t.state)) return true;
     }
@@ -246,11 +262,52 @@ async function lookUpBusy(ent, taskId) {
     if (isTerminalState(task.state)) endBusy(ent, track, taskId, task, false);
 }
 
+// ----- who reads the list -----
+
+/**
+ * Whether the user may read the task list of the dataset of `ent`: the access check, asked once per store (a failed check
+ * reads the list, as before there was one). A store whose list may be read opens its event stream once it knows.
+ * @returns {Promise<boolean>}
+ */
+function readable(ent) {
+    if (ent.refused) return Promise.resolve(false);
+    if (ent.readable !== null) return Promise.resolve(ent.readable);
+    ent.access ??= Promise.resolve()
+        .then(() => accessCheck(ent.dataset))
+        .then(ok => ok !== false, () => true)
+        .then(ok => {
+            if (ent.readable === null) ent.readable = ok;
+            if (ent.readable) _updateStream(ent);
+            return ent.readable;
+        });
+    return ent.access;
+}
+
+// The list of the dataset is not read: the store is loaded and empty, follows nothing more, and says so once
+function refuse(ent) {
+    if (ent.refused) return;
+    ent.refused = true;
+    ent.readable = false;
+    ent.loaded = true;
+    ent.tasks.clear();
+    _clearTimer(ent);
+    _closeStream(ent);
+    emit('tasksUpdated', { dataset: ent.dataset });
+}
+
 // ----- core operations -----
 
 async function _fetch(ent) {
     const ds = ent.dataset;
-    if (ent.gone) return;
+    if (ent.gone || ent.refused) return;
+    if (ent.readable !== true) {
+        const ok = await readable(ent);
+        if (stores.get(datasetKey(ds)) !== ent) return;
+        if (!ok) {
+            refuse(ent);
+            return;
+        }
+    }
     const seq = ++ent.fetches;
     try {
         const arr = await ds.getTasks({ take: TAKE }) || [];
@@ -278,6 +335,11 @@ async function _fetch(ent) {
         emit('tasksListed', { dataset: ds, request: seq });
     } catch (err) {
         if (stores.get(datasetKey(ds)) !== ent) return;
+        // The Registry does not give this user the list (not a member of the organization, or no longer signed in)
+        if (isForbidden(err) || isUnauthorized(err)) {
+            refuse(ent);
+            return;
+        }
         if (isNotFound(err)) {
             // The dataset was deleted (a rolled back import): nothing left to poll
             if (!ent.gone) {
@@ -298,7 +360,7 @@ async function _fetch(ent) {
 
 function _scheduleTick(ent) {
     _clearTimer(ent);
-    if (!ent._started || ent.gone) return;
+    if (!ent._started || ent.gone || ent.refused) return;
     _updateStream(ent);
     const delay = nextPollDelay({
         // The dataset of a cancelled import is about to go: followed at the pace of a running task
@@ -318,7 +380,7 @@ function _wake(ent) {
 // ----- change notifications (server-sent events) -----
 
 function _streamWanted(ent) {
-    return ent._started && ent.watchers > 0 && !isHidden() && !uploading &&
+    return ent._started && ent.readable === true && !ent.refused && ent.watchers > 0 && !isHidden() && !uploading &&
         ent.dataset?.registry && ent.dataset?.baseApi &&
         typeof globalThis.ReadableStream !== 'undefined' &&
         Date.now() - ent.streamFailedAt > STREAM_RETRY_MS;
@@ -506,7 +568,41 @@ const TaskMonitor = {
      */
     listRequests(dataset) {
         const ent = peekStore(dataset);
-        return ent && !ent.gone ? ent.fetches : null;
+        return ent && !ent.gone && !ent.refused ? ent.fetches : null;
+    },
+
+    /**
+     * Installs the check of whether the user may read the task list of a dataset (the app's: libs/tasks/taskAccess); null
+     * reads every list. It applies to the datasets followed from then on.
+     * @param {((dataset: any) => boolean | Promise<boolean>) | null} check
+     */
+    setAccessCheck(check) {
+        accessCheck = check;
+    },
+
+    /**
+     * Whether the user may read the task list of `dataset` as the store knows it now: true, false, or null while the
+     * access check has not answered (listReadable waits for it).
+     * @param {any} dataset
+     * @returns {boolean | null}
+     */
+    listAccess(dataset) {
+        const ent = peekStore(dataset);
+        if (!ent) return accessCheck ? null : true;
+        return ent.refused ? false : ent.readable;
+    },
+
+    /**
+     * Whether the user may read the task list of `dataset` (the Tasks tab, the list a dialog reads its task from): the
+     * answer of the access check, false once the Registry refused the list. A dataset that is not followed is asked now.
+     * @param {any} dataset
+     * @returns {Promise<boolean>}
+     */
+    listReadable(dataset) {
+        const ent = peekStore(dataset);
+        if (ent) return readable(ent);
+        if (!accessCheck) return Promise.resolve(true);
+        return Promise.resolve().then(() => accessCheck(dataset)).then(ok => ok !== false, () => true);
     },
 
     /** Whether the server has returned this dataset's task list at least once. */

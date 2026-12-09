@@ -17,6 +17,7 @@
  * `datasetGone: true`, once: its state can never be read again.
  */
 import { ref, getCurrentScope, onScopeDispose } from 'vue';
+import { summaryOfStatus } from '@/libs/tasks/taskAccess';
 import taskMonitor from '@/libs/tasks/taskMonitor';
 import { isTerminalState } from '@/libs/tasks/taskStates';
 import { isNotFound } from '@/libs/ddb/apiError';
@@ -94,10 +95,14 @@ export function useHeavyTask() {
                 try {
                     let summary = taskMonitor.getTask(dataset, taskId);
                     let gone = taskMonitor.isGone(dataset);
-                    // Not in the shared store yet: ask the API directly
+                    // Not in the shared store yet: ask the API directly, the list, or the task itself when the user may
+                    // not read the list (not a member of the organization: an export the user started)
                     if (!summary && !gone) {
-                        try { summary = (await dataset.getTasks({ skip: 0, take: 200 }) || []).find(t => t.taskId === taskId); }
-                        catch (e) { gone = isNotFound(e); }
+                        try {
+                            summary = (taskMonitor.listAccess(dataset) ?? await taskMonitor.listReadable(dataset))
+                                ? (await dataset.getTasks({ skip: 0, take: 200 }) || []).find(t => t.taskId === taskId)
+                                : summaryOfStatus(await dataset.getTask(taskId));
+                        } catch (e) { gone = isNotFound(e); }
                         if (disposed) return;
                     }
                     // The dataset was deleted: the task's last known state is all there is. A terminal

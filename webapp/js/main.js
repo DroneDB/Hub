@@ -30,6 +30,8 @@ import { isUnauthorized } from '@/libs/ddb/apiError';
 import { createAppRouter } from './router';
 import { handleUnauthorized, markStaleSession } from '@/libs/authRoutes';
 import { startImportNotices } from '@/libs/tasks/importNotices';
+import taskMonitor from '@/libs/tasks/taskMonitor';
+import { mayReadTasks } from '@/libs/tasks/taskAccess';
 import { datasetLocation } from '@/libs/dataset/datasetLinks';
 import { createPinia } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
@@ -92,6 +94,8 @@ window.addEventListener('load', function () {
         useAuthStore(pinia).bindRouter(router);
         // An import that runs in the background says when it ends, on any page
         startImportNotices(dataset => router.push(datasetLocation(dataset)));
+        // The task lists are read only where the user may read them (the members of the organization): no refused request
+        taskMonitor.setAccessCheck(mayReadTasks);
         app.use(ToastService);
 
         // The one toast host (root template) and the notifier every component uses
