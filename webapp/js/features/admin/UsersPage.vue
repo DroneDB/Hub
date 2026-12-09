@@ -264,6 +264,7 @@ import { formatDateTime, countOf, UNKNOWN } from '@/libs/format';
 import { confirmDialogProps } from '@/libs/deleteConfirmation';
 import { storageUsage } from '@/libs/storageUsage';
 import { selectableUser, successorChoices, bulkSummary, sumDeleteResults } from '@/libs/userBulk';
+import { notify } from '@/libs/notify';
 import { userDeleteBlockReason, userDisableBlockReason } from '@/libs/deleteBlockReason';
 import { isUnauthorized } from '@/libs/ddb/apiError';
 import { stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS } from '@/libs/responsiveColumns';
@@ -697,9 +698,9 @@ export default {
             // Close delete dialog and show result dialog, which has the details; the notice is the one of every delete
             this.showDeleteDialog = false;
             this.showDeleteResultDialog = true;
-            if (failed.length) this.$notify.warn(bulkSummary('Deleted', { done, failed }), { summary: 'Delete Users', life: 'long' });
-            else if (done.length === 1) this.$notify.success(`User "${done[0]}" deleted successfully`, { summary: 'User Deleted' });
-            else this.$notify.success(bulkSummary('Deleted', { done, failed }), { summary: 'Users Deleted' });
+            if (failed.length) notify.warn(bulkSummary('Deleted', { done, failed }), { summary: 'Delete Users', life: 'long' });
+            else if (done.length === 1) notify.success(`User "${done[0]}" deleted successfully`, { summary: 'User Deleted' });
+            else notify.success(bulkSummary('Deleted', { done, failed }), { summary: 'Users Deleted' });
         },
 
         closeDeleteResultDialog() {

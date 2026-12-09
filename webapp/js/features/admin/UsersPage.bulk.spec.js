@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { notify as appNotify } from '@/libs/notify';
 
 const MB = 1024 * 1024;
 const USERS = [
@@ -33,6 +34,9 @@ beforeEach(() => {
     reg.admin.disableUser = vi.fn(() => Promise.resolve());
     reg.admin.enableUser = vi.fn(() => Promise.resolve());
     notify = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() };
+    // The notice of a delete is the app's notifier
+    vi.spyOn(appNotify, 'success').mockClear().mockImplementation(() => {});
+    vi.spyOn(appNotify, 'warn').mockClear().mockImplementation(() => {});
 });
 afterEach(() => {
     wrapper?.unmount();
@@ -197,8 +201,8 @@ describe('UsersPage selection and bulk actions', () => {
         expect(result.textContent).toContain('Deleted 3 users: alice, bob, carol.');
         expect(result.textContent).toContain('Organizations deleted: 3');
         expect(result.textContent).toContain('Datasets deleted: 6');
-        expect(notify.success).toHaveBeenCalledTimes(1);
-        expect(notify.success).toHaveBeenCalledWith('Deleted 3 users.', { summary: 'Users Deleted' });
+        expect(appNotify.success).toHaveBeenCalledTimes(1);
+        expect(appNotify.success).toHaveBeenCalledWith('Deleted 3 users.', { summary: 'Users Deleted' });
         expect(wrapper.findAll('tbody tr').map(r => r.find('strong').text())).toEqual(['admin', 'dave', 'erin']);
         expect(bulkBar().exists()).toBe(false);
     });

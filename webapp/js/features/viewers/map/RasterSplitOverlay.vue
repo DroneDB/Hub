@@ -108,10 +108,11 @@ export default {
         // A band narrower than the label's buttons lets the label out on the inner side (the style: safe centring, and the
         // last band's box reversed), never past the edge of the map
         bandLabelStyle(i) {
-            const leftBound = i === 0 ? 0 : this.positions[i - 1];
+            const positions = /** @type {number[]} */ (this.positions);
+            const leftBound = i === 0 ? 0 : positions[i - 1];
             const left = (leftBound * 100) + '%';
-            if (i === this.positions.length) return { left, width: `calc(100% - var(--map-rail-reserve) - ${left})` };
-            return { left, width: ((this.positions[i] - leftBound) * 100) + '%' };
+            if (i === positions.length) return { left, width: `calc(100% - var(--map-rail-reserve) - ${left})` };
+            return { left, width: ((positions[i] - leftBound) * 100) + '%' };
         },
 
         /** The divider as a whole percent, for the value a screen reader says */

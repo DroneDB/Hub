@@ -10,6 +10,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import Dialog from 'primevue/dialog';
 import PrimeVue from 'primevue/config';
+import { notify as appNotify } from '@/libs/notify';
 
 const USERS = [
     { userName: 'admin' },
@@ -33,6 +34,8 @@ afterEach(() => {
 async function openDeleteDialog() {
     reg.admin.deleteUser = vi.fn(userName => Promise.resolve({ userName, datasetsDeleted: 5 }));
     notify = { success: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() };
+    // The notice of a delete is the app's notifier
+    vi.spyOn(appNotify, 'success').mockClear().mockImplementation(() => {});
     wrapper = mount(UsersPage, {
         attachTo: document.body,
         global: { plugins: [PrimeVue], stubs: { DataTable: true, Column: true }, mocks: { $notify: notify } }
@@ -95,8 +98,8 @@ describe('UsersPage Delete User window', () => {
         await flushPromises();
         expect(reg.admin.deleteUser).toHaveBeenCalledWith('alice', null, 'Rename');
         expect(document.getElementById('deleteResultDialog')).not.toBeNull();
-        expect(notify.success).toHaveBeenCalledTimes(1);
-        expect(notify.success).toHaveBeenCalledWith('User "alice" deleted successfully', { summary: 'User Deleted' });
+        expect(appNotify.success).toHaveBeenCalledTimes(1);
+        expect(appNotify.success).toHaveBeenCalledWith('User "alice" deleted successfully', { summary: 'User Deleted' });
         expect(notify.error).not.toHaveBeenCalled();
     });
 

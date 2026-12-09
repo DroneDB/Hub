@@ -102,7 +102,7 @@ import ExplorerLocationBar from '@/features/dataset/explorer/ExplorerLocationBar
 import SortHeader from '@/components/SortHeader.vue';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
-import { getCurrentInstance, nextTick, useId } from 'vue';
+import { getCurrentInstance, nextTick, useId, useTemplateRef, provide, onMounted, onBeforeUnmount } from 'vue';
 import { useDragDrop } from '@/composables/useDragDrop';
 import { useFileSelection } from '@/composables/useFileSelection';
 import { useListNavigation } from '@/composables/useListNavigation';
@@ -123,12 +123,6 @@ export default {
     components: {
         LoadingSpinner, FolderEmptyState,
         Toolbar, ContextMenu, ExplorerLocationBar, SortHeader, DataTable, Column, QueuedThumbnail
-    },
-    // The previews of the rows load as they come into view, a few at a time, as the tiles of the grid do (a folder of
-    // a thousand photos would start every request the browser's lazy loading lets through at once)
-    provide: function () {
-        this.thumbnailLoader ??= createThumbnailLoader(() => this.$refs.tableview?.querySelector('.p-datatable-table-container') ?? null);
-        return { thumbnailLoader: this.thumbnailLoader };
     },
     inject: { showBuildConfirm: { default: null } },
     props: {
@@ -157,6 +151,15 @@ export default {
             open: index => instance.proxy.openAt(index),
             toggle: index => instance.proxy.toggleAt(index)
         });
+        // The previews of the rows load as they come into view, a few at a time, as the tiles of the grid do (a folder of
+        // a thousand photos would start every request the browser's lazy loading lets through at once). The scroller is
+        // the table's own; the previews observed before the table was in place measured against the viewport
+        const tableview = useTemplateRef('tableview');
+        const thumbnailLoader = createThumbnailLoader(() =>
+            /** @type {HTMLElement | null} */ (tableview.value)?.querySelector('.p-datatable-table-container') ?? null);
+        provide('thumbnailLoader', thumbnailLoader);
+        onMounted(() => thumbnailLoader.visibility.reset());
+        onBeforeUnmount(() => thumbnailLoader.visibility.disconnect());
         return {
             ...useDragDrop(dragDropProps({ get permissions() { return permissionsInFolder(props.permissions, props.unreadable); }, get currentPath() { return props.currentPath; } }), { selectedFiles: () => instance.proxy.selectedFiles }),
             // Ranges follow the rows as sorted on screen
@@ -303,11 +306,6 @@ export default {
     mounted: function () {
         // Failed-thumbnail tracking is component-scoped: fresh set per mount.
         this.failedThumbs.clear();
-        // The previews observed before the table was in place measured against the viewport: now against its scroller
-        this.thumbnailLoader.visibility.reset();
-    },
-    beforeUnmount: function () {
-        this.thumbnailLoader.visibility.disconnect();
     },
     methods: {
         /** The file of the row an event happened in, by the row's position (the header is row 0). @param {Event} e */
