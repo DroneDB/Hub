@@ -162,6 +162,7 @@ function placePopups(map, entry, last = null) {
     const controls = mapSize ? mapControlBoxes(map) : [];
     const visible = mapSize ? visibleMapBox(map) : null;
     const lastPopup = last ? entry.popups.get(last) : null;
+    /** @type {[Overlay, MapPopup][]} */
     const placing = lastPopup ? [[/** @type {Overlay} */ (last), lastPopup]] : byRank([...entry.popups]);
     const measured = [];
     for (const [overlay, { element }] of placing) {
