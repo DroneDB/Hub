@@ -101,7 +101,9 @@
                 </template>
             </EmptyState>
             <!-- Datasets Table -->
-            <DataTable v-else ref="table" :value="datasets" :paginator="false" striped-rows
+            <!-- lazy: the server sorts and pages the datasets and the rows show its order; a header only chooses the sort
+                 (the table sorting a page again compared the names in another collation, so the pages disagreed) -->
+            <DataTable v-else ref="table" :value="datasets" lazy :paginator="false" striped-rows
                        row-hover class="ds-table" scrollable scroll-height="flex"
                        :sort-field="sortColumn" :sort-order="sortOrderPrimevue"
                        :row-class="rowClass" @row-click="onRowClick" @row-contextmenu="onRowContextMenu"

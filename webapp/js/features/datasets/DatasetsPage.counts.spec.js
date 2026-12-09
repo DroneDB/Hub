@@ -1,7 +1,7 @@
 /**
  * The counts of the organization page: the header counts the datasets of the organization, not
  * those a search shows; the map keeps the search and shows the datasets it matches; a count of one is singular;
- * the delete of a row is not solid; the pencil follows the name.
+ * the delete of a row is not solid; the pencil follows the name; the rows show the server's order.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
@@ -234,5 +234,15 @@ describe('the title of the organization', () => {
     it('runs the name and the pencil inline, so the pencil is on the last line of the title', () => {
         expect(sfc).toMatch(/\.org-title \{\s*display: inline;/);
         expect(sfc).toMatch(/\.org-title \.org-name \{\s*display: inline;/);
+    });
+});
+
+// The server sorts and pages the datasets (ordinal: "Bulk 10" before "Bulk 2", capitals before small letters): a page shows
+// them in that order, so one order runs across the pages; the table sorting a page again by its own compare broke it
+describe('the order of the rows', () => {
+    it('is the order the server gave, by name too', async () => {
+        await render({ items: [dataset('b10', 'Bulk 10'), dataset('b2', 'Bulk 2'), dataset('a', 'alpha')], total: 3 });
+        expect(datasetsPage).toHaveBeenLastCalledWith(expect.objectContaining({ sort: 'name' }), expect.anything());
+        expect(wrapper.findAll('.ds-name').map(n => n.text())).toEqual(['Bulk 10', 'Bulk 2', 'alpha']);
     });
 });
