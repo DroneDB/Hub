@@ -4,6 +4,7 @@
  */
 import Organization from './organization';
 import { logoProblem } from '@/libs/logoCheck';
+import { ApiError } from './apiError';
 
 /** The most the Registry takes for the logo of an organization (the logo of a report template has its own, larger limit). */
 export const ORG_LOGO_BYTES = 256 * 1024;
@@ -71,7 +72,14 @@ export default class OrganizationsApi {
         this.registry.emit(ORGANIZATION_CHANGED, slug);
     }
 
+    /**
+     * The organizations the signed-in user can see (GET /orgs; `ownedOnly`: their own, those they belong to and the
+     * public ones). The Registry lists them to a signed-in user only: without a session nothing is sent and the
+     * caller gets the refusal the Registry would have answered (401, the sign-in state of a page), so a visitor
+     * causes no refused request.
+     */
     async getOrganizations(ownedOnly = false) {
+        if (!this.registry.ensureLoggedIn()) throw new ApiError('Not signed in', 401);
         const res = await this.registry.getRequest(`/orgs${ownedOnly ? '?ownedOnly=true' : ''}`);
         return res.map(org => new Organization(this.registry, org));
     }

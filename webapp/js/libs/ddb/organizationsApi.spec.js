@@ -89,3 +89,21 @@ describe('orgLogoProblem', () => {
         expect(orgLogoProblem({ type: 'image/gif', size: 1 })).toMatch(/PNG, JPEG, WebP or SVG/);
     });
 });
+
+describe('OrganizationsApi.getOrganizations', () => {
+    it('asks for the list of a signed-in user, all of it or their own', async () => {
+        const getRequest = vi.fn(async () => [{ slug: 'acme' }]);
+        const orgs = api({ getRequest });
+        expect((await orgs.getOrganizations()).map(o => o.org)).toEqual([{ slug: 'acme' }]);
+        await orgs.getOrganizations(true);
+        expect(getRequest.mock.calls.map(c => c[0])).toEqual(['/orgs', '/orgs?ownedOnly=true']);
+    });
+
+    it('sends nothing without a session and answers the refusal of a visitor (401)', async () => {
+        const getRequest = vi.fn();
+        const orgs = api({ getRequest, ensureLoggedIn: () => false });
+        await expect(orgs.getOrganizations(true)).rejects.toMatchObject({ name: 'ApiError', status: 401 });
+        await expect(orgs.getOrganizations()).rejects.toMatchObject({ status: 401 });
+        expect(getRequest).not.toHaveBeenCalled();
+    });
+});
