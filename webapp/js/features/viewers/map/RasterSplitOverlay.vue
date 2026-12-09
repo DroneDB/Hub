@@ -6,6 +6,7 @@
             v-for="(band, i) in bands"
             :key="'band-' + i"
             class="split-band-label"
+            :class="{ 'split-band-label--last': i === positions.length }"
             :style="bandLabelStyle(i)"
         >
             <span class="split-label-pill" :class="{ placeholder: !!band.placeholder }">
@@ -102,25 +103,15 @@ export default {
         }
     },
     methods: {
+        // The box of the label of band i is the band (the last one ends at the toolbar rail: the --map-rail-reserve token of
+        // the map); the label is centred in it and never wider, so it stays on its side of the dividers and in the window.
+        // A band narrower than the label's buttons lets the label out on the inner side (the style: safe centring, and the
+        // last band's box reversed), never past the edge of the map
         bandLabelStyle(i) {
-            // Band i occupies [leftBound, rightBound] as percentages
             const leftBound = i === 0 ? 0 : this.positions[i - 1];
-            const rightBound = i === this.positions.length ? 1 : this.positions[i];
             const left = (leftBound * 100) + '%';
-            if (i === this.positions.length) {
-                // The last band ends under the toolbar rail: its label is centred in what the rail leaves of it
-                // (the --map-rail-reserve token of the map) and never wider than that
-                return {
-                    left: `calc((${left} + 100% - var(--map-rail-reserve)) / 2)`,
-                    maxWidth: `calc(100% - var(--map-rail-reserve) - ${left})`,
-                    transform: 'translateX(-50%)',
-                };
-            }
-            const center = (leftBound + rightBound) / 2;
-            return {
-                left: (center * 100) + '%',
-                transform: 'translateX(-50%)',
-            };
+            if (i === this.positions.length) return { left, width: `calc(100% - var(--map-rail-reserve) - ${left})` };
+            return { left, width: ((this.positions[i] - leftBound) * 100) + '%' };
         },
 
         /** The divider as a whole percent, for the value a screen reader says */
@@ -233,7 +224,14 @@ export default {
 .split-band-label {
     position: absolute;
     top: var(--map-zoom-reserve);
+    display: flex;
+    justify-content: safe center;
     pointer-events: none;
+}
+
+/* The last band is on the edge of the rail: a label wider than it goes out on the left, into the map */
+.split-band-label--last {
+    flex-direction: row-reverse;
 }
 
 /* Only the buttons take clicks: the label itself lets them through to the map */

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import RasterSplitOverlay from './RasterSplitOverlay.vue';
@@ -124,19 +126,26 @@ describe('RasterSplitOverlay labels', () => {
         expect(wrapper.find('[role="separator"]').attributes('aria-label')).toBe('Divider between 08242018_16bit.tif and Missing: b.tif');
     });
 
-    it('centres the last label in what the toolbar rail leaves of its band, never wider (the --map-rail-reserve token)', () => {
+    it('gives each label its band as its box, the last one up to the toolbar rail (the --map-rail-reserve token)', () => {
         render({ bands: [band('a.tif'), band('b.tif')], positions: [0.4] });
         // The styles the component computes (jsdom drops the calc() with a var() of the written style)
-        const first = wrapper.vm.bandLabelStyle(0);
-        const last = wrapper.vm.bandLabelStyle(1);
-        // The first band is centred on its middle, 20 %
-        expect(first).toEqual({ left: '20%', transform: 'translateX(-50%)' });
-        // The last band starts at 40 % and ends at the rail: centred between 40 % and 100 % - rail
-        expect(last).toEqual({
-            left: 'calc((40% + 100% - var(--map-rail-reserve)) / 2)',
-            maxWidth: 'calc(100% - var(--map-rail-reserve) - 40%)',
-            transform: 'translateX(-50%)'
-        });
+        expect(wrapper.vm.bandLabelStyle(0)).toEqual({ left: '0%', width: '40%' });
+        expect(wrapper.vm.bandLabelStyle(1)).toEqual({ left: '40%', width: 'calc(100% - var(--map-rail-reserve) - 40%)' });
+        expect(wrapper.findAll('.split-band-label').map(l => l.classes('split-band-label--last'))).toEqual([false, true]);
+    });
+
+    // A narrow first band (a divider at 11 %): the label was centred on 5.5 % and ran out of the window on the left
+    it('keeps the label of a narrow band in its band, and lets one wider than it out on the inner side only', () => {
+        render({ bands: [band('a.tif', { kind: 'missing', text: 'Missing: a-long-name.tif' }), band('b.tif'), band('c.tif')], positions: [0.11, 0.6] });
+        expect(wrapper.vm.bandLabelStyle(0)).toEqual({ left: '0%', width: '11%' });
+        expect(wrapper.vm.bandLabelStyle(1)).toEqual({ left: '11%', width: '49%' });
+        const css = readFileSync(path.resolve(__dirname, 'RasterSplitOverlay.vue'), 'utf8').match(/<style[^>]*>([\s\S]*?)<\/style>/)[1];
+        const rule = selector => css.match(new RegExp(`(^|\\n)${selector.replace('.', '\\.')} \\{([^}]*)\\}`))[2];
+        // Centred in the band, never past its start; the pill is never wider than the band (its text is cut)
+        expect(rule('.split-band-label')).toMatch(/justify-content: safe center;/);
+        expect(rule('.split-band-label')).not.toMatch(/transform/);
+        expect(rule('.split-label-pill')).toMatch(/max-width: min\(18rem, 100%\);/);
+        expect(rule('.split-band-label--last')).toMatch(/flex-direction: row-reverse;/);
     });
 });
 
