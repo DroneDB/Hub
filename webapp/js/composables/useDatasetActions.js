@@ -139,6 +139,9 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
 
     // ---- Delete --------------------------------------------------------------------------
 
+    /** The folder of a dataset path ('' for the root) */
+    const parentFolder = path => pathutils.getParentFolder(path) || '';
+
     /**
      * Asks, then deletes: the question names the items and gives their total
      * size. A folder's size is read from the server meanwhile ("Calculating size…"); the user can
@@ -169,6 +172,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
                 const deleted = res.deleted || [];
                 if (deleted.length) {
                     listing.removed(deleted);
+                    await listing.rereadFolders(deleted.map(parentFolder), deleted);
                     // "2 files and 1 folder", from the types of the selection; a path deleted that the selection does not
                     // hold counts as a file
                     const byPath = new Map(files.map(f => [f.entry.path, f]));
@@ -189,8 +193,10 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
      * toast: the item goes back to the path it came from. The Registry never moves onto a name
      * that exists (409): a move replaces nothing, and a refused one says that the name is taken, with no Undo.
      * Resolves to the item at its new path, or null when the move failed (with `throws`, the failure is thrown instead).
+     * The folders it left and came to are read again (listing.rereadFolders), unless `reread` is false (a caller that moves
+     * several entries reads them once at the end).
      */
-    async function moveItem(file, newPath, { action = 'rename', silent = false, throws = false } = {}) {
+    async function moveItem(file, newPath, { action = 'rename', silent = false, throws = false, reread = true } = {}) {
         try {
             const oldPath = file.entry.path;
             const updated = await dataset.moveObj(oldPath, newPath);
@@ -205,6 +211,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
             // picked in the tree) keeps showing it, and is not taken for a list that lost all it showed
             listing.added([item]);
             listing.removed([oldPath]);
+            if (reread) await listing.rereadFolders([parentFolder(oldPath), parentFolder(newPath)], [oldPath]);
             if (action === 'rename' && !isBuildableType(file.entry.type) && isBuildableType(item.entry.type)) {
                 BuildManager.onFilesAdded(dataset, [item.entry]);
             }
@@ -276,18 +283,22 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
     /** Renames the item, then its sidecars. A failure of the item is thrown (the dialog shows it); a sidecar's is a toast. */
     function renameWithSidecars(file, newPath, sidecars = []) {
         return withBusy(async () => {
-            await moveItem(file, newPath, { silent: sidecars.length > 0, throws: true });
+            const oldPath = file.entry.path;
+            await moveItem(file, newPath, { silent: sidecars.length > 0, throws: true, reread: !sidecars.length });
             if (!sidecars.length) return;
             try {
                 for (const sc of sidecars) {
                     const item = listing.files.value.find(f => f.entry.path === sc.oldPath);
-                    if (item) await moveItem(item, sc.newPath, { silent: true, throws: true });
+                    if (item) await moveItem(item, sc.newPath, { silent: true, throws: true, reread: false });
                     else await dataset.moveObj(sc.oldPath, sc.newPath);
                 }
                 notify.success(`File and ${countOf(sidecars.length, 'sidecar')} renamed successfully`, { summary: 'Renamed' });
             } catch (e) {
                 showError(e, 'Rename');
             }
+            // Once for the file and its sidecars, also when a sidecar failed: what moved changed the other entries
+            const moves = [{ oldPath, newPath }, ...sidecars];
+            await listing.rereadFolders(moves.flatMap(m => [parentFolder(m.oldPath), parentFolder(m.newPath)]), moves.map(m => m.oldPath));
         });
     }
 

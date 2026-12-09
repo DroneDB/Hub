@@ -36,7 +36,7 @@ beforeEach(() => {
         moveObj: vi.fn(async (from, to) => ({ path: to, type: T.GENERIC, size: 1 }))
     };
     listing = {
-        removed: vi.fn(), added: vi.fn(), drop: vi.fn(), currentPath: ref('photos'),
+        removed: vi.fn(), rereadFolders: vi.fn(async () => {}), added: vi.fn(), drop: vi.fn(), currentPath: ref('photos'),
         files: ref([item('photos/a.txt'), item('photos/b.txt'), item('photos/sub', T.DIRECTORY)]), inView: () => true
     };
     dialogs = useDialogs();

@@ -37,7 +37,7 @@ beforeEach(() => {
     };
     // The root is on show
     listing = {
-        removed: vi.fn(), added: vi.fn(), drop: vi.fn(), files: ref([]), currentPath: ref(''), inView: path => !path.includes('/')
+        removed: vi.fn(), rereadFolders: vi.fn(async () => {}), added: vi.fn(), drop: vi.fn(), files: ref([]), currentPath: ref(''), inView: path => !path.includes('/')
     };
     dialogs = useDialogs();
     actions = useDatasetActions({

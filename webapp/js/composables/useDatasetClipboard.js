@@ -217,6 +217,12 @@ export function useDatasetClipboard({ dataset, listing, dialogs, busy, permissio
         if (mode === 'cut' && sameDataset && result.succeeded.length) listing.removed(result.succeeded.map(s => s.source));
         const pasted = result.succeeded.length ? await pastedItems(result.succeeded, items) : [];
         if (pasted.length) listing.added(pasted);
+        // A move changes other entries than those it moved (the build of a shapefile goes with its .dbf): the folders it
+        // touched are read again
+        if (mode === 'cut' && sameDataset && result.succeeded.length) {
+            const moved = result.succeeded.map(s => s.source);
+            await listing.rereadFolders([...moved, ...result.succeeded.map(s => s.dest)].map(path => pathutils.getParentFolder(path) || ''), moved);
+        }
         // What a cut moved is used up; what it did not move (skipped, failed) stays on the clipboard, and a copy stays
         if (mode === 'cut') clipboard.removePaths(result.succeeded.map(s => s.source));
 

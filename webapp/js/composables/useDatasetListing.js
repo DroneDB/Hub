@@ -168,7 +168,8 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
 
     /**
      * Re-reads the folder on show (and `destPath` for the tree) after a server-side change
-     * that may have replaced entries (extract, import).
+     * that may have replaced entries or changed what other entries are (extract, import, a delete or a move: the build of
+     * a shapefile goes with its .dbf). An item still there keeps its selection, so the details of a selected file follow.
      */
     const latestReload = useLatestOnly();
     async function reload(destPath) {
@@ -178,8 +179,10 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
         const folder = currentPath.value || null;
         const stale = () => !current() || (currentPath.value || null) !== folder;
         try {
-            const items = ((await dataset.list(folder || undefined)) || []).map(e => itemFor(dataset, e));
+            const entries = (await dataset.list(folder || undefined)) || [];
             if (stale()) return;
+            const selected = new Set(files.value.filter(f => f.selected).map(f => f.entry.path));
+            const items = entries.map(e => itemFor(dataset, e, selected.has(e.path) ? { selected: true } : {}));
             files.value = sortItems(items);
             unreadable.value = false;
             if (items.length) {
@@ -202,5 +205,22 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
         }
     }
 
-    return { files, currentPath, isLoading, unreadable, selected, inView, put, drop, added, removed, addEntry, uploaded, reload, refreshBuild };
+    /**
+     * After a delete or a move: the entries left in the folders it touched are read again (reload), so their build state
+     * and properties are those of the server. An entry is a snapshot of the listing that gave it, and a delete or a move
+     * changes other entries than those it names: the build of a shapefile goes with its .dbf, and the page went on
+     * showing the .shp as built ("This file is already ready for visualization"). The folder on show is read, and the
+     * first other folder touched for the tree; a folder on show that went with the entries is not read (the folder that
+     * opens in its place is read as it opens).
+     * @param {string[]} folders  the folders the entries left or came to ('' is the root)
+     * @param {string[]} [gone]  the paths that are gone
+     */
+    async function rereadFolders(folders, gone = []) {
+        if (isPathRemoved(currentPath.value, gone)) return;
+        const shown = currentPath.value || '';
+        const other = folders.map(folder => folder || '').find(folder => folder !== shown);
+        await reload(other || undefined);
+    }
+
+    return { files, currentPath, isLoading, unreadable, selected, inView, put, drop, added, removed, addEntry, uploaded, reload, refreshBuild, rereadFolders };
 }

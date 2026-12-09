@@ -26,7 +26,7 @@ function setup() {
     dialogs = useDialogs();
     search = vi.fn();
     dataset = { org: 'o', ds: 'd', search, deleteObjs: vi.fn(async paths => ({ deleted: paths })) };
-    listing = { removed: vi.fn() };
+    listing = { removed: vi.fn(), rereadFolders: vi.fn(async () => {}) };
     return useDatasetActions({
         dataset, listing, dialogs, busy: ref(false), canWrite: ref(true), route: { org: 'o', ds: 'd' }, openItem: vi.fn(), refresh: vi.fn()
     });

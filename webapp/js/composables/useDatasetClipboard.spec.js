@@ -61,7 +61,7 @@ beforeEach(() => {
         moveObj: vi.fn(async () => ({})),
         copyObj: vi.fn(async () => ({}))
     };
-    listing = { selected: ref([]), currentPath: ref('dest'), files: ref([]), removed: vi.fn(), added: vi.fn() };
+    listing = { selected: ref([]), currentPath: ref('dest'), files: ref([]), removed: vi.fn(), added: vi.fn(), rereadFolders: vi.fn(async () => {}) };
     dialogs = useDialogs();
     clipboard = useClipboardStore();
     ({ paste } = useDatasetClipboard({ dataset, listing, dialogs, busy: ref(false), permissions: ref(permissionsOfLevel(1)), showError: vi.fn() }));
@@ -99,6 +99,10 @@ describe('Paste of a cut inside one dataset onto a name that exists', () => {
         expect(dataset.moveObj.mock.calls).toEqual([['src/a.tif', 'dest/a (3).tif'], ['src/b.tif', 'dest/b.tif']]);
         expect(listing.added.mock.calls[0][0].map(it => it.entry.path)).toEqual(['dest/a (3).tif', 'dest/b.tif']);
         expect(clipboard.isEmpty).toBe(true);
+        // The folders the move touched are read again, the one it left first (a move changes other entries: the build of
+        // a shapefile goes with its .dbf)
+        expect(listing.rereadFolders).toHaveBeenCalledTimes(1);
+        expect(listing.rereadFolders).toHaveBeenCalledWith(['src', 'src', 'dest', 'dest'], ['src/a.tif', 'src/b.tif']);
         expect(notify.success).toHaveBeenCalledWith('2 files moved successfully', { summary: 'Paste' });
     });
 
