@@ -1,13 +1,13 @@
 <template>
-    <div v-if="layers.length > 0 || canAdd" class="raster-opacity-panel map-bottom-panel" :class="{ 'is-folded': folded && layers.length > 0 }">
+    <div v-if="layers.length > 0 || canAdd" class="raster-opacity-panel map-bottom-panel" :class="{ 'is-folded': isFolded && layers.length > 0 }">
         <!-- The panel is the root node, so the rules for the sheets over the map find it: no comment beside it. A view
              of a file that is not a georaster has no rows, but still the action that adds one (and nothing to fold) -->
-        <!-- On a phone the panel folds to this line; above that the header is not shown -->
+        <!-- Folded, the panel is this line: many layers cover much of the map, and the user can fold them at any size -->
         <div v-if="layers.length > 0" class="layers-header">
             <span class="layers-title">Layers ({{ layers.length }})</span>
             <button class="fold-toggle" type="button" :title="foldLabel" :aria-label="foldLabel"
-                    :aria-expanded="String(!folded)" @click="toggleFold">
-                <i class="fas" :class="folded ? 'fa-chevron-up' : 'fa-chevron-down'" />
+                    :aria-expanded="String(!isFolded)" @click="toggleFold">
+                <i class="fas" :class="isFolded ? 'fa-chevron-up' : 'fa-chevron-down'" />
             </button>
         </div>
         <!-- The two halves of a row are two lines on a phone and dissolve into one line elsewhere -->
@@ -85,6 +85,8 @@
 import { inject } from 'vue';
 import AddLayerButton from './AddLayerButton.vue';
 import { distinctLabels, formatNumber } from '@/libs/format';
+import { usePreference } from '@/composables/usePreference';
+import { PREF, DEVICE_PREF_DEFAULTS } from '@/libs/preferences';
 
 // The longest name a row shows; a longer one is cut in the middle, so its date and extension stay
 const LABEL_MAX = 22;
@@ -142,15 +144,20 @@ export default {
     },
     emits: ['update:layers', 'reorder', 'plant-health', 'remove', 'repick', 'toggle-visible', 'add', 'zoom-to'],
     setup() {
-        // The size class of the map (MapCore provides it); a panel mounted without one is on a map that is not narrow
-        return { CHANGED_TEXT, mapSize: inject('mapSize', null) };
+        // The size class of the map (MapCore provides it); a panel mounted without one is on a map that is not narrow.
+        // On a map that is not narrow or low the panel is folded as the user left it on this device, on every map
+        return {
+            CHANGED_TEXT,
+            mapSize: inject('mapSize', null),
+            wideFolded: usePreference(PREF.MAP_LAYERS_FOLDED, DEVICE_PREF_DEFAULTS[PREF.MAP_LAYERS_FOLDED])
+        };
     },
     data() {
         return {
-            // Only a phone shows the fold toggle (the CSS hides it elsewhere, and the rows come back
-            // with the width); the rows stay mounted when folded, so their settings are kept
-            folded: false,
-            // The user folded or unfolded it: the width of the map no longer decides
+            // A narrow or low map starts folded until the user unfolds it there; that choice is kept for this panel only,
+            // so the next map on a phone starts folded again. The rows stay mounted when folded, so their settings are kept
+            narrowFolded: false,
+            // The user folded or unfolded it on a narrow or low map: its size no longer decides there
             foldChosen: false
         };
     },
@@ -167,22 +174,23 @@ export default {
         repickable() {
             return this.canRepick === undefined ? this.removable : this.canRepick;
         },
+        isFolded() {
+            if (!this.narrow) return !!this.wideFolded;
+            return this.foldChosen ? this.narrowFolded : true;
+        },
         foldLabel() {
-            return this.folded ? 'Unfold layers' : 'Fold layers';
-        }
-    },
-    watch: {
-        narrow: {
-            immediate: true,
-            handler(narrow) {
-                if (!this.foldChosen) this.folded = narrow;
-            }
+            return this.isFolded ? 'Unfold layers' : 'Fold layers';
         }
     },
     methods: {
         toggleFold() {
-            this.foldChosen = true;
-            this.folded = !this.folded;
+            const folded = !this.isFolded;
+            if (this.narrow) {
+                this.foldChosen = true;
+                this.narrowFolded = folded;
+            } else {
+                this.wideFolded = folded;
+            }
         },
         /** What the row of a layer that is not drawn says; a build that runs says how far it is (the state is reactive) */
         placeholderText(layer) {
@@ -222,12 +230,38 @@ export default {
     overflow-y: auto;
 }
 
-/* The header is for the fold toggle, which only a phone has */
+/* The header names the layers and folds them; folded, it is all that shows (the rows are only hidden, so their settings stay) */
 .layers-header {
-    display: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.layers-title {
+    font-weight: 600;
+    font-size: var(--ddb-font-size-sm);
 }
 
 .fold-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: none;
+    border: none;
+    color: rgba(var(--ddb-glass-rgb), 0.8);
+    cursor: pointer;
+    padding: 0.1rem 0.25rem;
+    border-radius: 0.2rem;
+    line-height: 1;
+}
+
+.fold-toggle:hover {
+    color: var(--ddb-text-on-dark);
+    background: rgba(var(--ddb-glass-rgb), 0.15);
+}
+
+.raster-opacity-panel.is-folded > :not(.layers-header) {
     display: none;
 }
 
@@ -339,51 +373,6 @@ export default {
 .order-btn--hidden {
     display: none;
     pointer-events: none;
-}
-
-/* A tablet or a phone, and a map lower than its rail of tools needs (a phone turned to landscape): the panel has a header
-   with the fold toggle; folded, the header is all that shows (the rows are only hidden, so their settings stay) */
-@mixin foldable {
-    .layers-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 0.5rem;
-    }
-
-    .layers-title {
-        font-weight: 600;
-    }
-
-    .fold-toggle {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        background: none;
-        border: none;
-        color: rgba(var(--ddb-glass-rgb), 0.8);
-        cursor: pointer;
-        padding: 0.1rem 0.25rem;
-        border-radius: 0.2rem;
-        line-height: 1;
-    }
-
-    .fold-toggle:hover {
-        color: var(--ddb-text-on-dark);
-        background: rgba(var(--ddb-glass-rgb), 0.15);
-    }
-
-    .raster-opacity-panel.is-folded > :not(.layers-header) {
-        display: none;
-    }
-}
-
-@media (max-width: 767.98px) {
-    @include foldable;
-}
-
-.map-container.is-short {
-    @include foldable;
 }
 
 /* A phone: a row is two lines, the name and the eye, then the slider, its value and the actions of

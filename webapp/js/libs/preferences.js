@@ -44,6 +44,7 @@ export const PREF = Object.freeze({
     STOCKPILE_MATERIALS: 'stockpileMaterials', // { overrides, custom }: the user's stockpile materials (libs/stockpileMaterials.js)
     PANEL_SIZES: 'panelSizes', // { '<storageKey>.<desktop|tablet>': first pane % } of HubPanel
     README_OPEN: 'datasetReadmeOpen', // false once the user folded the README panel of the dataset page, true when they opened it again; device only, for every dataset (as its height)
+    MAP_LAYERS_FOLDED: 'mapLayersFolded', // true once the user folded the panel of the layers of a map, false when they unfolded it; device only, for every map that is not narrow or low (those start folded)
     MARKDOWN_EDITOR_MODE: 'markdownEditorMode', // 'source' | 'split' | 'preview': what the Markdown editor shows (the source, both side by side, the result); device only (a split follows the screen)
     // 'system' | 'light' | 'dark': the colour scheme (libs/colorScheme.js); device only. The
     // inline script of public/index.html reads it too, before the app mounts
@@ -240,7 +241,9 @@ export const DEVICE_PREF_DEFAULTS = frozen({
     // The system's scheme, until the user picks one
     [PREF.APPEARANCE]: 'system',
     // The README of a dataset shows until the user folds the panel
-    [PREF.README_OPEN]: true
+    [PREF.README_OPEN]: true,
+    // The panel of the layers of a map is open until the user folds it
+    [PREF.MAP_LAYERS_FOLDED]: false
 });
 
 /**

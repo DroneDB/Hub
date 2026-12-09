@@ -124,24 +124,17 @@ describe('the hint of a folder whose subfolder has the map entries', () => {
 });
 
 describe('the layer panel on a phone', () => {
-    const tablet = mediaBlock(layerPanelStyle, PHONE);
     const phone = mediaBlock(layerPanelStyle, 'max-width: 575.98px');
 
-    // The rules of a foldable panel, which the phone breakpoint and a map lower than its rail needs both take
-    const foldable = layerPanelStyle.slice(layerPanelStyle.indexOf('@mixin foldable'), layerPanelStyle.indexOf('@media (max-width: 767.98px)'));
-
-    it('shows the fold toggle only at the phone breakpoint, and on a map lower than its rail needs (a phone turned)', () => {
-        const elsewhere = layerPanelStyle.replace(foldable, '');
-        expect(ruleOf(elsewhere, '.fold-toggle')).toMatch(/display:\s*none/);
-        expect(ruleOf(elsewhere, '.layers-header')).toMatch(/display:\s*none/);
-        expect(ruleOf(foldable, '.fold-toggle')).toMatch(/display:\s*inline-flex/);
-        expect(ruleOf(foldable, '.layers-header')).toMatch(/display:\s*flex/);
-        expect(tablet).toMatch(/@include foldable;/);
-        expect(layerPanelStyle).toMatch(/\.map-container\.is-short \{\s*@include foldable;\s*\}/);
+    it('shows the header with its fold toggle at every size, not only on a phone', () => {
+        expect(layerPanelStyle).not.toMatch(/@mixin foldable|@include foldable/);
+        expect(ruleOf(layerPanelStyle, '.fold-toggle')).toMatch(/display:\s*inline-flex/);
+        expect(ruleOf(layerPanelStyle, '.layers-header')).toMatch(/display:\s*flex/);
+        expect(mediaBlock(layerPanelStyle, PHONE)).toBe('');
     });
 
     it('folds by hiding everything but the header', () => {
-        expect(foldable).toMatch(/\.is-folded > :not\(\.layers-header\)\s*\{\s*display:\s*none/);
+        expect(ruleOf(layerPanelStyle, '.raster-opacity-panel.is-folded > :not(.layers-header)')).toMatch(/display:\s*none/);
     });
 
     it('stays a direct child of the map and a bottom panel, so the rules for the sheets reach it', () => {

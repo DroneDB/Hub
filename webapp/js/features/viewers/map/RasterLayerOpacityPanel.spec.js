@@ -2,8 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { reactive, nextTick } from 'vue';
 import RasterLayerOpacityPanel from './RasterLayerOpacityPanel.vue';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
+import { PREF, getPref, setPref, removePref } from '@/libs/preferences';
 
 const row = (path, extra = {}) => ({ path, name: path, opacity: 1, visible: true, plantHealthCapable: false, placeholder: null, ...extra });
 const missing = path => row(path, { placeholder: { kind: 'missing', text: 'Missing: ' + path } });
@@ -13,7 +12,11 @@ const render = props => {
     wrapper = mount(RasterLayerOpacityPanel, { props: { layers: [row('b.tif'), row('a.tif')], ...props } });
     return wrapper;
 };
-afterEach(() => wrapper?.unmount());
+afterEach(() => {
+    wrapper?.unmount();
+    // The fold of a map that is not narrow is kept on the device: each test starts with none
+    removePref(PREF.MAP_LAYERS_FOLDED);
+});
 
 const eye = path => wrapper.find(`button[aria-label="Visibility of ${path}"]`);
 const removes = () => wrapper.findAll('button[aria-label^="Remove"]');
@@ -303,11 +306,19 @@ describe('RasterLayerOpacityPanel on a map narrower than sm', () => {
         renderOn(reactive({ narrow: false, short: true }));
         expect(panel().classes()).toContain('is-folded');
         expect(foldButton().attributes('aria-label')).toBe('Unfold layers');
-        // The header with the toggle, and the folding, apply on such a map at any width (not only below 768 px)
-        const css = readFileSync(path.join(__dirname, 'RasterLayerOpacityPanel.vue'), 'utf8').split('<style')[1];
-        expect(css).toMatch(/@media \(max-width: 767\.98px\) \{\s*@include foldable;\s*\}/);
-        expect(css).toMatch(/\.map-container\.is-short \{\s*@include foldable;\s*\}/);
-        expect(css).toMatch(/@mixin foldable \{[\s\S]*\.raster-opacity-panel\.is-folded > :not\(\.layers-header\) \{\s*display: none;/);
+    });
+
+    it('starts folded whatever the device keeps for wider maps, and a press there is not kept', async () => {
+        setPref(PREF.MAP_LAYERS_FOLDED, false);
+        renderOn(reactive({ narrow: true }));
+        expect(panel().classes()).toContain('is-folded');
+        await foldButton().trigger('click');
+        expect(panel().classes()).not.toContain('is-folded');
+        expect(getPref(PREF.MAP_LAYERS_FOLDED, null)).toBe(false);
+        wrapper.unmount();
+        setPref(PREF.MAP_LAYERS_FOLDED, false);
+        renderOn(reactive({ narrow: true }));
+        expect(panel().classes()).toContain('is-folded');
     });
 
     it('starts unfolded on a map that is not narrow, and with no size class at all', () => {
@@ -344,6 +355,64 @@ describe('RasterLayerOpacityPanel on a map narrower than sm', () => {
     it('keeps the rows when folded (they are hidden, not removed), so their settings stay', () => {
         renderOn(reactive({ narrow: true }), { layers: [row('b.tif', { opacity: 0.4 }), row('a.tif')] });
         expect(wrapper.find('input[aria-label="Opacity of b.tif"]').element.value).toBe('0.4');
+    });
+});
+
+/**
+ * A desktop map of a folder with a dozen georasters: the open panel covered half of the map, and only a phone could fold
+ * it. Now every map has the fold, and a map that is not narrow keeps it on the device, so the next map opens as it was left.
+ */
+describe('RasterLayerOpacityPanel on a map that is not narrow', () => {
+    const many = () => Array.from({ length: 12 }, (_, i) => row(`ortho_${i}.tif`));
+    const renderWide = (size = reactive({ narrow: false })) => {
+        wrapper = mount(RasterLayerOpacityPanel, { props: { layers: many() }, global: { provide: { mapSize: size } } });
+        return wrapper;
+    };
+    const panel = () => wrapper.find('.raster-opacity-panel');
+    const foldButton = () => wrapper.find('.fold-toggle');
+
+    it('has the fold toggle and the count of the layers', () => {
+        renderWide();
+        expect(foldButton().exists()).toBe(true);
+        expect(wrapper.find('.layers-title').text()).toBe('Layers (12)');
+        expect(panel().classes()).not.toContain('is-folded');
+    });
+
+    it('keeps the fold on the device, so the next map opens folded, and unfolding is kept too', async () => {
+        renderWide();
+        await foldButton().trigger('click');
+        expect(panel().classes()).toContain('is-folded');
+        expect(getPref(PREF.MAP_LAYERS_FOLDED, null)).toBe(true);
+        wrapper.unmount();
+
+        renderWide();
+        expect(panel().classes()).toContain('is-folded');
+        expect(foldButton().attributes('aria-expanded')).toBe('false');
+        expect(wrapper.findAll('.raster-opacity-row')).toHaveLength(12);
+        await foldButton().trigger('click');
+        expect(getPref(PREF.MAP_LAYERS_FOLDED, null)).toBe(false);
+        wrapper.unmount();
+
+        renderWide();
+        expect(panel().classes()).not.toContain('is-folded');
+    });
+
+    it('follows a fold made in another panel or tab of the device', async () => {
+        renderWide();
+        setPref(PREF.MAP_LAYERS_FOLDED, true);
+        await nextTick();
+        expect(panel().classes()).toContain('is-folded');
+    });
+
+    it('folds on a map that turns narrow, and opens again as the device keeps it when the map widens', async () => {
+        const size = reactive({ narrow: false });
+        renderWide(size);
+        size.narrow = true;
+        await nextTick();
+        expect(panel().classes()).toContain('is-folded');
+        size.narrow = false;
+        await nextTick();
+        expect(panel().classes()).not.toContain('is-folded');
     });
 });
 
