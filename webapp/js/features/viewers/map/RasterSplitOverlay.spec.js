@@ -175,6 +175,29 @@ describe('RasterSplitOverlay label of a missing raster in a narrow band', () => 
         expect(rule('.split-label-pill')).toMatch(/max-width: min\(18rem, 100%\);/);
     });
 
+    /**
+     * At 5 % (and in the right band at 89 or 95 % after a swap) the label is 6rem wide with its three buttons beside its
+     * text: the text had a column of about 30 px and broke inside its words, over 8 lines ("Mis / sin / g: / ds / ...").
+     */
+    it('puts its buttons on a row of their own under the text where the label does not hold both on a line', () => {
+        const pill = css.match(/&\.placeholder \{([^}]*)\}/)[1];
+        // A flex row that wraps: the text first (its whole width before it wraps decides), the buttons after it
+        expect(pill).toMatch(/flex-wrap: wrap;/);
+        expect(pill).toMatch(/justify-content: center;/);
+        const text = rule('.split-label-pill.placeholder .split-label-text');
+        expect(text).toMatch(/order: -1;/);
+        expect(text).toMatch(/flex: 1 1 auto;/);
+        // A drawn layer's name stays on one line beside its buttons
+        const ownRules = rule('.split-label-pill').split('&.placeholder')[0];
+        expect(ownRules).toMatch(/white-space: nowrap;/);
+        expect(ownRules).not.toMatch(/flex-wrap/);
+        // The buttons stay in the order of the document after the text: Pick another raster, Remove layer, Move right
+        render({ removable: true, bands: [band('dsm_aligned.tif', { kind: 'missing', text: 'Missing: dsm_aligned.tif' }), band('dtm.tif')], positions: [0.05] });
+        const pillEl = wrapper.find('.split-label-pill.placeholder');
+        expect(pillEl.element.firstElementChild.classList.contains('split-label-text')).toBe(true);
+        expect(pillEl.findAll('button').map(b => b.attributes('aria-label'))).toEqual(['Pick another raster', 'Remove layer', 'Move right']);
+    });
+
     it('falls back to the whole text of a placeholder that has no short form', () => {
         render({ bands: [band('a.tif', { kind: 'missing', text: 'Missing: f/a.tif' }), band('b.tif')] });
         expect(wrapper.find('.split-label-text').text()).toBe('Missing: f/a.tif');

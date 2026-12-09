@@ -271,12 +271,18 @@ export default {
     box-shadow: 0 1px 4px rgba(var(--ddb-shade-rgb), 0.35);
 
     /* A missing or unavailable file: the Hub's warning look, yellow with dark text. Its text is read whole: it wraps
-       onto more lines in a narrow band instead of being cut, and it shows its title (the path) under the pointer */
+       onto more lines in a narrow band instead of being cut, and it shows its title (the path) under the pointer. The
+       text comes first and its buttons after it, on its line where the label holds both, else on a row of their own
+       under it: the text then has the label's whole width and wraps at the _ . - / of its file name, not inside every
+       word of a column beside the buttons (a band at its least width, 6rem) */
     &.placeholder {
         background: var(--ddb-warning);
         color: var(--ddb-text-on-warning);
         white-space: normal;
         border-radius: 0.75rem;
+        flex-wrap: wrap;
+        justify-content: center;
+        row-gap: 0.15rem;
     }
 }
 
@@ -287,6 +293,9 @@ export default {
 }
 
 .split-label-pill.placeholder .split-label-text {
+    order: -1;
+    flex: 1 1 auto;
+    text-align: center;
     overflow-wrap: anywhere;
     text-overflow: clip;
     pointer-events: auto;
