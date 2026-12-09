@@ -1,5 +1,8 @@
 <template>
-    <div id="task-history" class="task-history-page">
+    <div id="task-history" class="task-history-page fill-column">
+        <!-- The tab scrolls when its filters leave the table less than its least height (fill-column, app.scss): on a
+             phone turned to landscape the filters go up with a scroll and the table, with its header row, takes the
+             screen (fill-rest); the pager comes after it -->
         <div class="filters">
             <div class="filter-bar">
                 <!-- The filters of the admin Tasks page: each with its x, and Clear filters while one is set -->
@@ -19,7 +22,7 @@
             </div>
         </div>
 
-        <div class="content">
+        <div class="content fill-rest">
             <TasksTable :tasks="filteredTasks" :tools="tools" :loading="loading" :rows="pageSize"
                         :current-page-first="currentPageFirst" :filtered="filtered"
                         :downloading-task-id="downloadingTaskId" :busy-task-ids="[...taskActions.busyIds]"
@@ -980,9 +983,8 @@ export default {
     background: var(--ddb-bg-hover);
 }
 
-/* The table runs edge to edge under the filters, with no padding of its own */
+/* The table runs edge to edge under the filters, with no padding of its own; its height: fill-rest (app.scss) */
 .content {
-    flex: 1;
     overflow: auto;
 }
 

@@ -125,6 +125,42 @@ describe('a column with a part that takes the rest of it (fill-column, fill-rest
     });
 });
 
+/**
+ * A phone turned to landscape (740 x 360, 844 x 390): a dataset's Tasks tab kept its filters and its pager fixed and
+ * scrolled only the table, in a strip of 19 px (46 px) under the filters that its sticky header row (49 px) filled, so no
+ * task row could be seen whole; its Files grid showed 125 px (152 px) of tiles 188 px high, so no tile was ever whole.
+ * Both tabs are a column with the table, or the files, as the part that takes the rest of it.
+ */
+describe('the Tasks and Files tabs of a dataset are such a column', () => {
+    it('Tasks: the filters, then the table as the part, then the pager after it', () => {
+        const template = templateOf('js/features/dataset/TaskHistory.vue');
+        const column = template.indexOf('<div id="task-history" class="task-history-page fill-column">');
+        expect(column).toBeGreaterThanOrEqual(0);
+        // One root, so the tab is the column
+        expect(template.slice(0, column).trim()).toBe('<template>');
+        const page = blockOfDiv(template, column);
+        const filters = page.indexOf('<div class="filters">');
+        const table = page.indexOf('<div class="content fill-rest">');
+        const pager = page.indexOf('class="paginator-wrapper"');
+        expect(filters).toBeGreaterThan(0);
+        expect(table).toBeGreaterThan(filters);
+        // The pager is after the table, not in its part: in landscape the table gets the whole column
+        expect(pager).toBeGreaterThan(table + blockOfDiv(page, table).length);
+        // The table's height is the part's: no flex of its own
+        const style = styleOf('js/features/dataset/TaskHistory.vue');
+        expect(blockAt(style, style.indexOf('.content {'))).not.toMatch(/flex/);
+    });
+
+    it('Files: the toolbar and the path, then the files as the part', () => {
+        const template = templateOf('js/features/dataset/explorer/DatasetExplorer.vue');
+        const column = template.indexOf('<div id="explorer-container" class="fill-column">');
+        expect(column).toBeGreaterThanOrEqual(0);
+        // One root: the explorer scrolls a file into view from its own box ($el)
+        expect(template.slice(0, column).trim()).toBe('<template>');
+        expect(template).toMatch(/<div id="explorer" ref="explorer" class="fill-rest"/);
+    });
+});
+
 /** The text of the <div> that opens at or just before `at`, up to its closing tag */
 function blockOfDiv(text, at) {
     const start = text.lastIndexOf('<div', at);

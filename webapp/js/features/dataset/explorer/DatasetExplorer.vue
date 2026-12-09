@@ -1,5 +1,8 @@
 <template>
-    <div id="explorer-container">
+    <div id="explorer-container" class="fill-column">
+        <!-- The container scrolls when its toolbar and path leave the files less than their least height (fill-column,
+             app.scss): on a phone turned to landscape they go up with a scroll, and a whole tile shows. The files are
+             the part that takes the rest (fill-rest) -->
         <ContextMenu :items="contextMenu" />
         <Toolbar v-if="tools" :tools="tools" />
         <ExplorerLocationBar v-if="currentPath || locationTools.length" class="mt-2 mx-3"
@@ -7,7 +10,7 @@
         <!-- A list of files is a listbox; an empty folder is not (its empty state has buttons of its own), the
              drop area stays -->
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- a listbox (bound role) while it has files; empty, its keys and clicks only clear a selection and it is the drop area -->
-        <div id="explorer" ref="explorer" :class="{ loading, dropping, virtual: virtualGrid }"
+        <div id="explorer" ref="explorer" class="fill-rest" :class="{ loading, dropping, virtual: virtualGrid }"
              :style="{ '--grid-cell-width': gridCellWidth + 'px' }"
              :role="hasFiles ? 'listbox' : undefined" :aria-label="hasFiles ? 'Files' : undefined"
              :aria-multiselectable="hasFiles ? 'true' : undefined" :tabindex="hasFiles ? 0 : undefined" data-file-list
