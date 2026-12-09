@@ -135,6 +135,10 @@ describe('DatasetUpload', () => {
         expect(uploaded).toEqual(['a.txt', 'b.txt']);
         expect(wrapper.find('.upload-summary').exists()).toBe(true);
         expect(wrapper.text()).toContain('All 2 files uploaded successfully');
+        // The link the docs describe at the end of an upload: the connection test of the account page
+        const diagnostics = wrapper.findComponent({ name: 'RouterLink' });
+        expect(diagnostics.classes()).toContain('diagnostics-link');
+        expect(diagnostics.vm.$attrs.to).toEqual({ name: 'Account', hash: '#upload-diagnostics' });
         expect(prompt().exists()).toBe(false);
     });
 
@@ -274,6 +278,8 @@ describe('DatasetUpload', () => {
             expect(wrapper.find('.upload-summary').exists()).toBe(true);
             expect(wrapper.findAll('button').some(b => b.text().startsWith('Retry Failed'))).toBe(false);
             expect(wrapper.find('.no-retry-reason').exists()).toBe(true);
+            // Nothing was sent: the files were refused, and the connection test would not help
+            expect(wrapper.find('.diagnostics-link').exists()).toBe(false);
             const transferred = wrapper.findAll('.summary-stat').find(s => s.text().startsWith('Transferred'));
             // 8 bytes were sent, none added
             expect(transferred.find('.stat-value').text()).toBe('0 B');

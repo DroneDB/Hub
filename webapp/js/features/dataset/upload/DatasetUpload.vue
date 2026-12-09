@@ -73,6 +73,11 @@
                             {{ counts.error === 1 ? 'The failed file was refused' : 'The failed files were refused' }}:
                             sending {{ counts.error === 1 ? 'it' : 'them' }} again would fail the same way. The reason is on each file.
                         </p>
+                        <!-- The connection test of the account page, at the end of an upload that sent something: one whose files
+                             were all refused says why, and a test of the line would not help -->
+                        <router-link v-if="counts.done > 0" class="diagnostics-link" :to="{ name: 'Account', hash: '#upload-diagnostics' }">
+                            <i class="fa-solid fa-stethoscope" /> Uploads slower than expected? Test the connection
+                        </router-link>
                     </div>
 
                     <!-- Stop upload was answered: the files being sent finish first, which can take minutes -->
