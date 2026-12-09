@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import Overlay from 'ol/Overlay';
-import { placeOverlay, keepOverlayInView } from './overlayPlacement';
+import { placeOverlay, keepOverlayInView, mapControlBoxes } from './overlayPlacement';
 
 const MAP = [800, 600];
 const LABEL = { positioning: 'center-left', offset: [12, 0] };
@@ -143,5 +143,138 @@ describe('keepOverlayInView', () => {
         expect(keepOverlayInView(mapAt([760, 300]), unplaced, sized(120, 30), LABEL)).toBeNull();
         const noSize = { ...mapAt([760, 300]), getSize: () => undefined };
         expect(keepOverlayInView(noSize, overlay, sized(120, 30), LABEL)).toBeNull();
+    });
+});
+
+/**
+ * A phone in portrait: a map of 358 x 560 px whose rail takes 64 px, with the zoom buttons of OpenLayers at its top left
+ * (8 to 40 px across, 8 to 76 px down), and a popup of 224 x 240 px that hangs 14 px above its pin.
+ */
+describe('placeOverlay: a popup and the controls of the map', () => {
+    const PHONE = [358, 560];
+    const SIZE = [224, 240];
+    const PIN_POPUP = { positioning: 'bottom-center', offset: [0, -14] };
+    const ZOOM = { left: 8, top: 8, right: 40, bottom: 76 };
+    const placeBy = (pixel, controls, mapSize = PHONE, size = SIZE) =>
+        placeOverlay({ pixel, size, mapSize, railReserve: 64, base: PIN_POPUP, controls });
+
+    // The popup of a cluster opened on a phone was drawn over the zoom buttons, which could not be tapped while it was open
+    it('moves right, just past the zoom buttons, when it would cover them', () => {
+        // Centred on 122 it spans 10 to 234 and 46 to 286 down: over the buttons. Past them: 40 + 8 = 48, a move of 38,
+        // and it ends at 272, before the rail at 294
+        expect(placeBy([122, 300], [])).toEqual({ positioning: 'bottom-center', offset: [0, -14] });
+        expect(placeBy([122, 300], [ZOOM])).toEqual({ positioning: 'bottom-center', offset: [38, -14], shift: 38 });
+    });
+
+    it('stays where it is when it covers no control', () => {
+        // Centred on 170 it spans 58 to 282: right of the buttons, before the rail
+        expect(placeBy([170, 300], [ZOOM])).toEqual({ positioning: 'bottom-center', offset: [0, -14] });
+        // Below the buttons: its top at 400 - 14 - 240 = 146
+        expect(placeBy([122, 400], [ZOOM])).toEqual({ positioning: 'bottom-center', offset: [0, -14] });
+    });
+
+    it('goes below its pin when there is no room beside the buttons', () => {
+        // A map of 300 px: the room ends at 236, and 48 + 224 = 272 passes it. Below the pin it spans 314 to 554
+        expect(placeBy([122, 300], [ZOOM], [300, 560])).toEqual({ positioning: 'top-center', offset: [0, 14] });
+    });
+
+    it('takes the smallest move that frees the controls, and keeps the move the edges asked for in it', () => {
+        // Centred on 60 it would start at -52: the edge moves it 52 right (0 to 224), which still covers the buttons;
+        // past them, from where it was centred, is a move of 48 - (60 - 112) = 100
+        expect(placeBy([60, 300], [ZOOM])).toEqual({ positioning: 'bottom-center', offset: [100, -14], shift: 100 });
+    });
+
+    it('moves left of a control on its right when that is the smaller move', () => {
+        // A button at 250 to 282 across: the popup centred on 180 (68 to 292) is moved to end at 242, 50 px to the left
+        const button = { left: 250, top: 100, right: 282, bottom: 140 };
+        expect(placeBy([180, 300], [button], [420, 560])).toEqual({ positioning: 'bottom-center', offset: [-50, -14], shift: -50 });
+    });
+
+    // A phone turned to landscape: the map is lower than the popup and its pin, near the zoom buttons, has no room above
+    it('moves past the buttons below its pin on a map lower than it, which the map is then moved to show whole', () => {
+        // A map of 714 x 318 and a popup of 260 px: below the pin at 60 it spans 74 to 334, into the buttons (to 76) and
+        // past the bottom; centred on 40 the edge moves it 72 right (0 to 224), and past the buttons is 48 - (40 - 112)
+        expect(placeBy([40, 60], [ZOOM], [714, 318], [224, 260])).toEqual({ positioning: 'top-center', offset: [120, 14], shift: 120 });
+    });
+
+    it('says that it covers a control when no place beside its pin is free', () => {
+        // A map of 300 x 400 with a second control at the bottom left (8 to 40, 320 to 392): above its pin the popup
+        // covers the zoom buttons, below it the other control, and there is no room beside either
+        const bottomLeft = { left: 8, top: 320, right: 40, bottom: 392 };
+        expect(placeBy([122, 200], [ZOOM, bottomLeft], [300, 400], [224, 180]))
+            .toEqual({ positioning: 'bottom-center', offset: [0, -14], covers: true });
+    });
+
+    it('leaves a label beside its point as it is: only a centred popup keeps off the controls', () => {
+        expect(placeOverlay({ pixel: [20, 30], size: [120, 30], mapSize: PHONE, railReserve: 64, base: LABEL, controls: [ZOOM] }))
+            .toEqual({ positioning: 'center-left', offset: [12, 0] });
+    });
+});
+
+describe('mapControlBoxes', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        document.body.replaceChildren();
+    });
+
+    /** An element whose box on the page is left, top, width, height */
+    const boxed = (className, [left, top, width, height]) => {
+        const element = document.createElement('div');
+        element.className = className;
+        vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(/** @type {DOMRect} */ ({
+            left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {}
+        }));
+        return element;
+    };
+
+    /** A map at 100, 200 on the page in a .map-container, its viewport inside its target */
+    function mapWith(...controls) {
+        const container = document.createElement('div');
+        container.className = 'map-container';
+        const target = document.createElement('div');
+        const viewport = boxed('ol-viewport', [100, 200, 358, 560]);
+        target.appendChild(viewport);
+        container.append(target, ...controls);
+        document.body.appendChild(container);
+        return { getTargetElement: () => target, getViewport: () => viewport, viewport };
+    }
+
+    it('gives the box of each control shown, in the pixels of the map, the buttons beside the map too', () => {
+        const zoom = boxed('ol-zoom ol-unselectable ol-control', [108, 208, 32, 68]);
+        const tools = boxed('ol-map-buttons ol-control', [410, 208, 40, 80]);
+        const map = mapWith(tools);
+        map.viewport.appendChild(zoom);
+        expect(mapControlBoxes(/** @type {any} */ (map))).toEqual([
+            { left: 8, top: 8, right: 40, bottom: 76 },
+            { left: 310, top: 8, right: 350, bottom: 88 }
+        ]);
+    });
+
+    it('leaves out a control that is hidden or has no size (the rotation button while the map points north)', () => {
+        const rotate = boxed('ol-rotate ol-hidden ol-control', [108, 300, 32, 32]);
+        rotate.style.visibility = 'hidden';
+        const faded = boxed('ol-control', [108, 340, 32, 32]);
+        faded.style.opacity = '0';
+        const gone = boxed('ol-control', [108, 380, 32, 32]);
+        gone.style.display = 'none';
+        const empty = boxed('ol-control', [0, 0, 0, 0]);
+        const map = mapWith(rotate, faded, gone, empty);
+        expect(mapControlBoxes(/** @type {any} */ (map))).toEqual([]);
+    });
+
+    it('keepOverlayInView keeps a popup off them when asked, and only then', () => {
+        const map = mapWith();
+        map.viewport.appendChild(boxed('ol-zoom ol-control', [108, 208, 32, 68]));
+        const olMap = /** @type {any} */ ({ ...map, getSize: () => [358, 560], getPixelFromCoordinate: () => [122, 300] });
+        const element = document.createElement('div');
+        vi.spyOn(element, 'offsetWidth', 'get').mockReturnValue(224);
+        vi.spyOn(element, 'offsetHeight', 'get').mockReturnValue(240);
+        const overlay = new Overlay({ element: document.createElement('div') });
+        overlay.setPosition([1, 2]);
+        const base = { positioning: 'bottom-center', offset: [0, -14] };
+        expect(keepOverlayInView(olMap, overlay, element, base)).toEqual({ positioning: 'bottom-center', offset: [0, -14] });
+        expect(keepOverlayInView(olMap, overlay, element, base, { clearOfControls: true }))
+            .toEqual({ positioning: 'bottom-center', offset: [38, -14], shift: 38 });
+        expect(overlay.getOffset()).toEqual([38, -14]);
     });
 });

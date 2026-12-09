@@ -34,7 +34,9 @@
             </ul>
 
             <!-- Moved into the map by the overlay; the content is rendered here -->
-            <div ref="popupEl" class="dlm-popup" role="dialog" aria-label="Dataset">
+            <!-- Kept off the controls of the map (keepPopupClear): moved sideways or below its pin, its arrow still points at the pin -->
+            <div ref="popupEl" class="dlm-popup" :class="{ 'dlm-popup-below': popupBelow }" :style="{ '--dlm-popup-arrow-shift': `${popupArrowShift}px` }"
+                 role="dialog" aria-label="Dataset">
                 <template v-if="popup">
                     <button type="button" class="dlm-popup-close" title="Close" aria-label="Close" @click="closePopup">
                         <i class="fa-solid fa-xmark" aria-hidden="true" />
@@ -71,7 +73,10 @@
  * show the names of the datasets under their pins (a preference of the account); names that would
  * overlap are left out until the map is zoomed in. With more than one organization the pins take a colour each,
  * explained by a legend: the colour of an organization is given by its place among `organizations`
- * sorted, so it is the same on every load whatever order the groups arrive in.
+ * sorted, so it is the same on every load whatever order the groups arrive in. The popup never covers the controls of the
+ * map (the zoom buttons, the two buttons): it is moved beside them or below its pin, or the map centres the pin when
+ * neither leaves room, and the map moves to show it whole when it opens or the map changes size; it closes when a move
+ * of the view takes its pin out of the map.
  */
 import 'ol/ol.css';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -93,7 +98,7 @@ import { buildLocations, organizationColours } from '@/libs/map/datasetLocations
 import { bboxExtent } from '@/libs/map/mapUtils';
 import { createLocationStyles } from '@/libs/map/locationStyles';
 import { FIT_OPTIONS, overviewFitPadding } from '@/libs/map/mapUtils';
-import { mapRailReserve, mapBottomReserve } from '@/libs/map/overlayPlacement';
+import { mapRailReserve, mapBottomReserve, keepOverlayInView } from '@/libs/map/overlayPlacement';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
 import { RESET_VIEW_ICON } from '@/libs/glyphs';
 import { usePreference } from '@/composables/usePreference';
@@ -119,6 +124,10 @@ const props = defineProps({
 const CLUSTER_DISTANCE = 40;
 // Zoom for one place (a single pin, or pins all at one point)
 const SINGLE_PLACE_ZOOM = 13;
+// The popup is above its pin, its arrow on the pin; it goes elsewhere when it would leave the map or cover a control
+const POPUP_PLACEMENT = Object.freeze({ positioning: 'bottom-center', offset: [0, -14] });
+// How the map moves to bring the popup into view
+const POPUP_PAN = Object.freeze({ animation: { duration: 200 }, margin: 20 });
 
 const router = useRouter();
 const listeners = useListenerBag();
@@ -149,6 +158,9 @@ const boxLayer = new VectorLayer({ source: boxSource, style: styles.box });
 /** The popup: the pins it lists. @type {import('vue').ShallowRef<{ pins: object[] }|null>} */
 const popup = shallowRef(null);
 const hovered = shallowRef(null);
+// Where the popup is now: below its pin (its arrow points up), and how far it was moved sideways (its arrow moves back)
+const popupBelow = ref(false);
+const popupArrowShift = ref(0);
 let overlay = null;
 let resizeObserver = null;
 let stopPixelRatio = () => {};
@@ -253,7 +265,47 @@ async function openPopup(pins, coordinate) {
     popup.value = { pins };
     // The content is in the document before the overlay measures it to keep it in view
     await nextTick();
-    overlay?.setPosition(coordinate);
+    if (!overlay || popup.value?.pins !== pins) return;
+    overlay.setPosition(coordinate);
+    keepPopupClear(true);
+}
+
+/**
+ * Places the open popup off the controls of the map and inside it (keepOverlayInView). With `pan` (it opens, or the map
+ * changed size: a phone turned) the map then moves: to centre its pin when no place beside the pin keeps the controls
+ * free, else as little as brings the whole popup into view. Placed again, without moving the map, whenever the view has
+ * moved (onViewMoved: the user's own move is not undone).
+ * @param {boolean} pan
+ */
+function keepPopupClear(pan) {
+    const current = map.value;
+    const position = overlay?.getPosition();
+    if (!current || !popup.value || !position) return;
+    const placement = keepOverlayInView(current, overlay, popupEl.value, POPUP_PLACEMENT, { clearOfControls: true });
+    if (!placement) return;
+    popupBelow.value = placement.positioning.startsWith('top');
+    popupArrowShift.value = -(placement.shift ?? 0);
+    if (!pan) return;
+    if (placement.covers) current.getView().animate({ center: position, duration: POPUP_PAN.animation.duration });
+    else overlay.panIntoView(POPUP_PAN);
+}
+
+/**
+ * The view has moved: the popup is placed again where it keeps off the controls, without moving the map back. When the
+ * move took its pin out of the map (a zoom in, a drag) it closes: hanging from a pin that is not shown, it would sit at
+ * the edge of the map, where the controls are.
+ */
+function onViewMoved() {
+    const current = map.value;
+    const position = overlay?.getPosition();
+    if (!current || !popup.value || !position) return;
+    const pixel = current.getPixelFromCoordinate(position);
+    const size = current.getSize();
+    if (pixel && size && (pixel[0] < 0 || pixel[1] < 0 || pixel[0] > size[0] || pixel[1] > size[1])) {
+        closePopup();
+        return;
+    }
+    keepPopupClear(false);
 }
 
 function closePopup() {
@@ -290,16 +342,20 @@ onMounted(() => {
     stopPixelRatio = watchPixelRatio(() => map.value?.setPixelRatio(appliedPixelRatio()));
     overlay = new Overlay({
         element: popupEl.value,
-        positioning: 'bottom-center',
-        offset: [0, -14],
+        positioning: POPUP_PLACEMENT.positioning,
+        offset: POPUP_PLACEMENT.offset,
         stopEvent: true,
-        // After the controls in their container, so drawn over them: the zoom buttons covered the first name of the list
-        insertFirst: false,
-        autoPan: { animation: { duration: 200 }, margin: 20 }
+        // After the controls in their container, so drawn over them: the zoom buttons covered the first name of the list.
+        // Where it is keeps it off them (keepPopupClear)
+        insertFirst: false
     });
     map.value.addOverlay(overlay);
 
-    listeners.ol([map.value.on('pointermove', onPointerMove), map.value.on('click', onMapClick)]);
+    listeners.ol([
+        map.value.on('pointermove', onPointerMove),
+        map.value.on('click', onMapClick),
+        map.value.on('moveend', onViewMoved)
+    ]);
     // Escape closes the popup, from the button inside it
     listeners.add(popupEl.value, 'keydown', event => { if (event.key === 'Escape') closePopup(); });
     for (const type of ['pointerdown', 'wheel']) listeners.add(mapEl.value, type, stopFollowing, { passive: true });
@@ -308,6 +364,10 @@ onMounted(() => {
     resizeObserver = new ResizeObserver(() => {
         map.value?.updateSize();
         if (followPins) fitToPins(false);
+        if (!popup.value) return;
+        // The pixel of the pin is that of the new size once the map has drawn at it
+        map.value?.renderSync();
+        keepPopupClear(true);
     });
     resizeObserver.observe(mapEl.value);
     fitToPins(false);
@@ -431,12 +491,20 @@ onBeforeUnmount(() => {
 .dlm-popup::after {
     content: "";
     position: absolute;
-    left: 50%;
+    left: clamp(1rem, calc(50% + var(--dlm-popup-arrow-shift, 0px)), calc(100% - 1rem));
     bottom: -0.5rem;
     margin-left: -0.5rem;
     border-left: 0.5rem solid transparent;
     border-right: 0.5rem solid transparent;
     border-top: 0.5rem solid var(--p-content-background);
+}
+
+/* Below its pin: the arrow is on top, pointing up */
+.dlm-popup-below::after {
+    top: -0.5rem;
+    bottom: auto;
+    border-top: 0;
+    border-bottom: 0.5rem solid var(--p-content-background);
 }
 
 .dlm-popup-close {

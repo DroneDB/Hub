@@ -1,7 +1,7 @@
 /**
  * The overview map shows a pin per dataset with a location and none for the others, opens a
- * popup for a pin, resets its view, shows the names of the datasets on demand, zooms into a
- * cluster and cleans up with the page. OpenLayers' map is replaced by a stand-in that records
+ * popup for a pin (kept off the controls of the map), resets its view, shows the names of the datasets on demand, zooms
+ * into a cluster and cleans up with the page. OpenLayers' map is replaced by a stand-in that records
  * what the component asks of it (the pins, layers and styles are real).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -34,11 +34,16 @@ vi.mock('ol', async () => {
             this.dispose = vi.fn();
             this.updateSize = vi.fn();
             this.setPixelRatio = vi.fn();
+            this.renderSync = vi.fn();
             this.getView = () => this.view;
             // The size the fit pads by, and the element that carries the reserve tokens
             this.size = [1000, 500];
             this.getSize = () => this.size;
             this.getTargetElement = () => this.target;
+            // Where the pin of the popup is on the map; the viewport is the target here
+            this.pixel = [400, 300];
+            this.getPixelFromCoordinate = () => this.pixel;
+            this.getViewport = () => this.target;
             this.hit = null;
             this.forEachFeatureAtPixel = vi.fn((pixel, callback, o) => {
                 const layer = options.layers[1];
@@ -52,7 +57,15 @@ vi.mock('ol', async () => {
 });
 vi.mock('ol/Overlay', () => ({
     default: class FakeOverlay {
-        constructor(options) { this.options = options; this.setPosition = vi.fn(); }
+        constructor(options) {
+            this.options = options;
+            this.position = undefined;
+            this.setPosition = vi.fn(position => { this.position = position; });
+            this.setPositioning = vi.fn();
+            this.setOffset = vi.fn();
+            this.panIntoView = vi.fn();
+        }
+        getPosition() { return this.position; }
     }
 }));
 const router = vi.hoisted(() => ({ push: vi.fn() }));
@@ -292,6 +305,125 @@ describe('DatasetLocationsMap states', () => {
         expect(Object.keys(first)).toHaveLength(3);
         expect(second).toEqual(first);
         expect(new Set(Object.values(first)).size).toBe(3);
+    });
+});
+
+/**
+ * A phone in portrait: the map is 358 x 560 px (its rail 64 px, the fallback of the token), the zoom buttons of
+ * OpenLayers at its top left (8 to 40 px across, 8 to 76 px down) and the popup 224 x 240 px.
+ */
+describe('DatasetLocationsMap popup and the controls of the map', () => {
+    const groups = [group('acme', [ds('a', [10, 40, 12, 42], 'Dataset A')], 'Acme')];
+    const ZOOM = [8, 8, 32, 68];
+    let boxes;
+    let popupSize;
+    beforeEach(() => {
+        boxes = new Map([['dlm-map', [0, 0, 358, 560]], ['ol-zoom', ZOOM]]);
+        popupSize = [224, 240];
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+            const [left, top, width, height] = [...boxes].find(([name]) => this.classList.contains(name))?.[1] ?? [0, 0, 0, 0];
+            return /** @type {DOMRect} */ ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} });
+        });
+        const sizeOf = index => function () { return this.classList.contains('dlm-popup') ? popupSize[index] : 0; };
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(sizeOf(0));
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(sizeOf(1));
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    /** Renders the map on a phone with the zoom buttons in it, and opens the popup of the pin at `pixel` */
+    async function openAt(pixel, mapSize = [358, 560], ...controls) {
+        render({ groups });
+        await flushPromises();
+        map().size = mapSize;
+        boxes.set('dlm-map', [0, 0, ...mapSize]);
+        for (const name of ['ol-zoom', ...controls]) {
+            const control = document.createElement('div');
+            control.className = `${name} ol-control`;
+            map().target.appendChild(control);
+        }
+        map().pixel = pixel;
+        // A single pin: the first fit animated the view to it
+        map().view.animate.mockClear();
+        pointAt('a');
+        map().dispatchEvent({ type: 'click', pixel });
+        await flushPromises();
+        return map().overlays[0];
+    }
+    const popup = () => wrapper.find('.dlm-popup');
+
+    // On a phone the popup of a cluster covered the zoom buttons, which could not be tapped while it was open
+    it('is moved right, just past the zoom buttons, with its arrow back on its pin, and brought into view', async () => {
+        // Centred on its pin at 122 it would span 10 to 234 across and 46 to 286 down, over the buttons (8 to 40, 8 to
+        // 76): moved 38 px it starts 8 px after them and ends at 272, before the rail
+        const overlay = await openAt([122, 300]);
+        expect(overlay.setPositioning).toHaveBeenLastCalledWith('bottom-center');
+        expect(overlay.setOffset).toHaveBeenLastCalledWith([38, -14]);
+        expect(popup().attributes('style')).toContain('--dlm-popup-arrow-shift: -38px');
+        expect(popup().classes()).not.toContain('dlm-popup-below');
+        expect(overlay.panIntoView).toHaveBeenCalledWith({ animation: { duration: 200 }, margin: 20 });
+        expect(map().view.animate).not.toHaveBeenCalled();
+    });
+
+    it('stays above its pin, as it was, when it covers no control', async () => {
+        const overlay = await openAt([170, 300]);
+        expect(overlay.setOffset).toHaveBeenLastCalledWith([0, -14]);
+        expect(popup().attributes('style')).toContain('--dlm-popup-arrow-shift: 0px');
+    });
+
+    it('goes below its pin when there is no room beside the buttons', async () => {
+        // A map 300 px wide: the room ends at 236 and the popup past the buttons would end at 272
+        const overlay = await openAt([122, 300], [300, 560]);
+        expect(overlay.setPositioning).toHaveBeenLastCalledWith('top-center');
+        expect(overlay.setOffset).toHaveBeenLastCalledWith([0, 14]);
+        expect(popup().classes()).toContain('dlm-popup-below');
+    });
+
+    it('centres its pin when no place beside it keeps the controls free', async () => {
+        // 300 x 400, a popup of 224 x 180 and a control at the bottom left too: above the pin it covers the zoom
+        // buttons, below it the other control, and there is no room beside either
+        boxes.set('dlm-bottom-control', [8, 320, 32, 72]);
+        popupSize = [224, 180];
+        const overlay = await openAt([122, 200], [300, 400], 'dlm-bottom-control');
+        expect(map().view.animate).toHaveBeenCalledWith({ center: overlay.getPosition(), duration: 200 });
+        expect(overlay.panIntoView).not.toHaveBeenCalled();
+    });
+
+    it('is placed again when the view has moved, without moving the map again', async () => {
+        const overlay = await openAt([122, 300]);
+        map().pixel = [170, 300];
+        map().dispatchEvent({ type: 'moveend' });
+        await flushPromises();
+        expect(overlay.setOffset).toHaveBeenLastCalledWith([0, -14]);
+        expect(popup().attributes('style')).toContain('--dlm-popup-arrow-shift: 0px');
+        expect(overlay.panIntoView).toHaveBeenCalledTimes(1);
+    });
+
+    // A phone turned: the popup is placed for the new size (once the map has drawn at it), and the map moves to show it
+    it('is placed again, and brought into view, when the map changes size', async () => {
+        const overlay = await openAt([170, 300]);
+        map().pixel = [122, 300];
+        observed.callback();
+        await flushPromises();
+        expect(map().renderSync).toHaveBeenCalledTimes(1);
+        expect(overlay.setOffset).toHaveBeenLastCalledWith([38, -14]);
+        expect(overlay.panIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    it('draws nothing again for a change of size while no popup is open', async () => {
+        render({ groups });
+        await flushPromises();
+        observed.callback();
+        expect(map().renderSync).not.toHaveBeenCalled();
+    });
+
+    // A zoom in with the popup open took its pin out of the map: the popup, at the edge of the map, covered the buttons
+    it('closes when a move of the view takes its pin out of the map', async () => {
+        const overlay = await openAt([122, 300]);
+        map().pixel = [122, -60];
+        map().dispatchEvent({ type: 'moveend' });
+        await flushPromises();
+        expect(wrapper.find('.dlm-popup-name').exists()).toBe(false);
+        expect(overlay.setPosition).toHaveBeenLastCalledWith(undefined);
     });
 });
 
