@@ -266,8 +266,9 @@ describe('the dataset actions of the header', () => {
         for (const id of HEADER_IDS) expect(header(id, ctx).visible).toBe(false);
     });
 
-    it('Settings is for a signed-in user, reader or writer', () => {
-        expect(header('settings', { ...context([], { level: 0 }), signedIn: true }).visible).toBe(true);
+    it('Settings is for a signed-in user who may change the settings, not for a reader', () => {
+        expect(header('settings', { ...context([], { level: 0 }), signedIn: true }).visible).toBe(false);
+        expect(header('settings', { ...context([], { level: 1 }), signedIn: true }).visible).toBe(true);
         expect(header('settings', { ...context([]), signedIn: false }).visible).toBe(false);
         const ctx = { ...context([]), signedIn: true };
         header('settings', ctx).run();

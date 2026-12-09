@@ -219,13 +219,13 @@ export const EXPLORER_ACTIONS = Object.freeze([
         run: c => c.emit('downloadItems', sel(c))
     },
     {
-        // The dataset's settings (read-only for a reader); the header only
+        // The dataset's settings, for a user who may change them (a reader has nothing to do there); the header only
         id: 'settings',
         group: 'tools',
         label: 'Settings',
         icon: 'fa-solid fa-wrench',
         surfaces: ['header'],
-        permitted: c => available(c) && signedIn(c),
+        permitted: c => available(c) && signedIn(c) && can('dataset.edit', c.permissions),
         run: c => c.emit('settings')
     },
     {
