@@ -1,7 +1,7 @@
 <template>
     <!-- Every filter clears the same way: its x, or Clear filters for all of them -->
     <div class="task-filter-bar d-flex gap-2 align-items-center flex-wrap">
-        <Select v-for="f in filters" :key="f.key" :model-value="modelValue[f.key]" :aria-label="f.ariaLabel"
+        <Select v-for="f in filters" :key="f.key" :model-value="shownValue(f.key)" :aria-label="f.ariaLabel"
                 :options="f.options" option-label="label" option-value="value" :placeholder="placeholderOf(f)"
                 :filter="!!f.search" show-clear class="filter-select" @update:model-value="value => select(f.key, value)" />
         <Button v-if="filtered" severity="secondary" text icon="fa-solid fa-filter-circle-xmark" label="Clear filters"
@@ -40,6 +40,13 @@ const emit = defineEmits(['update:modelValue', 'change', 'clear']);
 
 /** The label of the option that filters nothing */
 const placeholderOf = f => (f.options.find(o => o.value === '') || {}).label || '';
+
+/**
+ * The value the list shows: null for a filter that filters nothing (''), so the list shows its placeholder (the label of
+ * that option) and no x, which the list shows for any value but null
+ * @param {string} key
+ */
+const shownValue = key => props.modelValue[key] || null;
 
 /** A filter took a value (its x gives null): the page reads the values and loads the list */
 function select(key, value) {
