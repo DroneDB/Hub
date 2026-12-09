@@ -67,7 +67,7 @@ describe('the tiles of a georaster in the 3D viewer', () => {
             computeExtent: () => ({ extent: {} }),
             setupInstance() {},
             addBasemap() {},
-            map: { addLayer() {} },
+            addMapData() {},
             registerLayer() {},
             frameExtent() {}
         };

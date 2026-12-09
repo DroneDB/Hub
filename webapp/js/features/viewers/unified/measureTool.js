@@ -21,6 +21,9 @@ import { isRightClick, RIGHT_BUTTON } from '@/libs/mouse';
 import { isTypingTarget } from '@/libs/typingTarget';
 import { measureLabelPx, MEASURE_LINE_PX } from '@/libs/measureScale';
 
+/** What a click that takes no point says: there is no data under the pointer (the sky, the globe around a model). */
+export const OFF_DATA_TEXT = 'Nothing to measure there: click on the data.';
+
 /** The least points a shape is kept with: the shape being drawn with fewer is dropped. */
 const MIN_POINTS = { point: 1, distance: 2, area: 3 };
 
@@ -185,13 +188,17 @@ export class MeasureTool {
     }
 
     /**
-     * What is under the pointer, nearest first, for the DrawTool. Before the first click the shapes are left out: the
+     * What is under the pointer, nearest first, for the DrawTool: the points of the data (and of the shapes drawn), not of
+     * the map or the globe behind a model (scene.isMeasurable). Before the first click the shapes are left out: the
      * temporary point of an area is its first corner, and the DrawTool snaps the pointer to a first corner near it, so
-     * the corner would stay behind a pointer that moves slowly and be placed away from the click.
+     * the corner would stay behind a pointer that moves slowly and be placed away from the click. A click (the DrawTool
+     * asks with the click event) where nothing is left takes no point, and says why.
      */
     pick(at) {
-        const picked = this.scene.instance.pickObjectsAt(at, { sortByDistance: true });
-        return this.placed ? picked : picked.filter(result => !result.isShapePickResult);
+        const picked = this.scene.instance.pickObjectsAt(at, { sortByDistance: true })
+            .filter(result => (this.placed || !result.isShapePickResult) && this.scene.isMeasurable(result));
+        if (!picked.length && at?.type === 'click') this.scene.notify.info(OFF_DATA_TEXT, { summary: 'Measure' });
+        return picked;
     }
 
     /**

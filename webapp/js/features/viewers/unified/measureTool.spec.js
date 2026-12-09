@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as THREE from 'three';
-import { MeasureTool, trimDrawnPoints } from './measureTool';
+import { MeasureTool, trimDrawnPoints, OFF_DATA_TEXT } from './measureTool';
+import { UnifiedScene } from './unifiedScene';
 
 const p = (x, y = 0, z = 0) => ({ x, y, z });
 
@@ -114,7 +115,10 @@ beforeEach(() => {
     instance = { domElement, notifyChange: vi.fn(), remove: vi.fn(), add: vi.fn() };
     scene = {
         instance, lengthScale: 1, view: { activeTool: null }, setNavigationEnabled: vi.fn(),
-        libs: { DrawTool: FakeDrawTool, Shape: FakeShape, THREE }
+        libs: { DrawTool: FakeDrawTool, Shape: FakeShape, THREE },
+        // The globe behind a model, and the scene's own rule of what a measure may take a point of
+        map: { name: 'globe' }, dataOnMap: false, notify: { info: vi.fn() },
+        isMeasurable(result) { return UnifiedScene.prototype.isMeasurable.call(this, result); }
     };
     restored.length = 0;
     tool = new MeasureTool(scene, n => counts.push(n));
@@ -443,5 +447,58 @@ describe('the shapes that are saved and loaded', () => {
         const gone = new MeasureTool({ instance: null, lengthScale: 1, libs: scene.libs }, () => {});
         expect(gone.restore('point', [p(0)])).toBeNull();
         expect(restored).toHaveLength(0);
+    });
+});
+
+// The water around a model, the sky: a click there picked the globe behind the model (70.2 m for some 95 px) or nothing
+describe('a point off the data', () => {
+    const onModel = { entity: { name: 'model' }, point: p(1) };
+    const onGlobe = () => ({ entity: scene.map, point: p(9) });
+
+    it('is not taken from the globe or the map behind a model: the pointer and a click take the model only', async () => {
+        instance.pickObjectsAt = vi.fn(() => [onModel, onGlobe()]);
+        const drawing = tool.measure('distance');
+        const { pick } = created[0];
+        expect(pick({ type: 'mousemove' })).toEqual([onModel]);
+        instance.pickObjectsAt = vi.fn(() => [onGlobe()]);
+        expect(pick({ type: 'mousemove' })).toEqual([]);
+        expect(scene.notify.info).not.toHaveBeenCalled();
+        // A click there takes no point, and says why, once for the click
+        expect(pick({ type: 'click' })).toEqual([]);
+        expect(scene.notify.info).toHaveBeenCalledTimes(1);
+        expect(scene.notify.info).toHaveBeenCalledWith(OFF_DATA_TEXT, { summary: 'Measure' });
+        tool.cancel();
+        await drawing;
+    });
+
+    it('is taken from the map when the data is drawn on it (an orthophoto, a vector layer)', async () => {
+        scene.dataOnMap = true;
+        instance.pickObjectsAt = vi.fn(() => [onGlobe()]);
+        const drawing = tool.measure('point');
+        expect(created[0].pick({ type: 'click' })).toEqual([onGlobe()]);
+        expect(scene.notify.info).not.toHaveBeenCalled();
+        tool.cancel();
+        await drawing;
+    });
+
+    it('the scene takes the map as data once the data is drawn on it, and the globe behind a model never', () => {
+        const real = new UnifiedScene({}, null, { settings: {}, view: { layers: [] }, notify: { info() {} } });
+        real.map = { addLayer: vi.fn() };
+        expect(real.isMeasurable({ entity: real.map })).toBe(false);
+        expect(real.isMeasurable({ entity: { name: 'tileset' } })).toBe(true);
+        expect(real.isMeasurable({ entity: real.map, isShapePickResult: true })).toBe(true);
+        const layer = { name: 'ortho.tif' };
+        real.addMapData(layer);
+        expect(real.map.addLayer).toHaveBeenCalledWith(layer);
+        expect(real.isMeasurable({ entity: real.map })).toBe(true);
+    });
+
+    it('says why a click on nothing at all takes no point', async () => {
+        instance.pickObjectsAt = vi.fn(() => []);
+        const drawing = tool.measure('point');
+        expect(created[0].pick({ type: 'click' })).toEqual([]);
+        expect(scene.notify.info).toHaveBeenCalledWith(OFF_DATA_TEXT, { summary: 'Measure' });
+        tool.cancel();
+        await drawing;
     });
 });

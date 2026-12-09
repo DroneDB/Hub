@@ -78,7 +78,7 @@ async function loadGeoraster(scene, entry, dataset) {
         extent: data.extent,
         source: new TiledImageSource({ source: new XYZ({ url, projection: EPSG.WEB_MERCATOR, minZoom: 14, maxZoom: 22 }) })
     });
-    scene.map.addLayer(layer);
+    scene.addMapData(layer);
     scene.registerLayer(name(entry), 'fa-solid fa-image', () => layer.visible, v => { layer.visible = v; });
     scene.frameExtent(data);
 }
@@ -96,7 +96,7 @@ async function loadVector(scene, entry, dataset) {
     const source = new VectorTileSource({ url: tiles.getMvtUrlTemplate(), style: vectorStyle(olStyle) });
     capVectorTileZoom(source.source, maxZoom, createXYZ);
     const layer = new ColorLayer({ name: entry.path, extent: data.extent, source });
-    scene.map.addLayer(layer);
+    scene.addMapData(layer);
     scene.registerLayer(name(entry), 'fa-solid fa-bezier-curve', () => layer.visible, v => { layer.visible = v; });
     scene.frameExtent(data);
 }

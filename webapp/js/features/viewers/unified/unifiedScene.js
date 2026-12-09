@@ -84,6 +84,9 @@ export class UnifiedScene {
         this.homePose = null;
         // Half the smaller side of the basemap of a flat scene (addBasemap): how far out it still fills the view
         this.basemapRadius = 0;
+        // The data is drawn on the map (a georaster, a vector layer: addMapData): a point of the map is a point of the data.
+        // Else the map, or the globe, is only what is behind the data, and a measure takes no point there
+        this.dataOnMap = false;
         // The user dragged / zoomed: the loaders' late re-frames must not overwrite that pose
         this.userInteracted = false;
         // Web Mercator length correction (cos of the centre latitude); 1 in metric CRSs
@@ -331,6 +334,26 @@ export class UnifiedScene {
         } catch {
             // The basemap is optional
         }
+    }
+
+    /**
+     * Draws the data on the map (a georaster, a vector layer): a layer of the map, on which the measures take their points.
+     * @param {any} layer  a ColorLayer
+     */
+    addMapData(layer) {
+        this.map.addLayer(layer);
+        this.dataOnMap = true;
+    }
+
+    /**
+     * Whether a measure may take the point of a pick result: a point of the data, or of a shape already drawn, not of the
+     * map or the globe behind a model, a tileset or a point cloud (the water around a model picked the globe, kilometres
+     * away). The map is the data when the data is drawn on it (addMapData).
+     * @param {{ entity?: any, isShapePickResult?: boolean }} result
+     */
+    isMeasurable(result) {
+        if (result.isShapePickResult) return true;
+        return !this.map || result.entity !== this.map || this.dataOnMap;
     }
 
     // ---- Layers ----------------------------------------------------------------------

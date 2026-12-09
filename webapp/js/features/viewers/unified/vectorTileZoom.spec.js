@@ -68,7 +68,7 @@ describe('the vector loader of the 3D viewer', () => {
             },
             computeExtent: () => ({ extent: {} }),
             setupInstance: vi.fn(), addBasemap: vi.fn(), registerLayer: vi.fn(), frameExtent: vi.fn(),
-            map: { addLayer: layer => added.push(layer) }
+            addMapData: layer => added.push(layer)
         };
 
         await LOADERS[ddb.entry.type.VECTOR](scene, entry, dataset);
