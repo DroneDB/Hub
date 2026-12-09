@@ -23,12 +23,15 @@
  *                    import that was cancelled or failed has rolled back and deleted it). Fires once, with { dataset, error }, and the dataset is not polled again.
  *                    The Hub never deletes the dataset: the page shows the not-found state.
  *   'busyEnded'    - a tracked task that keeps its dataset busy (see "Busy datasets" below) ended:
- *                    { dataset, task, gone, kind }, with the task as last listed (Succeeded or Failed), or `gone: true`
+ *                    { dataset, taskId, task, gone, kind }, with the task as last listed (Succeeded or Failed), or `gone: true`
  *                    when its dataset was deleted (the rollback of a cancelled or failed import, or a delete while it ran;
  *                    the task is the last one seen, or null), and `kind` the busy kind of the task ('importing', 'rescanning').
  *                    A task that does not keep its dataset busy can be tracked too (an import of a file from a URL, kind
  *                    URL_IMPORT_KIND): its end is told the same way.
- *   'importEnded'  - the same, for an import only: { dataset, task, gone } (the notices of libs/tasks/importNotices).
+ *   'importEnded'  - the same, for an import only: { dataset, taskId, task, gone } (the notices of libs/tasks/importNotices).
+ *                    A task can be told ended more than once (a page tracks it again from what the Registry still says,
+ *                    the cancel follows a task whose end the event stream told first): a reader that must act once per
+ *                    task keys on `taskId`.
  * A gone dataset ends its tasks for every reader: isGone() says so, hasActiveTasks() is false, and
  * useHeavyTask rejects a task that it still saw running ("The dataset was deleted."). The last list
  * stays readable (getTasks, getTask), frozen.
@@ -193,8 +196,8 @@ function endBusy(ent, track, taskId, task, gone) {
     }
     track.kinds.delete(taskId);
     track.last.delete(taskId);
-    emit('busyEnded', { dataset: ent.dataset, task, gone, kind });
-    if (kind === IMPORTING) emit('importEnded', { dataset: ent.dataset, task, gone });
+    emit('busyEnded', { dataset: ent.dataset, taskId, task, gone, kind });
+    if (kind === IMPORTING) emit('importEnded', { dataset: ent.dataset, taskId, task, gone });
     if (track.kinds.size === 0) {
         busyTracks.delete(datasetKey(ent.dataset));
         TaskMonitor.release(ent.dataset, BACKGROUND);

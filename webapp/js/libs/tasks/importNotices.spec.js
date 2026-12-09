@@ -124,6 +124,39 @@ describe('the notice of an import that ended', () => {
         expect(add).not.toHaveBeenCalled();
     });
 
+    // The dataset page shows the busy dataset: its event stream told the task deleted while the cancel request was on its
+    // way, so the store told the end first; then the cancel follows the task (followCancelled tracks it again) and the
+    // list says Deleted once more. One "Import cancelled", not two
+    it('says "Import cancelled" once when the cancel follows a task whose end the store has told already', async () => {
+        const list = { tasks: [importTask()] };
+        const dataset = datasetWith(list);
+        taskMonitor.trackBusy(dataset, 'imp1', 'importing');
+        await vi.waitFor(() => expect(taskMonitor.getBusy(dataset)).toMatchObject({ taskId: 'imp1' }));
+
+        list.tasks = [importTask({ state: 'Deleted' })];
+        await taskMonitor.forceRefresh(dataset);
+        expect(add).toHaveBeenCalledTimes(1);
+        expect(toast(0)).toMatchObject({ severity: 'info', summary: 'Import cancelled' });
+
+        expect(taskMonitor.followCancelled(dataset, { taskId: 'imp1', toolId: 'import-dataset' })).toBe(true);
+        await taskMonitor.forceRefresh(dataset);
+        await vi.waitFor(() => expect(dataset.getTasks.mock.calls.length).toBeGreaterThanOrEqual(3));
+        await taskMonitor.forceRefresh(dataset);
+        expect(add).toHaveBeenCalledTimes(1);
+        taskMonitor.forgetBusy(dataset);
+    });
+
+    it('tells the end of another task of the same dataset, and the same task id of another dataset', () => {
+        const dataset = { org: 'org', ds: 'x', baseApi: '/orgs/org/ds/x' };
+        const other = { org: 'org', ds: 'y', baseApi: '/orgs/org/ds/y' };
+        const ended = (ds, taskId) => taskMonitor._listeners.importEnded.forEach(fn => fn({ dataset: ds, taskId, task: { taskId, state: 'Deleted' }, gone: false }));
+        ended(dataset, 'a');
+        ended(dataset, 'a');
+        ended(dataset, 'b');
+        ended(other, 'a');
+        expect(add).toHaveBeenCalledTimes(3);
+    });
+
     it('stops with the function that startImportNotices returned', async () => {
         stop();
         const list = { tasks: [importTask()] };

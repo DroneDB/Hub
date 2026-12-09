@@ -10,8 +10,11 @@
  *   - cancelled: "Import cancelled".
  * The import of a file from a URL (the dialog "Import from URL") has its own toast the same way: its dialog can be closed
  * while the file downloads, and the task is tracked by the store until it ends (URL_IMPORT_KIND).
+ * One notice per task: the store can tell the end of a task more than once (the event stream told it ended while the
+ * cancel was on its way, and the cancel follows it again; a page tracks it again from what the Registry still says), and
+ * this is the one place that turns those ends into toasts, so it keeps the tasks it told (keyed by dataset and task id).
  */
-import taskMonitor, { URL_IMPORT_KIND } from './taskMonitor';
+import taskMonitor, { URL_IMPORT_KIND, datasetKey } from './taskMonitor';
 import { taskTarget } from './taskFormat';
 import { notify } from '@/libs/notify';
 import { FAILED_WITHOUT_MESSAGE } from './heavyTaskStatus';
@@ -20,8 +23,9 @@ import { isTerminalState } from './taskStates';
 
 /**
  * @typedef {object} ImportEnd
- * @property {{ org: string, ds: string }} dataset  the dataset of the import
- * @property {{ state?: string, error?: string | null, targetLabel?: string | null, path?: string | null } | null} task  the task as last listed, or null
+ * @property {{ org: string, ds: string, baseApi?: string }} dataset  the dataset of the import
+ * @property {string | null} [taskId]  the id of the task that ended
+ * @property {{ taskId?: string, state?: string, error?: string | null, targetLabel?: string | null, path?: string | null } | null} task  the task as last listed, or null
  * @property {boolean} gone  the dataset was deleted (the rollback of a cancelled or failed import)
  */
 
@@ -88,10 +92,22 @@ export function noticeUrlImportEnded({ task, gone }) {
  * @returns {() => void}  stops them
  */
 export function startImportNotices(open, monitor = taskMonitor) {
+    // The tasks whose end was told. Only imports reach it (a few a session): kept for the life of the page
+    /** @type {Set<string>} */
+    const told = new Set();
+    /** Whether the end of this task is told now: false for a task told already. @param {ImportEnd} end */
+    const firstEnd = end => {
+        const taskId = end.taskId ?? end.task?.taskId;
+        if (!taskId) return true;
+        const key = `${datasetKey(end.dataset)}|${taskId}`;
+        if (told.has(key)) return false;
+        told.add(key);
+        return true;
+    };
     /** @param {ImportEnd} end */
-    const onEnded = end => noticeImportEnded(end, open);
+    const onEnded = end => { if (firstEnd(end)) noticeImportEnded(end, open); };
     /** @param {ImportEnd & { kind?: string | null }} end */
-    const onBusyEnded = end => { if (end.kind === URL_IMPORT_KIND) noticeUrlImportEnded(end); };
+    const onBusyEnded = end => { if (end.kind === URL_IMPORT_KIND && firstEnd(end)) noticeUrlImportEnded(end); };
     monitor.on('importEnded', onEnded);
     monitor.on('busyEnded', onBusyEnded);
     return () => {
