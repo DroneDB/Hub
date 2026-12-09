@@ -1,7 +1,7 @@
-import BuildManager, { BUILD_STATES } from '@/libs/build/buildManager';
+import BuildManager from '@/libs/build/buildManager';
 import { describeEntryPendingBuild, entryAwaitsFiles } from '@/libs/build/pendingBuild';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
-import { isBuilt, currentEntry, shownBuildStatus } from '@/libs/build/entryBuild';
+import { isBuilt, currentEntry, shownBuildStatus, activeBuildState } from '@/libs/build/entryBuild';
 
 function isBuildableFile(dataset, file) {
     if (!dataset) return false;
@@ -21,19 +21,19 @@ function canBuildFile(dataset, file) {
     return isBuildableFile(dataset, file) && !hasActiveBuild(dataset, file) && !entryAwaitsFiles(file.entry);
 }
 
+/**
+ * Whether a build of the file runs (the spinner): its job processes, or the server says it builds. A build that waits for
+ * its turn has the clock badge instead (getBuildBadge).
+ */
 function isBuildLoading(dataset, file) {
     if (!dataset) return false;
-    const buildState = BuildManager.getBuildState(dataset, file.entry.path);
-    if (!buildState) return false;
-
-    const activeStates = [BUILD_STATES.PROCESSING, BUILD_STATES.ENQUEUED, BUILD_STATES.SCHEDULED, BUILD_STATES.AWAITING, BUILD_STATES.CREATED];
-    return activeStates.includes(buildState.currentState);
+    return activeBuildState(BuildManager.getBuildState(dataset, file.entry.path), file.entry) === 'building';
 }
 
 function getBuildBadge(dataset, file) {
     if (!dataset) return null;
 
-    // The build job gives failures (and the spinner overlay covers a running build); whether the
+    // The build job gives a build that waits (the clock) and failures, and the spinner covers a running build; whether the
     // build exists is on the entry: "ready" (built) is the default and never gets a badge.
     switch (shownBuildStatus(BuildManager.getBuildState(dataset, file.entry.path), file.entry)) {
         case 'failed':

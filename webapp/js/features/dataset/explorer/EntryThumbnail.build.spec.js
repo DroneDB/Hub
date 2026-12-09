@@ -1,7 +1,7 @@
 /**
- * The tile of a file that builds: the spinner stays from the first to the last active state
- * of the build (Enqueued, Processing), with no image in between; the type icon is shown dimmed under it and the tile says
- * 'Building…'; the thumbnail loads when the build succeeds. The tooltip is the file's name, type, size and build state in
+ * The tile of a file that builds: while its build waits for its turn (Enqueued and the other waiting states) the tile
+ * shows the clock badge and says 'Queued'; while it runs (Processing) the spinner, and the tile says 'Building…'. There is
+ * no image in between; the type icon is shown dimmed; the thumbnail loads when the build succeeds. The tooltip is the file's name, type, size and build state in
  * plain words, never the internal address of the file.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -59,14 +59,15 @@ describe('EntryThumbnail while its file builds', () => {
 
     // A file built before and built again: the thumbnail of the build of before is on show, and comes again when the new
     // build succeeds (the entry still says it is built)
-    it('keeps the spinner and no image from Enqueued to Processing, and loads the thumbnail when the build succeeds', async () => {
+    it('shows no image from Enqueued to Processing (the clock, then the spinner), and loads the thumbnail when the build succeeds', async () => {
         const w = mountTile(BUILT);
         await flushPromises();
         expect(w.find('img').exists()).toBe(true);
 
         listChanges([build('Enqueued')]);
         await flushPromises();
-        expect(w.find('i.loading').exists()).toBe(true);
+        expect(w.find('i.loading').exists()).toBe(false);
+        expect(w.find('.build-badge.queued').exists()).toBe(true);
         expect(w.find('img').exists()).toBe(false);
 
         listChanges([build('Processing')]);
@@ -101,6 +102,50 @@ describe('EntryThumbnail while its file builds', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    // The server's task states that wait for a worker, as the task list gives them: the tile says "Queued" with the clock,
+    // never "Building…" with the spinner, until the build processes
+    it.each(['Created', 'Indexing', 'Waiting', 'Enqueued', 'Scheduled'])('shows a build in %s as Queued: the clock, the dimmed icon, no spinner', async state => {
+        const w = mountTile({ buildStatus: 'queued' });
+        await flushPromises();
+        listChanges([build(state)]);
+        await flushPromises();
+
+        expect(w.find('i.loading').exists()).toBe(false);
+        expect(w.find('.build-caption').exists()).toBe(false);
+        expect(w.find('.build-badge').classes()).toContain('queued');
+        expect(w.find('.build-badge i').classes()).toContain('fa-clock');
+        expect(w.find('i.icon-file').classes()).toContain('build-dimmed');
+        expect(w.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Queued');
+        expect(thumbs.fetch).not.toHaveBeenCalled();
+
+        listChanges([build('Processing')]);
+        await flushPromises();
+        expect(w.find('i.loading').exists()).toBe(true);
+        expect(w.find('.build-caption').text()).toBe('Building…');
+        expect(w.find('.build-badge').exists()).toBe(false);
+        expect(w.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Building…');
+        w.unmount();
+    });
+
+    // A build that runs under the path of a companion file: the page has no job of the file, the server's word says it
+    it('follows the server without a job of the file: "queued" is the clock, "building" the spinner', async () => {
+        const queued = mountTile({ buildStatus: 'queued' });
+        await flushPromises();
+        expect(queued.find('i.loading').exists()).toBe(false);
+        expect(queued.find('.build-badge i').classes()).toContain('fa-clock');
+        expect(queued.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Queued');
+        queued.unmount();
+
+        const running = mountTile({ buildStatus: 'building' });
+        await flushPromises();
+        expect(running.find('i.loading').exists()).toBe(true);
+        expect(running.find('.build-caption').text()).toBe('Building…');
+        expect(running.find('.build-badge').exists()).toBe(false);
+        expect(running.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Building…');
+        expect(thumbs.fetch).not.toHaveBeenCalled();
+        running.unmount();
     });
 
     it('shows the type icon dimmed under the spinner, and says "Building…"', async () => {

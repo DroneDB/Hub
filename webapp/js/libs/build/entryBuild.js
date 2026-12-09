@@ -56,16 +56,42 @@ export function entryBuildStatus(entry) {
 }
 
 /**
- * The build status to show for an entry: its job's failure, nothing while the job runs (the
- * spinner is shown), and otherwise what the entry says: a job that succeeded says nothing about
- * whether the build's output exists.
+ * The state of a build task in which a worker builds the file. Every other active state (Created, Indexing, Waiting,
+ * Enqueued, Scheduled, Awaiting) waits for its turn, as the server's "queued" does.
+ */
+const RUNNING_STATE = 'Processing';
+
+/**
+ * Where a build of the entry that is under way stands: 'building' (a worker runs it), 'queued' (it waits for its turn), or
+ * null when none is under way. Two sources say it: the build job of the entry that the page follows (polled, so fresher
+ * than the listing) and the status the server lists, which also counts a build that runs under the path of a companion
+ * file (the build of a .dbf is the build of its .shp), a build the page has no job of. A build that runs, by either
+ * source, is 'building'.
+ * @param {{ currentState: string } | null | undefined} job  the build job of the entry, if any
+ * @param {{ buildStatus?: string } | null | undefined} entry
+ * @returns {'building' | 'queued' | null}
+ */
+export function activeBuildState(job, entry) {
+    const byJob = job && isActiveState(job.currentState) ? (job.currentState === RUNNING_STATE ? 'building' : 'queued') : null;
+    const status = entry?.buildStatus;
+    const byServer = status === 'building' || status === 'queued' ? status : null;
+    if (byJob === 'building' || byServer === 'building') return 'building';
+    return byJob ?? byServer;
+}
+
+/**
+ * The build status to show for an entry: 'queued' while a build of it waits for its turn, nothing while one runs (the
+ * spinner is shown), its job's failure, and otherwise what the entry says: a job that succeeded says nothing about
+ * whether the build's output exists. A build the server lists as queued or running wins over a job of the entry that
+ * failed before it.
  * @param {{ currentState: string } | null | undefined} job  the build job of the entry, if any
  * @param {{ buildStatus?: string } | null | undefined} entry
  * @returns {'queued' | 'pending' | 'failed' | 'notBuilt' | null}
  */
 export function shownBuildStatus(job, entry) {
+    const active = activeBuildState(job, entry);
+    if (active) return active === 'queued' ? 'queued' : null;
     if (job?.currentState === 'Failed') return 'failed';
-    if (job && isActiveState(job.currentState)) return null;
     return entryBuildStatus(entry);
 }
 
@@ -95,18 +121,17 @@ export function notBuiltText(mayBuild) {
 }
 
 /**
- * The state of the entry's build to put in words: 'failed' (the job failed, or the entry says so), 'building' (a job is
- * active, or the server says the build runs), 'queued', 'pending' (on hold), 'notBuilt' (no task builds it), 'built'
- * (the entry has its build), or null for an entry with no build to speak of.
+ * The state of the entry's build to put in words: 'building' (a worker runs it, by its job or by the server's word),
+ * 'queued' (it waits for its turn), 'failed' (the job failed, or the entry says so), 'pending' (on hold), 'notBuilt' (no
+ * task builds it), 'built' (the entry has its build), or null for an entry with no build to speak of. The badge status
+ * (shownBuildStatus) and a build that runs, in one rule.
  * @param {{ currentState: string } | null | undefined} job  the build job of the entry, if any
  * @param {{ buildStatus?: string, artifacts?: any[] } | null | undefined} entry
  * @returns {'failed' | 'building' | 'queued' | 'pending' | 'notBuilt' | 'built' | null}
  */
 export function shownBuildState(job, entry) {
-    if (job?.currentState === 'Failed') return 'failed';
-    if (job && isActiveState(job.currentState)) return 'building';
-    if (entry?.buildStatus === 'building') return 'building';
-    return entryBuildStatus(entry) ?? (isBuilt(entry) ? 'built' : null);
+    if (activeBuildState(job, entry) === 'building') return 'building';
+    return shownBuildStatus(job, entry) ?? (isBuilt(entry) ? 'built' : null);
 }
 
 /**

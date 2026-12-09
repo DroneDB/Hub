@@ -21,6 +21,11 @@ const model = build => ({
     entry: { path: 'site/model.obj', type: ddb.entry.type.MODEL, size: 1, mtime: 1, hash: 'h', meta: {}, properties: {}, ...build }
 });
 const WAITING = { buildStatus: 'pending', buildMissingDependencies: ['site/model.jpg'], buildAwaitingFiles: true };
+// A raster: its preview box carries the badge of the build
+const ortho = build => ({
+    path: 'ddb://h/org/ds/ortho.tif',
+    entry: { path: 'ortho.tif', type: ddb.entry.type.GEORASTER, size: 1, mtime: 1, hash: 'h', meta: {}, properties: {}, ...build }
+});
 
 // `level` is the organization level of the user: 0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin
 async function panel(file, level = 1) {
@@ -123,6 +128,41 @@ describe('the Build button of the details panel', () => {
         const w = await panel(model({ buildStatus: 'queued' }));
 
         expect(w.find('.build-explanation-section').text()).toBe('This file is queued for processing.');
+    });
+
+    // A build task that waits for a worker (the task list says Enqueued, Waiting or Scheduled) is Queued, as the docs say:
+    // the clock and "queued for processing", not the spinner of a build that runs
+    it.each(['Created', 'Waiting', 'Enqueued', 'Scheduled'])('says a build in %s is Queued, with the clock and no spinner', async state => {
+        buildManager.getBuildState.mockReturnValue({ path: 'ortho.tif', currentState: state });
+        buildManager.hasActiveBuild.mockReturnValue(true);
+        try {
+            const w = await panel(ortho({ buildStatus: 'queued' }));
+
+            expect(w.find('.build-status').text()).toBe('Queued');
+            expect(w.find('.build-status i').classes()).toContain('fa-clock');
+            expect(w.find('.build-explanation-section').text()).toBe('This file is queued for processing.');
+            expect(w.find('.fa-circle-notch.massive').exists()).toBe(false);
+        } finally {
+            buildManager.getBuildState.mockReturnValue(null);
+        }
+    });
+
+    it('says a build that processes is Building…, with the spinner, by its job or by the server\'s word', async () => {
+        buildManager.getBuildState.mockReturnValue({ path: 'ortho.tif', currentState: 'Processing' });
+        buildManager.hasActiveBuild.mockReturnValue(true);
+        try {
+            const w = await panel(ortho({ buildStatus: 'queued' }));
+            expect(w.find('.build-status').text()).toBe('Building…');
+            expect(w.find('.fa-circle-notch.massive').exists()).toBe(true);
+            expect(w.find('.build-explanation-section').exists()).toBe(false);
+        } finally {
+            buildManager.getBuildState.mockReturnValue(null);
+        }
+        buildManager.hasActiveBuild.mockReturnValue(false);
+        // No job of the file: a build that runs under the path of a companion file, as the server lists it
+        const byServer = await panel(ortho({ buildStatus: 'building' }));
+        expect(byServer.find('.build-status').text()).toBe('Building…');
+        expect(byServer.find('.fa-circle-notch.massive').exists()).toBe(true);
     });
 
     it('is not offered while a build of the file runs', async () => {

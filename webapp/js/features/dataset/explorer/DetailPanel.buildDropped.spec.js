@@ -1,7 +1,7 @@
 /**
  * A build started from the details panel that queues no job on the server (a file it takes without processing): the
- * BuildManager shows it as "Enqueued" until a task list asked for after the start has no task of it, then drops it
- * without a build event. The spinner of the panel must go with it.
+ * BuildManager shows it as "Enqueued" (the panel says Queued) until a task list asked for after the start has no task of
+ * it, then drops it without a build event. The badge of the panel must go with it, and the preview come back.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
@@ -36,7 +36,7 @@ const spinner = w => w.find('.fa-circle-notch.massive').exists();
 afterEach(() => { BuildManager.cleanup(); vi.restoreAllMocks(); });
 
 describe('the details panel after a build that queued no job', () => {
-    it('stops its spinner when the BuildManager drops the build', async () => {
+    it('drops its Queued badge and shows the preview again when the BuildManager drops the build', async () => {
         const dataset = {
             org: 'org', ds: 'ds', baseApi: '/orgs/org/ds/ds',
             listOne: vi.fn(async () => ({ type: ddb.entry.type.POINTCLOUD })), build: vi.fn(async () => true)
@@ -49,7 +49,10 @@ describe('the details panel after a build that queued no job', () => {
         await w.vm.startBuild();
         await flushPromises();
         expect(BuildManager.hasActiveBuild(dataset, PATH)).toBe(true);
-        expect(spinner(w)).toBe(true);
+        // Shown as waiting for its turn until the list has its task: the clock, no spinner and no preview
+        expect(spinner(w)).toBe(false);
+        expect(w.find('.build-status').text()).toBe('Queued');
+        expect(w.find('img.detail-thumbnail').exists()).toBe(false);
 
         // The list asked for after the start has no task of the build: it is dropped, and no build event is told
         const told = vi.fn();
@@ -60,6 +63,7 @@ describe('the details panel after a build that queued no job', () => {
         expect(BuildManager.hasActiveBuild(dataset, PATH)).toBe(false);
         expect(told).not.toHaveBeenCalled();
         expect(spinner(w)).toBe(false);
+        expect(w.find('.build-status').exists()).toBe(false);
         expect(w.find('img.detail-thumbnail').exists()).toBe(true);
         BuildManager.off('buildStateChanged', told);
         w.unmount();

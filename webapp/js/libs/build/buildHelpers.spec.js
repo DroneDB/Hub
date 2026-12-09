@@ -11,7 +11,7 @@ vi.mock('@/libs/build/buildManager', () => ({
     BUILD_STATES: { AWAITING: 'Awaiting', CREATED: 'Created', ENQUEUED: 'Enqueued', FAILED: 'Failed', PROCESSING: 'Processing', SCHEDULED: 'Scheduled', SUCCEEDED: 'Succeeded' }
 }));
 
-const { canBuildFile, getBuildBadge, getBuildBadgeTooltip, isBuildComplete, isFileBuilt } = await import('./buildHelpers');
+const { canBuildFile, getBuildBadge, getBuildBadgeTooltip, isBuildComplete, isFileBuilt, isBuildLoading } = await import('./buildHelpers');
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif' };
 const file = entry => ({ entry: { path: 'ortho.tif', hash: 'h', ...entry } });
@@ -43,6 +43,26 @@ describe('build badge', () => {
         expect(getBuildBadgeTooltip({}, file({}))).toBe('Build failed');
         buildManager.getBuildState.mockReturnValue({ currentState: 'Processing' });
         expect(getBuildBadge({}, file({ buildStatus: 'queued' }))).toBeNull();
+    });
+
+    // The table view: the spinner only while a build runs, the clock while one waits for its turn
+    it('shows the clock, not the spinner, while the job waits for its turn, and the spinner once it processes', () => {
+        for (const currentState of ['Created', 'Waiting', 'Enqueued', 'Scheduled']) {
+            buildManager.getBuildState.mockReturnValue({ currentState });
+            expect(isBuildLoading({}, file({ buildStatus: 'queued' })), currentState).toBe(false);
+            expect(getBuildBadge({}, file({ buildStatus: 'queued' })), currentState).toContain('fa-clock');
+            expect(getBuildBadgeTooltip({}, file({}))).toBe('Queued for processing');
+        }
+        buildManager.getBuildState.mockReturnValue({ currentState: 'Processing' });
+        expect(isBuildLoading({}, file({ buildStatus: 'queued' }))).toBe(true);
+        expect(getBuildBadge({}, file({ buildStatus: 'queued' }))).toBeNull();
+    });
+
+    it('follows the server without a job: the spinner for "building", the clock for "queued"', () => {
+        expect(isBuildLoading({}, file({ buildStatus: 'building' }))).toBe(true);
+        expect(getBuildBadge({}, file({ buildStatus: 'building' }))).toBeNull();
+        expect(isBuildLoading({}, file({ buildStatus: 'queued' }))).toBe(false);
+        expect(getBuildBadge({}, file({ buildStatus: 'queued' }))).toContain('fa-clock');
     });
 
     it('keeps the on-hold badge and its reason after a job that succeeded', () => {

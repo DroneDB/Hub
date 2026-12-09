@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { isBuilt, canAskForThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS, notBuiltText } from './entryBuild';
+import { isBuilt, canAskForThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS, notBuiltText, activeBuildState } from './entryBuild';
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif', mediaType: 'image/tiff' };
 
@@ -60,10 +60,10 @@ describe('build status shown', () => {
         expect(entryBuildStatus(undefined)).toBeNull();
     });
 
-    it('is the failure of the job, nothing while a job runs, and otherwise the entry', () => {
+    it('is the failure of the job, the clock while a job waits, nothing while a job runs, and otherwise the entry', () => {
         expect(shownBuildStatus({ currentState: 'Failed' }, {})).toBe('failed');
         expect(shownBuildStatus({ currentState: 'Processing' }, { buildStatus: 'queued' })).toBeNull();
-        expect(shownBuildStatus({ currentState: 'Enqueued' }, { buildStatus: 'pending' })).toBeNull();
+        expect(shownBuildStatus({ currentState: 'Enqueued' }, { buildStatus: 'pending' })).toBe('queued');
     });
 
     it('does not let a job that succeeded hide a build the entry says is on hold', () => {
@@ -76,7 +76,8 @@ describe('build status shown', () => {
     it('tells a file that nothing builds from a queued one, until a job of it runs', () => {
         expect(shownBuildStatus(null, { buildStatus: 'notBuilt' })).toBe('notBuilt');
         expect(shownBuildState(null, { buildStatus: 'notBuilt' })).toBe('notBuilt');
-        expect(shownBuildState({ currentState: 'Enqueued' }, { buildStatus: 'notBuilt' })).toBe('building');
+        expect(shownBuildState({ currentState: 'Enqueued' }, { buildStatus: 'notBuilt' })).toBe('queued');
+        expect(shownBuildState({ currentState: 'Processing' }, { buildStatus: 'notBuilt' })).toBe('building');
         expect(buildWord(null, { buildStatus: 'notBuilt' })).toBe('Not built');
         expect(buildWord(null, { buildStatus: 'queued' })).toBe('Queued');
     });
@@ -144,7 +145,7 @@ describe('the words of the build states', () => {
 
     it('says a build that runs is Building…, whatever the entry says, and a job that failed is Failed', () => {
         expect(buildWord({ currentState: 'Processing' }, { buildStatus: 'queued' })).toBe('Building\u2026');
-        expect(buildWord({ currentState: 'Enqueued' }, {})).toBe('Building\u2026');
+        expect(buildWord({ currentState: 'Processing' }, {})).toBe('Building\u2026');
         expect(buildWord({ currentState: 'Failed' }, { artifacts: [COG] })).toBe('Failed');
     });
 
@@ -160,5 +161,70 @@ describe('the words of the build states', () => {
         expect(shownBuildState(null, {})).toBeNull();
         expect(buildWord({ currentState: 'Succeeded' }, {})).toBe('');
         expect(buildWord({ currentState: 'Succeeded' }, { artifacts: [COG] })).toBe('Built');
+    });
+});
+
+// A build task waits for its turn in every active state but Processing (the server's TaskStateCatalog: Created, Indexing,
+// Waiting, Enqueued, Scheduled), and the server lists such a file as "queued"; a worker runs it in Processing, "building"
+describe('a build that waits for its turn and one that runs', () => {
+    const WAITING_STATES = ['Created', 'Indexing', 'Waiting', 'Enqueued', 'Scheduled', 'Awaiting'];
+
+    it('is Queued, with the clock badge, in every state of a job that waits', () => {
+        for (const currentState of WAITING_STATES) {
+            for (const entry of [{}, { buildStatus: 'queued' }, { buildStatus: 'notBuilt' }, { artifacts: [COG] }]) {
+                const job = { currentState };
+                expect(activeBuildState(job, entry), `${currentState} ${JSON.stringify(entry)}`).toBe('queued');
+                expect(shownBuildState(job, entry)).toBe('queued');
+                expect(shownBuildStatus(job, entry)).toBe('queued');
+                expect(buildWord(job, entry)).toBe('Queued');
+                expect(isBuildStopped(job, entry)).toBe(false);
+            }
+        }
+    });
+
+    it('is Building… only while the job processes, with no badge (the spinner shows it)', () => {
+        const job = { currentState: 'Processing' };
+        for (const entry of [{}, { buildStatus: 'queued' }, { buildStatus: 'notBuilt' }]) {
+            expect(activeBuildState(job, entry)).toBe('building');
+            expect(shownBuildState(job, entry)).toBe('building');
+            expect(shownBuildStatus(job, entry)).toBeNull();
+            expect(buildWord(job, entry)).toBe('Building\u2026');
+        }
+    });
+
+    // The server's word covers what the page has no job of: a build that runs under the path of a companion file, a
+    // task queued by another page
+    it('follows the server without a job: "queued" is Queued with the clock, "building" is Building…', () => {
+        expect(activeBuildState(null, { buildStatus: 'queued' })).toBe('queued');
+        expect(shownBuildStatus(null, { buildStatus: 'queued' })).toBe('queued');
+        expect(buildWord(null, { buildStatus: 'queued' })).toBe('Queued');
+        expect(activeBuildState(null, { buildStatus: 'building' })).toBe('building');
+        expect(shownBuildStatus(null, { buildStatus: 'building' })).toBeNull();
+        expect(buildWord(null, { buildStatus: 'building' })).toBe('Building\u2026');
+        // A job of the file that ended says nothing against a build the server says is under way
+        expect(buildWord({ currentState: 'Succeeded' }, { buildStatus: 'queued' })).toBe('Queued');
+        expect(buildWord({ currentState: 'Succeeded' }, { buildStatus: 'building' })).toBe('Building\u2026');
+    });
+
+    it('is Building… when the server says a build runs while the job of the file waits (the build of a companion file)', () => {
+        expect(activeBuildState({ currentState: 'Enqueued' }, { buildStatus: 'building' })).toBe('building');
+        expect(buildWord({ currentState: 'Enqueued' }, { buildStatus: 'building' })).toBe('Building\u2026');
+        expect(shownBuildStatus({ currentState: 'Enqueued' }, { buildStatus: 'building' })).toBeNull();
+    });
+
+    it('takes a build the server says is queued or running over a job of the file that failed before it', () => {
+        expect(buildWord({ currentState: 'Failed' }, { buildStatus: 'queued' })).toBe('Queued');
+        expect(shownBuildStatus({ currentState: 'Failed' }, { buildStatus: 'queued' })).toBe('queued');
+        expect(buildWord({ currentState: 'Failed' }, { buildStatus: 'building' })).toBe('Building\u2026');
+        expect(isBuildStopped({ currentState: 'Failed' }, { buildStatus: 'queued' })).toBe(false);
+        // And a job that failed is Failed against any other word of the entry
+        expect(buildWord({ currentState: 'Failed' }, { buildStatus: 'notBuilt' })).toBe('Failed');
+    });
+
+    it('is no build under way after the job ended, or without a job and a status', () => {
+        for (const currentState of ['Succeeded', 'Failed', 'Deleted']) expect(activeBuildState({ currentState }, {})).toBeNull();
+        expect(activeBuildState(null, {})).toBeNull();
+        expect(activeBuildState(null, { buildStatus: 'notBuilt' })).toBeNull();
+        expect(activeBuildState(undefined, undefined)).toBeNull();
     });
 });

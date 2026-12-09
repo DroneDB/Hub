@@ -36,11 +36,11 @@
                          class="detail-thumbnail"
                          @error="handleImageError">
 
-                    <i v-else-if="file.icon && !loading && !buildLoading"
+                    <i v-else-if="file.icon && !loading && !buildSpinning"
                        class="icon massive"
                        :class="file.icon" />
 
-                    <i v-if="buildLoading || loading" class="fa-solid fa-circle-notch fa-spin loading massive" />
+                    <i v-if="buildSpinning || loading" class="fa-solid fa-circle-notch fa-spin loading massive" />
 
                     <div v-if="shouldShowBuildBadge" class="build-status" :class="buildBadgeClass">
                         <i class="icon" :class="buildBadgeIcon" />
@@ -111,7 +111,7 @@ import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { describeSelection } from '@/libs/dataset/selection';
 import { canBuildFile, isFileBuilt } from '@/libs/build/buildHelpers';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
-import { shownBuildStatus, canAskForThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
+import { shownBuildStatus, activeBuildState, canAskForThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
 import { useBandNames } from '@/composables/useBandNames';
@@ -245,12 +245,28 @@ export default {
             if (!this.file || !this.dataset || !can('entry.build', this.permissions)) return false;
             return canBuildFile(this.dataset, this.file);
         },
+        // The build job of the file as the BuildManager has it now (reactive: a queued build that starts to run shows at
+        // once, and a build just started is its "Enqueued" until the task list has its task), else the one the last
+        // build event told
+        shownJob() {
+            const managed = this.dataset && this.file ? BuildManager.getBuildState(this.dataset, this.file.entry.path) : null;
+            return managed || this.buildState;
+        },
+        // A build of the file under way: 'building' (it runs), 'queued' (it waits for its turn) or null, by its job or by
+        // the server's word (libs/build/entryBuild)
+        buildPhase() {
+            return activeBuildState(this.shownJob, this.file && this.file.entry);
+        },
+        // The spinner: a build that runs, or one just started that is not known to wait (a build that waits shows the clock)
+        buildSpinning() {
+            return this.buildPhase === 'building' || (this.buildLoading && this.buildPhase !== 'queued');
+        },
         // Effective badge status: the job gives progress and failure, the entry says whether the
         // build exists. "ready" (built) is the default and never produces a badge - only
         // queued/processing/pending/failed/notBuilt do.
         effectiveBuildStatus() {
-            if (this.buildState && this.buildState.currentState === 'Processing') return 'processing';
-            return shownBuildStatus(this.buildState, this.file && this.file.entry);
+            if (this.buildPhase === 'building') return 'processing';
+            return shownBuildStatus(this.shownJob, this.file && this.file.entry);
         },
         shouldShowBuildBadge() {
             return !!this.effectiveBuildStatus;
@@ -287,11 +303,13 @@ export default {
                     return '';
             }
         },
-        // A job that succeeded can leave a build on hold: the entry's reason wins over the job's state
+        // A job that succeeded can leave a build on hold: the entry's reason wins over the job's state. The other states
+        // in the words the tiles and the table use (BUILD_WORDS), never the name of a task state
         buildBadgeLabel() {
             if (this.effectiveBuildStatus === 'pending') return this.pendingBuild.label;
-            if (this.buildState) return this.buildState.currentState;
             switch (this.effectiveBuildStatus) {
+                case 'processing':
+                    return BUILD_WORDS.building;
                 case 'queued':
                     return BUILD_WORDS.queued;
                 case 'failed':

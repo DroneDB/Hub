@@ -8,12 +8,13 @@
         <span v-if="file.selected" class="selected-badge" aria-hidden="true"><i class="fa-solid fa-check" /></span>
         <div class="container" :class="{ bordered: thumbnail !== null }" :style="sizeStyle">
             <!-- Show thumbnail image if we have a thumbnail URL and not loading -->
-            <img v-if="thumbnail && !loading && !buildLoading"
+            <img v-if="thumbnail && !loading && !buildActive"
                  :src="thumbnail" alt="" @load="handleImageLoad"
                  @error="handleImageError">
 
-            <!-- The type icon: the fallback when there is no thumbnail, and under the spinner of a build, dimmed -->
-            <i v-else-if="shownIcon && !loading" class="icon icon-file" :class="[shownIcon, { 'build-dimmed': buildLoading }]" :style="iconStyle" />
+            <!-- The type icon: the fallback when there is no thumbnail, and dimmed while a build is under way (under the spinner
+                 of a build that runs, under the clock of one that waits) -->
+            <i v-else-if="shownIcon && !loading" class="icon icon-file" :class="[shownIcon, { 'build-dimmed': buildActive }]" :style="iconStyle" />
 
             <!-- Build loading spinner (highest priority) -->
             <i v-if="buildLoading" class="fa-solid fa-circle-notch fa-spin loading" />
@@ -42,13 +43,13 @@ import Mouse from '@/libs/mouse';
 import Keyboard from '@/libs/keyboard';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
-import { shownBuildStatus, isBuildStopped, canAskForThumbnail, BUILD_WORDS } from '@/libs/build/entryBuild';
+import { shownBuildStatus, activeBuildState, isBuildStopped, canAskForThumbnail, BUILD_WORDS } from '@/libs/build/entryBuild';
 import { useBuildCompletion } from '@/composables/useBuildCompletion';
 import { tileTitle } from '@/libs/dataset/tileTitle';
 import { shouldRetry, retryDelayMs, stripRetryParam } from '@/libs/build/thumbRetryPolicy';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import { tileCssVars } from './tileGeometry';
-import { getCurrentInstance } from 'vue';
+import { computed, getCurrentInstance } from 'vue';
 
 export default {
     name: 'EntryThumbnail',
@@ -91,11 +92,16 @@ export default {
         // the end of a build comes through onBuildEnd. A file that is not built by libddb waits for nothing
         const instance = getCurrentInstance();
         const buildable = () => isBuildableType(props.file.entry.type);
-        const { buildState, building } = useBuildCompletion(
+        const { buildState } = useBuildCompletion(
             () => (buildable() ? props.dataset : null),
             () => [props.file.entry.path],
             end => /** @type {any} */ (instance?.proxy)?.onBuildEnd(end));
-        return { buildState, buildLoading: building };
+        // A build under way, by its job or by the server's word: it runs (the spinner and "Building…") or waits for its
+        // turn (the clock badge, "Queued"). Either way the tile shows the type icon, never an image of before
+        const phase = computed(() => (buildable() ? activeBuildState(buildState.value, props.file.entry) : null));
+        const buildActive = computed(() => phase.value !== null);
+        const buildLoading = computed(() => phase.value === 'building');
+        return { buildState, buildActive, buildLoading };
     },
     data: function () {
         const label = this.file.label;
@@ -135,7 +141,7 @@ export default {
         },
         // The type icon shown: the one the tile set, and while the file builds the file's own (dimmed under the spinner)
         shownIcon() {
-            return this.icon || (this.buildLoading ? this.file.icon : null);
+            return this.icon || (this.buildActive ? this.file.icon : null);
         },
         buildingWord() {
             return BUILD_WORDS.building;
@@ -187,10 +193,10 @@ export default {
         }
     },
     watch: {
-        // A build started or running: no thumbnail is on show and none is asked for (a build that starts again takes the
+        // A build queued or running: no thumbnail is on show and none is asked for (a build that starts again takes the
         // image away; no load or error event will come, so its turn goes to the next tile)
-        buildLoading(running) {
-            if (!running) return;
+        buildActive(active) {
+            if (!active) return;
             // A retry still waiting would take a slot of the loader for the whole build
             this.clearRetryTimer();
             this.cancelImageRequest();
@@ -202,7 +208,7 @@ export default {
         // The entry says it is built now (its listing was read again when its build ended): the thumbnail is asked for
         // once, now when the tile is in view, else when it comes into view. A tile that shows one already keeps it
         thumbnailReady(ready) {
-            if (!ready || this.thumbnail || this.buildLoading) return;
+            if (!ready || this.thumbnail || this.buildActive) return;
             if (this.lazyLoad && this.thumbnailLoader && !this.inView) return;
             this.loadThumbnail(true);
         },
@@ -400,9 +406,9 @@ export default {
                 return; // Skip if error (unless forced)
             }
 
-            // A buildable file whose build runs shows its icon under the spinner, and asks for no thumbnail: the end of the
-            // build brings it (onBuildEnd)
-            if (this.buildLoading) {
+            // A buildable file whose build is queued or runs shows its icon (under the clock or the spinner), and asks for no
+            // thumbnail: the end of the build brings it (onBuildEnd)
+            if (this.buildActive) {
                 this.icon = this.file.icon;
                 return;
             }
