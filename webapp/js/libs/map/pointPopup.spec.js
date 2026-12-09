@@ -4,7 +4,7 @@ import Point from 'ol/geom/Point';
 import { fromLonLat } from 'ol/proj';
 import Observable from 'ol/Observable';
 import Collection from 'ol/Collection';
-import { showPointPopup, pointPopupHtml, POPUP_BELOW_CLASS, POPUP_ARROW_SHIFT, POPUP_COVERS_CLASS } from './pointPopup';
+import { showPointPopup, pointPopupHtml, pickPointPopups, POPUP_BELOW_CLASS, POPUP_ARROW_SHIFT, POPUP_COVERS_CLASS } from './pointPopup';
 import { copyText } from '@/composables/useCopyText';
 import { readSource, ruleOf } from '@/specs/cssSource';
 import { PRIMARY } from '@/libs/palette';
@@ -409,6 +409,150 @@ describe('the popups of a map share one listener of the view', () => {
         map.dispatchEvent('postrender');
         expect(popups.map(p => p.popupOverlay.getPositioning())).toEqual(['top-center', 'top-center']);
         expect(listenerCount(map, 'postrender')).toBe(0);
+    });
+});
+
+/**
+ * The popups of close points covered each other: on the orthophoto map "Picnic table: broken slat" was drawn over
+ * "Gazebo: roof shingles lifted", whose text was cut and whose Copy coordinates button was under the other popup. The
+ * popups keep off each other by the rule that keeps them off the controls: the one that comes first keeps its place, the
+ * other one goes beside it or below its point, and is left out only when no place there is free.
+ */
+describe('the popups of close points', () => {
+    // A map 800 x 600 (its rail 64 px: the popups may be from 0 to 736 across), popups 224 x 80
+    const at = (map, pixel, name) => {
+        const coords = [pixel[0], pixel[1]];
+        map.pixels.set(coords, pixel);
+        const feature = pointAt(coords, { name });
+        return { feature, coords, ...showPointPopup(map, feature, noActions()) };
+    };
+    /** The box of a popup as OpenLayers draws it: centred on its point (plus its offset), above or below it */
+    const boxOf = (popup, pixel) => {
+        const [dx, dy] = popup.popupOverlay.getOffset();
+        const below = popup.popupOverlay.getPositioning().startsWith('top');
+        const left = pixel[0] + dx - 112;
+        const top = below ? pixel[1] + dy : pixel[1] + dy - 80;
+        return { left, top, right: left + 224, bottom: top + 80 };
+    };
+    const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const GAZEBO = [400, 300];
+    const PICNIC = [420, 320];
+
+    it('puts the popup of the later point beside the one before, never over it', () => {
+        popupSize(224, 80);
+        const map = fakeMap();
+        const gazebo = at(map, GAZEBO, 'Gazebo');
+        const picnic = at(map, PICNIC, 'Picnic table');
+
+        // The gazebo keeps its place above its point; the picnic table goes to its left, 8 px clear of it
+        expect(gazebo.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(picnic.popupOverlay.getPositioning()).toBe('bottom-center');
+        expect(picnic.popupOverlay.getOffset()).toEqual([-252, -12]);
+        expect(picnic.popupEl.style.getPropertyValue(POPUP_ARROW_SHIFT)).toBe('252px');
+        expect(meet(boxOf(gazebo, GAZEBO), boxOf(picnic, PICNIC))).toBe(false);
+        for (const { popupEl } of [gazebo, picnic]) expect(popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(false);
+    });
+
+    it('puts it below its point where there is no room beside, and leaves out the one that has no free place', () => {
+        popupSize(224, 80);
+        // A map 300 wide: a popup has 236 px across, no room beside another one
+        const map = fakeMap({ size: [300, 600] });
+        const a = at(map, [118, 300], 'A');
+        const b = at(map, [130, 310], 'B');
+        const c = at(map, [125, 330], 'C');
+
+        expect(a.popupOverlay.getPositioning()).toBe('bottom-center');
+        expect(b.popupOverlay.getPositioning()).toBe('top-center');
+        expect(meet(boxOf(a, [118, 300]), boxOf(b, [130, 310]))).toBe(false);
+        // Above its point it covers A, below it B: left out, as a popup over a control is, its point still on the map
+        expect(c.popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(true);
+        expect([a, b].map(p => p.popupEl.classList.contains(POPUP_COVERS_CLASS))).toEqual([false, false]);
+
+        // The view moves and C is clear of the others: it shows again
+        map.pixels.set(c.coords, [125, 520]);
+        map.dispatchEvent('moveend');
+        expect(c.popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(false);
+    });
+
+    it('puts first the popup of the point the user picked last, whatever the order of the points', () => {
+        popupSize(224, 80);
+        const map = fakeMap();
+        const gazebo = at(map, GAZEBO, 'Gazebo');
+        const picnic = at(map, PICNIC, 'Picnic table');
+
+        pickPointPopups(map, [picnic.feature]);
+
+        expect(picnic.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(gazebo.popupOverlay.getOffset()).toEqual([-212, -12]);
+        expect(meet(boxOf(gazebo, GAZEBO), boxOf(picnic, PICNIC))).toBe(false);
+
+        // Picked again later, the gazebo comes first again
+        pickPointPopups(map, [gazebo.feature]);
+        expect(gazebo.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(picnic.popupOverlay.getOffset()).toEqual([-252, -12]);
+    });
+
+    it('keeps the rank of a point whose popup is shown again (after an edit)', () => {
+        popupSize(224, 80);
+        const map = fakeMap();
+        const gazebo = at(map, GAZEBO, 'Gazebo');
+        const picnic = at(map, PICNIC, 'Picnic table');
+        pickPointPopups(map, [picnic.feature]);
+
+        // The gazebo's popup made again (its name edited by another client, the permissions changed): not a pick
+        const again = showPointPopup(map, gazebo.feature, noActions());
+        expect(picnic.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(again.popupOverlay.getOffset()).toEqual([-212, -12]);
+
+        // Drawn, edited or moved by the user: picked
+        const edited = showPointPopup(map, gazebo.feature, noActions(), { picked: true });
+        expect(edited.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(picnic.popupOverlay.getOffset()).toEqual([-252, -12]);
+    });
+
+    it('takes a press on a popup as a pick, from the next placement: the popup pressed does not move under the pointer', () => {
+        popupSize(224, 80);
+        const map = fakeMap();
+        const gazebo = at(map, GAZEBO, 'Gazebo');
+        const picnic = at(map, PICNIC, 'Picnic table');
+        pickPointPopups(map, [picnic.feature]);
+        expect(gazebo.popupOverlay.getOffset()).toEqual([-212, -12]);
+
+        gazebo.popupEl.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        expect(gazebo.popupOverlay.getOffset()).toEqual([-212, -12]);
+
+        map.dispatchEvent('moveend');
+        expect(gazebo.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(picnic.popupOverlay.getOffset()).toEqual([-252, -12]);
+    });
+
+    // Callouts shown on hover: the popups not shown have no size, and no other popup keeps off them
+    it('keeps off no popup that is not shown', () => {
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () { return this.dataset.hidden ? 0 : 224; });
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () { return this.dataset.hidden ? 0 : 80; });
+        const map = fakeMap();
+        const gazebo = at(map, GAZEBO, 'Gazebo');
+        gazebo.popupEl.dataset.hidden = 'true';
+        const picnic = at(map, PICNIC, 'Picnic table');
+
+        expect(picnic.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(picnic.popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(false);
+    });
+
+    it('keeps the arrow of a popup out of the popup under it', () => {
+        popupSize(224, 80);
+        const map = fakeMap();
+        const upper = at(map, [400, 200], 'Upper');
+        // Above its point the lower popup would start 4 px under the upper one (188), on the arrow of the upper one (8 px)
+        const lower = at(map, [400, 284], 'Lower');
+        expect(upper.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(lower.popupOverlay.getOffset()).not.toEqual([0, -12]);
+        const [u, l] = [boxOf(upper, [400, 200]), boxOf(lower, [400, 284])];
+        expect(Math.max(l.top - u.bottom, u.left - l.right, l.left - u.right)).toBeGreaterThanOrEqual(8);
+        // 4 px further down the popups are apart by the arrow, and the lower one keeps its place above its point
+        const other = fakeMap();
+        at(other, [400, 200], 'Upper');
+        expect(at(other, [400, 288], 'Lower').popupOverlay.getOffset()).toEqual([0, -12]);
     });
 });
 

@@ -12,7 +12,7 @@ import { escapeHtml } from '@/libs/sanitize';
 import { renderMarkdown } from '@/libs/markdown';
 import { PRIMARY } from '@/libs/palette';
 import { safeColour } from '@/libs/map/measurementColour';
-import { placeOverlay, mapRailReserve, mapControlBoxes, visibleMapBox, observeMapControls } from '@/libs/map/overlayPlacement';
+import { placeOverlay, overlayBox, mapRailReserve, mapControlBoxes, visibleMapBox, observeMapControls } from '@/libs/map/overlayPlacement';
 import { unByKey } from 'ol/Observable';
 
 const DEFAULT_ACCENT = PRIMARY[500];
@@ -81,47 +81,104 @@ export function pointPopupHtml({ lat, lon, name, accent, description, actions = 
 
 /**
  * The popups a map shows now, and the listeners that keep them in view: one `moveend` listener, one listener of the
- * map's overlays and one watch of its controls for the whole map, however many popups there are.
- * @typedef {{ popups: Map<Overlay, HTMLElement>, pending: Set<Overlay>, keys: import('ol/events').EventsKey[], renderKey: any,
+ * map's overlays and one watch of its controls for the whole map, however many popups there are. Each popup is kept with
+ * its point (`feature`), whose rank decides which of two popups that would cover each other keeps its place.
+ * @typedef {{ element: HTMLElement, feature: import('ol/Feature').default | null }} MapPopup
+ * @typedef {{ popups: Map<Overlay, MapPopup>, pending: Set<Overlay>, keys: import('ol/events').EventsKey[], renderKey: any,
  *   stopControls: () => void }} MapPopups
  */
 /** @type {WeakMap<import('ol/Map').default, MapPopups>} */
 const popupsOfMap = new WeakMap();
 
 /**
- * Puts each popup above its point, or below it when there is no room above, in the part of the map on the screen and
- * off the controls of the map (placeOverlay with them): moved sideways or below its point, else left out
- * (POPUP_COVERS_CLASS) while it would cover one. Every size and pixel is read before any placement is written, so
- * hundreds of popups cost one layout, not one each.
+ * Which of the popups of a map comes first when two would cover each other: the popup of the point the user opened or
+ * selected last (a tap or a click on the point or on its popup, a point drawn, edited or moved, a point selected in the
+ * list of measurements), then the others in the order of their points (the order they were first shown in: the order
+ * of the features of the file). Kept on the point, so a popup shown again (after an edit) keeps its rank.
+ */
+/** @type {WeakMap<import('ol/Feature').default, number>} */
+const pickedAt = new WeakMap();
+/** @type {WeakMap<import('ol/Feature').default, number>} */
+const shownFirstAt = new WeakMap();
+let picks = 0;
+let firstShows = 0;
+
+/** @param {import('ol/Feature').default | null} feature */
+function rememberOrder(feature) {
+    if (feature && !shownFirstAt.has(feature)) shownFirstAt.set(feature, ++firstShows);
+}
+
+/**
+ * Sorts the popups of a map by rank: picked last first, then in the order of their points.
+ * @param {[Overlay, MapPopup][]} popups
+ */
+function byRank(popups) {
+    const pick = (/** @type {MapPopup} */ p) => (p.feature ? pickedAt.get(p.feature) ?? 0 : 0);
+    const order = (/** @type {MapPopup} */ p) => (p.feature ? shownFirstAt.get(p.feature) ?? Infinity : Infinity);
+    return popups.sort(([, a], [, b]) => pick(b) - pick(a) || order(a) - order(b));
+}
+
+/**
+ * The arrow of a popup stands out of its box by 0.5rem (css/ol-controls.css, .ol-point-popup::after): the box another
+ * popup keeps off reaches that far above and below, so no arrow points into another popup
+ */
+const POPUP_ARROW_PX = 8;
+
+/**
+ * The boxes of the popups placed before, as controls a popup keeps off: only those within the height it may take
+ * above and below its point (the others cannot meet it, so its moves are tried against a few boxes, not all).
+ * @param {import('./overlayPlacement').Box[]} placed
+ * @param {number} y  the point of the popup, down the map
+ * @param {number} reach  how far up and down from its point the popup may reach
+ */
+const nearbyBoxes = (placed, y, reach) => placed.filter(box => box.bottom > y - reach && box.top < y + reach);
+
+/**
+ * Puts each popup of the map above its point, or below it when there is no room above, in the part of the map on the
+ * screen, off the controls of the map and off the popups placed before it (placeOverlay with them all): moved sideways
+ * or below its point, else left out (POPUP_COVERS_CLASS) while it would cover one. The popups are placed in their rank
+ * (byRank), so of two that would cover each other the first keeps its place and the other one goes beside it, or is left
+ * out until the view gives it a place, as a popup over a control is. Every size and pixel is read before any placement
+ * is written, so hundreds of popups cost one layout, not one each. A popup that is not shown (a callout shown on hover
+ * only) has no size, and so no box another popup keeps off.
  * @param {import('ol/Map').default} map
- * @param {Iterable<[Overlay, HTMLElement]>} popups
+ * @param {MapPopups} entry
  * @returns {Overlay[]}  the popups that could not be placed (the map or the popup has no size yet)
  */
-function placePopups(map, popups) {
+function placePopups(map, entry) {
     const mapSize = map.getSize();
     const railReserve = mapSize ? mapRailReserve(map) : 0;
     const controls = mapSize ? mapControlBoxes(map) : [];
     const visible = mapSize ? visibleMapBox(map) : null;
     const measured = [];
-    for (const [overlay, element] of popups) {
+    for (const [overlay, { element }] of byRank([...entry.popups])) {
         const coordinate = overlay.getPosition();
         const pixel = mapSize && coordinate ? map.getPixelFromCoordinate(coordinate) : null;
         measured.push({ overlay, element, pixel, size: pixel ? [element.offsetWidth, element.offsetHeight] : [0, 0] });
     }
     /** @type {Overlay[]} */
     const unplaced = [];
+    /** @type {import('./overlayPlacement').Box[]} */
+    const placed = [];
     for (const { overlay, element, pixel, size } of measured) {
         if (!mapSize || !pixel || !(size[0] > 0) || !(size[1] > 0)) {
             unplaced.push(overlay);
             continue;
         }
-        const placement = placeOverlay({ pixel, size, mapSize, railReserve, base: POPUP_PLACEMENT, controls, visible });
+        const reach = Math.abs(POPUP_PLACEMENT.offset[1]) + size[1] + POPUP_ARROW_PX;
+        const placement = placeOverlay({
+            pixel, size, mapSize, railReserve, base: POPUP_PLACEMENT, visible,
+            controls: [...controls, ...nearbyBoxes(placed, pixel[1], reach)]
+        });
         overlay.setPositioning(/** @type {any} */ (placement.positioning));
         overlay.setOffset(placement.offset);
         element.classList.toggle(POPUP_BELOW_CLASS, placement.positioning.startsWith('top'));
         element.classList.toggle(POPUP_COVERS_CLASS, !!placement.covers);
         // Moved sideways to stay in the map (a point near its left edge, or near the rail): the arrow still points at the point
         element.style.setProperty(POPUP_ARROW_SHIFT, `${-(placement.shift ?? 0)}px`);
+        if (placement.covers) continue;
+        const box = overlayBox(pixel, size, placement);
+        placed.push({ ...box, top: box.top - POPUP_ARROW_PX, bottom: box.bottom + POPUP_ARROW_PX });
     }
     return unplaced;
 }
@@ -143,40 +200,56 @@ function forgetPopup(map, overlay) {
 }
 
 /**
- * Keeps the popup in the visible map and off its controls: below its point when there is no room above it, and again
- * every time the view moves (the point may come near an edge) or the controls change (a panel unfolded) until its
- * overlay leaves the map. A popup that has no size yet (the map is not laid out) is placed on the first render.
+ * Keeps the popup in the visible map, off its controls and off the popups of the other points: below its point when
+ * there is no room above it, and again every time the view moves (the point may come near an edge) or the controls
+ * change (a panel unfolded) until its overlay leaves the map. The popups of the map are placed together, as one may
+ * take the place of another. A popup that has no size yet (the map is not laid out) is placed on the first render.
  * @param {import('ol/Map').default} map
  * @param {Overlay} overlay
  * @param {HTMLElement} element
+ * @param {import('ol/Feature').default | null} [feature]  its point
  */
-function keepPopupInView(map, overlay, element) {
+function keepPopupInView(map, overlay, element, feature = null) {
     let entry = popupsOfMap.get(map);
     if (!entry) {
         /** @type {MapPopups} */
         const created = { popups: new Map(), pending: new Set(), keys: [], renderKey: null, stopControls: () => {} };
         // lifetime: paired (removed by forgetPopup with the last popup of the map)
         created.keys.push(
-            map.on('moveend', () => placePopups(map, created.popups)),
+            map.on('moveend', () => placePopups(map, created)),
             map.getOverlays().on('remove', event => forgetPopup(map, event.element))
         );
         // Stopped by forgetPopup with the last popup of the map
-        created.stopControls = observeMapControls(map, () => placePopups(map, created.popups));
+        created.stopControls = observeMapControls(map, () => placePopups(map, created));
         popupsOfMap.set(map, created);
         entry = created;
     }
     const live = entry;
-    live.popups.set(overlay, element);
-    if (!placePopups(map, [[overlay, element]]).length) return;
+    rememberOrder(feature);
+    live.popups.set(overlay, { element, feature });
+    if (!placePopups(map, live).includes(overlay)) return;
     live.pending.add(overlay);
     if (live.renderKey) return;
     // lifetime: paired (one render; dropped by forgetPopup when the last popup goes first)
     live.renderKey = map.once('postrender', () => {
         live.renderKey = null;
-        const waiting = [...live.pending].filter(o => live.popups.has(o));
         live.pending.clear();
-        placePopups(map, waiting.map(o => /** @type {[Overlay, HTMLElement]} */ ([o, live.popups.get(o)])));
+        placePopups(map, live);
     });
+}
+
+/**
+ * The user opened or selected the points (a tap or a click on a point, a point drawn, edited or moved, points selected
+ * in the list of measurements): their popups come first when popups would cover each other, the last of `features`
+ * first of all, and the popups of the map are placed again (a popup left out for another one may show now in its
+ * place). A feature without a popup on the map still gets its rank, for when it has one.
+ * @param {import('ol/Map').default | null} map
+ * @param {Iterable<import('ol/Feature').default>} features
+ */
+export function pickPointPopups(map, features) {
+    for (const feature of features) pickedAt.set(feature, ++picks);
+    const entry = map ? popupsOfMap.get(map) : null;
+    if (map && entry) placePopups(map, entry);
 }
 
 /**
@@ -204,8 +277,8 @@ export function setPointPopupShown(map, feature, shown) {
     const element = feature.get('measureTooltipElement');
     if (!element || !element.classList || !element.classList.contains('ol-point-popup')) return;
     element.classList.toggle(POPUP_SHOWN_CLASS, shown);
-    const overlay = feature.get('measureTooltip');
-    if (shown && map && overlay) placePopups(map, [[overlay, element]]);
+    const entry = map ? popupsOfMap.get(map) : null;
+    if (shown && map && entry && entry.popups.has(feature.get('measureTooltip'))) placePopups(map, entry);
 }
 
 /** How long the copy button shows its check mark after a copy */
@@ -322,13 +395,17 @@ function wireActions(map, popupEl, overlay, feature, copied, { onEdit, onDelete,
  * one popup: showing it again after its name, colour, description or place changed replaces it), and
  * keeps the element and the overlay on the feature (`measureTooltipElement`, `measureTooltip`) for
  * later cleanup. The coordinates are read from the point's geometry (map coordinates, Web Mercator).
+ * A press on the popup selects its point: its popup comes first when popups would cover each other, from the next time
+ * the popups are placed (never under the pointer that pressed it).
  * @param {import('ol/Map').default} map
  * @param {import('ol/Feature').default} feature  the point; its name, stroke and description fill the popup
  * @param {PointPopupActions | null} [actions]  the handlers of the move, edit and delete buttons; without
  *   them the popup has no buttons
+ * @param {{ picked?: boolean }} [options]  picked: the user just drew, edited or moved the point, so its popup comes first
+ *   (pickPointPopups)
  * @returns {{ popupEl: HTMLElement, popupOverlay: Overlay }}
  */
-export function showPointPopup(map, feature, actions = null) {
+export function showPointPopup(map, feature, actions = null, { picked = false } = {}) {
     removeMeasureTooltip(map, feature);
     const coords = /** @type {import('ol/geom/Point').default} */ (feature.getGeometry()).getCoordinates();
     const [lon, lat] = toLonLat(coords);
@@ -347,9 +424,12 @@ export function showPointPopup(map, feature, actions = null) {
         insertFirst: false,
     });
     if (actions) wireActions(map, popupEl, popupOverlay, feature, latLonText(lat, lon), actions);
+    // lifetime: element (the popup goes with its listener)
+    popupEl.addEventListener('pointerdown', () => { pickedAt.set(feature, ++picks); }, true);
+    if (picked) pickedAt.set(feature, ++picks);
     popupOverlay.setPosition(coords);
     map.addOverlay(popupOverlay);
-    keepPopupInView(map, popupOverlay, popupEl);
+    keepPopupInView(map, popupOverlay, popupEl, feature);
 
     feature.set('measureTooltipElement', popupEl);
     feature.set('measureTooltip', popupOverlay);

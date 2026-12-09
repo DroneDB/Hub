@@ -26,7 +26,7 @@ import MeasurementPropertiesDialog from '@/components/measurements/MeasurementPr
 import { useConfirm } from '@/composables/useConfirm';
 import { deleteConfirmation } from '@/libs/deleteConfirmation';
 import { measurementDeleteQuestion } from '@/libs/map/measurementTypes';
-import { showPointPopup, removeMeasureTooltip, setPointPopupShown, CALLOUTS_ON_HOVER_CLASS } from '@/libs/map/pointPopup';
+import { showPointPopup, removeMeasureTooltip, setPointPopupShown, pickPointPopups, CALLOUTS_ON_HOVER_CLASS } from '@/libs/map/pointPopup';
 import { MEASURE_COLOR, FILE_FIT_OPTIONS, POINT_FIT_MIN_RESOLUTION } from '@/libs/map/mapUtils';
 import { mapFeatureGeometry } from '@/libs/reports/annotationPhotos';
 import { latLonText, stockpileLabel } from '@/libs/format';
@@ -395,10 +395,13 @@ class MeasureControls extends Control {
                 this._currentManagedCursor = next;
             });
             // A touch screen has no hover: a tap on a measurement is the hover (it shows the callout of a point while
-            // callouts show on hover), and a tap elsewhere ends it
+            // callouts show on hover), and a tap elsewhere ends it. A tap or a click on a point selects it: its callout
+            // comes first where callouts would cover each other
             this._tapKey = map.on('singleclick', (evt) => {
                 if (this.isEditMode || this.selectedTool) return;
-                this._setHoveredFeature(this._measurementAt(map, evt.pixel));
+                const hit = this._measurementAt(map, evt.pixel);
+                this._setHoveredFeature(hit);
+                if (hit && hit.get('measurementType') === 'point') pickPointPopups(map, [hit]);
             });
         } else {
             if (this._detailDblClickKey) {
@@ -1300,12 +1303,14 @@ class MeasureControls extends Control {
 
     /**
      * Shows the popup of a point annotation, with its buttons, in place of the popup it had (after
-     * it was drawn, or its annotation edited, or the point moved).
+     * it was drawn, or its annotation edited, or the point moved: the user's own act, so its popup comes first where
+     * popups would cover each other, unless `picked` is false).
      * @param {ol.Feature} feature - The point feature
      * @param {ol.Map} [map] - OpenLayers map instance (the map of the control by default)
+     * @param {{ picked?: boolean }} [options]
      */
-    showPointPopup(feature, map = this.getMap()) {
-        showPointPopup(map, feature, this.pointPopupActions());
+    showPointPopup(feature, map = this.getMap(), { picked = true } = {}) {
+        showPointPopup(map, feature, this.pointPopupActions(), { picked });
         // The point under the pointer keeps its callout on show while callouts show on hover
         if (feature === this._hoveredFeature) setPointPopupShown(map, feature, true);
     }
@@ -1317,7 +1322,7 @@ class MeasureControls extends Control {
         const map = this.getMap();
         if (!map) return;
         this.source.getFeatures().forEach(feature => {
-            if (feature.get('measurementType') === 'point' && feature.get('measureTooltipElement')) this.showPointPopup(feature, map);
+            if (feature.get('measurementType') === 'point' && feature.get('measureTooltipElement')) this.showPointPopup(feature, map, { picked: false });
         });
     }
 
@@ -1365,11 +1370,13 @@ class MeasureControls extends Control {
     /**
      * Marks the measurements selected in the measurement list: they are drawn as a hovered one is, until the next call
      * (an empty list clears the marks). The mark is a flag on the feature, never one of its properties, so it is not
-     * saved.
+     * saved. The points newly selected have their callouts come first where callouts would cover each other.
      * @param {ol.Feature[]} features
      */
     setListSelection(features) {
         const next = new Set(features);
+        const picked = features.filter(f => !f._listSelected && f.get?.('measurementType') === 'point');
+        if (picked.length) pickPointPopups(this.getMap(), picked);
         for (const f of this._listSelection || []) {
             if (next.has(f)) continue;
             f._listSelected = false;
