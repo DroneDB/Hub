@@ -149,3 +149,11 @@ export const breakAfterHyphens = slug => breakAfter(slug, '-');
  * @returns {string[]} 'odm/textured_model.obj' gives ['odm/', 'textured_model.obj']
  */
 export const breakAfterPathSeparators = path => breakAfter(path, '/\\');
+
+/**
+ * A file name (or a text that holds one) as the pieces it may wrap between: after each _ . - / or \ of the name, so a
+ * narrow box breaks it where its words are; a box narrower than one piece still breaks inside it (overflow-wrap).
+ * @param {string} name
+ * @returns {string[]} 'Missing: dsm_aligned.tif' gives ['Missing: dsm_', 'aligned.', 'tif']
+ */
+export const breakInFileName = name => breakAfter(name, '_.-/\\');

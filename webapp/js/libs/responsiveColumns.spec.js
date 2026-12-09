@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { showFrom, columnFrom, stackedFrom, stackedCell, stackedColumn, STACK_BELOW, STACKED_TABLE_CLASS, STACKED_MEDIA_QUERY, sortableHeaderPt, BREAKPOINT_PX, WIDE_MEDIA_QUERY, XWIDE_MEDIA_QUERY, breakAfterHyphens, breakAfterPathSeparators } from './responsiveColumns';
+import { showFrom, columnFrom, stackedFrom, stackedCell, stackedColumn, STACK_BELOW, STACKED_TABLE_CLASS, STACKED_MEDIA_QUERY, sortableHeaderPt, BREAKPOINT_PX, WIDE_MEDIA_QUERY, XWIDE_MEDIA_QUERY, breakAfterHyphens, breakAfterPathSeparators, breakInFileName } from './responsiveColumns';
 
 describe('responsiveColumns', () => {
     it('hides a cell below the breakpoint and shows it as a table cell from it up', () => {
@@ -69,6 +69,14 @@ describe('responsiveColumns: stacked cards', () => {
         expect(breakAfterPathSeparators('/a//b/')).toEqual(['/', 'a//', 'b/']);
         expect(breakAfterPathSeparators('model.obj')).toEqual(['model.obj']);
         expect(breakAfterPathSeparators(null)).toEqual([]);
+    });
+
+    it('breaks a file name after its _ . - and folder separators, never inside a word', () => {
+        expect(breakInFileName('Missing: dsm_aligned.tif')).toEqual(['Missing: dsm_', 'aligned.', 'tif']);
+        expect(breakInFileName('odm_dem/dsm-v2.tif')).toEqual(['odm_', 'dem/', 'dsm-', 'v2.', 'tif']);
+        expect(breakInFileName('a\\b__c')).toEqual(['a\\', 'b__', 'c']);
+        expect(breakInFileName('orthophoto')).toEqual(['orthophoto']);
+        expect(breakInFileName(undefined)).toEqual([]);
     });
 });
 

@@ -6,14 +6,14 @@
             v-for="(band, i) in bands"
             :key="'band-' + i"
             class="split-band-label"
-            :class="{ 'split-band-label--last': i === positions.length }"
             :style="bandLabelStyle(i)"
         >
             <span class="split-label-pill" :class="{ placeholder: !!band.placeholder }">
                 <button v-if="i > 0" class="split-label-btn" title="Move left" aria-label="Move left" @click="$emit('move', i, i - 1)">
                     <i class="fa-solid fa-caret-left" />
                 </button>
-                <span class="split-label-text" :title="band.placeholder ? band.placeholder.text : band.name">{{ bandText(i) }}</span>
+                <!-- The text of a placeholder wraps: after the _ . - and / of its file name first, inside a word only when one piece is wider than the pill -->
+                <span class="split-label-text" :title="band.placeholder ? band.placeholder.text : band.name"><template v-for="(part, k) in bandTextPieces(i)" :key="k"><wbr v-if="k > 0">{{ part }}</template></span>
                 <button v-if="removable && band.placeholder && band.placeholder.kind === 'missing'" class="split-label-btn"
                         title="Pick another raster" aria-label="Pick another raster" @click="$emit('repick', i)">
                     <i class="fa-solid fa-arrows-rotate" />
@@ -61,6 +61,7 @@
  * A mouse wheel over a divider or a band button zooms the map under it, as it does elsewhere on the map.
  */
 import { distinctLabels } from '@/libs/format';
+import { breakInFileName } from '@/libs/responsiveColumns';
 
 // The least width of a band, as a fraction of the map
 const MIN_GAP = 0.05;
@@ -103,13 +104,15 @@ export default {
     methods: {
         // The box of the label of band i is the band (the last one ends at the toolbar rail: the --map-rail-reserve token of
         // the map); the label is centred in it and never wider, so it stays on its side of the dividers and in the window.
-        // A band narrower than the label's buttons lets the label out on the inner side (the style: safe centring, and the
-        // last band's box reversed), never past the edge of the map
+        // The box is never narrower than the label's buttons (the style: its least width): in a narrower band it reaches
+        // out to the right, the last band's (held at the rail) to the left, never under the rail or past the edge of the
+        // map. The label is stacked above the dividers (the style), whose grip reaches 1rem into the bands either side of
+        // the line: a button at the end of a narrow band is under it
         bandLabelStyle(i) {
             const positions = /** @type {number[]} */ (this.positions);
             const leftBound = i === 0 ? 0 : positions[i - 1];
             const left = (leftBound * 100) + '%';
-            if (i === positions.length) return { left, width: `calc(100% - var(--map-rail-reserve) - ${left})` };
+            if (i === positions.length) return { right: 'var(--map-rail-reserve)', width: `calc(100% - var(--map-rail-reserve) - ${left})` };
             return { left, width: ((positions[i] - leftBound) * 100) + '%' };
         },
 
@@ -126,6 +129,17 @@ export default {
             const band = this.bands[i];
             if (!band) return `band ${i + 1}`;
             return band.placeholder ? (band.placeholder.shortText ?? band.placeholder.text) : this.labels[i];
+        },
+
+        /**
+         * The text of the label of band i as the pieces it may wrap between: a placeholder's after the _ . - and / of its
+         * file name; a layer's name is one piece, kept on one line (Chromium would break a line at a <wbr> even where
+         * the text does not wrap)
+         */
+        bandTextPieces(i) {
+            const text = this.bandText(i);
+            const band = /** @type {{ placeholder?: object | null } | undefined} */ (this.bands[i]);
+            return band?.placeholder ? breakInFileName(text) : [text];
         },
 
         /** The name of divider i: the two bands it parts */
@@ -225,18 +239,19 @@ export default {
 }
 
 /* Below the zoom control at the top left, and so below the row of buttons at the top centre of the
-   map: the label of a band is under neither */
+   map: the label of a band is under neither. Above the dividers, whose grip (2rem wide) reaches into the bands: the
+   buttons at the ends of a label in a narrow band take their clicks, and the divider is still dragged above and below
+   the label, and through the label where it lets the pointer through */
 .split-band-label {
     position: absolute;
     top: var(--map-zoom-reserve);
     display: flex;
     justify-content: safe center;
     pointer-events: none;
-}
-
-/* The last band is on the edge of the rail: a label wider than it goes out on the left, into the map */
-.split-band-label--last {
-    flex-direction: row-reverse;
+    z-index: 4;
+    /* The buttons of a label (four at most) with its padding and a little of its text: a pill held to a narrower box
+       would let its buttons out past its end, under the rail */
+    min-width: 6rem;
 }
 
 /* Only the buttons take clicks (and the text of a placeholder, for its title): the label itself lets them through to the map */
@@ -312,6 +327,10 @@ export default {
     .split-label-btn {
         min-width: 1.75rem;
         min-height: 1.75rem;
+    }
+
+    .split-band-label {
+        min-width: 9.5rem;
     }
 }
 
