@@ -88,6 +88,9 @@
     --map-rail-reserve: 4rem;
     --map-bottom-reserve: 4rem;
     --map-top-reserve: 4rem;
+    /* Where the buttons of the top-centre zone end, downwards: 0.5rem (inset) + 0.25rem (padding) + 0.25rem (margin) +
+       2rem (button). The divider of a split takes a press from there down (RasterSplitOverlay) */
+    --map-top-row-end: 3rem;
     /* The default zoom control of OpenLayers at the top left: 0.5rem (inset) + 0.25rem (padding) + two buttons of
        2rem with 0.25rem of margin around each + 0.25rem (padding); the labels of the split go below it */
     --map-zoom-reserve: 6.25rem;
@@ -273,6 +276,17 @@
 .ol-map-display-buttons {
     display: flex;
     flex-direction: row;
+}
+
+/* The box of the row is the backdrop of its buttons, not a target: a press on it beside or below a button goes to what
+   is under it, the divider of a split that stands under Split compare (whose grip reaches up to the end of the buttons,
+   --map-top-row-end) or the map, never into a box that does nothing. Each button takes its own presses */
+.ol-zone > .ol-map-display-buttons {
+    pointer-events: none;
+}
+
+.ol-map-display-buttons button {
+    pointer-events: auto;
 }
 
 .ol-tooltip-static:before {

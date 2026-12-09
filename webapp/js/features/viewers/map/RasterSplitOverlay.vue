@@ -360,6 +360,18 @@ export default {
     z-index: 3;
 }
 
+/* The grip reaches up from there to the end of the buttons of the top-centre zone (--map-top-row-end), whose box lets
+   a press through: a press just below Split compare moves the divider, with no band between the button and the grip
+   where a press does nothing or pans the map, and none on the button is the divider's */
+.split-handle::before {
+    content: '';
+    position: absolute;
+    top: calc(var(--map-top-row-end) - var(--map-top-reserve));
+    bottom: 100%;
+    left: 0;
+    right: 0;
+}
+
 .split-handle:focus-visible {
     outline: var(--ddb-focus-ring-width) solid var(--ddb-focus-ring-color);
     outline-offset: calc(-1 * var(--ddb-focus-ring-width));
