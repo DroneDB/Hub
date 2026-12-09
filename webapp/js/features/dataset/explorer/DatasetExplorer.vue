@@ -52,7 +52,7 @@ import Thumbnail from './EntryThumbnail.vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import FolderEmptyState from './FolderEmptyState.vue';
 import VirtualScroller from '@/components/VirtualScroller.vue';
-import { createThumbnailQueue, createVisibilityTracker } from '@/libs/thumbnailQueue';
+import { createThumbnailLoader } from '@/libs/thumbnailQueue';
 import { gridCellWidth as cellWidthOf, tileHeight, tileThumbnailSize } from './tileGeometry';
 
 // Folders at least this large render as a virtual grid
@@ -91,11 +91,8 @@ export default {
     },
     // Thumbnails load as they come into view, a few at a time
     provide: function () {
-        this.thumbnailLoader ??= {
-            queue: createThumbnailQueue({ concurrency: 6 }),
-            // #explorer clips the virtual grid too: one root for both layouts
-            visibility: createVisibilityTracker({ root: () => this.$refs.explorer ?? null, rootMargin: '200px' })
-        };
+        // #explorer clips the virtual grid too: one root for both layouts
+        this.thumbnailLoader ??= createThumbnailLoader(() => this.$refs.explorer ?? null);
         return { thumbnailLoader: this.thumbnailLoader };
     },
     inject: { showBuildConfirm: { default: null } },

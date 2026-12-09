@@ -24,7 +24,7 @@
                     <template #body="{ data }">
                         <i v-if="isBuildLoading(data)" class="fa-solid fa-circle-notch fa-spin loading-icon" />
                         <template v-else-if="expandedGrid">
-                            <img v-if="getThumbnail(data)" class="thumb-preview" draggable="false" loading="lazy" decoding="async" :src="getThumbnail(data)" :alt="data.label + ' preview'" @error="onThumbError(data)">
+                            <QueuedThumbnail v-if="getThumbnail(data)" class="thumb-preview" :src="getThumbnail(data)" :alt="data.label + ' preview'" @error="onThumbError(data)" />
                             <i v-else class="icon" :class="data.icon" />
                         </template>
                         <i v-else class="icon" :class="data.icon" />
@@ -91,7 +91,8 @@ import { isBuildableFile, hasActiveBuild, isBuildLoading, getBuildBadge, getBuil
 import { getTypeDisplayName } from '@/libs/entryTypes';
 import { sortFileRows, nextSort } from '@/libs/dataset/fileSort';
 import { hasThumbnail } from '@/libs/entryTypeCapabilities';
-import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
+import { thumbnailRequestSize, createThumbnailLoader } from '@/libs/thumbnailQueue';
+import QueuedThumbnail from '@/components/QueuedThumbnail.vue';
 
 import ddb from 'ddb';
 const { pathutils, entry, thumbs } = ddb;
@@ -121,7 +122,13 @@ const ROW_PREVIEW_CSS_PX = 86;
 export default {
     components: {
         LoadingSpinner, FolderEmptyState,
-        Toolbar, ContextMenu, ExplorerLocationBar, SortHeader, DataTable, Column
+        Toolbar, ContextMenu, ExplorerLocationBar, SortHeader, DataTable, Column, QueuedThumbnail
+    },
+    // The previews of the rows load as they come into view, a few at a time, as the tiles of the grid do (a folder of
+    // a thousand photos would start every request the browser's lazy loading lets through at once)
+    provide: function () {
+        this.thumbnailLoader ??= createThumbnailLoader(() => this.$refs.tableview?.querySelector('.p-datatable-table-container') ?? null);
+        return { thumbnailLoader: this.thumbnailLoader };
     },
     inject: { showBuildConfirm: { default: null } },
     props: {
@@ -296,6 +303,11 @@ export default {
     mounted: function () {
         // Failed-thumbnail tracking is component-scoped: fresh set per mount.
         this.failedThumbs.clear();
+        // The previews observed before the table was in place measured against the viewport: now against its scroller
+        this.thumbnailLoader.visibility.reset();
+    },
+    beforeUnmount: function () {
+        this.thumbnailLoader.visibility.disconnect();
     },
     methods: {
         /** The file of the row an event happened in, by the row's position (the header is row 0). @param {Event} e */

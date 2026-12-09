@@ -27,8 +27,19 @@ const photo = name => reactive({
     entry: { path: name, type: ddb.entry.type.GEOIMAGE, size: 10, mtime: 1, hash: `hash-${name}` }
 });
 
+// The scroll container shows the first `shownRows` rows: the observer says so of each row's preview as it is observed
+let shownRows = Infinity;
+const rowOf = el => { const tr = el.closest('tr'); return [...tr.parentElement.children].indexOf(tr); };
+class RowObserver {
+    constructor(callback) { this.callback = callback; }
+    observe(el) { this.callback([{ target: el, isIntersecting: rowOf(el) < shownRows }]); }
+    unobserve() {}
+    disconnect() {}
+}
+
 let w;
 async function mountTable(ratio) {
+    vi.stubGlobal('IntersectionObserver', RowObserver);
     vi.stubGlobal('devicePixelRatio', ratio);
     setActivePinia(createPinia());
     w = mount(TableView, {
@@ -43,13 +54,13 @@ beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.spyOn(thumbs, 'fetch').mockImplementation((uri, size) => `/thumb?size=${size}`);
 });
-afterEach(() => { w?.unmount(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { w?.unmount(); vi.unstubAllGlobals(); vi.restoreAllMocks(); shownRows = Infinity; });
 
 describe('TableView previews', () => {
     it('requests 128 px at ratio 1', async () => {
         await mountTable(1);
         expect(thumbs.fetch.mock.calls.map(c => c[1])).toEqual([128, 128]);
-        expect(w.findAll('img.thumb-preview').map(i => i.attributes('src'))).toEqual(['/thumb?size=128', '/thumb?size=128']);
+        expect(w.findAll('.thumb-preview img').map(i => i.attributes('src'))).toEqual(['/thumb?size=128', '/thumb?size=128']);
     });
 
     it('requests 256 px at ratio 2', async () => {
@@ -60,5 +71,41 @@ describe('TableView previews', () => {
     it('passes the hash of the entry, so a changed file is another bitmap', async () => {
         await mountTable(1);
         expect(thumbs.fetch.mock.calls.map(c => c[2])).toEqual(['hash-a.jpg', 'hash-b.jpg']);
+    });
+});
+
+// A folder of many photos in the list: the previews load through the loader of the grid, at most 6 at once, and the
+// next one starts when one has loaded (the browser's lazy loading started some 60 at once)
+describe('TableView previews of a large folder', () => {
+    const many = n => Array.from({ length: n }, (_, i) => photo(`p${String(i).padStart(4, '0')}.jpg`));
+    const loading = () => w.findAll('img').filter(i => i.attributes('src'));
+
+    it('loads at most 6 previews at once, the rows in view only, and the next one when one has loaded', async () => {
+        shownRows = 8;
+        vi.stubGlobal('IntersectionObserver', RowObserver);
+        vi.stubGlobal('devicePixelRatio', 1);
+        setActivePinia(createPinia());
+        w = mount(TableView, {
+            props: { files: many(60), dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(2), expandedGrid: true },
+            attachTo: document.body,
+            global: { plugins: [PrimeVue], stubs: { ContextMenu: true, Toolbar: true, PathBreadcrumb: true } }
+        });
+        await flushPromises();
+        expect(loading()).toHaveLength(6);
+        expect(loading().map(i => i.attributes('alt'))).toEqual(many(6).map(f => `${f.label} preview`));
+
+        await loading()[0].trigger('load');
+        await flushPromises();
+        expect(loading()).toHaveLength(7);
+
+        // A failed preview gives its slot back too, and its row shows the type icon
+        await loading()[1].trigger('error');
+        await flushPromises();
+        expect(loading()).toHaveLength(7);
+
+        // Every row in view has its preview; the rows out of view ask for none
+        for (let i = 0; i < 10; i++) for (const img of loading()) await img.trigger('load');
+        await flushPromises();
+        expect(loading()).toHaveLength(7);
     });
 });

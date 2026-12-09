@@ -142,6 +142,20 @@ export function createVisibilityTracker(opts) {
     };
 }
 
+/**
+ * The loader of the thumbnails of a list of files (the grid of the Explorer, the rows of the list view): at most 6
+ * requests at once (the browser's HTTP/1.1 connections per host), the tiles or rows within 200 px of the scroll
+ * container `root` first. The list provides it to its thumbnails (inject 'thumbnailLoader') and disconnects its
+ * visibility when it unmounts.
+ * @param {() => Element|null} root the scroll container
+ */
+export function createThumbnailLoader(root) {
+    return {
+        queue: createThumbnailQueue({ concurrency: 6 }),
+        visibility: createVisibilityTracker({ root, rootMargin: '200px' })
+    };
+}
+
 /** The sizes thumbnails are requested at: few steps keep the cache effective. */
 const REQUEST_STEPS = [128, 256, 512, 1024, 2048, 4096];
 
