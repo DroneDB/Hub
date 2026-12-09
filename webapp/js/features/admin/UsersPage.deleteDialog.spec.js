@@ -87,7 +87,7 @@ describe('UsersPage Delete User window', () => {
         expect(reg.admin.deleteUser).not.toHaveBeenCalled();
     });
 
-    it('deletes once the user name is typed, and reports it once (the result dialog, no toast)', async () => {
+    it('deletes once the user name is typed, and says so as every delete does (a notice, and the result dialog with the details)', async () => {
         await openDeleteDialog();
         await type('alice');
         expect(deleteButton().disabled).toBe(false);
@@ -95,7 +95,8 @@ describe('UsersPage Delete User window', () => {
         await flushPromises();
         expect(reg.admin.deleteUser).toHaveBeenCalledWith('alice', null, 'Rename');
         expect(document.getElementById('deleteResultDialog')).not.toBeNull();
-        expect(notify.success).not.toHaveBeenCalled();
+        expect(notify.success).toHaveBeenCalledTimes(1);
+        expect(notify.success).toHaveBeenCalledWith('User "alice" deleted successfully', { summary: 'User Deleted' });
         expect(notify.error).not.toHaveBeenCalled();
     });
 

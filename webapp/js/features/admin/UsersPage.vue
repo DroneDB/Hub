@@ -694,10 +694,12 @@ export default {
             this.users = this.users.filter(u => !done.includes(u.userName));
             this.selected = this.selected.filter(name => !done.includes(name));
 
-            // Close delete dialog and show result dialog
+            // Close delete dialog and show result dialog, which has the details; the notice is the one of every delete
             this.showDeleteDialog = false;
-            // The result dialog reports the delete: no toast as well
             this.showDeleteResultDialog = true;
+            if (failed.length) this.$notify.warn(bulkSummary('Deleted', { done, failed }), { summary: 'Delete Users', life: 'long' });
+            else if (done.length === 1) this.$notify.success(`User "${done[0]}" deleted successfully`, { summary: 'User Deleted' });
+            else this.$notify.success(bulkSummary('Deleted', { done, failed }), { summary: 'Users Deleted' });
         },
 
         closeDeleteResultDialog() {

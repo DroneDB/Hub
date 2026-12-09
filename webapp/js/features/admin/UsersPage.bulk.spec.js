@@ -179,7 +179,7 @@ describe('UsersPage selection and bulk actions', () => {
         expect(successors()).toEqual(['admin', 'dave']);
     });
 
-    it('deletes the users one after the other once the number is typed, and reports once', async () => {
+    it('deletes the users one after the other once the number is typed, and reports it with one notice and the result dialog', async () => {
         await render();
         await tick('alice');
         await tick('bob');
@@ -197,7 +197,8 @@ describe('UsersPage selection and bulk actions', () => {
         expect(result.textContent).toContain('Deleted 3 users: alice, bob, carol.');
         expect(result.textContent).toContain('Organizations deleted: 3');
         expect(result.textContent).toContain('Datasets deleted: 6');
-        expect(notify.success).not.toHaveBeenCalled();
+        expect(notify.success).toHaveBeenCalledTimes(1);
+        expect(notify.success).toHaveBeenCalledWith('Deleted 3 users.', { summary: 'Users Deleted' });
         expect(wrapper.findAll('tbody tr').map(r => r.find('strong').text())).toEqual(['admin', 'dave', 'erin']);
         expect(bulkBar().exists()).toBe(false);
     });
