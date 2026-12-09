@@ -215,6 +215,8 @@ describe('the actions of a dataset page', () => {
         const session = useDatasetSessionStore();
         session.setActiveTab('explorer');
         session.setCanWrite(true);
+        // A user who may change the dataset: Settings is for them
+        session.setRootEntry({ path: 'ddb://acme/site', properties: { permissions: { canRead: true, canWrite: true } } });
         await flushPromises();
     }
 

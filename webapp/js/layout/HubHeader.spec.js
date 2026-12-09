@@ -66,6 +66,9 @@ const AVAILABLE = { currentVersion: '2.0.0', latestVersion: '2.1.0', isUpdateAva
 let wrapper;
 // The entries of the user menu, its groups opened (libs/userMenuItems.js)
 const flatMenu = items => items.flatMap(item => (item.items ? flatMenu(item.items) : [item]));
+/** The root entry of a dataset the user may read, and write when `canWrite`: Settings is for a user who may change it */
+const rootEntryOf = (canWrite = true) => ({ path: 'ddb://acme/site', properties: { permissions: { canRead: true, canWrite, canDelete: canWrite } } });
+
 async function render(info = AVAILABLE, provide = {}) {
     h.reg.sys.updateInfo = vi.fn(() => Promise.resolve(info));
     wrapper = mount(HubHeader, {
@@ -412,6 +415,7 @@ describe('HubHeader accessible names', () => {
         await render();
         const { useDatasetSessionStore } = await import('@/stores/datasetSession');
         useDatasetSessionStore(wrapper.vm.$pinia).activeTab = 'explorer';
+        useDatasetSessionStore(wrapper.vm.$pinia).setRootEntry(rootEntryOf());
         await flushPromises();
         expect(wrapper.find('[aria-label="Settings"]').exists()).toBe(true);
         // Nothing selected: the whole dataset
@@ -423,6 +427,7 @@ describe('HubHeader accessible names', () => {
         const { useDatasetSessionStore } = await import('@/stores/datasetSession');
         const session = useDatasetSessionStore(wrapper.vm.$pinia);
         session.activeTab = 'explorer';
+        session.setRootEntry(rootEntryOf());
         session.setSelectedFiles([{ path: 'ddb://acme/site/a.tif' }]);
         session.setUnavailable(true);
         await flushPromises();
@@ -562,6 +567,7 @@ describe('HubHeader dataset actions', () => {
         const session = useDatasetSessionStore(wrapper.vm.$pinia);
         session.activeTab = 'explorer';
         session.setCanWrite(canWrite);
+        session.setRootEntry(rootEntryOf(canWrite));
         session.setSelectedFiles(selected);
         await flushPromises();
         return session;
@@ -580,8 +586,8 @@ describe('HubHeader dataset actions', () => {
             expect(button(download.label).exists()).toBe(true);
             expect(button(download.label).find('i').classes()).toEqual(expect.arrayContaining(download.icon.split(' ')));
             expect(button(download.label).attributes('aria-disabled')).toBe(download.isEnabled() ? undefined : 'true');
-            // The settings window is read-only for a reader
-            expect(button('Settings').exists()).toBe(true);
+            // Settings is for a user who may change them, not for a reader
+            expect(button('Settings').exists()).toBe(canWrite);
         });
     });
 
@@ -930,6 +936,7 @@ describe('HubHeader: Settings follow the page the user is on', () => {
             }
         });
         useDatasetSessionStore(wrapper.vm.$pinia).activeTab = 'explorer';
+        useDatasetSessionStore(wrapper.vm.$pinia).setRootEntry(rootEntryOf());
         await flushPromises();
     }
     const settings = () => wrapper.find('[aria-label="Settings"]').exists();
