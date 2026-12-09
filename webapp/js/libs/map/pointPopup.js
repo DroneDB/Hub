@@ -395,8 +395,8 @@ function wireActions(map, popupEl, overlay, feature, copied, { onEdit, onDelete,
  * one popup: showing it again after its name, colour, description or place changed replaces it), and
  * keeps the element and the overlay on the feature (`measureTooltipElement`, `measureTooltip`) for
  * later cleanup. The coordinates are read from the point's geometry (map coordinates, Web Mercator).
- * A press on the popup selects its point: its popup comes first when popups would cover each other, from the next time
- * the popups are placed (never under the pointer that pressed it).
+ * A click on the popup (not on one of its buttons) selects its point: its popup comes first when popups would cover
+ * each other, and the popups are placed again once the click is over (never while the pointer presses it).
  * @param {import('ol/Map').default} map
  * @param {import('ol/Feature').default} feature  the point; its name, stroke and description fill the popup
  * @param {PointPopupActions | null} [actions]  the handlers of the move, edit and delete buttons; without
@@ -424,8 +424,11 @@ export function showPointPopup(map, feature, actions = null, { picked = false } 
         insertFirst: false,
     });
     if (actions) wireActions(map, popupEl, popupOverlay, feature, latLonText(lat, lon), actions);
+    // A click on the popup itself (not on one of its buttons, which act) selects its point, once the click is over
     // lifetime: element (the popup goes with its listener)
-    popupEl.addEventListener('pointerdown', () => { pickedAt.set(feature, ++picks); }, true);
+    popupEl.addEventListener('click', e => {
+        if (!(e.target instanceof Element) || !e.target.closest('button')) pickPointPopups(map, [feature]);
+    });
     if (picked) pickedAt.set(feature, ++picks);
     popupOverlay.setPosition(coords);
     map.addOverlay(popupOverlay);

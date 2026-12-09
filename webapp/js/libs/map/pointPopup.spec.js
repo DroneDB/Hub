@@ -510,7 +510,8 @@ describe('the popups of close points', () => {
         expect(picnic.popupOverlay.getOffset()).toEqual([-252, -12]);
     });
 
-    it('takes a press on a popup as a pick, from the next placement: the popup pressed does not move under the pointer', () => {
+    // The point of the gazebo is under the popup of the picnic table: a click on the gazebo's own popup selects it
+    it('takes a click on a popup as a pick once the click is over, and a click on one of its buttons as no pick', () => {
         popupSize(224, 80);
         const map = fakeMap();
         const gazebo = at(map, GAZEBO, 'Gazebo');
@@ -518,10 +519,14 @@ describe('the popups of close points', () => {
         pickPointPopups(map, [picnic.feature]);
         expect(gazebo.popupOverlay.getOffset()).toEqual([-212, -12]);
 
+        // A press is no pick: nothing moves under the pointer
         gazebo.popupEl.dispatchEvent(new Event('pointerdown', { bubbles: true }));
         expect(gazebo.popupOverlay.getOffset()).toEqual([-212, -12]);
+        // Copy coordinates copies, and leaves the popups where they are
+        /** @type {HTMLElement} */ (gazebo.popupEl.querySelector('.ol-point-popup-copy')).click();
+        expect(gazebo.popupOverlay.getOffset()).toEqual([-212, -12]);
 
-        map.dispatchEvent('moveend');
+        /** @type {HTMLElement} */ (gazebo.popupEl.querySelector('.ol-point-popup-title')).click();
         expect(gazebo.popupOverlay.getOffset()).toEqual([0, -12]);
         expect(picnic.popupOverlay.getOffset()).toEqual([-252, -12]);
     });
