@@ -56327,10 +56327,12 @@
 		INCH: {code: '\u2033', unitspermeter: 39.3701}
 	};
 
-	let ftCanvas = document.createElement('canvas');
-
+	// What the graphics of the browser can do, asked once of a WebGL context made for the purpose. The answers are kept
+	// and the context is lost and dropped at once: a context kept for the answers (a module variable, as it was) stayed
+	// alive, with its canvas, for the life of the page, after every viewer had closed.
 	const Features = (function () {
 
+		let ftCanvas = document.createElement('canvas');
 		let gl = ftCanvas.getContext('webgl') || ftCanvas.getContext('experimental-webgl');
 		if (gl === null){
 			return null;
@@ -56358,40 +56360,31 @@
 			precision = 'lowp';
 		}
 
+		const fragDepth = Boolean(gl.getExtension('EXT_frag_depth'));
+		const textureFloat = Boolean(gl.getExtension('OES_texture_float'));
+		const varyings = gl.getParameter(gl.MAX_VARYING_VECTORS) >= 8;
+
+		// No function below refers to gl or ftCanvas, so nothing keeps them once the context is lost
+		const loseContext = gl.getExtension('WEBGL_lose_context');
+		if (loseContext) loseContext.loseContext();
+		gl = null;
+		ftCanvas = null;
+
 		return {
 			SHADER_INTERPOLATION: {
 				isSupported: function () {
-					let supported = true;
-
-					supported = supported && gl.getExtension('EXT_frag_depth');
-					supported = supported && gl.getParameter(gl.MAX_VARYING_VECTORS) >= 8;
-
-					return supported;
+					return fragDepth && varyings;
 				}
 			},
 			SHADER_SPLATS: {
 				isSupported: function () {
-					let supported = true;
-
-					supported = supported && gl.getExtension('EXT_frag_depth');
-					supported = supported && gl.getExtension('OES_texture_float');
-					supported = supported && gl.getParameter(gl.MAX_VARYING_VECTORS) >= 8;
-
-					return supported;
+					return fragDepth && textureFloat && varyings;
 				}
 
 			},
 			SHADER_EDL: {
 				isSupported: function () {
-					let supported = true;
-
-					supported = supported && gl.getExtension('EXT_frag_depth');
-					supported = supported && gl.getExtension('OES_texture_float');
-					supported = supported && gl.getParameter(gl.MAX_VARYING_VECTORS) >= 8;
-
-					//supported = supported || (gl instanceof WebGL2RenderingContext);
-
-					return supported;
+					return fragDepth && textureFloat && varyings;
 				}
 
 			},
