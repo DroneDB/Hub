@@ -232,9 +232,8 @@ describe('the toolbar rail of a compact map', () => {
 describe('the layer names of a map with several layers', () => {
     const split = readSource(__dirname, './RasterSplitOverlay.vue');
 
-    it('centres the label of the last band in what the toolbar rail leaves of it, never wider', () => {
-        expect(split).toMatch(/left: `calc\(\(\$\{left\} \+ 100% - var\(--map-rail-reserve\)\) \/ 2\)`/);
-        expect(split).toMatch(/maxWidth: `calc\(100% - var\(--map-rail-reserve\) - \$\{left\}\)`/);
+    it('gives the label of the last band what the toolbar rail leaves of it, never wider', () => {
+        expect(split).toMatch(/width: `calc\(100% - var\(--map-rail-reserve\) - \$\{left\}\)`/);
     });
 });
 
