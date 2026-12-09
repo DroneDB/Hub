@@ -221,10 +221,29 @@ const shownValueLabelsOf = measure => [...(measure.edgeLabels || []), ...(measur
     measure.areaLabel, measure.heightLabel, measure.circleRadiusLabel].filter(isShown);
 
 /**
+ * The bottom edge (screen px from the middle of the view, y up) of a box `height` high and `halfWidth` half wide, centred
+ * on `x`, that would stand at `bottom`: moved up above each of `boxes` it would cover, from the lowest up, a few px over
+ * it, so that it covers none of them. The label-anchor rule of the card of a measure and of the label of an area.
+ * @param {{ x: number, y: number, halfWidth: number, halfHeight: number }[]} boxes  screenBoxOf
+ * @param {{ x: number, halfWidth: number, bottom: number, height: number }} box
+ * @returns {number}
+ */
+function clearOf(boxes, { x, halfWidth, bottom, height }) {
+    const near = boxes.filter(other => Math.abs(other.x - x) < halfWidth + other.halfWidth)
+        .sort((a, b) => (a.y - a.halfHeight) - (b.y - b.halfHeight));
+    let edge = bottom;
+    for (const other of near) {
+        if (other.y - other.halfHeight < edge + height && other.y + other.halfHeight > edge) edge = other.y + other.halfHeight + VALUE_LABEL_GAP_PX;
+    }
+    return edge;
+}
+
+/**
  * Where the bottom edge of the label of a measure goes this frame: a few px above the label of its value, so the two
  * read as one stack (name over value) and never cover each other, whatever the zoom; else above its middle point. When
  * the label there would cover another value of the measure (the lengths of the sides of a small area, under its name
- * over the area), it goes up above that one, the same few px over it, and stays over its value: it covers none of them.
+ * over the area), it goes up above that one, the same few px over it, and stays over its value: it covers none of them
+ * (clearOf).
  * @param {any} measure
  * @param {any} camera
  * @param {{ width: number, height: number }} size
@@ -239,16 +258,54 @@ function labelAnchor(measure, camera, size, card) {
     const halfWidth = ((card?.sprite?.scale.x ?? 0) * ratio) / 2;
     const height = (card?.sprite?.scale.y ?? 0) * ratio;
     if (halfWidth > 0 && height > 0) {
-        const others = shownValueLabelsOf(measure).filter(label => label !== value).map(label => screenBoxOf(label, camera, size))
-            .filter(box => Math.abs(box.x - own.x) < halfWidth + box.halfWidth)
-            .sort((a, b) => (a.y - a.halfHeight) - (b.y - b.halfHeight));
-        // From the lowest up: a value the card would cover puts it above that value
-        for (const box of others) {
-            if (box.y - box.halfHeight < bottom + height && box.y + box.halfHeight > bottom) bottom = box.y + box.halfHeight + VALUE_LABEL_GAP_PX;
-        }
+        const others = shownValueLabelsOf(measure).filter(label => label !== value).map(label => screenBoxOf(label, camera, size));
+        bottom = clearOf(others, { x: own.x, halfWidth, bottom, height });
     }
     // From the point of the value's label, which is the middle of its box for Potree's labels
     return aboveOnScreen(camera, value.position, bottom - own.y + (0.5 - (value.sprite?.center?.y ?? 0.5)) * own.halfHeight * 2, size.height);
+}
+
+/** The middle of the points of a measure as Potree puts the label of its area there: the mean of the points. */
+function centroidOf(points) {
+    const sum = points[0].position.clone();
+    for (const point of points.slice(1)) sum.add(point.position);
+    return sum.divideScalar(points.length);
+}
+
+/**
+ * Puts the label of the area of a measure, which Potree puts in the middle of its points, clear of the lengths of its
+ * sides: a small area seen from far has them all near its middle, over and under the area. Each frame, from the middle
+ * of the points (the label never drifts), it goes up above the lengths it would cover (clearOf), at the same distance
+ * from the camera; the label of the measure (its card) then stands over it as over any value (labelAnchor).
+ * @param {any} measure
+ * @param {any} camera
+ * @param {{ width: number, height: number }} size
+ */
+function placeAreaLabel(measure, camera, size) {
+    const label = measure.areaLabel;
+    if (!isShown(label) || !measure.points?.length) return;
+    const middle = centroidOf(measure.points);
+    label.position.copy(middle);
+    const sides = (measure.edgeLabels || []).filter(isShown).map(edge => screenBoxOf(edge, camera, size));
+    if (!sides.length) return;
+    const own = screenBoxOf(label, camera, size);
+    const bottom = own.y - own.halfHeight;
+    const rise = clearOf(sides, { x: own.x, halfWidth: own.halfWidth, bottom, height: own.halfHeight * 2 }) - bottom;
+    if (rise > 0) label.position.copy(aboveOnScreen(camera, middle, rise, size.height));
+}
+
+/**
+ * Each frame, once Potree's measuring tool has placed and sized the labels of the values (and before the labels of the
+ * measures stand over them): the label of the area of each measure clear of the lengths of its sides (placeAreaLabel).
+ * @param {any} viewer
+ * @param {{ track: (target: any, type: string, handler: Function) => any }} session  removes the listener on dispose
+ */
+export function keepAreaLabelsClear(viewer, session) {
+    session.track(viewer, 'update', () => {
+        const camera = viewer.scene.getActiveCamera();
+        const size = viewSize(viewer);
+        for (const measure of viewer.scene.measurements || []) placeAreaLabel(measure, camera, size);
+    });
 }
 
 /** The middle of the points of a measure: its middle point, or the middle of its two middle points (a line's middle). */

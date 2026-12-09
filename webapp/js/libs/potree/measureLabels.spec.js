@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { loadPotree } from './potreeLibs.fixtures';
-import { updateItemLabel, removeItemLabel, measureAt, itemLabelAt, hideTooltips, updateAnnotationLabel, updateAnnotationTooltip } from './measureLabels';
+import { updateItemLabel, removeItemLabel, measureAt, itemLabelAt, hideTooltips, updateAnnotationLabel, updateAnnotationTooltip, keepAreaLabelsClear } from './measureLabels';
 import { measureLabelFactor } from '@/libs/measureScale';
 import { ensureProperties } from '@/libs/map/potreeMeasurementConverter';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportDefaults';
@@ -532,5 +532,87 @@ describe('the card of a small area', () => {
         expect(card.bottom).toBeLessThan(box(measure.areaLabel).top);
         const area = box(measure.areaLabel);
         expect((card.left + card.right) / 2).toBeCloseTo((area.left + area.right) / 2, 3);
+    });
+});
+
+// A small area at the opening zoom: Potree puts the label of its area in its middle, where the lengths of its sides are
+// too, so the area was partly under them. The area goes up above the lengths it would cover, and comes back to the middle
+// when the zoom leaves room for it there
+describe('the label of the area of a small area', () => {
+    function smallArea(named) {
+        const measure = new Potree.Measure();
+        Object.assign(measure, { ...(named ? { name: 'Area' } : {}), showDistances: true, showArea: true, closed: true });
+        [[-4, -3, 0], [4, -3, 0], [4, 3, 0], [-4, 3, 0]].forEach(([x, y, z]) => measure.addMarker(new globalThis.THREE.Vector3(x, y, z)));
+        measure.update();
+        return measure;
+    }
+    // Potree's measuring tool sizes its labels at their distance before the frame's listeners run
+    const sizeLabels = (measure, camera) => [...measure.edgeLabels, measure.areaLabel].forEach(label => {
+        const scale = 70 / (800 / (2 * Math.tan(Math.PI / 6) * camera.position.distanceTo(label.position)));
+        label.scale.set(scale, scale, scale);
+    });
+    const boxIn = camera => label => {
+        const p = label.position.clone().project(camera);
+        const perUnit = 800 / (2 * Math.tan(Math.PI / 6) * camera.position.distanceTo(label.position));
+        const w = label.sprite.scale.x * label.scale.x * perUnit;
+        const h = label.sprite.scale.y * label.scale.y * perUnit;
+        const x = ((p.x + 1) / 2) * 1000;
+        const y = ((1 - p.y) / 2) * 800;
+        const { x: cx, y: cy } = label.sprite.center;
+        return { left: x - cx * w, right: x + (1 - cx) * w, top: y - (1 - cy) * h, bottom: y + cy * h };
+    };
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    function viewFrom(distance, measure, named) {
+        const ctx = setup();
+        ctx.viewer.scene.measurements = [measure];
+        ctx.camera.position.set(0, 0, distance);
+        ctx.camera.lookAt(0, 0, 0);
+        ctx.camera.updateMatrixWorld();
+        keepAreaLabelsClear(ctx.viewer, ctx.session);
+        if (named) updateItemLabel(measure, { viewer: ctx.viewer, session: ctx.session, schema: () => DEFAULT_SCHEMA });
+        sizeLabels(measure, ctx.camera);
+        ctx.frame();
+        return ctx;
+    }
+
+    it('stands clear of the lengths of its sides, above them, still centred over the area', () => {
+        const measure = smallArea(false);
+        const { camera } = viewFrom(300, measure, false);
+        const box = boxIn(camera);
+        const sides = measure.edgeLabels.filter(label => label.visible).map(box);
+        expect(sides.length).toBe(4);
+        const area = box(measure.areaLabel);
+        expect(sides.filter(side => overlaps(side, area))).toEqual([]);
+        expect(area.bottom).toBeLessThan(Math.min(...sides.map(side => side.top)));
+        expect((area.left + area.right) / 2).toBeCloseTo(500, 3);
+        // At the same distance from the camera: the size Potree gives it stays
+        expect(camera.position.distanceTo(measure.areaLabel.position)).toBeCloseTo(300, 3);
+    });
+
+    it('has the card of the measure over it, covering none of the values', () => {
+        const measure = smallArea(true);
+        const { camera } = viewFrom(300, measure, true);
+        const box = boxIn(camera);
+        const card = box(measure._itemLabel);
+        const values = [...measure.edgeLabels.filter(label => label.visible), measure.areaLabel].map(box);
+        expect(values.filter(value => overlaps(value, card))).toEqual([]);
+        expect(box(measure.areaLabel).top - card.bottom).toBeCloseTo(4, 3);
+    });
+
+    it('stays in the middle of the points when the lengths leave it room there, and comes back there after a zoom', () => {
+        const measure = smallArea(false);
+        const near = viewFrom(15, measure, false);
+        expect(measure.areaLabel.position.toArray()).toEqual([0, 0, 0]);
+        // Zoomed out it goes up; zoomed in again it is in the middle again (it does not drift)
+        near.camera.position.set(0, 0, 300);
+        near.camera.updateMatrixWorld();
+        sizeLabels(measure, near.camera);
+        near.frame();
+        expect(measure.areaLabel.position.y).toBeGreaterThan(0);
+        near.camera.position.set(0, 0, 15);
+        near.camera.updateMatrixWorld();
+        sizeLabels(measure, near.camera);
+        near.frame();
+        expect(measure.areaLabel.position.toArray()).toEqual([0, 0, 0]);
     });
 });

@@ -73,6 +73,7 @@ import { POTREE_RESOURCES, versioned, potreeVersion, fixPotreePaths } from '@/li
 import { labelPotreeControls } from '@/libs/potree/potreeControls';
 import { localiseMoveSpeed } from '@/libs/potree/moveSpeedLabel';
 import { attachPotreeScale } from '@/libs/potree/potreeScale';
+import { keepAreaLabelsClear } from '@/libs/potree/measureLabels';
 import { openingColorBy } from '@/libs/potree/potreeTools';
 import { PotreeMeasureGestures } from '@/libs/potree/measureGestures';
 import { HUB_VERSION } from '@/libs/hubUpdateChecker';
@@ -251,6 +252,8 @@ async function loadViewer() {
     viewer = session.create(() => new Potree.Viewer(container.value), [container.value, sidebar.value]);
     // The canvas, the points and the labels are drawn at the applied ratio of the screen
     stopScale = attachPotreeScale(viewer, session);
+    // Then, each frame, the label of an area clear of the lengths of its sides (before the cards stand over the values)
+    keepAreaLabelsClear(viewer, session);
     // At once: a measure that the Potree menu starts while the cloud still loads is followed too. A measure that is
     // dropped leaves without a step of the history; before the measurements are attached there is no history yet
     const potree = viewer;
