@@ -15,10 +15,11 @@
 
         <ul v-if="results.length" class="picker-results" :aria-label="`${capitalized} of the dataset (${results.length})`">
             <li v-for="entry in results" :key="entry.path" class="picker-row">
-                <img class="picker-thumb" :src="dataset.thumbUrl(entry.path, 96, entry.hash)" alt="" width="48" height="48" loading="lazy">
+                <img v-if="canAskForThumbnail(entry)" class="picker-thumb" :src="dataset.thumbUrl(entry.path, 96, entry.hash)" alt="" width="48" height="48" loading="lazy">
+                <span v-else class="picker-thumb picker-thumb-none" aria-hidden="true"><i class="fa-solid fa-hourglass-half" /></span>
                 <span class="picker-name" :title="entry.path">{{ entry.path }}</span>
-                <ActionButton :label="`${actionLabel} ${entry.path}`" severity="secondary" size="small" :disabled="!!blockedReasonOf(entry.path)"
-                              :disabled-reason="blockedReasonOf(entry.path)" @click="$emit('pick', entry.path)">
+                <ActionButton :label="`${actionLabel} ${entry.path}`" severity="secondary" size="small" :disabled="!!blockedReasonOf(entry)"
+                              :disabled-reason="blockedReasonOf(entry)" @click="$emit('pick', entry.path)">
                     <i :class="actionIcon" aria-hidden="true" /> {{ actionLabel }}
                 </ActionButton>
             </li>
@@ -38,6 +39,10 @@ import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import ActionButton from '@/components/ActionButton.vue';
 import { findEntries, IMAGE_TYPES } from '@/libs/findEntries';
+import { canAskForThumbnail } from '@/libs/build/entryBuild';
+
+/** Why a file that is not built cannot be picked */
+const NOT_BUILT_REASON = 'Not processed yet: it can be picked once its processing has finished';
 
 const props = defineProps({
     dataset: { type: Object, required: true },
@@ -68,8 +73,11 @@ const searched = ref(false);
 const capitalized = computed(() => props.noun.charAt(0).toUpperCase() + props.noun.slice(1));
 let controller = /** @type {AbortController | null} */ (null);
 
-function blockedReasonOf(path) {
-    if (props.taken.includes(path)) return props.takenReason;
+// A file that is not built has no thumbnail yet (the server answers 404 for it): it is listed, with no request for its
+// thumbnail, and cannot be picked until its build is complete
+function blockedReasonOf(entry) {
+    if (props.taken.includes(entry.path)) return props.takenReason;
+    if (!canAskForThumbnail(entry)) return NOT_BUILT_REASON;
     return props.blockedReason;
 }
 
@@ -136,6 +144,14 @@ onBeforeUnmount(() => controller?.abort());
     object-fit: cover;
     border-radius: var(--ddb-radius-sm);
     background: var(--ddb-bg-subtle);
+}
+
+/* The place of a thumbnail that does not exist yet */
+.picker-thumb-none {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ddb-text-secondary);
 }
 
 .picker-name {

@@ -249,7 +249,7 @@ describe('a user who cannot change the annotation', () => {
 describe('picking an image of the dataset', () => {
     it('searches the dataset, lists the images and adds one with the source dataset', async () => {
         // The two picture types are searched: the geoimages are the ones that have a place
-        const dataset = makeDataset({ search: vi.fn(async (_query, { type }) => (type === 3 ? [{ path: 'roof/a.jpg', hash: 'x' }, { path: 'roof/b.jpg' }] : [])) });
+        const dataset = makeDataset({ search: vi.fn(async (_query, { type }) => (type === 3 ? [{ path: 'roof/a.jpg', type: 3, hash: 'x' }, { path: 'roof/b.jpg', type: 3 }] : [])) });
         await show({ dataset, modelValue: [photo('roof/b.jpg')] });
         buttonNamed(document.body, 'Pick from the dataset').click();
         await flushPromises();

@@ -88,6 +88,7 @@ import { buildStandardContextMenu } from '@/libs/contextMenuItems';
 import { NO_PERMISSIONS, can, dragDropProps } from '@/libs/datasetPermissions';
 import { permissionsInFolder } from './folderPermissions';
 import { isBuildableFile, hasActiveBuild, isBuildLoading, getBuildBadge, getBuildBadgeTooltip } from '@/libs/build/buildHelpers';
+import { canAskForThumbnail } from '@/libs/build/entryBuild';
 import { getTypeDisplayName } from '@/libs/entryTypes';
 import { sortFileRows, nextSort } from '@/libs/dataset/fileSort';
 import { hasThumbnail } from '@/libs/entryTypeCapabilities';
@@ -483,8 +484,11 @@ export default {
             return formatModifiedTimeAgo(file.entry.mtime);
         },
 
-        // Returns the cached thumbnail URL for a file, or null if unsupported/not yet available
+        // Returns the cached thumbnail URL for a file, or null if unsupported/not yet available. A file that is not built
+        // has none to ask for (the server answers 404): its row shows the type icon until the entry says it is built
+        // (the listing read again when its build ends), and the preview is asked for then
         getThumbnail: function(file) {
+            if (!canAskForThumbnail(file.entry)) return null;
             const cached = this.thumbnailCache.get(file.entry.path);
             return cached || null;
         },

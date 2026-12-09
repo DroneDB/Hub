@@ -10,6 +10,7 @@ import PrimeVue from 'primevue/config';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb, { thumbs } from 'ddb';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
+import { applyBuildFields } from '@/libs/build/entryBuild';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -107,5 +108,37 @@ describe('TableView previews of a large folder', () => {
         for (let i = 0; i < 10; i++) for (const img of loading()) await img.trigger('load');
         await flushPromises();
         expect(loading()).toHaveLength(7);
+    });
+});
+
+// The Registry draws the thumbnail of a raster from its build and answers 404 until the build has finished: the row
+// shows the type icon until the entry says it is built (the listing copies the build fields of the entry read again
+// when its build ends), and its preview is asked for then
+describe('TableView preview of a file that is not built', () => {
+    const raster = () => reactive({
+        label: 'ortho.tif', path: 'ddb://h/o/d/ortho.tif', icon: 'fa-solid fa-map', selected: false,
+        entry: { path: 'ortho.tif', type: ddb.entry.type.GEORASTER, size: 10, mtime: 1, hash: 'hash-ortho', buildStatus: 'queued' }
+    });
+    const previews = () => w.findAll('.thumb-preview img').map(i => i.attributes('src'));
+
+    it('shows the icon and asks for nothing until the file is built, then asks once', async () => {
+        vi.stubGlobal('IntersectionObserver', RowObserver);
+        vi.stubGlobal('devicePixelRatio', 1);
+        setActivePinia(createPinia());
+        const file = raster();
+        w = mount(TableView, {
+            props: { files: [file, photo('a.jpg')], dataset: { org: 'o', ds: 'd' }, permissions: permissionsOfLevel(2), expandedGrid: true },
+            attachTo: document.body,
+            global: { plugins: [PrimeVue], stubs: { ContextMenu: true, Toolbar: true, PathBreadcrumb: true } }
+        });
+        await flushPromises();
+        expect(previews()).toEqual(['/thumb?size=128']);
+        expect(w.findAll('.thumb-preview')).toHaveLength(1);
+        expect(w.find('i.fa-map').exists()).toBe(true);
+
+        applyBuildFields(file.entry, { artifacts: [{ role: 'raster.cog', url: '/build/ortho.tif' }] });
+        await flushPromises();
+        expect(previews()).toEqual(['/thumb?size=128', '/thumb?size=128']);
+        expect(w.find('i.fa-map').exists()).toBe(false);
     });
 });

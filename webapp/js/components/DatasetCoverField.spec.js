@@ -11,12 +11,16 @@ import { permissionsOfLevel } from '@/libs/datasetPermissions';
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: () => undefined } } }));
 const { default: DatasetCoverField } = await import('./DatasetCoverField.vue');
 
+const BUILT_RASTER = { path: 'odm/ortho.tif', type: 4, artifacts: [{ role: 'raster.cog', url: '/orgs/a/ds/b/build/ortho.tif' }] };
+const UNBUILT_RASTER = { path: 'odm/new.tif', type: 4, buildStatus: 'queued' };
+
 function makeDataset(covers = []) {
     return {
         list: vi.fn(async () => covers.map(path => ({ path }))),
         registry: { fetchRaw: vi.fn(async () => ({ ok: true, blob: async () => new Blob(['w'], { type: 'image/webp' }) })) },
         thumbUrl: vi.fn((path, size) => `/thumb?path=${path}&size=${size}`),
-        search: vi.fn(async (_q, { type }) => (type === 4 ? [{ path: 'odm/ortho.tif' }] : type === 6 ? [{ path: 'cover.jpg' }] : []))
+        // As the Registry lists them: a built raster, a raster whose build has not finished, the cover image
+        search: vi.fn(async (_q, { type }) => (type === 4 ? [BUILT_RASTER, UNBUILT_RASTER] : type === 6 ? [{ path: 'cover.jpg', type: 6 }] : []))
     };
 }
 
@@ -124,6 +128,21 @@ describe('DatasetCoverField', () => {
         expect(wrapper.text()).toContain('odm/ortho.tif will be the thumbnail.');
         // The search closes once a file is chosen
         expect(button('Use odm/ortho.tif')).toBeUndefined();
+    });
+
+    // The Registry draws the thumbnail of a raster from its build: it answers 404 until the build has finished
+    it('Choose from dataset lists a raster that is not built without asking for its thumbnail, and it cannot be used yet', async () => {
+        const dataset = await show();
+        await button('Choose from dataset').trigger('click');
+        await flushPromises();
+
+        expect(dataset.thumbUrl.mock.calls.map(c => c[0])).toEqual(['odm/ortho.tif']);
+        const row = wrapper.findAll('.picker-row').find(r => r.text().includes('odm/new.tif'));
+        expect(row.find('img').exists()).toBe(false);
+        expect(row.find('.picker-thumb-none').exists()).toBe(true);
+        expect(button('Use odm/new.tif').attributes('aria-disabled')).toBe('true');
+        await button('Use odm/new.tif').trigger('click');
+        expect(wrapper.emitted('update:modelValue')).toBeUndefined();
     });
 
     it('Remove shows the placeholder; while busy the actions wait', async () => {

@@ -23,9 +23,13 @@ const { default: BuildManager } = await import('@/libs/build/buildManager');
 const DetailPanel = (await import('./DetailPanel.vue')).default;
 
 const PATH = 'site/cloud.laz';
+// Built: its preview is on show, and the build started is a build again
 const file = {
     path: `ddb://h/org/ds/${PATH}`,
-    entry: { path: PATH, type: ddb.entry.type.POINTCLOUD, size: 1, mtime: 1, hash: 'h', meta: {}, properties: {} }
+    entry: {
+        path: PATH, type: ddb.entry.type.POINTCLOUD, size: 1, mtime: 1, hash: 'h', meta: {}, properties: {},
+        artifacts: [{ role: 'pointcloud.copc', url: '/orgs/org/ds/ds/build/cloud.copc.laz' }]
+    }
 };
 const spinner = w => w.find('.fa-circle-notch.massive').exists();
 

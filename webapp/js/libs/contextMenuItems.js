@@ -2,7 +2,8 @@ import ddb from 'ddb';
 
 import { isCadDrawing } from '@/libs/cadCrs';
 import { isGeoraster, isPlantHealthCapable, isArchiveFile } from '@/libs/entryTypes';
-import { hasThumbnail, isBuildableType } from '@/libs/entryTypeCapabilities';
+import { isBuildableType } from '@/libs/entryTypeCapabilities';
+import { canAskForThumbnail } from '@/libs/build/entryBuild';
 import { canOpenAsText, shouldOpenAsText } from '@/libs/textFileUtils';
 import { canBuildFile, hasActiveBuild, buildFile, isFileBuilt, isBuildComplete } from '@/libs/build/buildHelpers';
 import BuildManager, { BUILD_STATES } from '@/libs/build/buildManager';
@@ -178,7 +179,8 @@ function setThumbnailItem(ctx) {
             if (!allowed(ctx, 'dataset.edit') || sel.length !== 1) return false;
             const file = sel[0];
             const type = file.entry.type;
-            if (!hasThumbnail(type)) return false;
+            // A file with no thumbnail yet (not built: the server answers 404) cannot give the cover
+            if (!canAskForThumbnail(file.entry)) return false;
             // The cover itself
             if (isCoverPath(file.entry.path)) return false;
             // A thumbnail of a built type comes from its build: not while it failed or runs

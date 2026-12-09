@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { isBuilt, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS } from './entryBuild';
+import { isBuilt, canAskForThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS } from './entryBuild';
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif', mediaType: 'image/tiff' };
 
@@ -18,6 +18,34 @@ describe('isBuilt', () => {
         for (const buildStatus of ['queued', 'building', 'pending', 'failed']) {
             expect(isBuilt({ artifacts: [COG], buildStatus })).toBe(false);
         }
+    });
+});
+
+// The types as the fallback of the Hub has them (no features loaded): GeoRaster 4 and PointCloud 5 are built and have a
+// thumbnail, GeoImage 3 and Image 6 have one from the file, Model 11 has none
+describe('canAskForThumbnail', () => {
+    it('asks for the thumbnail of a photo or an image at once: it needs no build', () => {
+        expect(canAskForThumbnail({ type: 3 })).toBe(true);
+        expect(canAskForThumbnail({ type: 6, buildStatus: 'failed' })).toBe(true);
+    });
+
+    it('asks for the thumbnail of a raster or a point cloud only once it is built (the Registry draws it from the build)', () => {
+        for (const type of [4, 5]) {
+            expect(canAskForThumbnail({ type }), `just uploaded ${type}`).toBe(false);
+            for (const buildStatus of ['queued', 'building', 'pending', 'failed']) {
+                expect(canAskForThumbnail({ type, buildStatus }), `${buildStatus} ${type}`).toBe(false);
+                expect(canAskForThumbnail({ type, buildStatus, artifacts: [COG] }), `${buildStatus} ${type} with an older output`).toBe(false);
+            }
+            expect(canAskForThumbnail({ type, artifacts: [COG] }), `built ${type}`).toBe(true);
+            // A type read from a listing as a string
+            expect(canAskForThumbnail({ type: String(type), artifacts: [COG] })).toBe(true);
+        }
+    });
+
+    it('never asks for a type without a thumbnail, or without an entry', () => {
+        expect(canAskForThumbnail({ type: 11, artifacts: [COG] })).toBe(false);
+        expect(canAskForThumbnail({})).toBe(false);
+        expect(canAskForThumbnail(null)).toBe(false);
     });
 });
 

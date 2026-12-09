@@ -40,9 +40,9 @@
 import { thumbs } from 'ddb';
 import Mouse from '@/libs/mouse';
 import Keyboard from '@/libs/keyboard';
-import { isBuildableType, hasThumbnail } from '@/libs/entryTypeCapabilities';
+import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
-import { shownBuildStatus, isBuildStopped, isBuilt, BUILD_WORDS } from '@/libs/build/entryBuild';
+import { shownBuildStatus, isBuildStopped, canAskForThumbnail, BUILD_WORDS } from '@/libs/build/entryBuild';
 import { useBuildCompletion } from '@/composables/useBuildCompletion';
 import { tileTitle } from '@/libs/dataset/tileTitle';
 import { shouldRetry, retryDelayMs, stripRetryParam } from '@/libs/build/thumbRetryPolicy';
@@ -140,6 +140,11 @@ export default {
         buildingWord() {
             return BUILD_WORDS.building;
         },
+        // The entry can have its thumbnail now (a file that needs no build, or one that is built): reactive on the build
+        // fields the listing copies onto the entry when its build ends
+        thumbnailReady() {
+            return canAskForThumbnail(this.file.entry);
+        },
         // Name, type, size and build state in plain words, or the error of the tile
         titleText() {
             if (this.error) return this.error;
@@ -189,6 +194,13 @@ export default {
             this.error = null;
             this.thumbnail = null;
             this.icon = this.file.icon;
+        },
+        // The entry says it is built now (its listing was read again when its build ended): the thumbnail is asked for
+        // once, now when the tile is in view, else when it comes into view. A tile that shows one already keeps it
+        thumbnailReady(ready) {
+            if (!ready || this.thumbnail || this.buildLoading) return;
+            if (this.lazyLoad && this.thumbnailLoader && !this.inView) return;
+            this.loadThumbnail(true);
         },
         // Another version of the file under the same name (uploaded again): the tile is the same component (keyed by
         // the path), but the thumbnail shown is of the old content. The new one is asked for at once when the tile is in
@@ -386,24 +398,26 @@ export default {
 
             // A buildable file whose build runs shows its icon under the spinner, and asks for no thumbnail: the end of the
             // build brings it (onBuildEnd)
-            if (this.dataset && isBuildableType(this.file.entry.type)) {
-                if (this.buildLoading) {
-                    this.icon = this.file.icon;
-                    return;
-                }
-                // No build of its own to explain it: the icon, until the thumbnail is there
-                if (!this.buildState && !isBuilt(this.file.entry)) this.icon = this.file.icon;
+            if (this.buildLoading) {
+                this.icon = this.file.icon;
+                return;
+            }
+
+            // No thumbnail to ask for yet (a type without one, or a file that is not built: the server would answer 404):
+            // the icon, and nothing of an earlier content on show. The entry that says it is built brings the thumbnail
+            // (thumbnailReady)
+            if (!this.thumbnailReady) {
+                this.cancelImageRequest();
+                this.thumbnail = null;
+                this.icon = this.file.icon;
+                this.loading = false;
+                return;
             }
 
             this.loading = true;
 
             try {
-                if (hasThumbnail(this.file.entry.type)) {
-                    this.showImage();
-                } else {
-                    this.icon = this.file.icon;
-                    this.loading = false;
-                }
+                this.showImage();
             } catch (e) {
                 this.failLoad(e);
             }

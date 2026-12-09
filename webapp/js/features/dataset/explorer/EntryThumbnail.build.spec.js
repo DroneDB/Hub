@@ -26,6 +26,8 @@ const EntryThumbnail = (await import('./EntryThumbnail.vue')).default;
 
 const THUMB = '/orgs/acme/ds/site/thumb?path=cloud.laz&size=256';
 const dataset = { org: 'acme', ds: 'site', baseApi: '/orgs/acme/ds/site', getTasks: async () => [] };
+// The build fields of a built point cloud, as the Registry lists it
+const BUILT = Object.freeze({ artifacts: [{ role: 'pointcloud.copc', url: '/orgs/acme/ds/site/build/cloud.copc.laz' }] });
 const build = (state, extra = {}) => ({ taskId: 't1', toolId: 'build', path: 'cloud.laz', state, createdAt: '2026-11-01T10:00:00Z', ...extra });
 
 function mountTile(entryFields = {}, fileFields = {}) {
@@ -55,8 +57,10 @@ describe('EntryThumbnail while its file builds', () => {
         vi.restoreAllMocks();
     });
 
+    // A file built before and built again: the thumbnail of the build of before is on show, and comes again when the new
+    // build succeeds (the entry still says it is built)
     it('keeps the spinner and no image from Enqueued to Processing, and loads the thumbnail when the build succeeds', async () => {
-        const w = mountTile();
+        const w = mountTile(BUILT);
         await flushPromises();
         expect(w.find('img').exists()).toBe(true);
 
@@ -81,7 +85,7 @@ describe('EntryThumbnail while its file builds', () => {
     it('drops the retry that waits when a build of the file starts', async () => {
         vi.useFakeTimers();
         try {
-            const w = mountTile({ buildStatus: 'queued' });
+            const w = mountTile(BUILT);
             await flushPromises();
             await w.find('img').trigger('error');
             expect(w.vm.loadTimeout).not.toBeNull();

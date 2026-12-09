@@ -114,12 +114,13 @@ describe('EntryThumbnail size in the Explorer queue', () => {
     });
 
     it('gives its turn back when a build starts while its image loads or waits (the image is no longer shown)', async () => {
-        // A file that libddb builds: the build the user starts is the BuildManager's, which the tile follows
+        // A file that libddb builds, built (it has its thumbnail): the build the user starts again is the BuildManager's,
+        // which the tile follows
         const dataset = {
             org: 'acme', ds: 'site', baseApi: '/orgs/acme/ds/site', getTasks: async () => [],
             listOne: async () => ({ type: ddbEntry.type.POINTCLOUD }), build: async () => true
         };
-        const cloud = name => ({ ...file, label: name, path: `ddb://hub.test/acme/site/${name}`, entry: { path: name, type: ddbEntry.type.POINTCLOUD, hash: 'h' } });
+        const cloud = name => ({ ...file, label: name, path: `ddb://hub.test/acme/site/${name}`, entry: { path: name, type: ddbEntry.type.POINTCLOUD, hash: 'h', artifacts: [{ role: 'pointcloud.copc', url: `/build/${name}` }] } });
         const tile = (l, name) => mount(EntryThumbnail, { props: { file: cloud(name), size: 128, lazyLoad: true, dataset }, global: { provide: { thumbnailLoader: l } } });
         const l = loader();
         const w = tile(l, 'a.laz');

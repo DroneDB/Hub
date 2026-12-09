@@ -111,7 +111,7 @@ import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { describeSelection } from '@/libs/dataset/selection';
 import { canBuildFile, isFileBuilt } from '@/libs/build/buildHelpers';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
-import { shownBuildStatus } from '@/libs/build/entryBuild';
+import { shownBuildStatus, canAskForThumbnail } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
 import { useBandNames } from '@/composables/useBandNames';
@@ -220,6 +220,15 @@ export default {
             if (!this.file || this.isDirectory) return false;
             return hasThumbnail(this.file.entry.type);
         },
+        // The file can have its thumbnail now (it needs no build, or it is built): until then the preview is the type
+        // icon and nothing is asked for (the server answers 404 for a file that is not built)
+        thumbnailReady() {
+            return !!this.file && !this.isDirectory && canAskForThumbnail(this.file.entry);
+        },
+        // The file on show and whether it can have its thumbnail: the preview comes when the same file becomes ready
+        thumbnailReadiness() {
+            return { file: this.file, ready: this.thumbnailReady };
+        },
         isBuildableFile() {
             if (!this.file || !this.dataset) return false;
             return isBuildableType(this.file.entry.type);
@@ -323,6 +332,12 @@ export default {
             this.buildLoading = false;
             if (this.file && !ddb.entry.isDirectory(this.file.entry) && !this.thumbnail) void this.loadThumbnail();
         },
+        // The file on show says it is built now (its listing was read again when its build ended): its preview is asked
+        // for once. Another file on show is the file watcher's (loadDetails)
+        thumbnailReadiness(now, before) {
+            if (now.file !== before?.file || !now.ready || before.ready) return;
+            if (!this.thumbnail && !this.buildLoading) void this.loadThumbnail();
+        },
         file: {
             immediate: true,
             handler(newFile) {
@@ -421,19 +436,19 @@ export default {
         },
 
         async loadThumbnail() {
-            if (this.loading) return;
+            // Nothing to ask for until the file can have its thumbnail: the icon shows, and the entry that says it is
+            // built brings the preview (thumbnailReadiness)
+            if (this.loading || !this.thumbnailReady) return;
 
             this.loading = true;
 
             try {
-                if (hasThumbnail(this.file.entry.type)) {
-                    // The box is on the page after a render: measure it, not the fallback
-                    if (!this.$refs.thumbnailContainer) await this.$nextTick();
-                    const size = this.previewRequestSize();
-                    this.thumbnail = await thumbs.fetch(this.file.path, size, this.file.entry.hash);
-                    this.thumbnailSize = size;
-                    this.buildLoading = false;
-                }
+                // The box is on the page after a render: measure it, not the fallback
+                if (!this.$refs.thumbnailContainer) await this.$nextTick();
+                const size = this.previewRequestSize();
+                this.thumbnail = await thumbs.fetch(this.file.path, size, this.file.entry.hash);
+                this.thumbnailSize = size;
+                this.buildLoading = false;
             } catch (e) {
                 console.warn('Failed to load thumbnail:', e);
                 this.error = e.message;

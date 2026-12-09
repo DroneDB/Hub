@@ -8,6 +8,7 @@
 
 import { artifactsOf } from '@/libs/ddb/buildArtifacts';
 import { isActiveState } from '@/libs/tasks/taskStates';
+import { hasThumbnail, isBuildableType } from '@/libs/entryTypeCapabilities';
 
 /** The build fields Registry puts on an entry DTO (the ones a finished build changes). */
 const BUILD_FIELDS = Object.freeze(['artifacts', 'buildStatus', 'buildMissingDependencies', 'buildAwaitingFiles']);
@@ -20,6 +21,20 @@ const BUILD_FIELDS = Object.freeze(['artifacts', 'buildStatus', 'buildMissingDep
  */
 export function isBuilt(entry) {
     return artifactsOf(entry).length > 0 && !entry?.buildStatus;
+}
+
+/**
+ * Whether the thumbnail of the entry can be asked for now: its type has one, and an entry of a type libddb builds is
+ * built. Registry renders the thumbnail of such an entry from its build (a raster from its COG, though libddb
+ * names the raster's thumbnail "file") and answers 404 until the build is complete, so until then the view shows the
+ * type icon and asks once the entry says it is built (the listing read again when its build ends). A photo or an image
+ * needs no build. The one rule of every view that shows a thumbnail of an entry.
+ * @param {{ type?: number | string, artifacts?: any[], buildStatus?: string } | null | undefined} entry
+ * @returns {boolean}
+ */
+export function canAskForThumbnail(entry) {
+    if (!entry || entry.type === undefined || !hasThumbnail(entry.type)) return false;
+    return !isBuildableType(entry.type) || isBuilt(entry);
 }
 
 /**

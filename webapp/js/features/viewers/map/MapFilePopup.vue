@@ -63,7 +63,7 @@ import Overlay from 'ol/Overlay';
 import { pointLonLat } from '@/libs/ddb/pointGeom';
 import ddb from 'ddb';
 import { thumbs } from 'ddb';
-import { hasThumbnail } from '@/libs/entryTypeCapabilities';
+import { canAskForThumbnail } from '@/libs/build/entryBuild';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import { formatDateTime, latLonText, UNKNOWN } from '@/libs/format';
 import { useCopyText } from '@/composables/useCopyText';
@@ -181,7 +181,7 @@ function show(file, coordinate) {
     nextTick(() => {
         // Set after the tick so v-show hides the previous image while this one loads
         if (!isVideo) {
-            if (hasThumbnail(file.entry.type)) popup.thumbnail = thumbs.fetch(file.path, photoRequestSize(), file.entry.hash);
+            if (canAskForThumbnail(file.entry)) popup.thumbnail = thumbs.fetch(file.path, photoRequestSize(), file.entry.hash);
             else popup.loading = false;
         }
         if (!overlay && props.map) {

@@ -8,6 +8,8 @@ import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb, { thumbs } from 'ddb';
+import { reactive } from 'vue';
+import { applyBuildFields } from '@/libs/build/entryBuild';
 
 vi.mock('@/libs/build/buildManager', () => ({
     default: { getBuildState: () => null, hasActiveBuild: () => false, on: vi.fn(), off: vi.fn() },
@@ -94,6 +96,52 @@ describe('DetailPanel preview size', () => {
         observers.forEach(o => o.cb());
         await flushPromises();
         expect(sizes()).toEqual([512, 1024]);
+        w.unmount();
+    });
+});
+
+// The Registry draws the thumbnail of a raster from its build and answers 404 until the build has finished: the panel
+// shows the type icon and asks for nothing until the entry says it is built (the listing copies the build fields of
+// the entry read again when its build ends), then asks once
+describe('DetailPanel preview of a file that is not built', () => {
+    const raster = () => reactive({
+        label: 'ortho.tif', path: 'ddb://h/o/d/ortho.tif', icon: 'fa-solid fa-map', entry: {
+            path: 'ortho.tif', type: ddb.entry.type.GEORASTER, size: 5, mtime: 1, hash: 'r1', meta: {}, properties: {}, buildStatus: 'queued'
+        }
+    });
+
+    it('asks for no preview until the file is built, then for one', async () => {
+        vi.stubGlobal('devicePixelRatio', 1);
+        boxWidth(400);
+        const file = raster();
+        const w = mount(DetailPanel, { props: { file, dataset: { org: 'o', ds: 'd' } }, global: { plugins: [PrimeVue] }, attachTo: document.body });
+        await flushPromises();
+        expect(thumbs.fetch).not.toHaveBeenCalled();
+        expect(w.find('img.detail-thumbnail').exists()).toBe(false);
+        expect(w.find('.thumbnail-container i.fa-map').exists()).toBe(true);
+
+        applyBuildFields(file.entry, { artifacts: [{ role: 'raster.cog', url: '/build/ortho.tif' }] });
+        await flushPromises();
+        expect(sizes()).toEqual([512]);
+        expect(w.find('img.detail-thumbnail').attributes('src')).toBe('/thumb?size=512');
+
+        // Nothing changed for the preview: no other request
+        applyBuildFields(file.entry, { artifacts: [{ role: 'raster.cog', url: '/build/ortho.tif' }] });
+        await flushPromises();
+        expect(sizes()).toEqual([512]);
+        w.unmount();
+    });
+
+    it('asks for the preview of the next file on show once, when that one is built', async () => {
+        vi.stubGlobal('devicePixelRatio', 1);
+        boxWidth(400);
+        const w = mount(DetailPanel, { props: { file: raster(), dataset: { org: 'o', ds: 'd' } }, global: { plugins: [PrimeVue] }, attachTo: document.body });
+        await flushPromises();
+        const next = raster();
+        applyBuildFields(next.entry, { artifacts: [{ role: 'raster.cog', url: '/build/ortho.tif' }] });
+        await w.setProps({ file: next });
+        await flushPromises();
+        expect(sizes()).toEqual([512]);
         w.unmount();
     });
 });

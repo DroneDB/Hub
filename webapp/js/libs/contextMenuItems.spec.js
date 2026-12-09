@@ -374,3 +374,27 @@ describe('the items of the menu at each level of the user', () => {
         }
     });
 });
+
+// The thumbnail of a raster is drawn from its build: the Registry answers 404 for it until the build has finished, so a
+// raster that is not built cannot give the dataset its cover yet
+describe('Set as Dataset Thumbnail', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+    const COG = { role: 'raster.cog', url: '/orgs/org/ds/ds/build/ortho.tif' };
+    const item = selected => menu(3, [selected]).byLabel('Set as Dataset Thumbnail');
+
+    it('is offered for a photo and for a raster that is built', () => {
+        expect(visible(item(selection[0]))).toBe(true);
+        const built = raster('ortho.tif');
+        built.entry.artifacts = [COG];
+        expect(visible(item(built))).toBe(true);
+    });
+
+    it('is not offered for a raster that is not built yet, has a build on its way, or whose build failed', () => {
+        expect(visible(item(raster('new.tif')))).toBe(false);
+        for (const buildStatus of ['queued', 'building', 'pending', 'failed']) {
+            const unbuilt = raster('ortho.tif');
+            Object.assign(unbuilt.entry, { buildStatus, artifacts: [COG] });
+            expect(visible(item(unbuilt)), buildStatus).toBe(false);
+        }
+    });
+});

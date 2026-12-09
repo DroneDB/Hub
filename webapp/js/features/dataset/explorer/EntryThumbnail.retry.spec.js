@@ -1,7 +1,7 @@
 /**
- * A tile whose thumbnail fails to load: while the build of the entry may still make it, the
- * thumbnail is asked for again (bounded, with backoff); when the build failed or is on hold,
- * the file icon shows at once instead of an empty tile for the whole retry budget.
+ * A tile whose thumbnail fails to load is asked for again (bounded, with backoff). A file that libddb builds has its
+ * thumbnail from its build: while it is not built (queued, failed, on hold) none is asked for and the file icon shows,
+ * so a server that would answer 404 is never asked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -32,31 +32,19 @@ describe('EntryThumbnail retries', () => {
         vi.useRealTimers();
     });
 
-    it('shows the file icon at once when the build failed', async () => {
-        const w = mountTile({ buildStatus: 'failed' });
+    it.each([['failed'], ['pending'], ['queued']])('asks for no thumbnail and shows the file icon when the build is %s', async buildStatus => {
+        const w = mountTile({ buildStatus });
         await flushPromises();
-        const timers = vi.getTimerCount();
-        await w.find('img').trigger('error');
+        await vi.advanceTimersByTimeAsync(90000);
 
+        expect(thumbs.fetch).not.toHaveBeenCalled();
         expect(w.find('img').exists()).toBe(false);
         expect(w.find('i.icon-file').classes()).toContain('fa-cloud');
-        expect(vi.getTimerCount()).toBe(timers);
         w.unmount();
     });
 
-    it('shows the file icon at once when the build is on hold', async () => {
-        const w = mountTile({ buildStatus: 'pending' });
-        await flushPromises();
-        const timers = vi.getTimerCount();
-        await w.find('img').trigger('error');
-
-        expect(w.find('img').exists()).toBe(false);
-        expect(vi.getTimerCount()).toBe(timers);
-        w.unmount();
-    });
-
-    it('asks again later while the build may still make the thumbnail', async () => {
-        const w = mountTile({ buildStatus: 'queued' });
+    it('asks again later when the thumbnail of a built file fails', async () => {
+        const w = mountTile({ artifacts: [{ role: 'pointcloud.copc', url: '/build/cloud.copc.laz' }] });
         await flushPromises();
         const timers = vi.getTimerCount();
         await w.find('img').trigger('error');
