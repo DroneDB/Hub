@@ -40,9 +40,32 @@ const bodies = () => h.reg.patchRequest.mock.calls.map(c => c[1]);
 /** A synced account whose sections match nothing local: loading it sends nothing. */
 const SYNCED_ACCOUNT = { units: { measurement: 'metric' }, map: { showFlightPath: true } };
 
+/**
+ * The account on the server, as the Registry keeps it: GET answers it, PATCH sets the sections it sends (null deletes
+ * one; every section but notifications is replaced whole). `account` can be changed from the test (another device).
+ * @param {Record<string, any>} initial
+ */
+function serveAccount(initial) {
+    const server = { account: structuredClone(initial) };
+    h.reg.getRequest.mockImplementation(async () => structuredClone(server.account));
+    h.reg.patchRequest.mockImplementation(async (_url, body) => {
+        for (const [name, value] of Object.entries(body)) {
+            if (value === null) delete server.account[name];
+            else server.account[name] = name === 'notifications' ? { ...server.account[name], ...value } : structuredClone(value);
+        }
+        return structuredClone(server.account);
+    });
+    return server;
+}
+
 /** Creates the store (the user is logged in) and lets the load settle. */
 async function start(account = SYNCED_ACCOUNT) {
     h.reg.getRequest.mockResolvedValue(account);
+    return open();
+}
+
+/** Creates the store with the answers set up before (serveAccount), as a page that opens, and lets the load settle. */
+async function open() {
     setActivePinia(createPinia());
     store = usePreferencesStore();
     await tick();
@@ -359,7 +382,8 @@ describe('preferences store: sending changes', () => {
         h.reg.getRequest.mockResolvedValue({ units: { measurement: 'metric' }, map: { showFlightPath: true }, explorer: { viewMode: 'table', tableExpandedGrid: true, sortDescending: true } });
         setPref(PREF.MEASURE_UNIT, 'imperial');
         await tick(600);
-        expect(h.reg.getRequest).toHaveBeenCalledTimes(2);
+        // The read at sign-in, the read before the save, the read after the 409
+        expect(h.reg.getRequest).toHaveBeenCalledTimes(3);
         expect(h.reg.getRequest).toHaveBeenLastCalledWith(ENDPOINT, { cache: false });
         expect(h.reg.patchRequest).toHaveBeenCalledTimes(2);
         // the dirty section is not overwritten by the account, and is sent again
@@ -374,8 +398,10 @@ describe('preferences store: sending changes', () => {
     it('after a 409 sends the changed field with the values another device saved in the other fields of its section', async () => {
         await start({ units: { measurement: 'metric', currency: 'EUR' }, map: { showFlightPath: true } });
         h.reg.patchRequest.mockRejectedValueOnce(conflict());
-        // Another device changed the currency meanwhile
-        h.reg.getRequest.mockResolvedValue({ units: { measurement: 'metric', currency: 'GBP' }, map: { showFlightPath: true } });
+        // The read before the save, then another device changed the currency meanwhile
+        h.reg.getRequest
+            .mockResolvedValueOnce({ units: { measurement: 'metric', currency: 'EUR' }, map: { showFlightPath: true } })
+            .mockResolvedValue({ units: { measurement: 'metric', currency: 'GBP' }, map: { showFlightPath: true } });
         setPref(PREF.MEASURE_UNIT, 'imperial');
         await tick(600);
         expect(bodies()).toEqual([
@@ -405,7 +431,7 @@ describe('preferences store: sending changes', () => {
         await tick(600);
         await tick(5000);
         expect(h.reg.patchRequest).toHaveBeenCalledTimes(2);
-        expect(h.reg.getRequest).toHaveBeenCalledTimes(2);
+        expect(h.reg.getRequest).toHaveBeenCalledTimes(3);
         expect(store.status).toBe('error');
         expect(h.notify.warn).toHaveBeenCalledTimes(1);
     });
@@ -605,7 +631,8 @@ describe('preferences store: session end', () => {
         await tick();
         inFlight.reject(conflict());
         await tick();
-        expect(h.reg.getRequest).toHaveBeenCalledTimes(1);
+        // The read at sign-in and the one before the save, none after the 409
+        expect(h.reg.getRequest).toHaveBeenCalledTimes(2);
     });
 
     it('the account read that arrives after logout is not applied', async () => {
@@ -648,7 +675,95 @@ describe('preferences store: session end', () => {
         h.auth.isLoggedIn = true;
         await tick();
         // the account is read again; the dirty set of the old session is gone, nothing local is unsent
-        expect(h.reg.getRequest).toHaveBeenCalledTimes(2);
+        expect(h.reg.getRequest).toHaveBeenCalledTimes(3);
+    });
+});
+
+// Device A is this page; device B of the same account is what changes the account on the server meanwhile
+describe('preferences store: two devices of one account', () => {
+    const A_VALUES = { units: { measurement: 'imperial', currency: 'EUR' }, map: { basemap: 'osm' } };
+
+    /** Device A's page closes: nothing more is sent from it, its local values stay. */
+    function closePage() {
+        store.$dispose();
+        store = null;
+        vi.clearAllTimers();
+        _resetPrefListenersForTests();
+    }
+
+    it('a device that opens again after another one reset all takes the defaults and sends none of its old values', async () => {
+        const server = serveAccount(A_VALUES);
+        await open();
+        expect(getPref(PREF.CURRENCY, '')).toBe('EUR');
+        closePage();
+
+        // Device B: Preferences > Reset all
+        server.account = {};
+        await open();
+        await tick(5000);
+
+        expect(getPref(PREF.MEASURE_UNIT, null)).toBeNull();
+        expect(getPref(PREF.CURRENCY, null)).toBeNull();
+        expect(getPref(PREF.BASEMAP, null)).toBeNull();
+        expect(h.reg.patchRequest).not.toHaveBeenCalled();
+        expect(server.account).toEqual({});
+    });
+
+    it('the next save of a device that stayed open after another one reset all sends its own change, not its old values', async () => {
+        const server = serveAccount(A_VALUES);
+        await open();
+        server.account = {};
+
+        setPref(PREF.SHOW_FLIGHT_PATH, false);
+        await tick(600);
+
+        expect(bodies()).toEqual([{ map: { basemap: null, customBasemap: null, showDirectionIndicators: null, showFlightPath: false, showDatasetNames: null, showPointCallouts: null } }]);
+        expect(server.account).toEqual({ map: { basemap: null, customBasemap: null, showDirectionIndicators: null, showFlightPath: false, showDatasetNames: null, showPointCallouts: null } });
+        expect(getPref(PREF.BASEMAP, null)).toBeNull();
+        expect(getPref(PREF.MEASURE_UNIT, null)).toBeNull();
+    });
+
+    it('a save sends the value another device saved since the last read in the fields not changed here', async () => {
+        const server = serveAccount(A_VALUES);
+        await open();
+        server.account = { ...A_VALUES, units: { measurement: 'imperial', currency: 'GBP' } };
+
+        setPref(PREF.MEASURE_UNIT, 'metric');
+        await tick(600);
+
+        expect(bodies()).toEqual([{ units: { measurement: 'metric', currency: 'GBP' } }]);
+        expect(getPref(PREF.CURRENCY, '')).toBe('GBP');
+    });
+
+    it('a change made on this device after its last read, not sent before the page closed, wins at the next open', async () => {
+        const server = serveAccount(A_VALUES);
+        await open();
+        setPref(PREF.CURRENCY, 'GBP');
+        closePage();
+        expect(h.reg.patchRequest).not.toHaveBeenCalled();
+
+        // Device B changes another field of the section meanwhile
+        server.account = { ...A_VALUES, units: { measurement: 'metric', currency: 'EUR' } };
+        await open();
+        await tick(600);
+
+        expect(getPref(PREF.CURRENCY, '')).toBe('GBP');
+        expect(getPref(PREF.MEASURE_UNIT, '')).toBe('metric');
+        expect(server.account.units).toEqual({ measurement: 'metric', currency: 'GBP' });
+    });
+
+    it('a device whose values were never in the account still seeds an empty account with them', async () => {
+        setPref(PREF.CURRENCY, 'EUR');
+        const server = serveAccount({});
+        await open();
+        expect(server.account).toEqual({ units: { measurement: null, currency: 'EUR' } });
+
+        // Then reset on device B: the device that seeded it takes the reset too
+        closePage();
+        server.account = {};
+        await open();
+        expect(getPref(PREF.CURRENCY, null)).toBeNull();
+        expect(server.account).toEqual({});
     });
 });
 
@@ -677,14 +792,18 @@ describe('preferences store: another user on the same device', () => {
     });
 
     it('keeps the settings for the same user signing in again, and sends nothing for them', async () => {
-        await start({});
+        const server = serveAccount({});
+        await open();
         setPref(PREF.MEASURE_UNIT, 'imperial');
         await tick(600);
+        const saves = h.reg.patchRequest.mock.calls.length;
         h.auth.isLoggedIn = false;
         await tick();
         h.auth.isLoggedIn = true;
         await tick(600);
         expect(getPref(PREF.MEASURE_UNIT, '')).toBe('imperial');
+        expect(server.account.units).toEqual({ measurement: 'imperial', currency: null });
+        expect(h.reg.patchRequest).toHaveBeenCalledTimes(saves);
     });
 
     // Values from before the device recorded an owner, or set while nobody was signed in, may be another user's
@@ -693,7 +812,8 @@ describe('preferences store: another user on the same device', () => {
         h.auth.isLoggedIn = false;
         setPref(PREF.MEASURE_UNIT, 'imperial');
         setPref(PREF.CUSTOM_BASEMAP, CUSTOM);
-        await start({ units: { measurement: 'metric' } });
+        serveAccount({ units: { measurement: 'metric' } });
+        await open();
         h.auth.username = 'ben';
         h.auth.isLoggedIn = true;
         await tick(600);
@@ -707,7 +827,6 @@ describe('preferences store: another user on the same device', () => {
         expect(bodies().at(-1)).toMatchObject({ units: { measurement: 'imperial' } });
         h.auth.isLoggedIn = false;
         await tick();
-        h.reg.getRequest.mockResolvedValue({});
         h.auth.isLoggedIn = true;
         await tick(600);
         expect(getPref(PREF.MEASURE_UNIT, '')).toBe('imperial');
