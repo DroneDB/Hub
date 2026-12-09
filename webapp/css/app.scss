@@ -453,6 +453,20 @@ div.loading {
         overflow-y: auto;
         box-sizing: border-box;
     }
+
+    // A column with a map that takes the rest of it (.map-fill: the organizations, or the datasets of one, on a map).
+    // The map is never lower than 20rem nor higher than the column (100%: its height inside its padding), so all of it is
+    // on the screen once the column is scrolled to it; the column scrolls when what is above the map leaves it less (a
+    // phone turned, where the header takes most of the screen). Under #app, as .page-scroll, so that it outranks the
+    // content area's overflow: hidden when the column is the page.
+    .map-fill-column {
+        overflow-y: auto;
+
+        > .map-fill {
+            flex: 1 1 0;
+            min-height: min(20rem, 100%);
+        }
+    }
 }
 
 // ============================================================

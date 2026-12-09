@@ -1,5 +1,6 @@
 <template>
-    <div id="organizations" ref="page">
+    <!-- On a map the page scrolls when its header leaves the map less than its least height (map-fill-column, app.scss) -->
+    <div id="organizations" ref="page" :class="{ 'map-fill-column': view === 'map' }">
         <!-- The list and the map take the whole width of the screen -->
 
         <div v-if="!loadKind" class="org-page-header">
@@ -58,7 +59,7 @@
         </div>
 
         <!-- The datasets of the filtered organizations on a map -->
-        <div v-else-if="view === 'map'" class="org-map-area">
+        <div v-else-if="view === 'map'" class="org-map-area map-fill">
             <!-- A reload of the list keeps the map, its zoom and its colours, and shows as loading -->
             <!-- The colours follow all the organizations listed, so a search or the order of the answers does not change them -->
             <DatasetLocationsMap :groups="locationGroups" :organizations="organizationSlugs" :loading="locationsLoading || loading" />
@@ -761,7 +762,6 @@ export default {
     height: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
 
     .org-page-header {
         padding: var(--ddb-spacing-md) 0;
@@ -829,9 +829,8 @@ export default {
         border-bottom: 1px solid var(--p-content-border-color);
     }
 
+    /* Its height: map-fill (app.scss) */
     .org-map-area {
-        flex: 1;
-        min-height: 0;
         display: flex;
         flex-direction: column;
     }

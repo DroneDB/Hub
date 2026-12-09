@@ -95,6 +95,16 @@ describe('OrganizationsPage map view', () => {
         expect(wrapper.find('.list-toolbar .view-select').exists()).toBe(true);
     });
 
+    // A phone turned: the header took most of the screen and the map, 20rem high, ran past it with nothing to scroll
+    it('makes the page a column that scrolls, which the map fills (map-fill-column, app.scss), in the map view only', async () => {
+        await render();
+        expect(wrapper.find('#organizations').classes()).toContain('map-fill-column');
+        expect(wrapper.find('.org-map-area').classes()).toContain('map-fill');
+        wrapper.vm.view = 'list';
+        await flushPromises();
+        expect(wrapper.find('#organizations').classes()).not.toContain('map-fill-column');
+    });
+
     it('asks for every organization the filter leaves, not only the page, four at a time', async () => {
         await render();
         expect(requests.map(r => r.slug)).toEqual(['org00', 'org01', 'org02', 'org03']);

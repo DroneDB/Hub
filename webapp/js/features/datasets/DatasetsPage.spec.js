@@ -181,6 +181,17 @@ describe('DatasetsPage map view', () => {
         expect(wrapper.find('.list-toolbar .view-select').exists()).toBe(true);
     });
 
+    // A phone turned: the header took most of the screen and the map, 20rem high, ran past it with nothing to scroll
+    it('makes its content a column that scrolls, which the map fills (map-fill-column, app.scss), in the map view only', async () => {
+        pendingLocations();
+        await render('map');
+        expect(wrapper.find('.ds-content').classes()).toContain('map-fill-column');
+        expect(wrapper.find('.map-stub').classes()).toContain('map-fill');
+        wrapper.vm.view = 'list';
+        await flushPromises();
+        expect(wrapper.find('.ds-content').classes()).not.toContain('map-fill-column');
+    });
+
     it('shows the map of the organization instead of the table when that is the stored view', async () => {
         const calls = pendingLocations();
         await render('map');

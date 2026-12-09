@@ -3,9 +3,9 @@
  * the toolbar rail. The expected placements are worked out from the geometry, not read
  * from the code: a map of 800 x 600 px whose rail takes 64 px (4rem) on the right.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import Overlay from 'ol/Overlay';
-import { placeOverlay, keepOverlayInView, mapControlBoxes } from './overlayPlacement';
+import { placeOverlay, keepOverlayInView, mapControlBoxes, visibleMapBox, revealMap, panOverlayIntoView, overlayBox } from './overlayPlacement';
 
 const MAP = [800, 600];
 const LABEL = { positioning: 'center-left', offset: [12, 0] };
@@ -115,7 +115,12 @@ describe('keepOverlayInView', () => {
     it('sets the positioning and the offset of the overlay from where its point is', () => {
         const overlay = overlayAt();
         const placement = keepOverlayInView(mapAt([760, 300]), overlay, sized(120, 30), LABEL);
-        expect(placement).toEqual({ positioning: 'center-right', offset: [-12, 0] });
+        // With where it is now (left of its point, 760 - 12 - 120 = 628) and the part of the map it was placed in: all
+        // of it, for a map that is not laid out on a page
+        expect(placement).toEqual({
+            positioning: 'center-right', offset: [-12, 0],
+            box: { left: 628, top: 285, right: 748, bottom: 315 }, visible: { left: 0, top: 0, right: 800, bottom: 600 }
+        });
         expect(overlay.getPositioning()).toBe('center-right');
         expect(overlay.getOffset()).toEqual([-12, 0]);
     });
@@ -272,9 +277,192 @@ describe('mapControlBoxes', () => {
         const overlay = new Overlay({ element: document.createElement('div') });
         overlay.setPosition([1, 2]);
         const base = { positioning: 'bottom-center', offset: [0, -14] };
-        expect(keepOverlayInView(olMap, overlay, element, base)).toEqual({ positioning: 'bottom-center', offset: [0, -14] });
+        const visible = { left: 0, top: 0, right: 358, bottom: 560 };
+        expect(keepOverlayInView(olMap, overlay, element, base))
+            .toEqual({ positioning: 'bottom-center', offset: [0, -14], box: { left: 10, top: 46, right: 234, bottom: 286 }, visible });
         expect(keepOverlayInView(olMap, overlay, element, base, { clearOfControls: true }))
-            .toEqual({ positioning: 'bottom-center', offset: [38, -14], shift: 38 });
+            .toEqual({ positioning: 'bottom-center', offset: [38, -14], shift: 38, box: { left: 48, top: 46, right: 272, bottom: 286 }, visible });
         expect(overlay.getOffset()).toEqual([38, -14]);
+    });
+});
+
+/** An element whose box on the page is left, top, width, height, its inside (clientWidth, clientHeight) the same */
+function laidOut(element, [left, top, width, height]) {
+    vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(/** @type {DOMRect} */ ({
+        left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {}
+    }));
+    vi.spyOn(element, 'clientWidth', 'get').mockReturnValue(width);
+    vi.spyOn(element, 'clientHeight', 'get').mockReturnValue(height);
+    return element;
+}
+
+/**
+ * A phone turned to landscape, 740 x 360: the page (below a header of 56 px, 304 high) holds the map 232 px down, 714 x
+ * 278, so only its top 128 px are on the screen until the page is scrolled.
+ */
+describe('the part of the map on the screen', () => {
+    const SCREEN = [740, 360];
+    let page;
+    let wrap;
+    let viewport;
+    let map;
+    beforeEach(() => {
+        vi.stubGlobal('innerWidth', SCREEN[0]);
+        vi.stubGlobal('innerHeight', SCREEN[1]);
+        vi.stubGlobal('visualViewport', undefined);
+        page = laidOut(document.createElement('div'), [0, 56, 740, 304]);
+        page.style.overflowY = 'auto';
+        wrap = laidOut(document.createElement('div'), [13, 232, 714, 278]);
+        wrap.style.overflowX = 'hidden';
+        wrap.style.overflowY = 'hidden';
+        viewport = laidOut(document.createElement('div'), [13, 232, 714, 278]);
+        wrap.appendChild(viewport);
+        page.appendChild(wrap);
+        document.body.appendChild(page);
+        map = /** @type {any} */ ({ getViewport: () => viewport, getTargetElement: () => wrap });
+    });
+    /** The map (its box and the one that clips it, of the same size) `top` px down the screen, `height` high */
+    const mapAtTop = (top, height = 278) => {
+        laidOut(wrap, [13, top, 714, height]);
+        laidOut(viewport, [13, top, 714, height]);
+    };
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        document.body.replaceChildren();
+    });
+
+    it('visibleMapBox: the box of the map less what is past the screen and out of the boxes that clip it, in the pixels of the map', () => {
+        // The page clips at 56 + 304 = 360, the screen too: 360 - 232 = 128 px of the map
+        expect(visibleMapBox(map)).toEqual({ left: 0, top: 0, right: 714, bottom: 128 });
+        // A panel that clips on the right at 500 (487 px of the map), and an element without a box, which clips nothing
+        const panel = laidOut(document.createElement('div'), [0, 0, 500, 360]);
+        panel.style.overflowX = 'hidden';
+        const contents = laidOut(document.createElement('div'), [0, 0, 0, 0]);
+        contents.style.overflowX = 'hidden';
+        contents.style.overflowY = 'hidden';
+        page.replaceWith(panel);
+        panel.appendChild(contents);
+        contents.appendChild(page);
+        expect(visibleMapBox(map)).toEqual({ left: 0, top: 0, right: 487, bottom: 128 });
+    });
+
+    it('visibleMapBox: the whole map once the page is scrolled to it, nothing for a map off the screen, null when not laid out', () => {
+        mapAtTop(68);
+        expect(visibleMapBox(map)).toEqual({ left: 0, top: 0, right: 714, bottom: 278 });
+        mapAtTop(400);
+        expect(visibleMapBox(map)).toEqual({ left: 0, top: 0, right: 714, bottom: 0 });
+        laidOut(viewport, [0, 0, 0, 0]);
+        expect(visibleMapBox(map)).toBeNull();
+    });
+
+    it('visibleMapBox: the visual viewport is the screen when there is one (a keyboard open, a pinch zoom)', () => {
+        vi.stubGlobal('visualViewport', { offsetLeft: 0, offsetTop: 100, width: 740, height: 200 });
+        mapAtTop(68);
+        expect(visibleMapBox(map)).toEqual({ left: 0, top: 32, right: 714, bottom: 232 });
+    });
+
+    // The popup opened in the part of the map past the screen (its "Open" buttons could not be reached)
+    it('keepOverlayInView places a popup in the part of the map on the screen, not in the whole map', () => {
+        const element = document.createElement('div');
+        vi.spyOn(element, 'offsetWidth', 'get').mockReturnValue(224);
+        vi.spyOn(element, 'offsetHeight', 'get').mockReturnValue(100);
+        const overlay = new Overlay({ element: document.createElement('div') });
+        overlay.setPosition([1, 2]);
+        const olMap = { ...map, getSize: () => [714, 278], getPixelFromCoordinate: () => [300, 20] };
+        // Below its pin it would end at 20 + 14 + 100 = 134, past the 128 px on the screen: above it cannot go either
+        // (20 - 14 - 100 < 0), so it stays below, and the map has to move (panOverlayIntoView)
+        const placed = keepOverlayInView(/** @type {any} */ (olMap), overlay, element, { positioning: 'bottom-center', offset: [0, -14] });
+        expect(placed.visible).toEqual({ left: 0, top: 0, right: 714, bottom: 128 });
+        expect(placed.positioning).toBe('top-center');
+        expect(placed.box).toEqual({ left: 188, top: 34, right: 412, bottom: 134 });
+    });
+
+    it('revealMap scrolls the page by the least that shows the whole map, and leaves a box that clips without a scroll bar', () => {
+        let scrolled = 0;
+        vi.spyOn(page, 'scrollTop', 'get').mockImplementation(() => scrolled);
+        vi.spyOn(page, 'scrollTop', 'set').mockImplementation(value => { scrolled = value; });
+        const wrapScroll = vi.spyOn(wrap, 'scrollTop', 'set');
+        revealMap(map);
+        // The map ends at 232 + 278 = 510, the page at 360: 150 px
+        expect(scrolled).toBe(150);
+        expect(wrapScroll).not.toHaveBeenCalled();
+        // Shown whole: no move
+        mapAtTop(82);
+        revealMap(map);
+        expect(scrolled).toBe(150);
+        // Above the page: back to its top; taller than the page: its top first
+        mapAtTop(20);
+        revealMap(map);
+        expect(scrolled).toBe(150 - 36);
+        mapAtTop(100, 500);
+        revealMap(map);
+        expect(scrolled).toBe(150 - 36 + 44);
+    });
+});
+
+describe('placeOverlay in the part of the map on the screen', () => {
+    const POPUP_14 = { positioning: 'bottom-center', offset: [0, -12] };
+
+    it('keeps a centred popup inside it across', () => {
+        // Only 0 to 500 of the 800 px map is on the screen: centred on 450 (338 to 562) it is moved 62 px left
+        const visible = { left: 0, top: 0, right: 500, bottom: 600 };
+        expect(placeOverlay({ pixel: [450, 400], size: [224, 240], mapSize: MAP, base: POPUP_14 })).toEqual({ positioning: 'bottom-center', offset: [0, -12] });
+        expect(placeOverlay({ pixel: [450, 400], size: [224, 240], mapSize: MAP, base: POPUP_14, visible }))
+            .toEqual({ positioning: 'bottom-center', offset: [-62, -12], shift: -62 });
+    });
+
+    it('goes below its pin when the part above it is off the screen', () => {
+        // The top 200 px of the map are off the screen: above the pin at 350 it would begin at 98
+        const visible = { left: 0, top: 200, right: 800, bottom: 600 };
+        expect(placeOverlay({ pixel: [300, 350], size: [224, 240], mapSize: MAP, base: POPUP_14 }).positioning).toBe('bottom-center');
+        expect(placeOverlay({ pixel: [300, 350], size: [224, 240], mapSize: MAP, base: POPUP_14, visible }))
+            .toEqual({ positioning: 'top-center', offset: [0, 12] });
+    });
+
+    it('keeps the rail out of it, and keeps a popup moved past a control inside it', () => {
+        const zoom = { left: 8, top: 8, right: 40, bottom: 76 };
+        // The map on the screen up to 300 across: past the buttons (48 + 224 = 272) still fits; up to 260 it does not,
+        // and the popup goes below its pin
+        const pin = [122, 300];
+        const base = { positioning: 'bottom-center', offset: [0, -14] };
+        expect(placeOverlay({ pixel: pin, size: [224, 240], mapSize: [358, 560], base, controls: [zoom], visible: { left: 0, top: 0, right: 300, bottom: 560 } }))
+            .toEqual({ positioning: 'bottom-center', offset: [38, -14], shift: 38 });
+        expect(placeOverlay({ pixel: pin, size: [224, 240], mapSize: [358, 560], base, controls: [zoom], visible: { left: 0, top: 0, right: 260, bottom: 560 } }))
+            .toEqual({ positioning: 'top-center', offset: [0, 14] });
+        // The rail (64 px of 800) is kept when the part on the screen reaches past it
+        expect(placeOverlay({ pixel: [700, 400], size: [224, 240], mapSize: MAP, base: POPUP_14, visible: { left: 0, top: 0, right: 800, bottom: 600 } }).offset)
+            .toEqual([-76, -12]);
+    });
+
+    it('overlayBox: where OpenLayers puts the element for each positioning', () => {
+        expect(overlayBox([100, 200], [40, 20], { positioning: 'bottom-center', offset: [0, -10] })).toEqual({ left: 80, top: 170, right: 120, bottom: 190 });
+        expect(overlayBox([100, 200], [40, 20], { positioning: 'top-left', offset: [5, 10] })).toEqual({ left: 105, top: 210, right: 145, bottom: 230 });
+        expect(overlayBox([100, 200], [40, 20], { positioning: 'center-right', offset: [-12, 0] })).toEqual({ left: 48, top: 190, right: 88, bottom: 210 });
+    });
+});
+
+describe('panOverlayIntoView', () => {
+    // A view whose centre is at the pixel of the same numbers: the map moves by the pixels the centre moves
+    const mapWithView = () => {
+        const view = { getCenter: () => [357, 139], animate: vi.fn() };
+        return { view, map: /** @type {any} */ ({ getView: () => view, getPixelFromCoordinate: c => [...c], getCoordinateFromPixel: p => [...p] }) };
+    };
+    const visible = { left: 0, top: 0, right: 714, bottom: 128 };
+
+    it('moves the map by the least that shows the overlay whole in the part on the screen, a margin inside it', () => {
+        const { view, map } = mapWithView();
+        // Its bottom at 134, 6 px past the 128 on the screen: 6 + 20
+        expect(panOverlayIntoView(map, { box: { left: 188, top: 34, right: 412, bottom: 134 }, visible }, { duration: 200 })).toBe(true);
+        expect(view.animate).toHaveBeenCalledWith({ center: [357, 139 + 26], duration: 200 });
+        // Past the left edge by 8, with a margin of 10
+        panOverlayIntoView(map, { box: { left: -8, top: 20, right: 216, bottom: 100 }, visible }, { margin: 10 });
+        expect(view.animate).toHaveBeenLastCalledWith({ center: [357 - 18, 139], duration: undefined });
+    });
+
+    it('does not move a map that shows it whole', () => {
+        const { view, map } = mapWithView();
+        expect(panOverlayIntoView(map, { box: { left: 188, top: 4, right: 412, bottom: 104 }, visible })).toBe(false);
+        expect(view.animate).not.toHaveBeenCalled();
     });
 });

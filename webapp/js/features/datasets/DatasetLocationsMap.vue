@@ -76,7 +76,11 @@
  * sorted, so it is the same on every load whatever order the groups arrive in. The popup never covers the controls of the
  * map (the zoom buttons, the two buttons): it is moved beside them or below its pin, or the map centres the pin when
  * neither leaves room, and the map moves to show it whole when it opens or the map changes size; it closes when a move
- * of the view takes its pin out of the map.
+ * of the view takes its pin out of the map. It is placed in the part of the map on the screen: when it opens or the map
+ * changes size (a phone turned) the page is first scrolled to show the whole map, if it is not.
+ *
+ * The page gives the map its height (the map-fill-column rule of app.scss): the rest of a column that scrolls, at least
+ * 20rem and never more than the column, so all of the map can be brought on the screen.
  */
 import 'ol/ol.css';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -98,7 +102,7 @@ import { buildLocations, organizationColours } from '@/libs/map/datasetLocations
 import { bboxExtent } from '@/libs/map/mapUtils';
 import { createLocationStyles } from '@/libs/map/locationStyles';
 import { FIT_OPTIONS, overviewFitPadding } from '@/libs/map/mapUtils';
-import { mapRailReserve, mapBottomReserve, keepOverlayInView } from '@/libs/map/overlayPlacement';
+import { mapRailReserve, mapBottomReserve, keepOverlayInView, panOverlayIntoView, revealMap } from '@/libs/map/overlayPlacement';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
 import { RESET_VIEW_ICON } from '@/libs/glyphs';
 import { usePreference } from '@/composables/usePreference';
@@ -127,7 +131,7 @@ const SINGLE_PLACE_ZOOM = 13;
 // The popup is above its pin, its arrow on the pin; it goes elsewhere when it would leave the map or cover a control
 const POPUP_PLACEMENT = Object.freeze({ positioning: 'bottom-center', offset: [0, -14] });
 // How the map moves to bring the popup into view
-const POPUP_PAN = Object.freeze({ animation: { duration: 200 }, margin: 20 });
+const POPUP_PAN = Object.freeze({ duration: 200, margin: 20 });
 
 const router = useRouter();
 const listeners = useListenerBag();
@@ -271,23 +275,25 @@ async function openPopup(pins, coordinate) {
 }
 
 /**
- * Places the open popup off the controls of the map and inside it (keepOverlayInView). With `pan` (it opens, or the map
- * changed size: a phone turned) the map then moves: to centre its pin when no place beside the pin keeps the controls
- * free, else as little as brings the whole popup into view. Placed again, without moving the map, whenever the view has
- * moved (onViewMoved: the user's own move is not undone).
+ * Places the open popup off the controls of the map and inside the part of it on the screen (keepOverlayInView). With
+ * `pan` (it opens, or the map changed size: a phone turned) the page is first scrolled to show the whole map (revealMap),
+ * and the map then moves: to centre its pin when no place beside the pin keeps the controls free, else as little as
+ * brings the whole popup into the part on the screen (panOverlayIntoView). Placed again, without moving the map or the
+ * page, whenever the view has moved (onViewMoved: the user's own move is not undone).
  * @param {boolean} pan
  */
 function keepPopupClear(pan) {
     const current = map.value;
     const position = overlay?.getPosition();
     if (!current || !popup.value || !position) return;
+    if (pan) revealMap(current);
     const placement = keepOverlayInView(current, overlay, popupEl.value, POPUP_PLACEMENT, { clearOfControls: true });
     if (!placement) return;
     popupBelow.value = placement.positioning.startsWith('top');
     popupArrowShift.value = -(placement.shift ?? 0);
     if (!pan) return;
-    if (placement.covers) current.getView().animate({ center: position, duration: POPUP_PAN.animation.duration });
-    else overlay.panIntoView(POPUP_PAN);
+    if (placement.covers) current.getView().animate({ center: position, duration: POPUP_PAN.duration });
+    else panOverlayIntoView(current, placement, POPUP_PAN);
 }
 
 /**
@@ -395,10 +401,10 @@ onBeforeUnmount(() => {
     display: flex;
 }
 
+/* Its height is the one the page gives (no least height of its own: one taller than the screen could not be reached) */
 .dlm-map-wrap {
     position: relative;
     flex: 1;
-    min-height: 20rem;
     min-width: 0;
     border-radius: var(--ddb-radius-md);
     overflow: hidden;

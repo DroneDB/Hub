@@ -6,7 +6,8 @@
         <!-- The organization is not there, or not for this user: the page state in place of the header, the toolbar and the table.
              While the page loads, its frame is there with placeholder rows: the page size is measured on it -->
         <ResourceState v-if="loadKind" :kind="loadKind" resource="organization" :name="$route.params.org" />
-        <div v-else class="ds-content">
+        <!-- On a map the content scrolls when its header leaves the map less than its least height (map-fill-column, app.scss) -->
+        <div v-else class="ds-content" :class="{ 'map-fill-column': view === 'map' }">
             <!-- Organization header -->
             <div class="org-header">
                 <div class="org-header-layout">
@@ -89,7 +90,7 @@
                 </Column>
             </DataTable>
             <!-- Where the datasets are -->
-            <DatasetLocationsMap v-else-if="view === 'map'" :groups="visibleLocationGroups" :loading="locationsLoading" />
+            <DatasetLocationsMap v-else-if="view === 'map'" class="map-fill" :groups="visibleLocationGroups" :loading="locationsLoading" />
             <!-- Nothing to list: the empty state, not an empty table with its header -->
             <EmptyState v-else-if="datasets.length === 0" title="No datasets found" items="datasets" :query="searchQuery"
                         class="ds-empty" @clear="searchQuery = ''; $refs.searchField?.focus()">
@@ -1237,7 +1238,6 @@ export default {
         flex: 1;
         display: flex;
         flex-direction: column;
-        overflow: hidden;
         min-height: 0;
     }
 

@@ -96,7 +96,8 @@ describe('the organization and dataset lists take the whole width', () => {
         const id = file === 'OrganizationsPage' ? 'organizations' : 'datasets';
         const dir = file === 'OrganizationsPage' ? 'organizations' : 'datasets';
         const template = templateOf(`js/features/${dir}/${file}.vue`);
-        expect(template).toMatch(new RegExp(`<div id="${id}"(?: ref="page")?>`));
+        // No class that narrows it: on a map it is only a column that scrolls (map-fill-column, app.scss)
+        expect(template).toMatch(new RegExp(`<div id="${id}"(?: ref="page")?(?: :class="\\{ 'map-fill-column': view === 'map' \\}")?>`));
         expect(template).not.toContain('page-column');
         const style = styleOf(`js/features/${dir}/${file}.vue`);
         // the space around the page is a padding, inside its height of 100%

@@ -8,6 +8,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import { toLonLat } from 'ol/proj';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 const olMap = vi.hoisted(() => ({ current: null }));
 
@@ -16,6 +18,7 @@ vi.mock('ol', async () => {
     class FakeView {
         constructor(options) {
             this.options = options; this.fit = vi.fn(); this.animate = vi.fn();
+            this.getCenter = () => this.options.center;
             // Map units per pixel: a world view until a test zooms in
             this.resolution = 10000;
             this.getResolution = () => this.resolution;
@@ -40,9 +43,11 @@ vi.mock('ol', async () => {
             this.size = [1000, 500];
             this.getSize = () => this.size;
             this.getTargetElement = () => this.target;
-            // Where the pin of the popup is on the map; the viewport is the target here
+            // Where the pin of the popup is on the map (the centre of the view is at the centre of the map); the viewport
+            // is the target here. A coordinate from a pixel names the pixel
             this.pixel = [400, 300];
-            this.getPixelFromCoordinate = () => this.pixel;
+            this.getPixelFromCoordinate = coordinate => (coordinate === this.view.getCenter() ? [this.size[0] / 2, this.size[1] / 2] : this.pixel);
+            this.getCoordinateFromPixel = pixel => ['at', ...pixel];
             this.getViewport = () => this.target;
             this.hit = null;
             this.forEachFeatureAtPixel = vi.fn((pixel, callback, o) => {
@@ -63,7 +68,6 @@ vi.mock('ol/Overlay', () => ({
             this.setPosition = vi.fn(position => { this.position = position; });
             this.setPositioning = vi.fn();
             this.setOffset = vi.fn();
-            this.panIntoView = vi.fn();
         }
         getPosition() { return this.position; }
     }
@@ -80,6 +84,8 @@ const ds = (slug, bbox, name) => ({ slug, name, bbox });
 
 let wrapper;
 let observed;
+// Where a test mounts the map (a page around it), else nowhere in the document
+let attachTo;
 beforeEach(() => {
     router.push.mockClear();
     localStorage.clear();
@@ -91,10 +97,13 @@ beforeEach(() => {
 afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    attachTo?.remove();
+    attachTo = undefined;
 });
 
 function render(props = {}) {
     wrapper = mount(DatasetLocationsMap, {
+        attachTo,
         props: { groups: [], loading: false, ...props },
         global: {
             plugins: [PrimeVue],
@@ -321,7 +330,8 @@ describe('DatasetLocationsMap popup and the controls of the map', () => {
         boxes = new Map([['dlm-map', [0, 0, 358, 560]], ['ol-zoom', ZOOM]]);
         popupSize = [224, 240];
         vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
-            const [left, top, width, height] = [...boxes].find(([name]) => this.classList.contains(name))?.[1] ?? [0, 0, 0, 0];
+            const box = [...boxes].find(([name]) => this.classList.contains(name))?.[1] ?? [0, 0, 0, 0];
+            const [left, top, width, height] = typeof box === 'function' ? box() : box;
             return /** @type {DOMRect} */ ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} });
         });
         const sizeOf = index => function () { return this.classList.contains('dlm-popup') ? popupSize[index] : 0; };
@@ -352,7 +362,7 @@ describe('DatasetLocationsMap popup and the controls of the map', () => {
     const popup = () => wrapper.find('.dlm-popup');
 
     // On a phone the popup of a cluster covered the zoom buttons, which could not be tapped while it was open
-    it('is moved right, just past the zoom buttons, with its arrow back on its pin, and brought into view', async () => {
+    it('is moved right, just past the zoom buttons, with its arrow back on its pin; shown whole, the map stays', async () => {
         // Centred on its pin at 122 it would span 10 to 234 across and 46 to 286 down, over the buttons (8 to 40, 8 to
         // 76): moved 38 px it starts 8 px after them and ends at 272, before the rail
         const overlay = await openAt([122, 300]);
@@ -360,8 +370,15 @@ describe('DatasetLocationsMap popup and the controls of the map', () => {
         expect(overlay.setOffset).toHaveBeenLastCalledWith([38, -14]);
         expect(popup().attributes('style')).toContain('--dlm-popup-arrow-shift: -38px');
         expect(popup().classes()).not.toContain('dlm-popup-below');
-        expect(overlay.panIntoView).toHaveBeenCalledWith({ animation: { duration: 200 }, margin: 20 });
         expect(map().view.animate).not.toHaveBeenCalled();
+    });
+
+    it('moves the map, as little as it takes and 20 px inside its edge, to show a popup that runs past it', async () => {
+        // A map 300 high: no room above the pin at 250, so below it, 264 to 504: 204 px past the map, and 20 more
+        await openAt([170, 250], [358, 300]);
+        expect(popup().classes()).toContain('dlm-popup-below');
+        expect(map().view.animate).toHaveBeenCalledTimes(1);
+        expect(map().view.animate).toHaveBeenCalledWith({ center: ['at', 179, 150 + 224], duration: 200 });
     });
 
     it('stays above its pin, as it was, when it covers no control', async () => {
@@ -384,8 +401,8 @@ describe('DatasetLocationsMap popup and the controls of the map', () => {
         boxes.set('dlm-bottom-control', [8, 320, 32, 72]);
         popupSize = [224, 180];
         const overlay = await openAt([122, 200], [300, 400], 'dlm-bottom-control');
+        expect(map().view.animate).toHaveBeenCalledTimes(1);
         expect(map().view.animate).toHaveBeenCalledWith({ center: overlay.getPosition(), duration: 200 });
-        expect(overlay.panIntoView).not.toHaveBeenCalled();
     });
 
     it('is placed again when the view has moved, without moving the map again', async () => {
@@ -395,18 +412,73 @@ describe('DatasetLocationsMap popup and the controls of the map', () => {
         await flushPromises();
         expect(overlay.setOffset).toHaveBeenLastCalledWith([0, -14]);
         expect(popup().attributes('style')).toContain('--dlm-popup-arrow-shift: 0px');
-        expect(overlay.panIntoView).toHaveBeenCalledTimes(1);
+        // Past the map below its pin after the move: left so, the user's move is not undone
+        map().pixel = [170, 250];
+        map().size = [358, 300];
+        boxes.set('dlm-map', [0, 0, 358, 300]);
+        map().dispatchEvent({ type: 'moveend' });
+        await flushPromises();
+        expect(overlay.setPositioning).toHaveBeenLastCalledWith('top-center');
+        expect(map().view.animate).not.toHaveBeenCalled();
     });
 
     // A phone turned: the popup is placed for the new size (once the map has drawn at it), and the map moves to show it
     it('is placed again, and brought into view, when the map changes size', async () => {
         const overlay = await openAt([170, 300]);
-        map().pixel = [122, 300];
+        expect(map().view.animate).not.toHaveBeenCalled();
+        map().pixel = [170, 250];
+        map().size = [358, 300];
+        boxes.set('dlm-map', [0, 0, 358, 300]);
         observed.callback();
         await flushPromises();
         expect(map().renderSync).toHaveBeenCalledTimes(1);
-        expect(overlay.setOffset).toHaveBeenLastCalledWith([38, -14]);
-        expect(overlay.panIntoView).toHaveBeenCalledTimes(2);
+        expect(overlay.setPositioning).toHaveBeenLastCalledWith('top-center');
+        expect(map().view.animate).toHaveBeenCalledWith({ center: ['at', 179, 150 + 224], duration: 200 });
+    });
+
+    /**
+     * A phone turned to landscape, 740 x 360: the page (56 px down, below the header, 304 high) scrolls, and holds the
+     * map 714 x 278 at 232 px down, so only its top 128 px are on the screen. The popup of a pin opened there ran past
+     * the bottom of the screen, with its "Open" buttons: nothing brought the rest of the map on the screen.
+     */
+    it('scrolls the page to show the whole map, then places the popup in the part on the screen and shows it there', async () => {
+        vi.stubGlobal('innerWidth', 740);
+        vi.stubGlobal('innerHeight', 360);
+        vi.stubGlobal('visualViewport', undefined);
+        attachTo = document.createElement('div');
+        attachTo.className = 'dlm-page';
+        attachTo.style.overflowX = 'auto';
+        attachTo.style.overflowY = 'auto';
+        document.body.appendChild(attachTo);
+        let scrolled = 0;
+        vi.spyOn(attachTo, 'scrollTop', 'get').mockImplementation(() => scrolled);
+        vi.spyOn(attachTo, 'scrollTop', 'set').mockImplementation(value => { scrolled = value; });
+        vi.spyOn(attachTo, 'clientWidth', 'get').mockReturnValue(740);
+        vi.spyOn(attachTo, 'clientHeight', 'get').mockReturnValue(304);
+        boxes.set('dlm-page', [0, 56, 740, 304]);
+
+        render({ groups });
+        await flushPromises();
+        map().size = [714, 278];
+        boxes.set('dlm-map', () => [13, 232 - scrolled, 714, 278]);
+        const zoom = document.createElement('div');
+        zoom.className = 'ol-zoom ol-control';
+        map().target.appendChild(zoom);
+        boxes.set('ol-zoom', () => [21, 240 - scrolled, 32, 68]);
+        map().view.animate.mockClear();
+        map().pixel = [300, 100];
+        pointAt('a');
+        map().dispatchEvent({ type: 'click', pixel: [300, 100] });
+        await flushPromises();
+        vi.unstubAllGlobals();
+
+        // The map ends at 232 + 278 = 510, the page at 360: scrolled 150 px, the whole map on the screen (82 to 360)
+        expect(scrolled).toBe(150);
+        // There, the pin at 100 has no room above it (100 - 14 - 240 < 0): below it, 114 to 354, past the 278 of the map
+        // by 76, and the map is moved 96 px
+        const overlay = map().overlays[0];
+        expect(overlay.setPositioning).toHaveBeenLastCalledWith('top-center');
+        expect(map().view.animate).toHaveBeenCalledWith({ center: ['at', 357, 139 + 96], duration: 200 });
     });
 
     it('draws nothing again for a change of size while no popup is open', async () => {
@@ -424,6 +496,30 @@ describe('DatasetLocationsMap popup and the controls of the map', () => {
         await flushPromises();
         expect(wrapper.find('.dlm-popup-name').exists()).toBe(false);
         expect(overlay.setPosition).toHaveBeenLastCalledWith(undefined);
+    });
+});
+
+// A phone turned to landscape (740 x 360): the map kept a least height of 20rem below a header of 232 px and ran 190 px
+// past the bottom of the screen, in a page that clips and does not scroll; its lower part could not be reached
+describe('DatasetLocationsMap height', () => {
+    const read = file => readFileSync(path.resolve(__dirname, file), 'utf8');
+
+    it('has no least height of its own: its page gives it its height', () => {
+        const css = read('DatasetLocationsMap.vue').match(/<style[^>]*>([\s\S]*?)<\/style>/)[1];
+        const wrap = css.match(/\n\.dlm-map-wrap \{([^}]*)\}/)[1];
+        expect(wrap).not.toMatch(/min-height/);
+        expect(wrap).toMatch(/flex: 1;/);
+    });
+
+    it('takes the rest of a column that scrolls, at least 20rem and never more than the column (map-fill-column, app.scss)', () => {
+        const scss = read('../../../css/app.scss');
+        // Under #app, so it outranks the content area's overflow: hidden on a page
+        const column = scss.match(/\n#app \{[\s\S]*?\n {4}\.map-fill-column \{([\s\S]*?)\n {4}\}/)?.[1] ?? '';
+        expect(column).toMatch(/^\s*overflow-y: auto;/);
+        const fill = column.match(/> \.map-fill \{([^}]*)\}/)?.[1] ?? '';
+        expect(fill).toMatch(/flex: 1 1 0;/);
+        // 100%: the height of the column inside its padding, so all of the map is on the screen once it is scrolled to
+        expect(fill).toMatch(/min-height: min\(20rem, 100%\);/);
     });
 });
 
