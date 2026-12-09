@@ -196,6 +196,16 @@ describe('the layers of the map', () => {
         expect(layer('split')).toBeGreaterThan(layer('bottom-panel'));
     });
 
+    // Split compare stands at the top centre, where a divider at 50 % ran under it: a press on the top of the divider
+    // turned the split off
+    it('start the dividers of the split under the row of buttons at the top centre, their line still from the top of the map', () => {
+        expect(ruleOf(splitStyle, '.split-handle')).toMatch(/top:\s*var\(--map-top-reserve\)/);
+        expect(ruleOf(splitStyle, '.split-handle-bar')).toMatch(/top:\s*calc\(-1 \* var\(--map-top-reserve\)\)/);
+        expect(ruleOf(splitStyle, '.split-handle-bar')).toMatch(/pointer-events:\s*none/);
+        // The row of buttons: 0.5rem from the top, a control of 3rem
+        expect(rem(map, /--map-top-reserve:\s*([\d.]+)rem/)).toBeGreaterThanOrEqual(rem(ruleOf(css, '.ol-zone-top-center'), /top:\s*([\d.]+)rem/) + 3);
+    });
+
     it('put the labels of the split below the zoom control at the top left (and so below the row of buttons at the top centre), and above the settings button on a phone', () => {
         expect(map).toMatch(/--map-top-reserve:\s*4rem/);
         // 0.5rem inset + 0.25rem padding + 2 x (2rem button + 2 x 0.25rem margin) + 0.25rem padding = 6rem, and air
@@ -219,13 +229,41 @@ describe('the toolbar rail of a compact map', () => {
     });
 
     // The rail of a map that is not compact holds every button (the map's, the measure tools, the tools of the saved
-    // measurements): 18 of them on a 1280 x 720 window, more than the height of the map
-    it('lets the rail of any map scroll inside the map when its buttons are taller than the map, compact or not', () => {
+    // measurements): 18 of them on a 1280 x 720 window, more than the height of the map. It scrolled, and the tools past
+    // its end were out of sight: on a phone turned to landscape the Measure toggle stood under the attribution button
+    it('puts what the rail of any map cannot hold in one column in columns to its left, never in a scroll past its end', () => {
         const rail = ruleOf(css, '.ol-zone-top-right');
-        expect(rail).toMatch(/overflow-y:\s*auto/);
-        expect(rail).toMatch(/scrollbar-width:\s*none/);
+        expect(rail).not.toMatch(/overflow/);
+        expect(rail).not.toMatch(/scrollbar-width/);
+        expect(rail).toMatch(/flex-wrap:\s*wrap-reverse/);
+        expect(rail).toMatch(/align-content:\s*flex-start/);
         expect(ruleOf(css, '.ol-zone')).toMatch(/max-height:\s*calc\(100% - 1rem\)/);
         expect(css).not.toMatch(/\.is-compact \.ol-zone-top-right/);
+        // Its groups fill their columns from the edge of the map inwards, their buttons as they are
+        expect(ruleOf(css, '.ol-zone-top-right .ol-control')).toMatch(/direction:\s*rtl/);
+        expect(ruleOf(css, '.ol-zone-top-right .ol-control > *')).toMatch(/direction:\s*ltr/);
+    });
+
+    it('lays a group of buttons of a column out in the rows its zone holds, as high as it was in one column', () => {
+        const groups = ruleOf(css, ':where(.ol-zone-top-right, .ol-zone-top-left) .ol-control');
+        expect(groups).toMatch(/display:\s*grid/);
+        expect(groups).toMatch(/grid-auto-flow:\s*column/);
+        expect(groups).toMatch(/grid-template-rows:\s*repeat\(var\(--zone-rows, 99\), auto\)/);
+        expect(groups).toMatch(/padding-bottom:\s*0\.5rem !important/);
+        // A row is a button of 2rem and the 0.25rem above it (controlZones.js counts the rows from the same numbers):
+        // 0.25rem of padding, n rows of 2.25rem and 0.5rem below, the height of n buttons whose margins of 0.25rem collapse
+        expect(ruleOf(css, ':where(.ol-zone-top-right, .ol-zone-top-left) .ol-control button')).toMatch(/margin:\s*0\.25rem 0\.25rem 0 !important/);
+        expect(ruleOf(css, '.ol-control button')).toMatch(/height:\s*2rem !important/);
+        expect(ruleOf(css, '.ol-control')).toMatch(/padding:\s*0\.25rem !important/);
+        // The groups of the measure tools are groups of the rail: their control wraps with them
+        expect(ruleOf(css, '.ol-zone-top-right > .ol-measure-control')).toMatch(/display:\s*contents/);
+    });
+
+    it('stops the left column of controls above the settings button, and puts what it cannot hold in columns to its right', () => {
+        const left = ruleOf(css, '.ol-zone-top-left');
+        expect(left).toMatch(/top:\s*6\.25rem/);
+        expect(left).toMatch(/bottom:\s*var\(--map-bottom-reserve\)/);
+        expect(left).toMatch(/flex-wrap:\s*wrap;/);
     });
 
     it('turns the arrow of a popup below its point up', () => {
@@ -327,9 +365,11 @@ describe('the toolbar rail on the right', () => {
     const rail = ruleOf(css, '.ol-zone-top-right');
 
     it('stops above the attribution button, not at the bottom of the map, so a phone held either way has no tool over it', () => {
-        // The rail scrolls inside what it is given: the attribution button stands at the bottom right, in the reserve of the bottom row
-        expect(rail).toMatch(/max-height:\s*calc\(100% - 0\.5rem - var\(--map-bottom-reserve\)\)/);
-        expect(rail).toMatch(/overflow-y:\s*auto/);
+        // The rail spans what it is given, so its rows are known: the attribution button stands at the bottom right, in
+        // the reserve of the bottom row
+        expect(rail).toMatch(/top:\s*0\.5rem/);
+        expect(rail).toMatch(/bottom:\s*var\(--map-bottom-reserve\)/);
+        expect(rail).not.toMatch(/max-height/);
     });
 
     it('keeps the reserve as high as the attribution button and its inset', () => {

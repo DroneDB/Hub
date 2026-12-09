@@ -40,7 +40,9 @@ describe('MeasureControls buttons', () => {
         control.deleteMeasurement(f);
         expect(shown(control.btnSave)).toBe(true);
         expect(shown(control.btnDelete)).toBe(true);
-        expect(control.toolbar2.style.display).toBe('block');
+        // Shown with the display of its style: in the rail, a grid of the rows the rail holds (it was 'block', which put
+        // every button of the group in one column past the end of the rail of a low map)
+        expect(control.toolbar2.style.display).toBe('');
         expect(shown(control.btnList)).toBe(false);
         expect(shown(control.btnExport)).toBe(false);
         expect(shown(control.btnExportCsv)).toBe(false);

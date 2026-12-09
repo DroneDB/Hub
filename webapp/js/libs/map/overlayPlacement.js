@@ -176,8 +176,9 @@ function clearOfControls({ x, y, width, height, area, controls, v, offsetX, offs
  * @param {Element | null} element
  * @param {string} name
  * @param {number} fallback
+ * @returns {number}
  */
-function tokenPx(element, name, fallback) {
+export function tokenPx(element, name, fallback) {
     if (!element) return fallback;
     const value = getComputedStyle(element).getPropertyValue(name).trim();
     const number = parseFloat(value);

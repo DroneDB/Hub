@@ -245,6 +245,36 @@ describe('the canvas ratio of the map', () => {
     });
 });
 
+// On a phone turned to landscape the rail of tools ran past its end and the Measure toggle stood under the attribution
+// button: the columns of controls are fitted to the height of the map (libs/map/controlZones.js), for as long as it lives
+describe('the columns of controls of the map', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('are fitted to the height of the map while it lives, and no longer once it closes', async () => {
+        const observers = [];
+        const Recording = kind => class {
+            constructor() { this.observed = []; observers.push({ kind, observer: this }); }
+            observe(element) { this.observed.push(element); }
+            unobserve() {}
+            disconnect() { this.disconnected = true; }
+        };
+        vi.stubGlobal('ResizeObserver', Recording('size'));
+        vi.stubGlobal('MutationObserver', Recording('contents'));
+        await mountMap([MAIN]);
+        const rail = wrapper.find('.ol-zone-top-right').element;
+        const left = wrapper.find('.ol-zone-top-left').element;
+        // The rows each zone holds (a map that is not laid out holds one)
+        expect(rail.style.getPropertyValue('--zone-rows')).toBe('1');
+        expect(left.style.getPropertyValue('--zone-rows')).toBe('1');
+        const watching = observers.filter(({ observer }) => observer.observed.includes(rail));
+        expect(watching.map(w => w.kind).sort()).toEqual(['contents', 'size']);
+        expect(watching.every(({ observer }) => observer.observed.includes(left))).toBe(true);
+        wrapper.unmount();
+        wrapper = null;
+        expect(watching.every(({ observer }) => observer.disconnected)).toBe(true);
+    });
+});
+
 // The wheel-zoom interaction of OpenLayers listens to the keys on the document and lets go only when it leaves the map:
 // a map that was only dropped stayed reachable from the document, with its layers and its DOM, after every close
 describe('closing the map', () => {

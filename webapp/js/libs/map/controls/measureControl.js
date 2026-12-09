@@ -577,7 +577,8 @@ class MeasureControls extends Control {
     refreshButtons() {
         const hasMeasurements = this.hasMeasurements();
         const show = on => (on ? 'block' : 'none');
-        this.toolbar2.style.display = show(hasMeasurements || this.hasSaved);
+        // The group, shown, takes the display of its style: in the rail a grid of the rows the rail holds (css/ol-controls.css)
+        this.toolbar2.style.display = hasMeasurements || this.hasSaved ? '' : 'none';
         this.btnList.style.display = show(hasMeasurements);
         this.btnCallouts.style.display = show(this.source.getFeatures().some(f => f.get('measurementType') === 'point'));
         this.btnReferences.style.display = show(hasMeasurements);

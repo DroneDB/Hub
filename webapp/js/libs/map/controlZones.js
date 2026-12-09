@@ -3,8 +3,10 @@
  * Toolbar zones of the dataset map: flex columns
  * inside the map's stop-event overlay container, so controls stack without overlapping
  * and clicks on them never reach the map. Vue toolbars teleport into them; OpenLayers
- * controls are moved in with `moveToZone`.
+ * controls are moved in with `moveToZone`. `fitControlZones` fits the columns of controls (the rail on the right, the
+ * selection tools on the left) to the height of the map, and widens the reserves of the map to the columns they take.
  */
+import { tokenPx } from './overlayPlacement';
 
 /**
  * @param {import('ol').Map} map
@@ -34,4 +36,98 @@ export function createControlZones(map) {
  */
 export function moveToZone(control, zone) {
     if (control && control.element && zone) zone.appendChild(control.element);
+}
+
+/** A row of a group of buttons in a column zone, in rem: a button of 2rem and the 0.25rem above it (css/ol-controls.css) */
+const ROW_REM = 2.25;
+/** What a group of buttons keeps above its first row (0.25rem of padding) and below its last (0.5rem), in rem */
+const GROUP_EDGES_REM = 0.75;
+/** The air a reserve of the map keeps between a column of controls and what keeps out of it, in rem (css/ol-controls.css) */
+const RESERVE_AIR_REM = 0.5;
+
+/** The px of a rem of the page */
+function remPx() {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return rem > 0 ? rem : 16;
+}
+
+/**
+ * How many rows of buttons a group holds in a column zone `height` px high: as many as fit with the group's edges, and
+ * at least one (a map lower than one button still shows its buttons, in a row).
+ * @param {number} height  px
+ * @param {number} [rem]  px of a rem
+ * @returns {number}
+ */
+export function zoneRows(height, rem = 16) {
+    return Math.max(1, Math.floor((height - GROUP_EDGES_REM * rem) / (ROW_REM * rem)));
+}
+
+/**
+ * How far the controls of a zone reach into a map from its edge, in px: from the right edge of `container` for the
+ * rail ('right'), from its left edge for the left column ('left'); 0 without a control on show.
+ * @param {Element} zone
+ * @param {Element} container  the `.map-container`
+ * @param {'left' | 'right'} side
+ * @returns {number}
+ */
+export function zoneReach(zone, container, side) {
+    const edges = container.getBoundingClientRect();
+    let reach = 0;
+    for (const control of zone.querySelectorAll('.ol-control')) {
+        const box = control.getBoundingClientRect();
+        if (!(box.width > 0) || !(box.height > 0)) continue;
+        reach = Math.max(reach, side === 'right' ? edges.right - box.left : box.right - edges.left);
+    }
+    return reach;
+}
+
+/**
+ * Fits the columns of controls of a map to the height it has (css/ol-controls.css): each column zone gets the number of
+ * rows of buttons it holds (--zone-rows), so its groups go on in columns beside it instead of past its end, and when
+ * a column takes more of the width of the map than its reserve keeps (--map-rail-reserve for the rail,
+ * --map-left-reserve for the left column: one control and its inset), the reserve on the map's `.map-container` is
+ * widened to it, so the panels, labels and popups that keep out of the reserve keep out of every column; it goes back
+ * to the reserve of the style when the column fits again. Fitted again when the map changes size and when the controls
+ * of a column change (a group added, a button shown or hidden, the measure tools opened).
+ * @param {import('ol').Map} map
+ * @param {{ topLeft: HTMLElement, topRight: HTMLElement }} zones  createControlZones
+ * @returns {() => void}  stops fitting
+ */
+export function fitControlZones(map, zones) {
+    const container = map.getTargetElement()?.closest?.('.map-container');
+    if (!container || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') return () => {};
+    const element = /** @type {HTMLElement} */ (container);
+    const columns = [
+        { zone: zones.topRight, side: /** @type {const} */ ('right'), token: '--map-rail-reserve' },
+        { zone: zones.topLeft, side: /** @type {const} */ ('left'), token: '--map-left-reserve' }
+    ].filter(column => column.zone).map(column => ({ ...column, reserve: tokenPx(element, column.token, 0) }));
+
+    const fit = () => {
+        const rem = remPx();
+        for (const column of columns) {
+            const rows = String(zoneRows(column.zone.clientHeight, rem));
+            if (column.zone.style.getPropertyValue('--zone-rows') !== rows) column.zone.style.setProperty('--zone-rows', rows);
+        }
+        for (const { zone, side, token, reserve } of columns) {
+            const reach = zoneReach(zone, element, side) + RESERVE_AIR_REM * rem;
+            const wider = reach > reserve + 0.5 ? `${Math.ceil(reach)}px` : '';
+            if (element.style.getPropertyValue(token) === wider) continue;
+            if (wider) element.style.setProperty(token, wider);
+            else element.style.removeProperty(token);
+        }
+    };
+
+    // The height of a zone follows the map's; what a zone holds changes with its groups, their buttons and their classes
+    const sizes = new ResizeObserver(fit);
+    const contents = new MutationObserver(fit);
+    for (const { zone } of columns) {
+        sizes.observe(zone);
+        contents.observe(zone, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+    }
+    fit();
+    return () => {
+        sizes.disconnect();
+        contents.disconnect();
+        for (const { token } of columns) element.style.removeProperty(token);
+    };
 }

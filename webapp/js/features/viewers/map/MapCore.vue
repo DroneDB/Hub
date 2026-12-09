@@ -153,7 +153,7 @@ import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import SelectionControl from '@/libs/map/controls/selectionControl';
 import SettingsControl from '@/libs/map/controls/settingsControl';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
-import { createControlZones, moveToZone } from '@/libs/map/controlZones';
+import { createControlZones, moveToZone, fitControlZones } from '@/libs/map/controlZones';
 import { FileLayers, createVectorFileLayer, mercatorExtent } from '@/libs/map/fileLayers';
 import { readsDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { featureAt, toggleSelectionAt, filesInPolygon } from '@/libs/map/fileSelection';
@@ -383,6 +383,8 @@ export default {
             observeMapSize,
             // Toolbar zones (createControlZones), set when the map is built
             zones: shallowRef(null),
+            // Stops fitting the columns of controls to the height of the map (fitControlZones), set when the map is built
+            stopZoneFit: /** @type {(() => void) | null} */ (null),
             later: useTimerGroup(),
             listeners: useListenerBag()
         };
@@ -480,6 +482,8 @@ export default {
         this.stopColorScheme = null;
         if (this.stopPixelRatio) this.stopPixelRatio();
         this.stopPixelRatio = null;
+        if (this.stopZoneFit) this.stopZoneFit();
+        this.stopZoneFit = null;
         Keyboard.offKeyDown(this.handleKeyDown);
         Keyboard.offKeyUp(this.handleKeyUp);
         if (this.viewZoomCap) this.viewZoomCap.dispose();
@@ -629,6 +633,8 @@ export default {
             moveToZone(this.measureControls, zones.topRight);
             moveToZone(this.settingsControl, zones.bottomLeft);
             this.zones = zones;
+            // The columns of controls hold their tools in the height of the map, in more columns when it is low
+            this.stopZoneFit = fitControlZones(this.map, zones);
 
             Keyboard.onKeyDown(this.handleKeyDown);
             Keyboard.onKeyUp(this.handleKeyUp);

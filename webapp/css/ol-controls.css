@@ -133,10 +133,41 @@
     pointer-events: auto;
 }
 
-/* Top-left sits below the default OpenLayers zoom control. */
+/* The columns of controls (the rail on the right, the selection tools on the left) hold their tools in the height the
+   map gives them, however low it is: no tool is ever out of sight, past the end of its column or under another control.
+   A group of buttons is a grid of as many rows as its zone holds (--zone-rows, which libs/map/controlZones.js sets from
+   the height of the zone; one column while nothing sets it), so a long group goes on in a column beside its first one;
+   the groups that do not fit under the ones before them start a column of their own, away from the edge of the map
+   (flex-wrap). A row is a button of 2rem and 0.25rem above it, and a group keeps its 0.25rem of padding above its first
+   row and 0.5rem below its last: as tall as a group whose margins collapse, so a column that fits looks as it did.
+   :where() keeps these rules weaker than those that hide a group (the Measure toggle of a map that is not compact).
+   The zone of a column spans the height it is given (top and bottom), so its rows are known and its groups wrap in it;
+   it lets the pointer through, and its columns that wrap stand out of its box where a browser sizes it to one column
+   (Firefox, Safari), which only shows if it clips: it never scrolls. */
+:where(.ol-zone-top-right, .ol-zone-top-left) .ol-control {
+    display: grid;
+    grid-auto-flow: column;
+    grid-template-rows: repeat(var(--zone-rows, 99), auto);
+    padding-bottom: 0.5rem !important;
+}
+
+:where(.ol-zone-top-right, .ol-zone-top-left) .ol-control button {
+    margin: 0.25rem 0.25rem 0 !important;
+}
+
+/* The groups of the measure tools are groups of the rail of their own: the control that holds them wraps with them */
+.ol-zone-top-right > .ol-measure-control {
+    display: contents;
+}
+
+/* Top-left sits below the default OpenLayers zoom control, and above the settings button at the bottom left
+   (--map-bottom-reserve); its columns go on to the right */
 .ol-zone-top-left {
     top: 6.25rem;
     left: 0.5rem;
+    bottom: var(--map-bottom-reserve);
+    flex-wrap: wrap;
+    align-content: flex-start;
     align-items: flex-start;
 }
 
@@ -150,15 +181,26 @@
 /* The rail: every button of the map, the measure tools and the tools of the saved measurements (18 with a report
    and measurements) are taller than a map in a 1280 x 720 window, and a compact map's open tools than a small frame.
    The zone stops above the attribution button of OpenLayers at the bottom right (--map-bottom-reserve, which is its 3rem and
-   the inset of 0.5rem, with air over it), not at the bottom of the map, and its buttons scroll inside it, at any size
-   of the map: a phone, held either way, has no tool under the attribution and none out of reach. */
+   the inset of 0.5rem, with air over it), not at the bottom of the map, and what does not fit in one column goes on in
+   columns to its left (the columns of controls above), at any size of the map: a phone, held either way, has no tool
+   under the attribution and none out of sight. The rail then reaches further into the map than one control:
+   libs/map/controlZones.js widens --map-rail-reserve to it, so what keeps out of the rail keeps out of its columns. */
 .ol-zone-top-right {
     top: 0.5rem;
     right: 0.5rem;
-    max-height: calc(100% - 0.5rem - var(--map-bottom-reserve));
+    bottom: var(--map-bottom-reserve);
+    flex-wrap: wrap-reverse;
+    align-content: flex-start;
     align-items: flex-end;
-    overflow-y: auto;
-    scrollbar-width: none;
+}
+
+/* The rail's groups fill their columns from the edge of the map inwards: a button stays at the right, as it is drawn */
+.ol-zone-top-right .ol-control {
+    direction: rtl;
+}
+
+.ol-zone-top-right .ol-control > * {
+    direction: ltr;
 }
 
 .ol-zone-top-center {
@@ -196,7 +238,7 @@
 /* A compact map (MapCore sets .is-compact from the size of the map itself: narrower than `sm`, or too low
    for the whole rail, as the default 600x400 frame of an embed is) keeps one button of the measure tools
    in the rail, 'Measure', and the tools open from it. The same rule serves a phone
-   and a small frame. The rail scrolls when the open tools are still taller than the map (.ol-zone-top-right). */
+   and a small frame. The open tools that are still taller than the map go on in columns of the rail (.ol-zone-top-right). */
 .ol-measure-toggle {
     display: none;
 }

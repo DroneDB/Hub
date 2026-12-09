@@ -343,9 +343,12 @@ export default {
     }
 }
 
+/* A divider is dragged from under the row of buttons at the top centre of the map (--map-top-reserve), where Split
+   compare stands at the middle: a press there is the button's, never the divider's, and the divider never stands under
+   it. Its line still runs from the top of the map (the bar, which takes no press) */
 .split-handle {
     position: absolute;
-    top: 0;
+    top: var(--map-top-reserve);
     bottom: 0;
     width: 2rem;
     margin-left: -1rem;
@@ -364,7 +367,7 @@ export default {
 
 .split-handle-bar {
     position: absolute;
-    top: 0;
+    top: calc(-1 * var(--map-top-reserve));
     bottom: 0;
     left: 50%;
     width: 2px;
