@@ -76,7 +76,7 @@
  * sorted, so it is the same on every load whatever order the groups arrive in. The popup never covers the controls of the
  * map (the zoom buttons, the two buttons): it is moved beside them or below its pin, or the map centres the pin when
  * neither leaves room, and the map moves to show it whole when it opens or the map changes size; it closes when a move
- * of the view takes its pin out of the map. It is placed in the part of the map on the screen: when it opens or the map
+ * of the user takes its pin out of the map, never when a change of the map's size does (a phone turned). It is placed in the part of the map on the screen: when it opens or the map
  * changes size (a phone turned) the page is first scrolled to show the whole map, if it is not.
  *
  * The page gives the map its height (the fill-column rule of app.scss): the rest of a column that scrolls, at least
@@ -102,7 +102,7 @@ import { buildLocations, organizationColours } from '@/libs/map/datasetLocations
 import { bboxExtent } from '@/libs/map/mapUtils';
 import { createLocationStyles } from '@/libs/map/locationStyles';
 import { FIT_OPTIONS, overviewFitPadding } from '@/libs/map/mapUtils';
-import { mapRailReserve, mapBottomReserve, keepOverlayInView, panOverlayIntoView, revealMap } from '@/libs/map/overlayPlacement';
+import { mapRailReserve, mapBottomReserve, keepOverlayInView, panOverlayIntoView, revealMap, trackPlacedSize } from '@/libs/map/overlayPlacement';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
 import { RESET_VIEW_ICON } from '@/libs/glyphs';
 import { usePreference } from '@/composables/usePreference';
@@ -166,6 +166,8 @@ const hovered = shallowRef(null);
 const popupBelow = ref(false);
 const popupArrowShift = ref(0);
 let overlay = null;
+// The size of the map when the popup was last placed: a move of the view that a change of size made is not the user's
+let placedSize = null;
 let resizeObserver = null;
 let stopPixelRatio = () => {};
 // True until the user moves the map: the view then follows the pins
@@ -289,6 +291,7 @@ function keepPopupClear(pan) {
     if (pan) revealMap(current);
     const placement = keepOverlayInView(current, overlay, popupEl.value, POPUP_PLACEMENT, { clearOfControls: true });
     if (!placement) return;
+    placedSize?.placed();
     popupBelow.value = placement.positioning.startsWith('top');
     popupArrowShift.value = -(placement.shift ?? 0);
     if (!pan) return;
@@ -297,14 +300,21 @@ function keepPopupClear(pan) {
 }
 
 /**
- * The view has moved: the popup is placed again where it keeps off the controls, without moving the map back. When the
- * move took its pin out of the map (a zoom in, a drag) it closes: hanging from a pin that is not shown, it would sit at
- * the edge of the map, where the controls are.
+ * The view has moved, and what to do depends on what moved it. The map changed size (a phone turned): OpenLayers kept
+ * the centre, so a pin near an edge may be out of the map now, through no move of the user; the popup is placed again
+ * and brought into view (keepPopupClear with pan), never closed. Any other move is the user's (a drag, a zoom) or the
+ * one the popup asked for: the popup is placed again where it keeps off the controls, without moving the map back, and
+ * when the move took its pin out of the map it closes: hanging from a pin that is not shown, it would sit at the edge of
+ * the map, where the controls are.
  */
 function onViewMoved() {
     const current = map.value;
     const position = overlay?.getPosition();
     if (!current || !popup.value || !position) return;
+    if (placedSize?.resized()) {
+        keepPopupClear(true);
+        return;
+    }
     const pixel = current.getPixelFromCoordinate(position);
     const size = current.getSize();
     if (pixel && size && (pixel[0] < 0 || pixel[1] < 0 || pixel[0] > size[0] || pixel[1] > size[1])) {
@@ -356,6 +366,7 @@ onMounted(() => {
         insertFirst: false
     });
     map.value.addOverlay(overlay);
+    placedSize = trackPlacedSize(map.value);
 
     listeners.ol([
         map.value.on('pointermove', onPointerMove),
@@ -371,9 +382,10 @@ onMounted(() => {
         map.value?.updateSize();
         if (followPins) fitToPins(false);
         if (!popup.value) return;
-        // The pixel of the pin is that of the new size once the map has drawn at it
+        // The pixel of the pin is that of the new size once the map has drawn at it. That draw ends a move of the view,
+        // which places the popup for the new size (onViewMoved); when it did not (the view was still moving), here
         map.value?.renderSync();
-        keepPopupClear(true);
+        if (placedSize?.resized()) keepPopupClear(true);
     });
     resizeObserver.observe(mapEl.value);
     fitToPins(false);
@@ -390,6 +402,7 @@ onBeforeUnmount(() => {
         map.value.dispose();
     }
     overlay = null;
+    placedSize = null;
     map.value = null;
 });
 </script>

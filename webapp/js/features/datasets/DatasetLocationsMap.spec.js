@@ -412,13 +412,52 @@ describe('DatasetLocationsMap popup and the controls of the map', () => {
         await flushPromises();
         expect(overlay.setOffset).toHaveBeenLastCalledWith([0, -14]);
         expect(popup().attributes('style')).toContain('--dlm-popup-arrow-shift: 0px');
-        // Past the map below its pin after the move: left so, the user's move is not undone
+        // No room above its pin after the move: below it, and the user's move is not undone
         map().pixel = [170, 250];
-        map().size = [358, 300];
-        boxes.set('dlm-map', [0, 0, 358, 300]);
         map().dispatchEvent({ type: 'moveend' });
         await flushPromises();
         expect(overlay.setPositioning).toHaveBeenLastCalledWith('top-center');
+        expect(map().view.animate).not.toHaveBeenCalled();
+    });
+
+    /**
+     * A phone turned from 740 x 360 to 844 x 390: the map grew and OpenLayers kept its centre, so the pin, at the top edge
+     * of the map where the popup had been brought into view, fell 6 px above it. The draw at the new size ends a move of
+     * the view, which closed the popup as a move of the user would, before it could be placed again.
+     */
+    it('stays open, placed again and brought into view, when a change of the map\'s size takes its pin out of the map', async () => {
+        const overlay = await openAt([170, 300]);
+        map().size = [358, 600];
+        boxes.set('dlm-map', [0, 0, 358, 600]);
+        map().pixel = [170, -40];
+        map().dispatchEvent({ type: 'moveend' });
+        await flushPromises();
+        expect(wrapper.find('.dlm-popup-name').exists()).toBe(true);
+        expect(overlay.setPosition).not.toHaveBeenCalledWith(undefined);
+        // Below its pin (no room above it), from -40 + 14 = -26: the map moves 46 px to show it whole 20 px inside the top
+        expect(overlay.setPositioning).toHaveBeenLastCalledWith('top-center');
+        expect(map().view.animate).toHaveBeenCalledWith({ center: ['at', 179, 300 - 46], duration: 200 });
+    });
+
+    it('is placed once for a change of size, by the move the draw at the new size ends, and closes on a move of the user after it', async () => {
+        const overlay = await openAt([170, 300]);
+        // The draw at the new size ends a move of the view (OpenLayers' moveend), as it does in the browser
+        map().renderSync.mockImplementation(() => map().dispatchEvent({ type: 'moveend' }));
+        map().size = [358, 600];
+        boxes.set('dlm-map', [0, 0, 358, 600]);
+        map().pixel = [170, -40];
+        observed.callback();
+        await flushPromises();
+        expect(wrapper.find('.dlm-popup-name').exists()).toBe(true);
+        // One move to show the popup (the view, which still follows the pins, is fitted to them too, at once)
+        expect(map().view.animate.mock.calls.filter(([options]) => options.duration === 200)).toEqual([[{ center: ['at', 179, 300 - 46], duration: 200 }]]);
+        // The user drags the pin out of the map at that size: the popup closes
+        map().view.animate.mockClear();
+        map().pixel = [170, 640];
+        map().dispatchEvent({ type: 'moveend' });
+        await flushPromises();
+        expect(wrapper.find('.dlm-popup-name').exists()).toBe(false);
+        expect(overlay.setPosition).toHaveBeenLastCalledWith(undefined);
         expect(map().view.animate).not.toHaveBeenCalled();
     });
 
