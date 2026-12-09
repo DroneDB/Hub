@@ -9,10 +9,12 @@
             </ul>
         </div>
 
-        <!-- Array at root level: render each item as a sub-table -->
+        <!-- Array at root level: each object or array as a sub-table, each number, text or flag as its value (a table
+             takes an object or an array: the numbers of an extent are values) -->
         <div v-if="Array.isArray(tObj)" class="props-array-list">
             <div v-for="(item, index) in tObj" :key="index">
-                <PropsTable :obj="item" :depth="depth" :max-depth="maxDepth" />
+                <PropsTable v-if="item !== null && typeof item === 'object'" :obj="item" :depth="depth" :max-depth="maxDepth" />
+                <template v-else>{{ scalarText(item) }}</template>
             </div>
         </div>
 
@@ -94,7 +96,11 @@
                                     severity="secondary"
                                     style="cursor: pointer"
                                     @click="openDrillDown(data.displayKey, data.rawValue)" />
-                            <PropsTable v-else-if="data.rawValue !== null && data.rawValue !== undefined"
+                            <!-- A list of numbers or texts (the extent of a layer): its values on a line, not a table of each -->
+                            <div v-else-if="isScalarList(data.rawValue)" class="wrap">
+                                {{ data.rawValue.map(scalarText).join(', ') }}
+                            </div>
+                            <PropsTable v-else-if="data.rawValue !== null && typeof data.rawValue === 'object'"
                                         :obj="data.rawValue"
                                         :depth="depth + 1"
                                         :max-depth="maxDepth" />
@@ -323,6 +329,17 @@ export default {
         isEntryTypeRow(data) {
             return this.depth === 0 && data.key === 'type' && typeof data.rawValue === 'string' &&
                 this.entryType !== null && getEntryTypeInfo(Number(this.entryType)) !== null;
+        },
+
+        // A value that is no object nor array, as a cell shows it: a number in the browser's locale, a missing one as -
+        scalarText(value) {
+            if (value === null || value === undefined) return '-';
+            return typeof value === 'number' ? this.formatValue(value) : String(value);
+        },
+
+        // An array that holds only numbers, texts, flags or nothing: one value, not a table
+        isScalarList(value) {
+            return Array.isArray(value) && value.length > 0 && value.every(v => v === null || typeof v !== 'object');
         },
 
         // True if the value is an object/array that should be collapsed

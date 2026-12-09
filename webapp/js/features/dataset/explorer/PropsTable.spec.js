@@ -231,3 +231,27 @@ describe('PropsTable', () => {
         });
     });
 });
+
+// The Layers window of a vector (the drill-down of its layers) logged a "[Vue warn]: Invalid prop: type check failed for
+// prop "obj". Expected Object | Array, got Number" for each number of the extent of a layer: each was given to a table
+describe('PropsTable lists of numbers', () => {
+    const layers = [{ name: 'A010101', geometryType: '3D Polygon', featureCount: 25036, extent: [9.042906763492027, 45.39213, 9.28123, 45.5412] }];
+
+    it('shows the extent of a layer as its numbers on a line, with no table for each and no warning', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const wrapper = mountTable({ obj: { layers }, maxDepth: Infinity });
+        expect(warn.mock.calls.filter(args => String(args[0]).includes('Invalid prop'))).toEqual([]);
+        expect(wrapper.text()).toContain('9.043, 45.392, 9.281, 45.541');
+        // The tables: the properties, the list of layers' one layer; none for a number
+        expect(wrapper.findAllComponents(PropsTable).every(t => typeof t.props('obj') === 'object')).toBe(true);
+        warn.mockRestore();
+    });
+
+    it('shows an array of numbers given as the table (the drill-down of an extent) as its values', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const wrapper = mountTable({ obj: [9.042906763492027, null, 'EPSG:4326'], maxDepth: Infinity });
+        expect(warn.mock.calls.filter(args => String(args[0]).includes('Invalid prop'))).toEqual([]);
+        expect(wrapper.findAll('.props-array-list > div').map(d => d.text())).toEqual(['9.043', '-', 'EPSG:4326']);
+        warn.mockRestore();
+    });
+});
