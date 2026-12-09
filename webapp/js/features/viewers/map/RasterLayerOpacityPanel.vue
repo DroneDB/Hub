@@ -155,9 +155,10 @@ export default {
         };
     },
     computed: {
-        // A map narrower than `sm` starts with the panel folded, so no panel covers it on load
+        // A map narrower than `sm`, or lower than its rail of tools needs (a phone turned to landscape), starts with the
+        // panel folded, so no panel covers it on load, nor takes the place of the popups of its points (they keep off it)
         narrow() {
-            return !!this.mapSize?.narrow;
+            return !!(this.mapSize?.narrow || this.mapSize?.short);
         },
         // What the rows show: the part of the name that tells the layers apart (the date), cut in the middle if still long
         labels() {
@@ -210,7 +211,7 @@ export default {
 };
 </script>
 
-<style scoped>
+<style scoped lang="scss">
 .raster-opacity-panel {
     display: flex;
     flex-direction: column;
@@ -340,9 +341,9 @@ export default {
     pointer-events: none;
 }
 
-/* A tablet or a phone: the panel has a header with the fold toggle; folded, the header is all that
-   shows (the rows are only hidden, so their settings stay) */
-@media (max-width: 767.98px) {
+/* A tablet or a phone, and a map lower than its rail of tools needs (a phone turned to landscape): the panel has a header
+   with the fold toggle; folded, the header is all that shows (the rows are only hidden, so their settings stay) */
+@mixin foldable {
     .layers-header {
         display: flex;
         align-items: center;
@@ -375,6 +376,14 @@ export default {
     .raster-opacity-panel.is-folded > :not(.layers-header) {
         display: none;
     }
+}
+
+@media (max-width: 767.98px) {
+    @include foldable;
+}
+
+.map-container.is-short {
+    @include foldable;
 }
 
 /* A phone: a row is two lines, the name and the eye, then the slider, its value and the actions of

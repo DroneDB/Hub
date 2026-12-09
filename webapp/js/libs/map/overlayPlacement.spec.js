@@ -5,7 +5,10 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import Overlay from 'ol/Overlay';
-import { placeOverlay, keepOverlayInView, mapControlBoxes, visibleMapBox, revealMap, panOverlayIntoView, overlayBox } from './overlayPlacement';
+import {
+    placeOverlay, keepOverlayInView, mapControlBoxes, visibleMapBox, revealMap, panOverlayIntoView, overlayBox, clearSpotMove, overlayRoom,
+    fitOverlayToRoom, trackPlacedSize, observeMapControls
+} from './overlayPlacement';
 
 const MAP = [800, 600];
 const LABEL = { positioning: 'center-left', offset: [12, 0] };
@@ -255,6 +258,13 @@ describe('mapControlBoxes', () => {
         ]);
     });
 
+    // On a phone the popups of points were drawn over the open panel of layers, its sliders and buttons under them
+    it('counts a panel over the bottom of the map that holds controls (the layers) as a control', () => {
+        const panel = boxed('raster-opacity-panel map-bottom-panel', [158, 560, 240, 150]);
+        const map = mapWith(panel);
+        expect(mapControlBoxes(/** @type {any} */ (map))).toEqual([{ left: 58, top: 360, right: 298, bottom: 510 }]);
+    });
+
     it('leaves out a control that is hidden or has no size (the rotation button while the map points north)', () => {
         const rotate = boxed('ol-rotate ol-hidden ol-control', [108, 300, 32, 32]);
         rotate.style.visibility = 'hidden';
@@ -281,7 +291,8 @@ describe('mapControlBoxes', () => {
         expect(keepOverlayInView(olMap, overlay, element, base))
             .toEqual({ positioning: 'bottom-center', offset: [0, -14], box: { left: 10, top: 46, right: 234, bottom: 286 }, visible });
         expect(keepOverlayInView(olMap, overlay, element, base, { clearOfControls: true }))
-            .toEqual({ positioning: 'bottom-center', offset: [38, -14], shift: 38, box: { left: 48, top: 46, right: 272, bottom: 286 }, visible });
+            .toEqual({ positioning: 'bottom-center', offset: [38, -14], shift: 38, box: { left: 48, top: 46, right: 272, bottom: 286 }, visible,
+                controls: [{ left: 8, top: 8, right: 40, bottom: 76 }] });
         expect(overlay.getOffset()).toEqual([38, -14]);
     });
 });
@@ -464,5 +475,139 @@ describe('panOverlayIntoView', () => {
         const { view, map } = mapWithView();
         expect(panOverlayIntoView(map, { box: { left: 188, top: 4, right: 412, bottom: 104 }, visible })).toBe(false);
         expect(view.animate).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * A phone turned to landscape, 740 x 360: the dataset map shows 563 x 224 of itself; zoom and selection buttons down its
+ * left (8 to 56 across, 8 to 216 down), two buttons at the top in the middle (280 to 330, 8 to 56) and the rail on its
+ * right (507 to 555). The photo popup (320 wide) was 269 px high: no place of the map held it, and over the buttons.
+ */
+describe('a popup in the room the controls leave it', () => {
+    const visible = { left: 0, top: 0, right: 563, bottom: 224 };
+    const controls = [{ left: 8, top: 8, right: 56, bottom: 216 }, { left: 280, top: 8, right: 330, bottom: 56 }, { left: 507, top: 8, right: 555, bottom: 216 }];
+
+    it('overlayRoom: the longest stretch down that a place across leaves free, a margin inside the edges', () => {
+        // 320 across, between the left buttons and the rail (64 to 499), always meets the buttons at the top: from 56 + 8
+        // down to 224 - 8
+        expect(overlayRoom({ width: 320, visible, controls, margin: 8 })).toBe(152);
+        // 200 across fits left of the buttons at the top (64 to 264): the whole height
+        expect(overlayRoom({ width: 200, visible, controls, margin: 8 })).toBe(208);
+        // No control: the height; wider than the map: the height too
+        expect(overlayRoom({ width: 320, visible, margin: 8 })).toBe(208);
+        expect(overlayRoom({ width: 600, visible, controls, margin: 8 })).toBe(208);
+    });
+
+    it('clearSpotMove: none for a popup whole and free, else the least move to a place whole and off the controls', () => {
+        expect(clearSpotMove({ box: { left: 100, top: 64, right: 420, bottom: 216 }, visible, controls, margin: 8 })).toEqual([0, 0]);
+        // Below its point, 262 to 414 down: up to 64, under the buttons at the top, not to 8 over them
+        expect(clearSpotMove({ box: { left: 170, top: 262, right: 490, bottom: 414 }, visible, controls, margin: 8 })).toEqual([0, -198]);
+        // Over the zoom buttons at the left: moved right just past them
+        expect(clearSpotMove({ box: { left: 20, top: 100, right: 220, bottom: 200 }, visible, controls, margin: 8 })).toEqual([44, 0]);
+        // Taller than the room: nowhere
+        expect(clearSpotMove({ box: { left: 100, top: 0, right: 420, bottom: 160 }, visible, controls, margin: 8 })).toBeNull();
+    });
+
+    it('panOverlayIntoView moves a popup placed off the controls to the nearest place off them, not only into the part on the screen', () => {
+        const view = { getCenter: () => [281, 112], animate: vi.fn() };
+        const map = /** @type {any} */ ({ getView: () => view, getPixelFromCoordinate: c => [...c], getCoordinateFromPixel: p => [...p] });
+        // Above the map top by 40: into it, 8 px inside, it would be over the buttons at the top; it goes under them
+        panOverlayIntoView(map, { box: { left: 170, top: -40, right: 490, bottom: 112 }, visible, controls }, { margin: 8 });
+        expect(view.animate).toHaveBeenLastCalledWith({ center: [281, 112 - 104], duration: undefined });
+        // Without controls (a placement that did not keep off them) the least move into the part on the screen
+        panOverlayIntoView(map, { box: { left: 170, top: -40, right: 490, bottom: 112 }, visible }, { margin: 8 });
+        expect(view.animate).toHaveBeenLastCalledWith({ center: [281, 112 - 48], duration: undefined });
+    });
+
+    it('fitOverlayToRoom gives the popup the room as its --map-overlay-room, from the map on the screen and its controls', () => {
+        vi.stubGlobal('innerWidth', 740);
+        vi.stubGlobal('innerHeight', 360);
+        vi.stubGlobal('visualViewport', undefined);
+        const box = (element, [left, top, width, height]) => vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(/** @type {DOMRect} */ ({
+            left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {}
+        }));
+        const container = document.createElement('div');
+        container.className = 'map-container';
+        const target = document.createElement('div');
+        const viewport = document.createElement('div');
+        // 563 x 300, 136 px down: 224 of it on the screen
+        box(viewport, [177, 136, 563, 300]);
+        target.appendChild(viewport);
+        container.appendChild(target);
+        for (const { left, top, right, bottom } of controls) {
+            const control = document.createElement('div');
+            control.className = 'ol-control';
+            box(control, [177 + left, 136 + top, right - left, bottom - top]);
+            container.appendChild(control);
+        }
+        document.body.appendChild(container);
+        const popup = document.createElement('div');
+        const map = /** @type {any} */ ({ getViewport: () => viewport, getTargetElement: () => target });
+        expect(fitOverlayToRoom(map, popup, { width: 320, margin: 8 })).toBe(152);
+        expect(popup.style.getPropertyValue('--map-overlay-room')).toBe('152px');
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        document.body.replaceChildren();
+    });
+});
+
+describe('the cause of a move of the view', () => {
+    it('trackPlacedSize: a move after a change of the map\'s size is the map\'s, until the popup is placed at that size', () => {
+        let size = [740, 278];
+        const tracked = trackPlacedSize(/** @type {any} */ ({ getSize: () => size }));
+        expect(tracked.resized()).toBe(true);
+        tracked.placed();
+        expect(tracked.resized()).toBe(false);
+        size = [844, 305];
+        expect(tracked.resized()).toBe(true);
+        tracked.placed();
+        expect(tracked.resized()).toBe(false);
+        size = undefined;
+        expect(tracked.resized()).toBe(false);
+    });
+});
+
+describe('observeMapControls', () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        document.body.replaceChildren();
+    });
+
+    it('tells when a control is added, resized or taken away beside the map, and stops when asked', async () => {
+        const resized = [];
+        const observed = [];
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { this.callback = callback; resized.push(this); }
+            observe(element) { observed.push(element); }
+            unobserve(element) { observed.splice(observed.indexOf(element), 1); }
+            disconnect() { observed.length = 0; }
+        });
+        const container = document.createElement('div');
+        container.className = 'map-container';
+        const target = document.createElement('div');
+        const zoom = document.createElement('div');
+        zoom.className = 'ol-zoom ol-control';
+        target.appendChild(zoom);
+        container.appendChild(target);
+        document.body.appendChild(container);
+        const onChange = vi.fn();
+        const stop = observeMapControls(/** @type {any} */ ({ getTargetElement: () => target }), onChange);
+        expect(observed).toEqual([zoom]);
+        // The panel of layers shown: watched for its size
+        const panel = document.createElement('div');
+        panel.className = 'map-bottom-panel';
+        container.appendChild(panel);
+        await new Promise(resolve => setTimeout(resolve));
+        expect(observed).toEqual([zoom, panel]);
+        resized[0].callback([]);
+        expect(onChange).toHaveBeenCalledTimes(1);
+        // Taken away: told at once (a size observer says nothing of an element that left)
+        panel.remove();
+        await new Promise(resolve => setTimeout(resolve));
+        expect(onChange).toHaveBeenCalledTimes(2);
+        expect(observed).toEqual([zoom]);
+        stop();
+        expect(observed).toEqual([]);
+        expect(observeMapControls(/** @type {any} */ ({ getTargetElement: () => document.createElement('div') }), onChange)).toBeTypeOf('function');
     });
 });

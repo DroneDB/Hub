@@ -12,7 +12,7 @@ import { escapeHtml } from '@/libs/sanitize';
 import { renderMarkdown } from '@/libs/markdown';
 import { PRIMARY } from '@/libs/palette';
 import { safeColour } from '@/libs/map/measurementColour';
-import { placeOverlay, mapRailReserve } from '@/libs/map/overlayPlacement';
+import { placeOverlay, mapRailReserve, mapControlBoxes, visibleMapBox, observeMapControls } from '@/libs/map/overlayPlacement';
 import { unByKey } from 'ol/Observable';
 
 const DEFAULT_ACCENT = PRIMARY[500];
@@ -23,6 +23,12 @@ const POPUP_PLACEMENT = Object.freeze({ positioning: 'bottom-center', offset: [0
 export const POPUP_BELOW_CLASS = 'ol-point-popup-below';
 /** The CSS property that moves the arrow of a popup from its middle (px), back to the point the popup was moved away from */
 export const POPUP_ARROW_SHIFT = '--ol-point-popup-arrow-shift';
+/**
+ * The class of a popup left out while no place beside its point keeps it off the controls of the map (the zoom buttons,
+ * an open panel of layers): as the names of a map that would overlap are left out, it shows again once the view or the
+ * controls leave it a place. Its point stays on the map.
+ */
+export const POPUP_COVERS_CLASS = 'ol-point-popup-covers';
 /**
  * The class of a map (on its viewport) whose point popups show only while their point is hovered or
  * tapped (css/ol-controls.css); the popup shown then has POPUP_SHOWN_CLASS
@@ -74,16 +80,19 @@ export function pointPopupHtml({ lat, lon, name, accent, description, actions = 
 }
 
 /**
- * The popups a map shows now, and the listeners that keep them in view: one `moveend` listener and
- * one listener of the map's overlays for the whole map, however many popups there are.
- * @typedef {{ popups: Map<Overlay, HTMLElement>, pending: Set<Overlay>, keys: import('ol/events').EventsKey[], renderKey: any }} MapPopups
+ * The popups a map shows now, and the listeners that keep them in view: one `moveend` listener, one listener of the
+ * map's overlays and one watch of its controls for the whole map, however many popups there are.
+ * @typedef {{ popups: Map<Overlay, HTMLElement>, pending: Set<Overlay>, keys: import('ol/events').EventsKey[], renderKey: any,
+ *   stopControls: () => void }} MapPopups
  */
 /** @type {WeakMap<import('ol/Map').default, MapPopups>} */
 const popupsOfMap = new WeakMap();
 
 /**
- * Puts each popup above its point, or below it when there is no room above. Every size and pixel is
- * read before any placement is written, so hundreds of popups cost one layout, not one each.
+ * Puts each popup above its point, or below it when there is no room above, in the part of the map on the screen and
+ * off the controls of the map (placeOverlay with them): moved sideways or below its point, else left out
+ * (POPUP_COVERS_CLASS) while it would cover one. Every size and pixel is read before any placement is written, so
+ * hundreds of popups cost one layout, not one each.
  * @param {import('ol/Map').default} map
  * @param {Iterable<[Overlay, HTMLElement]>} popups
  * @returns {Overlay[]}  the popups that could not be placed (the map or the popup has no size yet)
@@ -91,6 +100,8 @@ const popupsOfMap = new WeakMap();
 function placePopups(map, popups) {
     const mapSize = map.getSize();
     const railReserve = mapSize ? mapRailReserve(map) : 0;
+    const controls = mapSize ? mapControlBoxes(map) : [];
+    const visible = mapSize ? visibleMapBox(map) : null;
     const measured = [];
     for (const [overlay, element] of popups) {
         const coordinate = overlay.getPosition();
@@ -104,10 +115,11 @@ function placePopups(map, popups) {
             unplaced.push(overlay);
             continue;
         }
-        const placement = placeOverlay({ pixel, size, mapSize, railReserve, base: POPUP_PLACEMENT });
+        const placement = placeOverlay({ pixel, size, mapSize, railReserve, base: POPUP_PLACEMENT, controls, visible });
         overlay.setPositioning(/** @type {any} */ (placement.positioning));
         overlay.setOffset(placement.offset);
         element.classList.toggle(POPUP_BELOW_CLASS, placement.positioning.startsWith('top'));
+        element.classList.toggle(POPUP_COVERS_CLASS, !!placement.covers);
         // Moved sideways to stay in the map (a point near its left edge, or near the rail): the arrow still points at the point
         element.style.setProperty(POPUP_ARROW_SHIFT, `${-(placement.shift ?? 0)}px`);
     }
@@ -126,13 +138,14 @@ function forgetPopup(map, overlay) {
     if (entry.popups.size) return;
     unByKey(entry.keys);
     if (entry.renderKey) unByKey(entry.renderKey);
+    entry.stopControls();
     popupsOfMap.delete(map);
 }
 
 /**
- * Keeps the popup in the visible map: below its point when there is no room above it, and again
- * every time the view moves (the point may come near an edge) until its overlay leaves the map. A
- * popup that has no size yet (the map is not laid out) is placed on the first render.
+ * Keeps the popup in the visible map and off its controls: below its point when there is no room above it, and again
+ * every time the view moves (the point may come near an edge) or the controls change (a panel unfolded) until its
+ * overlay leaves the map. A popup that has no size yet (the map is not laid out) is placed on the first render.
  * @param {import('ol/Map').default} map
  * @param {Overlay} overlay
  * @param {HTMLElement} element
@@ -141,12 +154,14 @@ function keepPopupInView(map, overlay, element) {
     let entry = popupsOfMap.get(map);
     if (!entry) {
         /** @type {MapPopups} */
-        const created = { popups: new Map(), pending: new Set(), keys: [], renderKey: null };
+        const created = { popups: new Map(), pending: new Set(), keys: [], renderKey: null, stopControls: () => {} };
         // lifetime: paired (removed by forgetPopup with the last popup of the map)
         created.keys.push(
             map.on('moveend', () => placePopups(map, created.popups)),
             map.getOverlays().on('remove', event => forgetPopup(map, event.element))
         );
+        // Stopped by forgetPopup with the last popup of the map
+        created.stopControls = observeMapControls(map, () => placePopups(map, created.popups));
         popupsOfMap.set(map, created);
         entry = created;
     }

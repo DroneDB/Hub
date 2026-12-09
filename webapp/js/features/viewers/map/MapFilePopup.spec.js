@@ -7,6 +7,7 @@ import { hasOpenOverlay } from '@/composables/useOverlay';
 import { thumbs } from 'ddb';
 import fs from 'node:fs';
 import path from 'node:path';
+import Observable from 'ol/Observable';
 
 vi.mock('ddb', async importOriginal => {
     const actual = await importOriginal();
@@ -29,13 +30,13 @@ async function popupOf(file, coordinate = [0, 0], maxWidth = '') {
     document.body.appendChild(target);
     let overlay = null;
     // OpenLayers wraps the popup in the overlay's own element, which the map puts in the page
-    const map = {
+    const map = Object.assign(new Observable(), {
         addOverlay: vi.fn(o => { overlay = o; target.appendChild(o.getElement().parentElement); }),
         removeOverlay: vi.fn(),
         getTargetElement: () => target,
         getPixelFromCoordinate: c => c,
         getSize: () => MAP_SIZE
-    };
+    });
     const w = mount(MapFilePopup, { props: { map }, attachTo: document.body });
     // The width the popup reaches at a window (--ddb-popup-width), which a test has no stylesheet to give
     if (maxWidth) w.find('.image-popup').element.style.maxWidth = maxWidth;
@@ -68,19 +69,78 @@ describe('MapFilePopup', () => {
 });
 
 describe('MapFilePopup placement', () => {
-    // The toolbar rail stands over the right 4rem (64 px) of the map: a Close button under it takes no click
-    const stands = async x => {
-        const w = await popupOf(photo('a.jpg'), [x, 450], '320px');
-        const placement = [w.overlay.getPositioning(), w.overlay.getOffset()];
-        w.unmount();
-        return placement;
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+        document.body.replaceChildren();
+    });
+
+    /** An element whose box on the page is left, top, width, height */
+    const boxed = (element, [left, top, width, height]) => {
+        vi.spyOn(element, 'getBoundingClientRect').mockReturnValue(/** @type {DOMRect} */ ({
+            left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {}
+        }));
+        return element;
     };
 
+    /**
+     * A map of `size` at `at` on a screen of `screen`, in a .map-container with `controls` (boxes in the pixels of the
+     * map), and the popup `popupSize` big: it is shown for a point at `pixel` (a coordinate is its own pixel, and the
+     * centre of the view is the middle of the map)
+     */
+    async function placedAt(pixel, { size = MAP_SIZE, at = [0, 0], screen = [1500, 950], controls = [], popupSize = [320, 300] } = {}) {
+        vi.stubGlobal('innerWidth', screen[0]);
+        vi.stubGlobal('innerHeight', screen[1]);
+        vi.stubGlobal('visualViewport', undefined);
+        const container = document.createElement('div');
+        container.className = 'map-container';
+        const target = document.createElement('div');
+        const viewport = boxed(document.createElement('div'), [...at, ...size]);
+        target.appendChild(viewport);
+        container.appendChild(target);
+        for (const [left, top, width, height] of controls) {
+            const control = boxed(document.createElement('div'), [at[0] + left, at[1] + top, width, height]);
+            control.className = 'ol-control';
+            container.appendChild(control);
+        }
+        document.body.appendChild(container);
+        const view = { getCenter: () => [size[0] / 2, size[1] / 2], animate: vi.fn() };
+        const map = Object.assign(new Observable(), {
+            size,
+            addOverlay: vi.fn(o => { map.overlay = o; viewport.appendChild(o.getElement().parentElement); }),
+            removeOverlay: vi.fn(),
+            getTargetElement: () => target,
+            getViewport: () => viewport,
+            getPixelFromCoordinate: c => [...c],
+            getCoordinateFromPixel: p => [...p],
+            getSize: () => map.size,
+            getView: () => view
+        });
+        const sizeOf = index => function () { return this.classList.contains('image-popup') ? popupSize[index] : 0; };
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(sizeOf(0));
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(sizeOf(1));
+        const w = mount(MapFilePopup, { props: { map }, attachTo: document.body });
+        w.find('.image-popup').element.style.maxWidth = `${popupSize[0]}px`;
+        w.vm.show(photo('a.jpg'), pixel);
+        await flushPromises();
+        const overlay = map.overlay;
+        return Object.assign(w, { map, view, overlay, placement: () => [overlay.getPositioning(), overlay.getOffset()] });
+    }
+
     it('opens right of its point and above it where the map has room', async () => {
-        expect(await stands(100)).toEqual(['bottom-left', [150, -150]]);
+        const w = await placedAt([100, 450]);
+        expect(w.placement()).toEqual(['bottom-left', [150, -150]]);
+        expect(w.view.animate).not.toHaveBeenCalled();
+        w.unmount();
     });
 
     it('opens left of its point where its right side would reach into the toolbar rail', async () => {
+        const stands = async x => {
+            const w = await placedAt([x, 450]);
+            const placement = w.placement();
+            w.unmount();
+            return placement;
+        };
         // The point at 1000: 1000 + 150 + 320 = 1470, past the 1082 where the rail begins
         expect(await stands(1000)).toEqual(['bottom-right', [-150, -150]]);
         // The last point that fits: its right side ends on the rail
@@ -88,34 +148,73 @@ describe('MapFilePopup placement', () => {
         expect(await stands(1082 - 150 - 320 + 1)).toEqual(['bottom-right', [-150, -150]]);
     });
 
-    it('stays on the right of a point near the top: the pan, not a move below the point, brings it into view', async () => {
-        const w = await popupOf(photo('a.jpg'), [100, 20], '320px');
-        expect(w.overlay.getPositioning()).toBe('bottom-left');
+    /**
+     * A desktop, a photo near the top left of the map: the popup stood above its point, 150 px up, and the map's own pan
+     * was left to bring it into view; with the photo loaded its header (Open, Download, Close) ended above the map, under
+     * the page header. It goes below its point where there is no room above it, whole in the map, and the map stays.
+     */
+    it('goes below its point where there is no room above it, whole in the map, with no move of the map', async () => {
+        const w = await placedAt([100, 120]);
+        expect(w.placement()).toEqual(['top-left', [150, 150]]);
+        expect(w.view.animate).not.toHaveBeenCalled();
         w.unmount();
     });
 
-    it('is placed before it is positioned, so the pan that the position starts is of the side it stands on', async () => {
-        const order = [];
-        const target = document.createElement('div');
-        document.body.appendChild(target);
-        const map = {
-            addOverlay: o => {
-                target.appendChild(o.getElement().parentElement);
-                const { setPosition, setPositioning } = o;
-                o.setPosition = (...a) => { order.push('position'); return setPosition.apply(o, a); };
-                o.setPositioning = (...a) => { order.push('positioning'); return setPositioning.apply(o, a); };
-            },
-            removeOverlay: vi.fn(),
-            getTargetElement: () => target,
-            getPixelFromCoordinate: c => c,
-            getSize: () => MAP_SIZE
-        };
-        const w = mount(MapFilePopup, { props: { map }, attachTo: document.body });
-        w.find('.image-popup').element.style.maxWidth = '320px';
-        w.vm.show(photo('a.jpg'), [1000, 450]);
+    /**
+     * A phone turned to landscape, 740 x 360: the dataset map is 563 x 224 at 177, 136; zoom and selection buttons on its
+     * left (8 to 56 across, 8 to 216 down), two buttons at the top in the middle (280 to 330, 8 to 56) and the rail on
+     * its right. The popup (320 wide, 269 high with its photo) was taller than the map and ran 79 px past the screen, over
+     * the zoom out, selection and settings buttons.
+     */
+    it('is never taller than the room the controls leave it in the part of the map on the screen, and is moved there off them', async () => {
+        const controls = [[8, 8, 48, 208], [280, 8, 50, 48], [507, 8, 48, 208]];
+        const w = await placedAt([20, 112], { size: [563, 224], at: [177, 136], screen: [740, 360], controls, popupSize: [320, 152] });
+        // 320 px across, off the left buttons and the rail (64 to 499), always meet the buttons at the top: the room is from
+        // 56 + 8 down to 224 less 8, 152 px
+        expect(w.find('.image-popup').element.style.getPropertyValue('--map-overlay-room')).toBe('152px');
+        // No room above its point: below it, 262 to 414 down, past the map; it is moved to the nearest place that is whole
+        // and off the controls: under the buttons at the top, 64 down (198 up), where it is across (170 to 490). The map
+        // stays, with the photo where the user tapped it
+        expect(w.placement()).toEqual(['top-left', [150, 150 - 198]]);
+        expect(w.view.animate).not.toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it('is placed again, whole in the map, when the map changes size, not after a move of the user', async () => {
+        const w = await placedAt([100, 600]);
+        // The user drags its point near the top: the popup follows its point as it is (placed again, it would go below)
+        const toPixel = w.map.getPixelFromCoordinate;
+        w.map.getPixelFromCoordinate = () => [100, 100];
+        w.map.dispatchEvent({ type: 'moveend' });
         await flushPromises();
-        expect(order.indexOf('positioning')).toBeGreaterThanOrEqual(0);
-        expect(order.indexOf('positioning')).toBeLessThan(order.indexOf('position'));
+        expect(w.placement()).toEqual(['bottom-left', [150, -150]]);
+        w.map.getPixelFromCoordinate = toPixel;
+        // A phone turned: the map is 400 high, and the popup above its point at 600 (150 to 450) runs past it
+        w.map.size = [1146, 400];
+        vi.spyOn(w.map.getViewport(), 'getBoundingClientRect').mockReturnValue(/** @type {DOMRect} */ ({
+            left: 0, top: 0, width: 1146, height: 400, right: 1146, bottom: 400, x: 0, y: 0, toJSON() {}
+        }));
+        w.map.dispatchEvent({ type: 'moveend' });
+        await flushPromises();
+        // Moved up into the map, 8 px inside its bottom: 450 - 400 + 8 px
+        expect(w.placement()).toEqual(['bottom-left', [150, -150 - 58]]);
+        expect(w.view.animate).not.toHaveBeenCalled();
+        w.unmount();
+    });
+
+    it('keeps the place the user dragged it to', async () => {
+        const w = await placedAt([100, 450]);
+        const header = w.find('.image-popup-header').element;
+        header.setPointerCapture = vi.fn();
+        header.hasPointerCapture = () => false;
+        header.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { button: 0, clientX: 300, clientY: 200, bubbles: true }), { pointerId: 1 }));
+        header.dispatchEvent(Object.assign(new MouseEvent('pointermove', { clientX: 340, clientY: 220, bubbles: true }), { pointerId: 1 }));
+        header.dispatchEvent(Object.assign(new MouseEvent('pointerup', { clientX: 340, clientY: 220, bubbles: true }), { pointerId: 1 }));
+        expect(w.overlay.getOffset()).toEqual([190, -130]);
+        w.map.size = [1146, 800];
+        w.map.dispatchEvent({ type: 'moveend' });
+        await flushPromises();
+        expect(w.overlay.getOffset()).toEqual([190, -130]);
         w.unmount();
     });
 });
@@ -238,7 +337,7 @@ describe('MapFilePopup photo size', () => {
     it('takes its width from the popup token and its photo height from the viewport', () => {
         const css = fs.readFileSync(path.join(__dirname, 'MapFilePopup.vue'), 'utf8').split('<style')[1];
         expect(css).toMatch(/max-width:\s*min\(var\(--ddb-popup-width\),\s*calc\(100vw - 2rem\)\)/);
-        expect(css).toMatch(/max-height:\s*clamp\(15rem,\s*25vh,\s*28rem\)/);
+        expect(css).toMatch(/max-height:\s*min\(clamp\(15rem,\s*25vh,\s*28rem\),\s*var\(--image-popup-photo-room, 28rem\)\)/);
         // The 20rem limit of before
         expect(css).not.toMatch(/max-width:\s*min\(20rem/);
     });

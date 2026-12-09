@@ -7,7 +7,9 @@
  * (`visibleMapBox`): a map that runs past the screen or out of a box that clips it (a page scrolled, a phone turned)
  * shows only that part.
  * `placeOverlay` is the rule, from numbers; `keepOverlayInView` reads the map and applies it; `panOverlayIntoView` moves
- * the map to show a placed overlay whole, and `revealMap` scrolls the page to show the map.
+ * the map to show a placed overlay whole (off the controls when it was placed off them), `shiftOverlayIntoView` moves the
+ * overlay instead, `overlayRoom` is the tallest a popup may be to fit there, `revealMap` scrolls the page to show the
+ * map, and `trackPlacedSize` tells a move of the view that a change of the map's size made from a move of the user.
  */
 
 /** What the tokens are when the map does not define them (the values of css/ol-controls.css) */
@@ -28,8 +30,9 @@ const CONTROL_CLEARANCE_PX = 8;
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box  a box in the pixels of the map */
 
 /**
- * @typedef {Placement & { box: Box, visible: Box }} PlacedOverlay  a placement that was applied: `box` where the overlay
- *   is now and `visible` the part of the map on the screen it was placed in, both in the pixels of the map
+ * @typedef {Placement & { box: Box, visible: Box, controls?: Box[] }} PlacedOverlay  a placement that was applied: `box`
+ *   where the overlay is now and `visible` the part of the map on the screen it was placed in, both in the pixels of the
+ *   map; `controls` the controls it was kept off (clearOfControls), which a move of the map to show it keeps it off too
  */
 
 /**
@@ -204,20 +207,24 @@ export function mapBottomReserve(map) {
     return tokenPx(map.getTargetElement(), '--map-bottom-reserve', FALLBACK_BOTTOM_PX);
 }
 
-/** The controls over a map: those of OpenLayers (zoom, rotation, attribution) and the Hub's buttons, all `.ol-control` */
-const MAP_CONTROL_SELECTOR = '.ol-control';
+/**
+ * The controls over a map: those of OpenLayers (zoom, rotation, attribution) and the Hub's buttons, all `.ol-control`,
+ * and the panels over the bottom of the map that hold controls (the layers with their opacity sliders,
+ * `.map-bottom-panel`): a popup over them would hide what the user opened them for
+ */
+const MAP_CONTROL_SELECTOR = '.ol-control, .map-bottom-panel';
 
 /**
  * The boxes of the controls shown over a map, in the pixels of the map (those of getPixelFromCoordinate): the controls
- * in the map and beside it in its `.map-container` (buttons the page puts over the map). A hidden one (the rotation
- * button while the map points north) is left out.
+ * in the map and beside it in its `.map-container` (buttons and panels the page puts over the map). A hidden one (the
+ * rotation button while the map points north) is left out.
  * @param {import('ol/Map').default} map
  * @returns {Box[]}
  */
 export function mapControlBoxes(map) {
     const viewport = mapViewport(map);
     if (!viewport) return [];
-    const scope = map.getTargetElement()?.closest('.map-container') ?? viewport;
+    const scope = controlScope(map) ?? viewport;
     const origin = viewport.getBoundingClientRect();
     /** @type {Box[]} */
     const boxes = [];
@@ -232,7 +239,52 @@ export function mapControlBoxes(map) {
 }
 
 /** The element OpenLayers draws the map in (its viewport), whose box the pixels of the map start at */
-const mapViewport = (/** @type {import('ol/Map').default} */ map) => map.getViewport?.() ?? map.getTargetElement();
+const mapViewport = (/** @type {import('ol/Map').default} */ map) => map.getViewport?.() ?? map.getTargetElement?.() ?? null;
+
+/** The `.map-container` that holds the map and what the page puts over it (its buttons and panels), if any */
+const controlScope = (/** @type {import('ol/Map').default} */ map) => map.getTargetElement?.()?.closest?.('.map-container') ?? null;
+
+/**
+ * Calls `onChange` when the controls over a map change: a panel over it appears, goes or changes size (the layers
+ * panel unfolded, a layer added to it), so that what keeps off the controls (the popups of the points) is placed again;
+ * a move of the view is told by the map itself (moveend). The controls are those of mapControlBoxes in the map's
+ * `.map-container`; one the page adds or takes away there is found when it does. Nothing without such a container.
+ * @param {import('ol/Map').default} map
+ * @param {() => void} onChange
+ * @returns {() => void}  stops watching
+ */
+export function observeMapControls(map, onChange) {
+    const scope = controlScope(map);
+    if (!scope || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') return () => {};
+    /** @type {Set<Element>} */
+    const watched = new Set();
+    // A control observed is reported once at once, then on each change of its size
+    const sizes = new ResizeObserver(() => onChange());
+    const scan = () => {
+        let gone = false;
+        for (const control of watched) {
+            if (control.isConnected) continue;
+            watched.delete(control);
+            sizes.unobserve(control);
+            gone = true;
+        }
+        for (const control of scope.querySelectorAll(MAP_CONTROL_SELECTOR)) {
+            if (watched.has(control)) continue;
+            watched.add(control);
+            sizes.observe(control);
+        }
+        if (gone) onChange();
+    };
+    // The page's panels are children of the container (shown and hidden by the page); the controls of OpenLayers stay
+    const children = new MutationObserver(scan);
+    children.observe(scope, { childList: true });
+    scan();
+    return () => {
+        children.disconnect();
+        sizes.disconnect();
+        watched.clear();
+    };
+}
 
 /**
  * The part of the screen the page is shown in, in the pixels of the window (those of getBoundingClientRect): the
@@ -332,7 +384,8 @@ export function revealMap(map) {
  * @param {HTMLElement} element  the overlay's element
  * @param {Placement} base  the placement the overlay prefers (not the one it has now, which may be a flipped one)
  * @param {{ clearOfControls?: boolean }} [options]  clearOfControls: a centred popup also keeps off the controls of the
- *   map (mapControlBoxes), or says that it `covers` one
+ *   map (mapControlBoxes), or says that it `covers` one; the placement then names the controls, so that a move of the map
+ *   to show the overlay (panOverlayIntoView) keeps any overlay off them
  * @returns {PlacedOverlay | null}  what was set, with where the overlay is now; null when nothing could be decided
  */
 export function keepOverlayInView(map, overlay, element, base, { clearOfControls = false } = {}) {
@@ -349,31 +402,178 @@ export function keepOverlayInView(map, overlay, element, base, { clearOfControls
     const placement = placeOverlay({ pixel, size: [width, height], mapSize, railReserve, base, controls, visible });
     overlay.setPositioning(/** @type {any} */ (placement.positioning));
     overlay.setOffset(placement.offset);
-    return { ...placement, box: overlayBox(pixel, [width, height], placement), visible };
+    return { ...placement, box: overlayBox(pixel, [width, height], placement), visible, ...(clearOfControls ? { controls } : {}) };
+}
+
+/**
+ * How far a placed overlay has to go ([dx, dy] in px, + to the right and down) to be whole in the part of the map on the
+ * screen, `margin` px inside its edges: as little as it takes; for an overlay placed off the controls (its `controls`),
+ * to the nearest place there that is off them too (clearSpotMove), when there is one. [0, 0] when it is whole there.
+ * @param {PlacedOverlay} placed
+ * @param {number} margin
+ * @returns {number[]}
+ */
+function moveIntoView({ box, visible, controls = [] }, margin) {
+    const along = (/** @type {number} */ start, /** @type {number} */ end, /** @type {number} */ low, /** @type {number} */ high) => {
+        if (start < low) return low + margin - start;
+        if (end > high) return high - margin - end;
+        return 0;
+    };
+    return (controls.length ? clearSpotMove({ box, visible, controls, margin }) : null)
+        ?? [along(box.left, box.right, visible.left, visible.right), along(box.top, box.bottom, visible.top, visible.bottom)];
 }
 
 /**
  * Moves the map, as little as it takes, so that a placed overlay (keepOverlayInView) is whole in the part of the map on
  * the screen, `margin` px inside its edges; as OpenLayers' Overlay.panIntoView does with the whole map, which shows an
- * overlay in the part of a map that is past the screen or clipped.
+ * overlay in the part of a map that is past the screen or clipped. An overlay placed off the controls (its `controls`)
+ * is moved to the nearest place there that is off them too (clearSpotMove), when there is one. For a popup that points
+ * at its pin (the pin moves with it).
  * @param {import('ol/Map').default} map
  * @param {PlacedOverlay} placed
  * @param {{ margin?: number, duration?: number }} [options]
  * @returns {boolean}  whether the map moves
  */
-export function panOverlayIntoView(map, { box, visible }, { margin = 20, duration } = {}) {
-    const along = (/** @type {number} */ start, /** @type {number} */ end, /** @type {number} */ low, /** @type {number} */ high) => {
-        if (start < low) return start - low - margin;
-        if (end > high) return end - high + margin;
-        return 0;
-    };
-    const dx = along(box.left, box.right, visible.left, visible.right);
-    const dy = along(box.top, box.bottom, visible.top, visible.bottom);
+export function panOverlayIntoView(map, placed, { margin = 20, duration } = {}) {
+    const [dx, dy] = moveIntoView(placed, margin);
     if (!dx && !dy) return false;
     const view = map.getView();
     const centre = view.getCenter();
     const centrePixel = centre && map.getPixelFromCoordinate(centre);
     if (!centrePixel) return false;
-    view.animate({ center: map.getCoordinateFromPixel([centrePixel[0] + dx, centrePixel[1] + dy]), duration });
+    // The overlay moves with the map: the centre of the view goes the other way
+    view.animate({ center: map.getCoordinateFromPixel([centrePixel[0] - dx, centrePixel[1] - dy]), duration });
     return true;
+}
+
+/**
+ * Moves a placed overlay itself, by its offset, as panOverlayIntoView would move the map: whole in the part of the map on
+ * the screen and off its controls, with no move of the map, so its point stays where the user found it. For a popup that
+ * stands apart from its point and may be anywhere around it (the photo popup, which the user can drag away too).
+ * @param {import('ol/Overlay').default} overlay  placed (keepOverlayInView)
+ * @param {PlacedOverlay} placed
+ * @param {{ margin?: number }} [options]
+ * @returns {boolean}  whether the overlay moves
+ */
+export function shiftOverlayIntoView(overlay, placed, { margin = 20 } = {}) {
+    const [dx, dy] = moveIntoView(placed, margin);
+    if (!dx && !dy) return false;
+    overlay.setOffset([placed.offset[0] + dx, placed.offset[1] + dy]);
+    return true;
+}
+
+/**
+ * Where an overlay of the box `box` goes to be whole in `visible`, `margin` px inside its edges, and off every control
+ * (CONTROL_CLEARANCE_PX from it), as the least move from where it is, in px ([dx, dy]: + to the right and down): [0, 0]
+ * when it is whole in `visible` and off them already; null when no place there holds it. The places tried are where it
+ * is, held inside the edges, and just past each side of each control, across and down: the nearest place that is free
+ * is one of them.
+ * @param {{ box: Box, visible: Box, controls?: Box[], margin?: number }} input
+ * @returns {number[] | null}
+ */
+export function clearSpotMove({ box, visible, controls = [], margin = 0 }) {
+    const inside = box.left >= visible.left && box.right <= visible.right && box.top >= visible.top && box.bottom <= visible.bottom;
+    if (inside && !controls.some(control => overlaps(box, control))) return [0, 0];
+    // A place it is moved to keeps the clearance from every control
+    const kept = controls.map(({ left, top, right, bottom }) => ({
+        left: left - CONTROL_CLEARANCE_PX, top: top - CONTROL_CLEARANCE_PX, right: right + CONTROL_CLEARANCE_PX, bottom: bottom + CONTROL_CLEARANCE_PX
+    }));
+    const coversNone = (/** @type {Box} */ candidate) => !kept.some(control => overlaps(candidate, control));
+    const width = box.right - box.left;
+    const height = box.bottom - box.top;
+    const [lowX, highX] = [visible.left + margin, visible.right - margin - width];
+    const [lowY, highY] = [visible.top + margin, visible.bottom - margin - height];
+    if (highX < lowX || highY < lowY) return null;
+    const held = (/** @type {number} */ value, /** @type {number} */ low, /** @type {number} */ high) => Math.min(Math.max(value, low), high);
+    const xs = [held(box.left, lowX, highX), lowX, highX,
+        ...controls.flatMap(control => [control.right + CONTROL_CLEARANCE_PX, control.left - CONTROL_CLEARANCE_PX - width])];
+    const ys = [held(box.top, lowY, highY), lowY, highY,
+        ...controls.flatMap(control => [control.bottom + CONTROL_CLEARANCE_PX, control.top - CONTROL_CLEARANCE_PX - height])];
+    /** @type {{ move: number[], length: number } | null} */
+    let best = null;
+    for (const x of xs) {
+        if (x < lowX || x > highX) continue;
+        for (const y of ys) {
+            if (y < lowY || y > highY) continue;
+            if (!coversNone({ left: x, top: y, right: x + width, bottom: y + height })) continue;
+            const move = [x - box.left, y - box.top];
+            const length = Math.hypot(move[0], move[1]);
+            if (!best || length < best.length) best = { move, length };
+        }
+    }
+    return best ? best.move : null;
+}
+
+/**
+ * The tallest an overlay `width` px wide may be to fit whole in `visible`, `margin` px inside its edges, and off every
+ * control (CONTROL_CLEARANCE_PX from it): the longest stretch down that some place across leaves free (the places tried
+ * are those of clearSpotMove). A popup kept to it can always be moved where it is whole and off the controls; one wider
+ * than `visible` gets the whole height.
+ * @param {{ width: number, visible: Box, controls?: Box[], margin?: number }} input
+ * @returns {number}
+ */
+export function overlayRoom({ width, visible, controls = [], margin = 0 }) {
+    const top = visible.top + margin;
+    const bottom = visible.bottom - margin;
+    const [lowX, highX] = [visible.left + margin, visible.right - margin - width];
+    if (highX < lowX) return Math.max(0, bottom - top);
+    const xs = [lowX, highX, ...controls.flatMap(control => [control.right + CONTROL_CLEARANCE_PX, control.left - CONTROL_CLEARANCE_PX - width])]
+        .filter(x => x >= lowX && x <= highX);
+    let room = 0;
+    for (const x of xs) {
+        // The controls across that place, top first, each with its clearance above and below
+        const across = controls.filter(control => control.left < x + width && x < control.right)
+            .map(control => [control.top - CONTROL_CLEARANCE_PX, control.bottom + CONTROL_CLEARANCE_PX])
+            .sort((a, b) => a[0] - b[0]);
+        let from = top;
+        for (const [start, end] of across) {
+            room = Math.max(room, Math.min(start, bottom) - from);
+            from = Math.max(from, end);
+        }
+        room = Math.max(room, bottom - from);
+    }
+    return Math.max(0, room);
+}
+
+/**
+ * Keeps a popup within the room of the part of the map on the screen (overlayRoom): its element gets the room as the
+ * `--map-overlay-room` custom property (px), which its style takes as its max-height, scrolling or shrinking its body.
+ * @param {import('ol/Map').default} map
+ * @param {HTMLElement} element  the popup
+ * @param {{ width?: number, margin?: number }} [options]  `width`: the widest the popup gets (its width now by default)
+ * @returns {number | null}  the room; null while the map is not laid out
+ */
+export function fitOverlayToRoom(map, element, { width = element.offsetWidth, margin = 0 } = {}) {
+    const visible = visibleMapBox(map);
+    if (!visible) return null;
+    const room = Math.floor(overlayRoom({ width, visible, controls: mapControlBoxes(map), margin }));
+    element.style.setProperty(OVERLAY_ROOM_PROPERTY, `${room}px`);
+    return room;
+}
+
+/** The custom property of a popup that holds the room it may take (fitOverlayToRoom) */
+export const OVERLAY_ROOM_PROPERTY = '--map-overlay-room';
+
+/**
+ * The size of a map when its popup was last placed, to tell the moves of its view by their cause: a change of the
+ * map's size (a phone turned, a window resized) moves the view without the user, and OpenLayers keeps the centre, so a
+ * pin near an edge can fall out of the map. A popup is placed again and brought into view after such a move, never
+ * closed: only a move of the user (a drag, a zoom) that takes its pin out of the map may close it.
+ * @param {import('ol/Map').default} map
+ * @returns {{ placed: () => void, resized: () => boolean }}  `placed`: the popup was placed at the size the map has
+ *   now; `resized`: the map has another size than when the popup was last placed
+ */
+export function trackPlacedSize(map) {
+    /** @type {number[] | null} */
+    let size = null;
+    return {
+        placed() {
+            const now = map.getSize();
+            size = now ? [now[0], now[1]] : null;
+        },
+        resized() {
+            const now = map.getSize();
+            return !!now && (!size || now[0] !== size[0] || now[1] !== size[1]);
+        }
+    };
 }

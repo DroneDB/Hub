@@ -18,12 +18,12 @@
                 </button>
             </div>
         </div>
-        <div v-if="popup.kind === 'image'" class="image-popup-body">
+        <div v-if="popup.kind === 'image'" ref="body" class="image-popup-body">
             <LoadingSpinner v-if="popup.loading" class="image-popup-loading" />
             <img v-show="!popup.loading && popup.thumbnail" :src="popup.thumbnail" :alt="popup.name"
                  class="image-popup-img" @load="onThumbnailLoad" @error="onThumbnailError">
         </div>
-        <div v-else class="image-popup-body image-popup-video-info">
+        <div v-else ref="body" class="image-popup-body image-popup-video-info">
             <i class="fa-solid fa-film video-popup-icon" />
             <div class="video-popup-details">
                 <div v-if="popup.resolution" class="video-popup-row">{{ popup.resolution }}</div>
@@ -47,6 +47,10 @@
  * button. One popup at a time, on one OpenLayers overlay owned by this component.
  * Dragging the header moves the popup away from its point: the drag changes the overlay's
  * offset, so the popup still follows the point when the map pans or zooms.
+ * It is placed as the other popups of a map are (libs/map/overlayPlacement), when it opens, when its photo has loaded
+ * and when the map changes size (a phone turned): in the part of the map on the screen and off the controls of the map,
+ * moved there itself (the map stays, with its point where the user tapped it), and never taller than the room that part
+ * leaves it (its photo shrinks, its body scrolls), so its header, with Close, is always on the screen.
  *
  *   <MapFilePopup ref="popup" :map="map" @open-item="..." @dismiss="..." />   then popup.show(file, coordinate)
  * and popup.closeUnlessIn(files) when the map shows other files.
@@ -69,8 +73,8 @@ import { formatDateTime, latLonText, UNKNOWN } from '@/libs/format';
 import { useCopyText } from '@/composables/useCopyText';
 import { useTimeout } from '@/composables/useTimers';
 import { useOverlay } from '@/composables/useOverlay';
-import { mapRailReserve, placeOverlay } from '@/libs/map/overlayPlacement';
-import { useResizeObserver } from '@/composables/useEventListener';
+import { keepOverlayInView, shiftOverlayIntoView, fitOverlayToRoom, trackPlacedSize } from '@/libs/map/overlayPlacement';
+import { useListenerBag, useResizeObserver } from '@/composables/useEventListener';
 import { shouldRetry, retryDelayMs, stripRetryParam } from '@/libs/build/thumbRetryPolicy';
 
 const props = defineProps({
@@ -78,8 +82,12 @@ const props = defineProps({
     map: { type: Object, default: null }
 });
 const emit = defineEmits(['openItem', 'dismiss']);
+/** The map, as OpenLayers' type (the prop is an Object) */
+const olMap = () => /** @type {import('ol/Map').default | null} */ (props.map);
 
 const element = ref(null);
+const body = ref(null);
+const listeners = useListenerBag();
 const { copy, copied } = useCopyText();
 const empty = () => ({
     kind: null, file: null, name: '', coords: '', downloadUrl: '',
@@ -122,25 +130,56 @@ function photoRequestSize() {
     return thumbnailRequestSize(maxPopupWidth());
 }
 
-// Where the popup sits from its point before it is dragged, in pixels
+// Where the popup sits from its point before it is dragged, in pixels: right of the point and above it; placed, it goes
+// left of the point where it would reach into the toolbar rail, below it where there is no room above
 const DEFAULT_OFFSET = [150, -150];
-const DEFAULT_PLACEMENT = { positioning: 'bottom-left', offset: DEFAULT_OFFSET };
+const DEFAULT_PLACEMENT = Object.freeze({ positioning: 'bottom-left', offset: DEFAULT_OFFSET });
 const dragging = ref(false);
-const PAN = { animation: { duration: 250 } };
+// The user dragged the popup where it is: it is no longer placed for them
+let dragged = false;
+// How far inside the edges of the part of the map on the screen the popup stays
+const MARGIN_PX = 8;
+// The size of the map when the popup was last placed: a move of the view that a change of size made places it again
+let placedSize = null;
 
 /**
- * Where the popup goes for a point of the map: right of the point and above it, as far as the map has room; where it
- * would reach into the toolbar rail on the right (its Close button under the buttons of the rail, out of the click) it
- * goes to the left of the point. The width is the widest it gets, so it does not move when the photo loads. Only the
- * horizontal rule applies: the vertical one is the map's own pan (the popup grows upwards when the photo has loaded, and
- * a popup moved below its point would run out of the bottom of the map), so the point is taken to be low enough.
- * @param {number[]} coordinate
+ * Places the popup for where its point is now: on the side of its point that has room (keepOverlayInView), then moved,
+ * as little as it takes, to be whole in the part of the map on the screen and off the controls of the map
+ * (shiftOverlayIntoView); never taller than the room that part leaves it (fitOverlayToRoom: its photo shrinks to it, its
+ * body scrolls). Its width for the room is the widest it gets, so the room does not change when the photo loads. A popup
+ * the user dragged keeps its place.
  */
-function placementFor(coordinate) {
-    const pixel = props.map?.getPixelFromCoordinate(coordinate);
-    const mapSize = props.map?.getSize();
-    if (!pixel || !mapSize) return DEFAULT_PLACEMENT;
-    return placeOverlay({ pixel: [pixel[0], Infinity], size: [maxPopupWidth(), 0], mapSize, railReserve: mapRailReserve(props.map), base: DEFAULT_PLACEMENT });
+function placePopup() {
+    const map = olMap();
+    const el = element.value;
+    if (!map || !overlay || !el || !popup.kind || !overlay.getPosition()) return;
+    const room = fitOverlayToRoom(map, el, { width: maxPopupWidth(), margin: MARGIN_PX });
+    fitPhotoToRoom(el, room);
+    placedSize?.placed();
+    if (dragged) return;
+    const placed = keepOverlayInView(map, overlay, el, DEFAULT_PLACEMENT, { clearOfControls: true });
+    if (placed) shiftOverlayIntoView(overlay, placed, { margin: MARGIN_PX });
+}
+
+/**
+ * The photo is as tall as the room of the popup leaves it under its header and above its footer (the
+ * `--image-popup-photo-room` property its style reads), so the popup shows it whole on a short map (a phone turned).
+ * @param {HTMLElement} el  the popup
+ * @param {number | null} room  the room of the popup (fitOverlayToRoom)
+ */
+function fitPhotoToRoom(el, room) {
+    const photoBox = body.value;
+    if (room === null || !photoBox || typeof getComputedStyle !== 'function') return;
+    const style = getComputedStyle(photoBox);
+    const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    // The header and the footer: all of the popup but its body
+    const chrome = el.offsetHeight - photoBox.offsetHeight;
+    el.style.setProperty('--image-popup-photo-room', `${Math.max(0, Math.floor(room - chrome - padding))}px`);
+}
+
+/** The view has moved: when the map changed size (a phone turned), the popup is placed again for the new size. */
+function onViewMoved() {
+    if (popup.kind && placedSize?.resized()) placePopup();
 }
 
 function clearRetry() {
@@ -185,20 +224,20 @@ function show(file, coordinate) {
             else popup.loading = false;
         }
         if (!overlay && props.map) {
+            // Placed in view by placePopup, in the part of the map on the screen (OpenLayers' autoPan measures the whole map)
             overlay = new Overlay({
                 element: element.value,
-                autoPan: PAN,
                 offset: DEFAULT_OFFSET,
                 positioning: DEFAULT_PLACEMENT.positioning
             });
             props.map.addOverlay(overlay);
+            placedSize = trackPlacedSize(olMap());
+            listeners.ol(props.map.on('moveend', onViewMoved));
         }
         if (overlay) {
-            // The side is set before the position, so the pan that the position starts takes the popup where it will stand
-            const placement = placementFor(coordinate);
-            overlay.setPositioning(/** @type {any} */ (placement.positioning));
-            overlay.setOffset(placement.offset);
+            dragged = false;
             overlay.setPosition(coordinate);
+            placePopup();
         }
     });
 }
@@ -248,6 +287,7 @@ function startDrag(event) {
     const [startX, startY] = clampToMap(event.clientX, event.clientY);
     const [offsetX, offsetY] = overlay.getOffset();
     dragging.value = true;
+    dragged = true;
 
     const move = e => {
         const [x, y] = clampToMap(e.clientX, e.clientY);
@@ -266,11 +306,11 @@ function startDrag(event) {
     header.addEventListener('pointercancel', stop);
 }
 
-// The thumbnail grows the popup upwards after the map panned it into view: pan again, so
-// its header does not end under whatever covers the top of the map
+// The thumbnail makes the popup taller after it was placed: it is placed again, so its header does not end under
+// whatever covers the top of the map, nor its footer past the screen
 function onThumbnailLoad() {
     popup.loading = false;
-    nextTick(() => { if (overlay && overlay.getPosition()) overlay.panIntoView(PAN); });
+    nextTick(() => placePopup());
 }
 
 // Thumbnail failed: bounded retry with the shared policy, then name and download only
@@ -307,12 +347,18 @@ defineExpose({ show, close, closeUnlessIn });
     min-width: min(16.25rem, calc(100vw - 2rem));
     /* The width of a map popup is a token of the layout: 20rem on a phone, up to 40rem on a 4K screen */
     max-width: min(var(--ddb-popup-width), calc(100vw - 2rem));
+    /* Never taller than the room of the part of the map on the screen (fitOverlayToRoom): the header and the footer keep
+       their height, the body gives way (its photo shrinks to --image-popup-photo-room, else it scrolls) */
+    max-height: var(--map-overlay-room, none);
+    display: flex;
+    flex-direction: column;
     overflow: hidden;
     z-index: 1001;
     font-family: inherit;
 }
 
 .image-popup-header {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -372,12 +418,14 @@ defineExpose({ show, close, closeUnlessIn });
     display: flex;
     justify-content: center;
     align-items: center;
-    min-height: 6.25rem;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .image-popup-img {
     max-width: 100%;
-    max-height: clamp(15rem, 25vh, 28rem);
+    max-height: min(clamp(15rem, 25vh, 28rem), var(--image-popup-photo-room, 28rem));
     border-radius: var(--ddb-radius-sm);
     object-fit: contain;
 }
@@ -392,6 +440,7 @@ defineExpose({ show, close, closeUnlessIn });
 }
 
 .image-popup-footer {
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: space-between;

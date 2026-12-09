@@ -2,6 +2,8 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { mount } from '@vue/test-utils';
 import { reactive, nextTick } from 'vue';
 import RasterLayerOpacityPanel from './RasterLayerOpacityPanel.vue';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 const row = (path, extra = {}) => ({ path, name: path, opacity: 1, visible: true, plantHealthCapable: false, placeholder: null, ...extra });
 const missing = path => row(path, { placeholder: { kind: 'missing', text: 'Missing: ' + path } });
@@ -291,6 +293,21 @@ describe('RasterLayerOpacityPanel on a map narrower than sm', () => {
         expect(panel().classes()).toContain('is-folded');
         expect(foldButton().attributes('aria-expanded')).toBe('false');
         expect(foldButton().attributes('aria-label')).toBe('Unfold layers');
+    });
+
+    /**
+     * A phone turned to landscape (740 x 360, 844 x 390): the map is wide but low, and the open panel of layers took the
+     * middle of it, where the popups of the points, which keep off it, had no room left: none showed on load.
+     */
+    it('starts folded on a map lower than its rail needs too (a phone turned to landscape), with its fold toggle', () => {
+        renderOn(reactive({ narrow: false, short: true }));
+        expect(panel().classes()).toContain('is-folded');
+        expect(foldButton().attributes('aria-label')).toBe('Unfold layers');
+        // The header with the toggle, and the folding, apply on such a map at any width (not only below 768 px)
+        const css = readFileSync(path.join(__dirname, 'RasterLayerOpacityPanel.vue'), 'utf8').split('<style')[1];
+        expect(css).toMatch(/@media \(max-width: 767\.98px\) \{\s*@include foldable;\s*\}/);
+        expect(css).toMatch(/\.map-container\.is-short \{\s*@include foldable;\s*\}/);
+        expect(css).toMatch(/@mixin foldable \{[\s\S]*\.raster-opacity-panel\.is-folded > :not\(\.layers-header\) \{\s*display: none;/);
     });
 
     it('starts unfolded on a map that is not narrow, and with no size class at all', () => {

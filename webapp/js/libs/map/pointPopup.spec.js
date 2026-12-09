@@ -4,7 +4,7 @@ import Point from 'ol/geom/Point';
 import { fromLonLat } from 'ol/proj';
 import Observable from 'ol/Observable';
 import Collection from 'ol/Collection';
-import { showPointPopup, pointPopupHtml, POPUP_BELOW_CLASS, POPUP_ARROW_SHIFT } from './pointPopup';
+import { showPointPopup, pointPopupHtml, POPUP_BELOW_CLASS, POPUP_ARROW_SHIFT, POPUP_COVERS_CLASS } from './pointPopup';
 import { copyText } from '@/composables/useCopyText';
 import { readSource, ruleOf } from '@/specs/cssSource';
 import { PRIMARY } from '@/libs/palette';
@@ -235,6 +235,108 @@ describe('showPointPopup near the edges of the map', () => {
         map.getSize = () => [800, 600];
         map.dispatchEvent('postrender');
         expect(popupOverlay.getPositioning()).toBe('top-center');
+    });
+});
+
+/**
+ * The popup of a point next to the zoom buttons covered them (Zoom in and Zoom out took no tap), and on a phone the
+ * popups were drawn over the open panel of layers, its sliders and buttons under them.
+ */
+describe('the popups of points and the controls of the map', () => {
+    const show = (map, coords = [1, 2]) => showPointPopup(map, pointAt(coords, { name: 'Gate' }));
+    /** An element whose box on the page is left, top, width, height (the map is at the origin of the page) */
+    const boxed = (className, box) => {
+        const element = document.createElement('div');
+        element.className = className;
+        const at = typeof box === 'function' ? box : () => box;
+        vi.spyOn(element, 'getBoundingClientRect').mockImplementation(() => {
+            const [left, top, width, height] = at();
+            return /** @type {DOMRect} */ ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON() {} });
+        });
+        return element;
+    };
+    /** A map of `size` in a .map-container with its zoom buttons (8 to 40 across, 8 to 76 down) and `controls` beside it */
+    function mapWithControls({ size = [800, 600], pixel = [400, 300] } = {}, ...controls) {
+        const map = fakeMap({ size, pixel });
+        const container = document.createElement('div');
+        container.className = 'map-container';
+        const target = document.createElement('div');
+        const viewport = boxed('ol-viewport', [0, 0, ...size]);
+        viewport.appendChild(boxed('ol-zoom ol-control', [8, 8, 32, 68]));
+        target.appendChild(viewport);
+        container.append(target, ...controls);
+        document.body.appendChild(container);
+        return Object.assign(map, { container, getTargetElement: () => target, getViewport: () => viewport });
+    }
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        document.body.replaceChildren();
+    });
+
+    it('moves past the zoom buttons a popup that would cover them, its arrow still on its point', () => {
+        popupSize(224, 80);
+        // Above its point at 40, 150 it would span 0 to 224 (held in the map) and 58 to 138: over the buttons
+        const { popupOverlay, popupEl } = show(mapWithControls({ pixel: [40, 150] }));
+        // Moved to start 8 px after them, at 48: 120 px from centred on its point
+        expect(popupOverlay.getPositioning()).toBe('bottom-center');
+        expect(popupOverlay.getOffset()).toEqual([120, -12]);
+        expect(popupEl.style.getPropertyValue(POPUP_ARROW_SHIFT)).toBe('-120px');
+        expect(popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(false);
+    });
+
+    it('is left out while no place beside its point keeps it off the open panel of layers, and back once the view gives it one', () => {
+        popupSize(224, 80);
+        // A phone: a map 260 wide (the popup is wider than the room left of the rail) with the panel of layers open over
+        // its lower half, 200 to 350 down
+        const panel = boxed('raster-opacity-panel map-bottom-panel', [8, 200, 188, 150]);
+        const map = mapWithControls({ size: [260, 400], pixel: [130, 240] }, panel);
+        const { popupEl } = show(map);
+        // Above its point at 240 (148 to 228) and below it (252 to 332) it covers the panel
+        expect(popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(true);
+        // Its point higher up: above it (88 to 168), between the zoom buttons and the panel, it is shown again
+        map.pixel = [130, 180];
+        map.dispatchEvent('moveend');
+        expect(popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(false);
+        // Left out, not removed: it keeps its size, by which it is placed
+        const css = readSource(__dirname, '../../../css/ol-controls.css');
+        expect(ruleOf(css, '.ol-point-popup.ol-point-popup-covers')).toMatch(/visibility: hidden;/);
+        // The box OpenLayers wraps it in took the tap meant for the button under it (Unfold layers)
+        expect(ruleOf(css, '.ol-overlay-container:has(> .ol-point-popup-covers)')).toMatch(/pointer-events: none !important;/);
+    });
+
+    it('is placed again when a panel over the map changes, with no move of the view', () => {
+        popupSize(224, 80);
+        const resized = [];
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { this.callback = callback; resized.push(this); }
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        });
+        // The panel of layers folded to its header line (300 to 340 down), then unfolded (200 to 350)
+        let panelBox = [8, 300, 188, 40];
+        const panel = boxed('raster-opacity-panel map-bottom-panel', () => panelBox);
+        const map = mapWithControls({ size: [260, 400], pixel: [130, 240] }, panel);
+        const { popupEl } = show(map);
+        expect(popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(false);
+        panelBox = [8, 200, 188, 150];
+        resized.forEach(observer => observer.callback([]));
+        expect(popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(true);
+    });
+
+    it('stops watching the controls with the last popup of the map', () => {
+        popupSize(224, 80);
+        const disconnected = vi.fn();
+        vi.stubGlobal('ResizeObserver', class {
+            observe() {}
+            unobserve() {}
+            disconnect() { disconnected(); }
+        });
+        const map = mapWithControls();
+        const { popupOverlay } = show(map);
+        expect(disconnected).not.toHaveBeenCalled();
+        map.removeOverlay(popupOverlay);
+        expect(disconnected).toHaveBeenCalledTimes(1);
     });
 });
 

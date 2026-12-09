@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import { ref, h, defineComponent, onMounted, effectScope } from 'vue';
 import PrimeVue from 'primevue/config';
+import Observable from 'ol/Observable';
 import { createPinia, setActivePinia } from 'pinia';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
@@ -232,10 +233,10 @@ describe('ViewDataset keyboard shortcuts', () => {
         document.body.appendChild(target);
         // A map not drawn yet, as OpenLayers answers before its first frame: no pixel for a point and no size, so the
         // popup opens on its default side
-        const map = {
+        const map = Object.assign(new Observable(), {
             addOverlay: o => target.appendChild(o.getElement().parentElement), removeOverlay: vi.fn(), getTargetElement: () => target,
             getPixelFromCoordinate: () => null, getSize: () => undefined
-        };
+        });
         const popup = mount(MapFilePopup, { props: { map }, attachTo: document.body });
         popup.vm.show({ path: 'ddb://localhost/org/ds/a.txt', entry: { path: 'a.txt', type: 2, properties: {}, point_geom: { type: 'Point', coordinates: [9, 45] } } }, [0, 0]);
         await flushPromises();

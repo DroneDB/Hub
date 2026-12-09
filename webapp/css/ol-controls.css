@@ -433,6 +433,18 @@
     display: none;
 }
 
+/* No place beside its point keeps it off the controls of the map (pointPopup.js): left out, its point still shown, until
+   the view or the controls leave it a place. Hidden, not removed, so it keeps the size it is placed by; the box
+   OpenLayers wraps it in lets the pointer through to the control under it (OpenLayers writes pointer-events: auto
+   inline on that box, which only !important outranks) */
+.ol-point-popup.ol-point-popup-covers {
+    visibility: hidden;
+}
+
+.ol-overlay-container:has(> .ol-point-popup-covers) {
+    pointer-events: none !important;
+}
+
 /* Below its point (no room above it): the arrow points up */
 .ol-point-popup-below::after {
     bottom: auto;
