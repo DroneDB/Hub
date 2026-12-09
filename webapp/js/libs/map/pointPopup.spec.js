@@ -4,7 +4,7 @@ import Point from 'ol/geom/Point';
 import { fromLonLat } from 'ol/proj';
 import Observable from 'ol/Observable';
 import Collection from 'ol/Collection';
-import { showPointPopup, pointPopupHtml, pickPointPopups, POPUP_BELOW_CLASS, POPUP_ARROW_SHIFT, POPUP_COVERS_CLASS } from './pointPopup';
+import { showPointPopup, pointPopupHtml, pickPointPopups, setPointPopupShown, POPUP_BELOW_CLASS, POPUP_ARROW_SHIFT, POPUP_COVERS_CLASS, POPUP_SHOWN_CLASS } from './pointPopup';
 import { copyText } from '@/composables/useCopyText';
 import { readSource, ruleOf } from '@/specs/cssSource';
 import { PRIMARY } from '@/libs/palette';
@@ -533,15 +533,42 @@ describe('the popups of close points', () => {
 
     // Callouts shown on hover: the popups not shown have no size, and no other popup keeps off them
     it('keeps off no popup that is not shown', () => {
-        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () { return this.dataset.hidden ? 0 : 224; });
-        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () { return this.dataset.hidden ? 0 : 80; });
+        // The gazebo's callout is not shown (display: none has no size)
+        const hidden = element => element.textContent.includes('Gazebo') && !element.classList.contains(POPUP_SHOWN_CLASS);
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () { return hidden(this) ? 0 : 224; });
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function () { return hidden(this) ? 0 : 80; });
         const map = fakeMap();
         const gazebo = at(map, GAZEBO, 'Gazebo');
-        gazebo.popupEl.dataset.hidden = 'true';
         const picnic = at(map, PICNIC, 'Picnic table');
-
         expect(picnic.popupOverlay.getOffset()).toEqual([0, -12]);
         expect(picnic.popupEl.classList.contains(POPUP_COVERS_CLASS)).toBe(false);
+
+        // Shown (its point hovered), it is placed with the others; hidden again, the next popup does not keep off it
+        setPointPopupShown(map, gazebo.feature, true);
+        expect(gazebo.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(picnic.popupOverlay.getOffset()).toEqual([-252, -12]);
+        setPointPopupShown(map, gazebo.feature, false);
+        // Above its point, over the place of the hidden gazebo popup (288..512 x 208..288) and clear of the picnic table's
+        const bench = at(map, [410, 310], 'Bench');
+        expect(bench.popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(meet(boxOf(bench, [410, 310]), boxOf(picnic, PICNIC))).toBe(false);
+        expect(meet(boxOf(bench, [410, 310]), boxOf(gazebo, GAZEBO))).toBe(true);
+    });
+
+    // The popups of a file of many points are shown one by one: each new one is placed after the others as they are
+    it('places the popup of a new point after the others as they are, as placing them all again would', () => {
+        popupSize(224, 80);
+        const map = fakeMap();
+        const points = [[400, 300], [420, 320], [380, 310], [700, 500], [410, 290], [600, 200]];
+        const popups = points.map((pixel, i) => at(map, pixel, `P${i}`));
+        const one = popups.map(p => [p.popupOverlay.getPositioning(), p.popupOverlay.getOffset(), p.popupEl.classList.contains(POPUP_COVERS_CLASS)]);
+        map.dispatchEvent('moveend');
+        const all = popups.map(p => [p.popupOverlay.getPositioning(), p.popupOverlay.getOffset(), p.popupEl.classList.contains(POPUP_COVERS_CLASS)]);
+        expect(one).toEqual(all);
+        const shown = popups.map((p, i) => ({ p, pixel: points[i] })).filter(({ p }) => !p.popupEl.classList.contains(POPUP_COVERS_CLASS));
+        for (let i = 0; i < shown.length; i++) for (let j = i + 1; j < shown.length; j++) {
+            expect(meet(boxOf(shown[i].p, shown[i].pixel), boxOf(shown[j].p, shown[j].pixel))).toBe(false);
+        }
     });
 
     it('keeps the arrow of a popup out of the popup under it', () => {
