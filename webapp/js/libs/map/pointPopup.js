@@ -21,6 +21,8 @@ const DEFAULT_ACCENT = PRIMARY[500];
 const POPUP_PLACEMENT = Object.freeze({ positioning: 'bottom-center', offset: [0, -12] });
 /** The class of a popup below its point: its arrow points up */
 export const POPUP_BELOW_CLASS = 'ol-point-popup-below';
+/** The CSS property that moves the arrow of a popup from its middle (px), back to the point the popup was moved away from */
+export const POPUP_ARROW_SHIFT = '--ol-point-popup-arrow-shift';
 /**
  * The class of a map (on its viewport) whose point popups show only while their point is hovered or
  * tapped (css/ol-controls.css); the popup shown then has POPUP_SHOWN_CLASS
@@ -106,6 +108,8 @@ function placePopups(map, popups) {
         overlay.setPositioning(/** @type {any} */ (placement.positioning));
         overlay.setOffset(placement.offset);
         element.classList.toggle(POPUP_BELOW_CLASS, placement.positioning.startsWith('top'));
+        // Moved sideways to stay in the map (a point near its left edge, or near the rail): the arrow still points at the point
+        element.style.setProperty(POPUP_ARROW_SHIFT, `${-(placement.shift ?? 0)}px`);
     }
     return unplaced;
 }

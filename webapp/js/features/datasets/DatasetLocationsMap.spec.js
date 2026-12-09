@@ -367,6 +367,13 @@ describe('DatasetLocationsMap interaction', () => {
         expect(map().overlays[0].setPosition).toHaveBeenCalledWith(pinSource().getFeatures()[0].getGeometry().getCoordinates());
     });
 
+    // On a phone the popup of a pin near the top left came under the zoom buttons, which covered the first dataset name
+    it('draws the popup over the controls of the map, not under them', async () => {
+        render({ groups });
+        await flushPromises();
+        expect(map().overlays[0].options).toMatchObject({ stopEvent: true, insertFirst: false });
+    });
+
     it('opens the dataset from the popup', async () => {
         render({ groups });
         await flushPromises();

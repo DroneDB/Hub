@@ -293,6 +293,8 @@ onMounted(() => {
         positioning: 'bottom-center',
         offset: [0, -14],
         stopEvent: true,
+        // After the controls in their container, so drawn over them: the zoom buttons covered the first name of the list
+        insertFirst: false,
         autoPan: { animation: { duration: 200 }, margin: 20 }
     });
     map.value.addOverlay(overlay);

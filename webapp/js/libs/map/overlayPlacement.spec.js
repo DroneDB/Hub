@@ -69,6 +69,22 @@ describe('placeOverlay: a popup above its point (bottom-center, 12 px up)', () =
         const tall = [224, 700];
         expect(place([400, 300], tall, POPUP).positioning).toBe('top-center');
     });
+
+    // A phone turned and turned back: the point ends near the left edge, and the popup centred on it ran out of the map
+    it('moves right, by what it would cross, when its point is nearer the left edge than half its width', () => {
+        // Centred on 112, its left edge is at 0: it fits; on 40 it would start at -72
+        expect(place([112, 300], SIZE, POPUP)).toEqual({ positioning: 'bottom-center', offset: [0, -12] });
+        expect(place([40, 300], SIZE, POPUP)).toEqual({ positioning: 'bottom-center', offset: [72, -12], shift: 72 });
+    });
+
+    it('moves left, by what it would reach into the rail, near the right edge', () => {
+        // Centred on 700 it ends at 812, the room ends at 736
+        expect(place([700, 300], SIZE, POPUP)).toEqual({ positioning: 'bottom-center', offset: [-76, -12], shift: -76 });
+    });
+
+    it('keeps its left edge in the map when it is wider than the room', () => {
+        expect(place([300, 300], [900, 80], POPUP)).toEqual({ positioning: 'bottom-center', offset: [150, -12], shift: 150 });
+    });
 });
 
 describe('keepOverlayInView', () => {

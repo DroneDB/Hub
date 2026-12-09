@@ -12,7 +12,9 @@ const FALLBACK_BOTTOM_PX = 64;
 const FALLBACK_REM_PX = 16;
 
 /**
- * @typedef {{ positioning: string, offset: number[] }} Placement  an OpenLayers overlay's positioning and offset
+ * @typedef {{ positioning: string, offset: number[], shift?: number }} Placement  an OpenLayers overlay's positioning and
+ *   offset; `shift`: how far a centred overlay was moved sideways to stay in the map (px, + to the right), which the
+ *   overlay takes back for what points at its anchor (the arrow of a popup)
  */
 
 /**
@@ -22,6 +24,8 @@ const FALLBACK_REM_PX = 16;
  * an OpenLayers positioning ('center-left', 'bottom-center', ...).
  * - on the right: when the overlay would reach into the rail it goes to the left of the anchor
  *   ('center-right', offset x mirrored);
+ * - centred (a popup): when it would cross the left edge of the map or reach into the rail it is moved sideways until it
+ *   does not (`shift`); one wider than the room keeps its left edge in the map;
  * - above (a popup): when there is no room above the anchor it goes below it ('top-center', offset y mirrored);
  * - beside (a label): when it would cross the top or the bottom edge it is aligned to that edge.
  * @param {{ pixel: number[], size: number[], mapSize: number[], railReserve?: number, base: Placement }} input
@@ -37,12 +41,19 @@ export function placeOverlay({ pixel, size, mapSize, railReserve = FALLBACK_RAIL
     let v = vertical;
     let h = horizontal;
 
+    let shift = 0;
     if (h === 'left' && x + offsetX + width > mapWidth - railReserve) {
         h = 'right';
         offsetX = -offsetX;
     } else if (h === 'right' && x + offsetX - width < 0) {
         h = 'left';
         offsetX = -offsetX;
+    } else if (h === 'center') {
+        const start = x + offsetX - width / 2;
+        const past = start + width - (mapWidth - railReserve);
+        if (start < 0 || width > mapWidth - railReserve) shift = -start;
+        else if (past > 0) shift = -past;
+        offsetX += shift;
     }
 
     if (v === 'bottom') {
@@ -61,7 +72,7 @@ export function placeOverlay({ pixel, size, mapSize, railReserve = FALLBACK_RAIL
         else if (y + height / 2 > mapHeight) v = 'bottom';
     }
 
-    return { positioning: `${v}-${h}`, offset: [offsetX, offsetY] };
+    return { positioning: `${v}-${h}`, offset: [offsetX, offsetY], ...(shift ? { shift } : {}) };
 }
 
 /**

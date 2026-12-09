@@ -4,7 +4,7 @@ import Point from 'ol/geom/Point';
 import { fromLonLat } from 'ol/proj';
 import Observable from 'ol/Observable';
 import Collection from 'ol/Collection';
-import { showPointPopup, pointPopupHtml, POPUP_BELOW_CLASS } from './pointPopup';
+import { showPointPopup, pointPopupHtml, POPUP_BELOW_CLASS, POPUP_ARROW_SHIFT } from './pointPopup';
 import { copyText } from '@/composables/useCopyText';
 import { readSource, ruleOf } from '@/specs/cssSource';
 import { PRIMARY } from '@/libs/palette';
@@ -183,6 +183,26 @@ describe('showPointPopup near the edges of the map', () => {
         expect(popupOverlay.getPositioning()).toBe('top-center');
         expect(popupOverlay.getOffset()).toEqual([0, 12]);
         expect(popupEl.classList.contains(POPUP_BELOW_CLASS)).toBe(true);
+    });
+
+    // A phone turned and turned back left the point near the left edge: the popup centred on it was cut there
+    it('moves right of a point near the left edge, its arrow still on the point, and back when the view moves', () => {
+        popupSize(224, 80);
+        const map = fakeMap({ pixel: [40, 300] });
+        const { popupOverlay, popupEl } = show(map);
+        expect(popupOverlay.getPositioning()).toBe('bottom-center');
+        expect(popupOverlay.getOffset()).toEqual([72, -12]);
+        expect(popupEl.style.getPropertyValue(POPUP_ARROW_SHIFT)).toBe('-72px');
+        map.pixel = [400, 300];
+        map.dispatchEvent('moveend');
+        expect(popupOverlay.getOffset()).toEqual([0, -12]);
+        expect(popupEl.style.getPropertyValue(POPUP_ARROW_SHIFT)).toBe('0px');
+        // The arrow of the style is moved by that property
+        const css = readSource(__dirname, '../../../css/ol-controls.css');
+        expect(ruleOf(css, '.ol-point-popup::after')).toContain(`var(${POPUP_ARROW_SHIFT}, 0px)`);
+        // Never wider than a phone, its description wrapped in its width (it ran on one line, wider than the screen)
+        expect(ruleOf(css, '.ol-point-popup')).toMatch(/max-width: calc\(100vw - 1rem\);/);
+        expect(ruleOf(css, '.ol-point-popup-description')).toMatch(/white-space: normal;/);
     });
 
     it('goes back above its point when the view moves and the point has room again', () => {
