@@ -154,7 +154,7 @@ export default {
         // Name, type, size and build state in plain words, or the error of the tile
         titleText() {
             if (this.error) return this.error;
-            const title = tileTitle(this.file.entry, this.buildState ? { currentState: this.buildState.currentState } : null);
+            const title = tileTitle(this.file.entry, this.buildState);
             // A build on hold says what it waits for
             return this.effectiveBuildStatus === 'pending'
                 ? `${title}\n${describeEntryPendingBuild(this.file.entry).text}`

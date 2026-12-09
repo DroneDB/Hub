@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { markListed, nextReadMark } from '@/libs/ddb/readOrder';
 import { isBuilt, canAskForThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS, notBuiltText, activeBuildState } from './entryBuild';
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif', mediaType: 'image/tiff' };
@@ -219,6 +220,58 @@ describe('a build that waits for its turn and one that runs', () => {
         expect(isBuildStopped({ currentState: 'Failed' }, { buildStatus: 'queued' })).toBe(false);
         // And a job that failed is Failed against any other word of the entry
         expect(buildWord({ currentState: 'Failed' }, { buildStatus: 'notBuilt' })).toBe('Failed');
+    });
+
+    // The latest word wins: a listing asked for before the page saw the job end is older than that end
+    describe('a job seen to end after the listing of the entry', () => {
+        const listedAt = (entry, mark) => markListed([entry], mark)[0];
+
+        it('fails the build the listing said was under way, when the job failed after it', () => {
+            for (const buildStatus of ['queued', 'building']) {
+                const entry = listedAt({ buildStatus }, nextReadMark());
+                const job = { currentState: 'Failed', endedMark: nextReadMark() };
+                expect(activeBuildState(job, entry), buildStatus).toBeNull();
+                expect(shownBuildStatus(job, entry), buildStatus).toBe('failed');
+                expect(shownBuildState(job, entry), buildStatus).toBe('failed');
+                expect(buildWord(job, entry), buildStatus).toBe('Failed');
+                expect(isBuildStopped(job, entry), buildStatus).toBe(true);
+            }
+        });
+
+        it('shows no build under way after a job that succeeded after the listing, until the entry is read again', () => {
+            const entry = listedAt({ buildStatus: 'queued' }, nextReadMark());
+            const job = { currentState: 'Succeeded', endedMark: nextReadMark() };
+            expect(activeBuildState(job, entry)).toBeNull();
+            expect(shownBuildStatus(job, entry)).toBeNull();
+        });
+
+        it('keeps the build the server lists as under way when that listing was asked for after the job ended', () => {
+            const job = { currentState: 'Failed', endedMark: nextReadMark() };
+            const entry = listedAt({ buildStatus: 'queued' }, nextReadMark());
+            expect(activeBuildState(job, entry)).toBe('queued');
+            expect(buildWord(job, entry)).toBe('Queued');
+        });
+
+        it('keeps the word of the server when either moment is not known', () => {
+            expect(buildWord({ currentState: 'Failed' }, listedAt({ buildStatus: 'building' }, nextReadMark()))).toBe('Building\u2026');
+            expect(buildWord({ currentState: 'Failed', endedMark: nextReadMark() }, { buildStatus: 'building' })).toBe('Building\u2026');
+        });
+
+        it('lets a job that runs win as before, whatever the moments', () => {
+            const entry = listedAt({ buildStatus: 'queued' }, nextReadMark());
+            expect(activeBuildState({ currentState: 'Processing' }, entry)).toBe('building');
+        });
+
+        it('takes the moment of the fresh listing onto the held entry with its build fields', () => {
+            const held = listedAt({ path: 'a.tif', buildStatus: 'building' }, nextReadMark());
+            const job = { currentState: 'Failed', endedMark: nextReadMark() };
+            expect(buildWord(job, held)).toBe('Failed');
+            applyBuildFields(held, listedAt({ path: 'a.tif', buildStatus: 'building' }, nextReadMark()));
+            expect(buildWord(job, held)).toBe('Building\u2026');
+            // The mark is no field of the entry: a copy, a JSON text and an equality check do not see it
+            expect(Object.keys(held)).toEqual(['path', 'buildStatus']);
+            expect(JSON.stringify(held)).toBe('{"path":"a.tif","buildStatus":"building"}');
+        });
     });
 
     it('is no build under way after the job ended, or without a job and a status', () => {

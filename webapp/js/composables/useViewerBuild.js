@@ -74,13 +74,17 @@ export function failedText(reason) {
 /**
  * The state of the build the notice shows: a build under way now (this page started it, or the task list says so) by the
  * one rule of the views, from the build job the page follows and the entry the check read (activeBuildState): 'queued'
- * while it waits for its turn, 'building' while it runs. Otherwise what the check found.
+ * while it waits for its turn, 'building' while it runs. Otherwise what the check found, except that a build the check
+ * found under way whose job the page then saw fail has failed (the latest word wins).
  * @param {{ status?: string, entry?: any }} result  the availability result of a file that cannot open yet
- * @param {{ currentState: string } | null | undefined} job  the build job of the file the page follows
+ * @param {import('@/libs/build/entryBuild').BuildJob | null | undefined} job  the build job of the file the page follows
  * @returns {ViewerBuildNotice['status']}
  */
 export function noticeStatus(result, job) {
-    return activeBuildState(job, result.entry) ?? /** @type {ViewerBuildNotice['status']} */ (result.status);
+    const phase = activeBuildState(job, result.entry);
+    if (phase) return phase;
+    if (isUnderWay(result.status) && job?.currentState === 'Failed') return 'failed';
+    return /** @type {ViewerBuildNotice['status']} */ (result.status);
 }
 
 /**

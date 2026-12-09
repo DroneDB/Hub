@@ -126,7 +126,8 @@ describe('useBuildCompletion', () => {
         listChanges([task('Succeeded')]);
         await nextTick();
         expect(seen).toHaveBeenCalledTimes(2);
-        expect(completion.buildState.value).toEqual({ path: PATH, currentState: 'Succeeded' });
+        // The end the page saw carries the moment it saw it, which a listing asked for before it does not stand over
+        expect(completion.buildState.value).toEqual({ path: PATH, currentState: 'Succeeded', endedMark: expect.any(Number) });
         scope.stop();
     });
 

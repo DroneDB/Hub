@@ -3,6 +3,7 @@ import { ApiError } from './apiError';
 import { failureMessageOf, isJsonType } from './http/httpClient';
 import { BASE_METHOD } from '../stockpileBase';
 import { MAX_DOWNLOAD_URL_LENGTH, downloadFormData, submitDownloadForm } from './downloadForm';
+import { markListed, nextReadMark } from './readOrder';
 
 // The image format of map tiles is the extension of their URL, and the server sends exactly that format. WebP is the
 // default: smaller than PNG for the same tile (what a map pulls by the hundred). PNG is the universal one, for URLs
@@ -455,13 +456,16 @@ export default class Dataset {
     }
 
     /**
+     * The entries are marked with the moment the listing was asked for (libs/ddb/readOrder): a build the page sees end
+     * after it is newer than the build status they say.
      * @param {string} [path]
      * @param {{signal?: AbortSignal}} [options] aborting the signal aborts the listing
      */
     async list(path, options = {}) {
         const formData = new FormData();
         if (path !== undefined && path !== null) formData.append('path', path);
-        return this.registry.postFormData(`${this.baseApi}/list`, formData, { signal: options.signal, readOnly: true });
+        const mark = nextReadMark();
+        return markListed(await this.registry.postFormData(`${this.baseApi}/list`, formData, { signal: options.signal, readOnly: true }), mark);
     }
 
     async listOne(path){

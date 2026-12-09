@@ -11,8 +11,8 @@
  * `{ filePath, state, succeeded, dataset }`. The composable follows the dataset's builds (BuildManager.registerDataset,
  * counted, so the dataset page that follows it too is not disturbed) and lets go when the owner's scope ends.
  *
- * It also gives the build the view shows, reactively: `buildState` ({ path, currentState } of the first path that has a
- * build, or null), `building` (that build is active) and `percent` (how far it is, or null).
+ * It also gives the build the view shows, reactively: `buildState` ({ path, currentState, endedMark? } of the first path that
+ * has a build, or null), `building` (that build is active) and `percent` (how far it is, or null).
  */
 import { computed, getCurrentScope, onScopeDispose, toValue, watch } from 'vue';
 import BuildManager from '@/libs/build/buildManager';
@@ -56,15 +56,16 @@ export function useBuildCompletion(dataset, paths, onEnd) {
     }
     const stopWatching = watch(currentDataset, follow, { immediate: true });
 
-    // Each poll gives the BuildManager a new map: the build is the previous object while its path and state are the same,
-    // so a view that shows it (every tile of a folder) does not render again on a poll that changed nothing
+    // Each poll gives the BuildManager a new map: the build is the previous object while its path, state and end are the
+    // same, so a view that shows it (every tile of a folder) does not render again on a poll that changed nothing
     const buildState = computed(previous => {
         const ds = currentDataset();
         if (!ds) return null;
         for (const path of watched()) {
             const state = BuildManager.getBuildState(ds, path);
             if (!state) continue;
-            return previous && previous.path === state.path && previous.currentState === state.currentState ? previous : state;
+            return previous && previous.path === state.path && previous.currentState === state.currentState
+                && previous.endedMark === state.endedMark ? previous : state;
         }
         return null;
     });

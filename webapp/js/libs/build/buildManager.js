@@ -11,7 +11,8 @@
 
 import { shallowReactive } from 'vue';
 import taskMonitor from '@/libs/tasks/taskMonitor';
-import { datasetKey, isActiveState, isWaitingBackgroundTask, latestTaskByPath } from '@/libs/tasks/taskStates';
+import { datasetKey, isActiveState, isTerminalState, isWaitingBackgroundTask, latestTaskByPath } from '@/libs/tasks/taskStates';
+import { nextReadMark } from '@/libs/ddb/readOrder';
 import { isBuilt } from '@/libs/build/entryBuild';
 import { describeEntryPendingBuild, entryAwaitsFiles } from '@/libs/build/pendingBuild';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
@@ -39,6 +40,9 @@ class BuildManager {
         this._acquired = new Set(); // datasetKeys holding a taskMonitor reference
         this._registrations = new Map(); // datasetKey -> how many views follow it (registerDataset)
         this._listed = new Set(); // datasetKeys whose build states come from a fetched task list
+        // datasetKey -> Map<taskId, mark>: the moment the page saw each build task end (libs/ddb/readOrder), so a build
+        // status listed before that end does not stand over it (libs/build/entryBuild)
+        this._endMarks = new Map();
     }
 
     /* ---- event system ---- */
@@ -113,6 +117,7 @@ class BuildManager {
         this.datasets.delete(key);
         this._buildByPath.delete(key);
         this._listed.delete(key);
+        this._endMarks.delete(key);
     }
 
     /**
@@ -141,6 +146,9 @@ class BuildManager {
             const listed = updated.get(path);
             if (!listed || (held.knownTaskIds.has(listed.taskId) && !isActiveState(listed.state))) updated.set(path, held);
         }
+        // The ends seen now are marked before any view reads the new map or hears of them (a view reads the file again
+        // when its build ends: that listing is asked for after the end, so it is newer)
+        if (taskMonitor.isLoaded(dataset) && this._listed.has(key)) this._markEnds(key, prev, updated);
         this._buildByPath.set(key, updated);
         if (!taskMonitor.isLoaded(dataset)) return;
         if (!this._listed.has(key)) {
@@ -161,9 +169,32 @@ class BuildManager {
                 newState: after?.state ?? null,
                 // The task that started the build (a photogrammetry run), to report builds that end together once
                 parentJobId: after?.parentJobId ?? null,
-                buildInfo: after ? { path, currentState: after.state } : null,
+                buildInfo: after ? this._jobOf(key, after) : null,
             });
         }
+    }
+
+    /**
+     * Marks the build tasks that are seen to end now: a task in a terminal state that the previous list did not have in
+     * that state. The tasks that had ended when the first list came are not marked: when they ended is not known.
+     */
+    _markEnds(key, prev, updated) {
+        let marks = this._endMarks.get(key);
+        for (const [path, task] of updated) {
+            if (!task.taskId || !isTerminalState(task.state) || marks?.has(task.taskId)) continue;
+            const before = prev?.get(path);
+            if (before?.taskId === task.taskId && before.state === task.state) continue;
+            if (!marks) this._endMarks.set(key, marks = new Map());
+            marks.set(task.taskId, nextReadMark());
+        }
+    }
+
+    /** The build job of a task as the views read it: { path, currentState }, with `endedMark` for an end the page saw. */
+    _jobOf(key, task) {
+        const job = { path: task.path, currentState: task.state };
+        const ended = task.taskId ? this._endMarks.get(key)?.get(task.taskId) : undefined;
+        if (ended !== undefined) job.endedMark = ended;
+        return job;
     }
 
     /* ---- build state queries (consume _buildByPath) ---- */
@@ -175,13 +206,15 @@ class BuildManager {
         return isActiveState(cache.get(filePath).state);
     }
 
-    /** Get build info for a file. Returns { path, currentState }. */
+    /**
+     * Get build info for a file. Returns { path, currentState }, and `endedMark` (libs/ddb/readOrder) for a build the
+     * page saw end.
+     */
     getBuildState(dataset, filePath) {
         const key = this.getDatasetKey(dataset);
         const cache = this._buildByPath.get(key);
         if (!cache || !cache.has(filePath)) return null;
-        const task = cache.get(filePath);
-        return { path: task.path, currentState: task.state };
+        return this._jobOf(key, cache.get(filePath));
     }
 
     /**
@@ -317,6 +350,7 @@ class BuildManager {
         this._acquired.clear();
         this._registrations.clear();
         this._listed.clear();
+        this._endMarks.clear();
         this.eventListeners = {};
     }
 }

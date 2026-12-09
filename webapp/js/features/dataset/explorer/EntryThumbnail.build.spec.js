@@ -20,6 +20,7 @@ vi.mock('@/libs/dataset/tileTitle', async importOriginal => {
     return { ...original, tileTitle: vi.fn(original.tileTitle) };
 });
 const { tileTitle } = await import('@/libs/dataset/tileTitle');
+const { markListed, nextReadMark } = await import('@/libs/ddb/readOrder');
 const { default: taskMonitor } = await import('@/libs/tasks/taskMonitor');
 const { default: BuildManager } = await import('@/libs/build/buildManager');
 const EntryThumbnail = (await import('./EntryThumbnail.vue')).default;
@@ -261,6 +262,23 @@ describe('EntryThumbnail tooltip', () => {
 
         listChanges([build('Failed')]);
         await flushPromises();
+        expect(w.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Failed');
+        w.unmount();
+    });
+
+    // The latest word wins: the file was listed while it built, then the page saw its build fail (the read after it may
+    // fail or not have come yet): the tile shows the failure, not the spinner of the older listing
+    it('shows a build seen to fail after the listing that says it builds as failed, with no spinner', async () => {
+        const [listed] = markListed([{ path: 'cloud.laz', type: ddbEntry.type.POINTCLOUD, size: 23068672, hash: 'h', buildStatus: 'building' }], nextReadMark());
+        const w = mountTile({}, { entry: listed });
+        listChanges([build('Processing')]);
+        await flushPromises();
+        expect(w.find('i.loading').exists()).toBe(true);
+
+        listChanges([build('Failed')]);
+        await flushPromises();
+        expect(w.find('i.loading').exists()).toBe(false);
+        expect(w.find('.build-badge').classes()).toContain('error');
         expect(w.find('.thumbnail').attributes('title')).toBe('cloud.laz — Point Cloud — 22 MB — Failed');
         w.unmount();
     });

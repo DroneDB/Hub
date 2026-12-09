@@ -15,6 +15,7 @@ const { default: taskMonitor } = await import('@/libs/tasks/taskMonitor');
 const { default: BuildManager } = await import('@/libs/build/buildManager');
 const { useViewerBuild, isBuildWait, notGeneratedWords } = await import('./useViewerBuild');
 const { can, permissionsOfLevel } = await import('@/libs/datasetPermissions');
+const { markListed, nextReadMark } = await import('@/libs/ddb/readOrder');
 
 const PATH = 'model/OfficePlan.obj';
 const dataset = { baseApi: '/orgs/o/ds/d', org: 'o', ds: 'd' };
@@ -203,6 +204,29 @@ describe('useViewerBuild', () => {
         wait.setAvailability(availability('building', { entry: { path: PATH, buildStatus: 'building' } }));
         listChanges([task('Enqueued')]);
         expect(wait.notice.value.status).toBe('building');
+        scope.stop();
+    });
+
+    // The latest word wins: the check read the file while it built, then the page saw its build fail
+    it('says the build failed when its job is seen to fail after the check found it under way', () => {
+        const { wait, scope } = setup();
+        listChanges([task('Processing')]);
+        const [entry] = markListed([{ path: PATH, buildStatus: 'building' }], nextReadMark());
+        wait.setAvailability(availability('building', { entry }));
+        expect(wait.notice.value.status).toBe('building');
+
+        listChanges([task('Failed')]);
+        expect(wait.notice.value).toMatchObject({ status: 'failed', title: 'The build failed', canBuild: true });
+        scope.stop();
+    });
+
+    it('keeps Queued from a check made after the job failed: the build of the file was queued again', () => {
+        const { wait, scope } = setup();
+        listChanges([task('Processing')]);
+        listChanges([task('Failed')]);
+        const [entry] = markListed([{ path: PATH, buildStatus: 'queued' }], nextReadMark());
+        wait.setAvailability(availability('queued', { entry }));
+        expect(wait.notice.value.status).toBe('queued');
         scope.stop();
     });
 

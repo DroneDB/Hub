@@ -104,6 +104,35 @@ describe('the build state of a file follows the task list', async () => {
         expect(events[0]).toMatchObject({ newState: 'Succeeded', parentJobId: 'pg-1' });
     });
 
+    // A build status listed before the page saw a build end is older than that end (libs/build/entryBuild): the job of a
+    // build seen to end carries the moment the page saw it, on the page's one clock of reads
+    it('marks the end of a build it sees, with a moment after the listings asked for before and before those after', async () => {
+        const readOrder = await import('@/libs/ddb/readOrder');
+        const { ds, listChanges, events } = setup([failed]);
+        expect(manager.getBuildState(ds, PATH).endedMark).toBeUndefined();
+
+        listChanges([task('6000', 'Processing', '2026-10-26T03:00:00Z'), failed]);
+        expect(manager.getBuildState(ds, PATH).endedMark).toBeUndefined();
+        const before = readOrder.nextReadMark();
+        listChanges([task('6000', 'Failed', '2026-10-26T03:00:00Z'), failed]);
+        const after = readOrder.nextReadMark();
+        const { endedMark } = manager.getBuildState(ds, PATH);
+        expect(endedMark).toBeGreaterThan(before);
+        expect(endedMark).toBeLessThan(after);
+        // The event of the end carries it too, and a later look that changes nothing keeps it
+        expect(events.at(-1).buildInfo).toEqual({ path: PATH, currentState: 'Failed', endedMark });
+        listChanges([task('6000', 'Failed', '2026-10-26T03:00:00Z'), failed]);
+        expect(manager.getBuildState(ds, PATH).endedMark).toBe(endedMark);
+    });
+
+    it('marks no end of a build that had ended when the first list came: when it ended is not known', () => {
+        const { ds } = setup([failed]);
+        expect(manager.getBuildState(ds, PATH)).toEqual({ path: PATH, currentState: 'Failed' });
+        const page = setupBeforeFetch();
+        page.fetched([failed]);
+        expect(manager.getBuildState(page.ds, PATH)).toEqual({ path: PATH, currentState: 'Failed' });
+    });
+
     it('says nothing when the first look at the list loads it', () => {
         const { events } = setup([failed]);
         expect(events).toHaveLength(0);

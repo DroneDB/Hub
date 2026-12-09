@@ -17,7 +17,7 @@ export const TITLE_SEPARATOR = ' — ';
 
 /**
  * @param {{ path?: string, type?: number, size?: number | null, buildStatus?: string, artifacts?: any[] }} entry
- * @param {{ currentState: string } | null} [job]  the build job of the entry, if any
+ * @param {import('@/libs/build/entryBuild').BuildJob | null} [job]  the build job of the entry, if any
  * @returns {string}
  */
 export function tileTitle(entry, job = null) {

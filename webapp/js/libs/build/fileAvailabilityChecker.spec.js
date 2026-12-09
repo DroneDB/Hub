@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
+import { markListed, nextReadMark } from '@/libs/ddb/readOrder';
 
 const buildManager = vi.hoisted(() => ({ getBuildState: vi.fn() }));
 const taskMonitor = vi.hoisted(() => ({ getTasks: vi.fn(), listReadable: vi.fn(async () => true) }));
@@ -419,6 +420,21 @@ describe('buildable file: the artifacts decide, the job explains', () => {
         buildManager.getBuildState.mockReturnValue(job('Enqueued'));
         const result = await checker.check(datasetListing(null), raster({ buildStatus: 'building' }), 'map');
         expect(result.status).toBe('building');
+    });
+
+    // The latest word wins: a build the server listed as under way, whose job the page then saw fail, has failed
+    it('says the build failed when its job is seen to fail after the listing that says it is under way', async () => {
+        const listed = markListed([raster({ buildStatus: 'building' })], nextReadMark())[0];
+        buildManager.getBuildState.mockReturnValue({ ...job('Failed'), endedMark: nextReadMark() });
+        const result = await checker.check(datasetListing(null), listed, 'map', { current: true });
+        expect(result.status).toBe('failed');
+    });
+
+    it('keeps the build the server lists as under way when the job failed before that listing', async () => {
+        buildManager.getBuildState.mockReturnValue({ ...job('Failed'), endedMark: nextReadMark() });
+        const listed = markListed([raster({ buildStatus: 'queued' })], nextReadMark())[0];
+        const result = await checker.check(datasetListing(null), listed, 'map', { current: true });
+        expect(result.status).toBe('queued');
     });
 
     // "notBuilt": no task builds it, so the user is not told that processing starts by itself, and is not offered to wait

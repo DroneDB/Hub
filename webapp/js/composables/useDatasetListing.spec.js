@@ -22,6 +22,8 @@ vi.mock('@/libs/eventBus', () => ({ default: { emit: vi.fn() } }));
 const { useDatasetListing } = await import('./useDatasetListing');
 const { itemFor } = await import('@/libs/dataset/explorerItems');
 const { ApiError } = await import('@/libs/ddb/apiError');
+const { markListed, nextReadMark } = await import('@/libs/ddb/readOrder');
+const { buildWord } = await import('@/libs/build/entryBuild');
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif' };
 const entry = { path: 'ortho.tif', hash: 'h', type: 4, buildStatus: 'queued' };
@@ -100,6 +102,42 @@ describe('build refresh', () => {
         expect(listing.files.value[0].entry.buildStatus).toBe('queued');
         expect(warn).toHaveBeenCalled();
         warn.mockRestore();
+    });
+
+    // The latest word wins: the file was listed while it built, the page then saw its build fail, and the read after that
+    // end failed. The listing that says it builds is older than the failure, so the file shows Failed, not Building…
+    it('shows a build seen to fail after the listing that says it builds as Failed, when the read after it fails', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const { dataset, listing } = setup({});
+        const [listed] = markListed([{ path: 'c.tif', hash: 'c', type: 4, buildStatus: 'building' }], nextReadMark());
+        listing.put([itemFor(dataset, listed)]);
+        const held = () => listing.files.value.find(f => f.entry.path === 'c.tif').entry;
+        jobs.set('c.tif', { path: 'c.tif', currentState: 'Processing' });
+        expect(buildWord(jobs.get('c.tif'), held())).toBe('Building\u2026');
+
+        jobs.set('c.tif', { path: 'c.tif', currentState: 'Failed', endedMark: nextReadMark() });
+        dataset.listOne.mockRejectedValue(new Error('offline'));
+        emit({ dataset, filePath: 'c.tif', newState: 'Failed' });
+        await flush();
+
+        expect(dataset.listOne).toHaveBeenCalledWith('c.tif');
+        expect(held().buildStatus).toBe('building');
+        expect(buildWord(jobs.get('c.tif'), held())).toBe('Failed');
+        warn.mockRestore();
+    });
+
+    // A read asked for after the end is newer: a build of the file queued again since (a companion file's) stands
+    it('takes the queued of a read made after the build was seen to fail', async () => {
+        const { dataset, listing } = setup({});
+        const [listed] = markListed([{ path: 'c.tif', hash: 'c', type: 4, buildStatus: 'building' }], nextReadMark());
+        listing.put([itemFor(dataset, listed)]);
+        const held = () => listing.files.value.find(f => f.entry.path === 'c.tif').entry;
+        jobs.set('c.tif', { path: 'c.tif', currentState: 'Failed', endedMark: nextReadMark() });
+        dataset.listOne.mockImplementation(async path => markListed([{ path, hash: 'c', type: 4, buildStatus: 'queued' }], nextReadMark())[0]);
+        emit({ dataset, filePath: 'c.tif', newState: 'Failed' });
+        await flush();
+
+        expect(buildWord(jobs.get('c.tif'), held())).toBe('Queued');
     });
 
     // Two files of the same content share one build: the task of one finds the build of the other running and ends

@@ -9,6 +9,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
+import { markListed, nextReadMark } from '@/libs/ddb/readOrder';
 
 const buildManager = vi.hoisted(() => ({ getBuildState: vi.fn(() => null), hasActiveBuild: vi.fn(() => false), on: vi.fn(), off: vi.fn() }));
 vi.mock('@/libs/build/buildManager', () => ({ default: buildManager, BUILD_STATES: {} }));
@@ -163,6 +164,21 @@ describe('the Build button of the details panel', () => {
         const byServer = await panel(ortho({ buildStatus: 'building' }));
         expect(byServer.find('.build-status').text()).toBe('Building…');
         expect(byServer.find('.fa-circle-notch.massive').exists()).toBe(true);
+    });
+
+    // The latest word wins: a listing that says the file builds, asked for before the page saw its build fail, is older
+    // than that failure (the read after it may have failed): the panel says Failed, not Building…
+    it('says Failed, with no spinner, for a build seen to fail after the listing that says it builds', async () => {
+        const file = ortho({ buildStatus: 'building' });
+        markListed([file.entry], nextReadMark());
+        buildManager.getBuildState.mockReturnValue({ path: 'ortho.tif', currentState: 'Failed', endedMark: nextReadMark() });
+        try {
+            const w = await panel(file);
+            expect(w.find('.build-status').text()).toBe('Failed');
+            expect(w.find('.fa-circle-notch.massive').exists()).toBe(false);
+        } finally {
+            buildManager.getBuildState.mockReturnValue(null);
+        }
     });
 
     it('is not offered while a build of the file runs', async () => {
