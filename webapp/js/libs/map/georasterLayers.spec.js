@@ -126,11 +126,11 @@ describe('toMapFiles', () => {
             { path: 'ddb://org/ds/f/a.tif', entry: raster('f/a.tif'), label: 'a.tif', selected: false },
             {
                 path: 'ddb://org/ds/f/gone.tif', entry: null, label: 'gone.tif', selected: false,
-                placeholder: { path: 'f/gone.tif', kind: 'missing', text: 'Missing: f/gone.tif' }
+                placeholder: { path: 'f/gone.tif', kind: 'missing', text: 'Missing: f/gone.tif', shortText: 'Missing: gone.tif' }
             },
             {
                 path: 'ddb://org/ds/f/n.txt', entry: null, label: 'n.txt', selected: false,
-                placeholder: { path: 'f/n.txt', kind: 'unavailable', text: 'Not a georaster: f/n.txt' }
+                placeholder: { path: 'f/n.txt', kind: 'unavailable', text: 'Not a georaster: f/n.txt', shortText: 'Not a georaster: n.txt' }
             }
         ]);
     });
@@ -152,7 +152,7 @@ describe('toMapFiles', () => {
 
     it('treats a path that was never resolved as missing', () => {
         const [file] = toMapFiles(fakeDataset(), ['x.tif'], new Map());
-        expect(file.placeholder).toEqual({ path: 'x.tif', kind: 'missing', text: 'Missing: x.tif' });
+        expect(file.placeholder).toEqual({ path: 'x.tif', kind: 'missing', text: 'Missing: x.tif', shortText: 'Missing: x.tif' });
     });
 });
 

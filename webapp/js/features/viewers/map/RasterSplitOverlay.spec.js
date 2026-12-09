@@ -149,6 +149,40 @@ describe('RasterSplitOverlay labels', () => {
     });
 });
 
+// A saved comparison whose left raster was deleted, the divider at 11 %: the label was cut to "Missing: od..." and its
+// path was in a title that never showed (the text let the pointer through)
+describe('RasterSplitOverlay label of a missing raster in a narrow band', () => {
+    const LONG = 'odm/brighton-beach/odm_orthophoto/survey_2026_flight_03/odm_orthophoto_cut.tif';
+    const missing = { kind: 'missing', text: `Missing: ${LONG}`, shortText: 'Missing: odm_orthophoto_cut.tif' };
+    const css = readFileSync(path.resolve(__dirname, 'RasterSplitOverlay.vue'), 'utf8').match(/<style[^>]*>([\s\S]*?)<\/style>/)[1];
+    const rule = selector => css.match(new RegExp(`(^|\\n)${selector.replace(/\./g, '\\.')} \\{([^}]*)\\}`))?.[2] ?? '';
+
+    it('names the file, not its path, with the path as its title, and keeps its buttons', () => {
+        render({ removable: true, bands: [band('odm_orthophoto_cut.tif', missing), band('b.tif'), band('c.tif')], positions: [0.11, 0.6] });
+        const text = wrapper.find('.split-label-pill.placeholder .split-label-text');
+        expect(text.text()).toBe('Missing: odm_orthophoto_cut.tif');
+        expect(text.attributes('title')).toBe(`Missing: ${LONG}`);
+        expect(wrapper.find('[role="separator"]').attributes('aria-label')).toBe('Divider between Missing: odm_orthophoto_cut.tif and b.tif');
+        const first = wrapper.findAll('.split-band-label')[0];
+        expect(first.findAll('button').map(b => b.attributes('aria-label'))).toEqual(['Pick another raster', 'Remove layer', 'Move right']);
+    });
+
+    it('wraps the text onto more lines instead of cutting it, and lets it show its title under the pointer', () => {
+        const text = rule('.split-label-pill.placeholder .split-label-text');
+        expect(text).toMatch(/overflow-wrap: anywhere;/);
+        expect(text).toMatch(/text-overflow: clip;/);
+        expect(text).toMatch(/pointer-events: auto;/);
+        expect(css).toMatch(/&\.placeholder \{[^}]*white-space: normal;/);
+        // Still never wider than its band
+        expect(rule('.split-label-pill')).toMatch(/max-width: min\(18rem, 100%\);/);
+    });
+
+    it('falls back to the whole text of a placeholder that has no short form', () => {
+        render({ bands: [band('a.tif', { kind: 'missing', text: 'Missing: f/a.tif' }), band('b.tif')] });
+        expect(wrapper.find('.split-label-text').text()).toBe('Missing: f/a.tif');
+    });
+});
+
 describe('RasterSplitOverlay wheel', () => {
     let map;
     let elementsFromPoint;

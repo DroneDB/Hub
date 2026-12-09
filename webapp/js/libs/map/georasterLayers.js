@@ -90,7 +90,8 @@ export function toMapFiles(dataset, paths, resolved) {
         const label = pathutils.basename(path);
         if (r.status === 'ok') return { path: uri, entry: r.entry, label, selected: false };
         const kind = r.status === 'missing' ? 'missing' : r.building ? 'building' : 'unavailable';
-        const placeholder = { path, kind, text: `${r.reason}: ${path}` };
+        // `text` names the file by its path (the layer panel), `shortText` by its name (the narrow label of a split band)
+        const placeholder = { path, kind, text: `${r.reason}: ${path}`, shortText: `${r.reason}: ${label}` };
         if (r.building) {
             // The footprint is where the map looks while it builds; the progress is read when it is shown (the
             // BuildManager's state is reactive), so a poll does not make a new placeholder and the map does not redraw

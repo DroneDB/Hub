@@ -13,9 +13,7 @@
                 <button v-if="i > 0" class="split-label-btn" title="Move left" aria-label="Move left" @click="$emit('move', i, i - 1)">
                     <i class="fa-solid fa-caret-left" />
                 </button>
-                <span class="split-label-text" :title="band.placeholder ? band.placeholder.text : band.name">
-                    {{ band.placeholder ? band.placeholder.text : labels[i] }}
-                </span>
+                <span class="split-label-text" :title="band.placeholder ? band.placeholder.text : band.name">{{ bandText(i) }}</span>
                 <button v-if="removable && band.placeholder && band.placeholder.kind === 'missing'" class="split-label-btn"
                         title="Pick another raster" aria-label="Pick another raster" @click="$emit('repick', i)">
                     <i class="fa-solid fa-arrows-rotate" />
@@ -74,7 +72,7 @@ const FINE_STEP = 0.01;
 export default {
     name: 'RasterSplitOverlay',
     props: {
-        // [{ name, placeholder: { kind, text } | null }], leftmost first
+        // [{ name, placeholder: { kind, text, shortText? } | null }], leftmost first
         bands: {
             type: Array,
             required: true
@@ -120,13 +118,19 @@ export default {
             return Math.round(position * 100);
         },
 
+        /**
+         * What the label of band i says: the part of its name that tells it apart, or for a layer that is not drawn why,
+         * with the name of its file (its path is the title: a band can be narrow, and the label then wraps)
+         */
+        bandText(i) {
+            const band = this.bands[i];
+            if (!band) return `band ${i + 1}`;
+            return band.placeholder ? (band.placeholder.shortText ?? band.placeholder.text) : this.labels[i];
+        },
+
         /** The name of divider i: the two bands it parts */
         handleLabel(i) {
-            const name = j => {
-                const band = this.bands[j];
-                return band ? (band.placeholder ? band.placeholder.text : this.labels[j]) : `band ${j + 1}`;
-            };
-            return `Divider between ${name(i)} and ${name(i + 1)}`;
+            return `Divider between ${this.bandText(i)} and ${this.bandText(i + 1)}`;
         },
 
         /** Where divider `index` may go: not closer than MIN_GAP to the edge of the map or to its neighbour. */
@@ -235,7 +239,7 @@ export default {
     flex-direction: row-reverse;
 }
 
-/* Only the buttons take clicks: the label itself lets them through to the map */
+/* Only the buttons take clicks (and the text of a placeholder, for its title): the label itself lets them through to the map */
 .split-label-pill {
     display: inline-flex;
     align-items: center;
@@ -251,10 +255,13 @@ export default {
     user-select: none;
     box-shadow: 0 1px 4px rgba(var(--ddb-shade-rgb), 0.35);
 
-    /* A missing or unavailable file: the Hub's warning look, yellow with dark text */
+    /* A missing or unavailable file: the Hub's warning look, yellow with dark text. Its text is read whole: it wraps
+       onto more lines in a narrow band instead of being cut, and it shows its title (the path) under the pointer */
     &.placeholder {
         background: var(--ddb-warning);
         color: var(--ddb-text-on-warning);
+        white-space: normal;
+        border-radius: 0.75rem;
     }
 }
 
@@ -262,6 +269,12 @@ export default {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.split-label-pill.placeholder .split-label-text {
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    pointer-events: auto;
 }
 
 .split-label-btn {
