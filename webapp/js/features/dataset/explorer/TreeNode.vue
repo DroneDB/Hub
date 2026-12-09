@@ -12,9 +12,9 @@
              @dragleave="itemDragLeave($event, node)" @click="onClick" @dblclick="handleOpenDblClick"
              @contextmenu="onRightClick">
             <i v-if="loading" class="fa-solid fa-circle-notch fa-spin" />
-            <i v-if="isExpandable && !loading && (!empty || !loadedChildren)" class="icon" :class="expanded ? 'fa-solid fa-caret-down' : 'fa-solid fa-caret-right'"
+            <i v-if="isExpandable && !loading && (children.length > 0 || !loadedChildren)" class="icon" :class="expanded ? 'fa-solid fa-caret-down' : 'fa-solid fa-caret-right'"
                aria-hidden="true" @click="handleOpenCaret" />
-            <i v-if="!isExpandable || (empty && loadedChildren)" class="icon nonexistent" />
+            <i v-if="!isExpandable || (children.length === 0 && loadedChildren)" class="icon nonexistent" />
 
             <i class="icon" :class="node.icon" />
             <div class="text">{{ node.label }}</div>
@@ -28,6 +28,7 @@
 </template>
 
 <script>
+import { computed, getCurrentInstance } from 'vue';
 import Keyboard from '@/libs/keyboard';
 import Mouse from '@/libs/mouse';
 import { startInternalDrag, isInternalDrag } from '@/libs/dragDropUtils';
@@ -56,8 +57,17 @@ export default {
         }
     },
     emits: ['opened', 'selected'],
+    // What the node works out is made here, not in a `computed` option: Vue defines each computed option as a getter on
+    // the render context of the instance, and V8 keeps the getter of one such context in the shape it shares with the
+    // contexts made after it, so one closed dataset page (its file tree and grid, about 750 nodes) stayed reachable
+    // for the life of the page
     setup(props) {
-        return useItemDragDrop(props);
+        return {
+            ...useItemDragDrop(props),
+            // Target of the tree's aria-activedescendant
+            domId: 'tree-node-' + getCurrentInstance().uid,
+            isExpandable: computed(() => ddb.entry.isDirectory(props.node.entry))
+        };
     },
     data: function () {
         return {
@@ -66,18 +76,6 @@ export default {
             loadedChildren: false,
             selected: false,
             expanded: false,
-        }
-    },
-    computed: {
-        // Target of the tree's aria-activedescendant
-        domId: function () {
-            return 'tree-node-' + this.$.uid;
-        },
-        isExpandable: function () {
-            return ddb.entry.isDirectory(this.node.entry);
-        },
-        empty: function () {
-            return this.children.length === 0;
         }
     },
     mounted: async function () {
