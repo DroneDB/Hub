@@ -54,6 +54,12 @@ export const isForbidden = e => hasStatus(e, 403) && !isSessionEnded(e);
 export const isTooManyRequests = e => hasStatus(e, 429);
 /** The thing asked for is not there (a status of 0, a network failure or a timeout, says nothing about it). @param {unknown} e */
 export const isNotFound = e => hasStatus(e, 404);
+/**
+ * The request got no answer at all: the network failed or it timed out (status 0). The server did not say anything, so
+ * this is not an error of the server (a 5xx, a body that does not parse, which have the status of the answer).
+ * @param {unknown} e
+ */
+export const isUnanswered = e => hasStatus(e, 0);
 
 /**
  * The dataset is busy: an import or a rescan of its index runs, and the Registry refuses every request on it but its

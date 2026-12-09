@@ -59,6 +59,7 @@ import emitter from '@/libs/eventBus';
 import { UPLOAD_ACTIVITY_EVENT } from '@/libs/upload/uploadEvents';
 import { datasetKey, isActiveState, isTerminalState } from './taskStates';
 import { isNotFound, isForbidden, isUnauthorized } from '@/libs/ddb/apiError';
+import { createOutageLog } from '@/libs/outageLog';
 
 const TAKE        = 200;
 // After the event stream fails, polling alone for this long before trying it again
@@ -66,6 +67,9 @@ const STREAM_RETRY_MS = 60000;
 
 const isHidden = () => typeof document !== 'undefined' && document.hidden === true;
 let uploading = false;
+// A poll that gets no answer is tried again on its schedule: an outage of the server is logged once however many datasets
+// are followed, when it starts and when the server answers again, not with an error and its stack on every poll
+const outage = createOutageLog('taskMonitor');
 
 // ----- per-dataset store helper -----
 
@@ -317,6 +321,7 @@ async function _fetch(ent) {
     const seq = ++ent.fetches;
     try {
         const arr = await ds.getTasks({ take: TAKE }) || [];
+        outage.answered();
         // The store was released while the list was on its way, or a later request has answered already: this
         // answer is older than what the store shows, and applying it would bring back a state that is over
         if (stores.get(datasetKey(ds)) !== ent || seq < ent.applied) return;
@@ -341,6 +346,9 @@ async function _fetch(ent) {
         emit('tasksListed', { dataset: ds, request: seq });
     } catch (err) {
         if (stores.get(datasetKey(ds)) !== ent) return;
+        // No answer (the server cannot be reached): the next poll asks again, and the outage is logged once
+        if (outage.failed(err)) return;
+        outage.answered();
         // The Registry does not give this user the list (not a member of the organization, or no longer signed in)
         if (isForbidden(err) || isUnauthorized(err)) {
             refuse(ent);
