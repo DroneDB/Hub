@@ -51,7 +51,7 @@ describe('unified viewer gate', () => {
     it('says the file was never built when the fresh listing has no output and no build is known', async () => {
         const dataset = datasetListing(model());
         const result = await checker.check(dataset, model(), 'unified');
-        expect(result).toMatchObject({ available: false, status: 'queued', actions: expect.arrayContaining(['start-build']) });
+        expect(result).toMatchObject({ available: false, status: 'notBuilt', actions: expect.arrayContaining(['start-build']) });
         expect(result.message).not.toContain('may need to be (re)built');
         expect(dataset.listOne).toHaveBeenCalledTimes(1);
     });
@@ -59,7 +59,7 @@ describe('unified viewer gate', () => {
     it('trusts an entry the viewer just listed: no second listing', async () => {
         const dataset = datasetListing(model({ artifacts: [TILES] }));
         const result = await checker.check(dataset, model(), 'unified', { current: true });
-        expect(result).toMatchObject({ available: false, status: 'queued' });
+        expect(result).toMatchObject({ available: false, status: 'notBuilt' });
         expect(dataset.listOne).not.toHaveBeenCalled();
     });
 
@@ -73,10 +73,13 @@ describe('unified viewer gate', () => {
             expect(result).toMatchObject({ available: false, status: 'building', buildState: { currentState: 'Processing' } });
         });
 
-        it('is building while the build is queued', async () => {
+        it('is queued, not building, while the build waits for its turn', async () => {
             taskMonitor.getTasks.mockReturnValue([{ toolId: 'build', path: 'house.obj', state: 'Enqueued' }]);
             const result = await checker.check(datasetListing(null), model(), 'unified', current);
-            expect(result).toMatchObject({ available: false, status: 'building' });
+            expect(result).toMatchObject({ available: false, status: 'queued', title: 'File Queued for Processing', actions: ['cancel', 'wait-and-open'] });
+            expect(result.message).toContain('Status: Queued');
+            expect(result.message).not.toContain('Enqueued');
+            expect(result.message).not.toContain('being processed');
         });
 
         it('is failed after a build that failed', async () => {
@@ -282,7 +285,7 @@ describe('buildable file: the artifacts decide, the job explains', () => {
         buildManager.getBuildState.mockReturnValue(job('Succeeded'));
         const dataset = datasetListing(raster());
         const result = await checker.check(dataset, raster(), 'map');
-        expect(result).toMatchObject({ available: false, status: 'queued' });
+        expect(result).toMatchObject({ available: false, status: 'notBuilt' });
         expect(result.actions).toContain('start-build');
     });
 
@@ -340,7 +343,7 @@ describe('buildable file: the artifacts decide, the job explains', () => {
         buildManager.getBuildState.mockReturnValue(job('Succeeded'));
         taskMonitor.getTasks.mockReturnValue([{ toolId: 'build', path: 'ortho.tif', state: 'Enqueued' }]);
         const result = await checker.check(datasetListing(null), raster(), 'map');
-        expect(result.status).toBe('building');
+        expect(result.status).toBe('queued');
     });
 
     it('opens an entry that lists its output while a background rebuild of it only waits', async () => {
@@ -384,22 +387,45 @@ describe('buildable file: the artifacts decide, the job explains', () => {
         const ready = await checker.check(datasetListing(null), model({ artifacts: [TILES] }), 'map');
         expect(ready.available).toBe(true);
         const notReady = await checker.check(datasetListing(model({ buildStatus: 'notBuilt' })), model(), 'map');
-        expect(notReady.status).toBe('queued');
+        expect(notReady.status).toBe('notBuilt');
     });
 
     // "queued" from the server is a build task that waits for its turn: it runs by itself, so none is offered
     it('waits for a build task the server says is queued that this page has no job for', async () => {
         const dataset = datasetListing(raster({ buildStatus: 'queued' }));
         const result = await checker.check(dataset, raster({ buildStatus: 'queued' }), 'map');
-        expect(result).toMatchObject({ available: false, status: 'building' });
+        expect(result).toMatchObject({ available: false, status: 'queued', title: 'File Queued for Processing' });
+        expect(result.message).toContain('Status: Queued');
         expect(result.actions).not.toContain('start-build');
+    });
+
+    // The window says the words of the tiles, never the name of a task state
+    it('says Building… for a build that runs, by its job or by the server', async () => {
+        buildManager.getBuildState.mockReturnValue(job('Processing'));
+        const byJob = await checker.check(datasetListing(null), raster(), 'map');
+        expect(byJob).toMatchObject({ status: 'building', title: 'File Being Processed' });
+        expect(byJob.message).toContain('Status: Building\u2026');
+        expect(byJob.message).not.toContain('Processing\n');
+
+        buildManager.getBuildState.mockReturnValue(null);
+        const byServer = await checker.check(datasetListing(raster({ buildStatus: 'building' })), raster(), 'map');
+        expect(byServer).toMatchObject({ status: 'building', buildState: null });
+        expect(byServer.message).toContain('Status: Building\u2026');
+    });
+
+    // A build of a companion file runs under its path: the server's word that the file builds wins over its own job that
+    // waits, as in the tiles
+    it('is building when its job waits and the server says it builds', async () => {
+        buildManager.getBuildState.mockReturnValue(job('Enqueued'));
+        const result = await checker.check(datasetListing(null), raster({ buildStatus: 'building' }), 'map');
+        expect(result.status).toBe('building');
     });
 
     // "notBuilt": no task builds it, so the user is not told that processing starts by itself, and is not offered to wait
     it('offers to build a file that nothing builds, and does not say that its processing starts by itself', async () => {
         const dataset = datasetListing(raster({ buildStatus: 'notBuilt' }));
         const result = await checker.check(dataset, raster({ buildStatus: 'notBuilt' }), 'map');
-        expect(result).toMatchObject({ available: false, status: 'queued', actions: ['cancel', 'start-build'] });
+        expect(result).toMatchObject({ available: false, status: 'notBuilt', actions: ['cancel', 'start-build'] });
         expect(result.message).toContain('no processing of it is queued');
         expect(result.message).not.toContain('will start automatically');
     });
@@ -429,7 +455,7 @@ describe('which types need a build (the server decides)', () => {
         reg.features.values = served([14, 16]);
         const tiles = { path: 'city.3tz', hash: 't', type: T.TILES3D };
         const result = await checker.check(datasetListing(tiles), tiles, 'unified', { current: true });
-        expect(result).toMatchObject({ available: false, status: 'queued' });
+        expect(result).toMatchObject({ available: false, status: 'notBuilt' });
         reg.features.clear();
     });
 });

@@ -13,7 +13,7 @@ import { buildWarningOf, isNeededOutput, notGeneratedOutputOf } from '@/libs/bui
 import { failureReasonOf, skippedOutputOf } from '@/libs/build/skippedOutputs';
 import { isLocalVector } from '@/libs/openItemDefaults';
 import { ArtifactRole, findArtifactIn } from '@/libs/ddb/buildArtifacts';
-import { currentEntry, isBuilt } from '@/libs/build/entryBuild';
+import { activeBuildState, BUILD_WORDS, currentEntry, isBuilt } from '@/libs/build/entryBuild';
 import { isActiveState, isWaitingBackgroundTask, latestTaskByPath } from '@/libs/tasks/taskStates';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 
@@ -49,7 +49,8 @@ const VIEW_ARTIFACT_ROLES = {
  * Availability check result
  * @typedef {Object} AvailabilityResult
  * @property {boolean} available - Whether the file is available for visualization
- * @property {string} status - Status: 'ready', 'building', 'queued' (never built), 'rebuild' (built without the
+ * @property {string} status - Status: 'ready', 'queued' (a build of it waits for its turn), 'building' (a build of it runs),
+ *   'notBuilt' (no build of it is there or under way), 'rebuild' (built without the
  *   artifact the viewer needs), 'not-generated' (the build tried to make that artifact and could not: a rebuild fails
  *   the same way), 'blocked', 'failed', 'unsupported' (the server cannot read this file: processing it again does not
  *   help), 'unknown', 'not-found', 'error'
@@ -62,6 +63,8 @@ const VIEW_ARTIFACT_ROLES = {
  * @property {string} [output] - The output the build could not generate ('not-generated'), as libddb names it
  * @property {string} [reason] - Why, in the words of the tool that failed ('not-generated', and 'failed' when its build task says; '' or
  *   absent when it does not)
+ * @property {Object} [entry] - The entry the result was decided from ('queued' and 'building'): a viewer that waits tells the
+ *   state of the build by it and by the build job it follows (activeBuildState)
  */
 
 class FileAvailabilityChecker {
@@ -189,10 +192,10 @@ class FileAvailabilityChecker {
             }
 
             // A build task the server has that this page has no job for yet (queued elsewhere): it runs, or waits for its
-            // turn and runs by itself
-            if (listed.buildStatus === 'building' || listed.buildStatus === 'queued')
-                return this.handleExistingBuildState(
-                    { path: entry.path, currentState: listed.buildStatus === 'queued' ? 'Enqueued' : 'Processing' }, entry);
+            // turn and runs by itself. Not when the page saw the file's build job end after this listing was asked for:
+            // the job is the latest word then (activeBuildState)
+            const underWay = activeBuildState(job, listed);
+            if (underWay) return this.buildUnderWay(underWay, job, listed);
 
             // The job says why a build ended without its output: it failed, or left a state we do not know
             if (job && job.currentState !== 'Succeeded')
@@ -234,7 +237,7 @@ class FileAvailabilityChecker {
             if (listed.buildStatus === 'notBuilt') {
                 return {
                     available: false,
-                    status: 'queued',
+                    status: 'notBuilt',
                     message: `The file '${this.getFileName(entry.path)}' has not been processed yet, and no processing of it is queued.\n\nDo you want to start processing it now?`,
                     title: 'File Not Processed Yet',
                     buildState: null,
@@ -243,7 +246,7 @@ class FileAvailabilityChecker {
             }
             return {
                 available: false,
-                status: 'queued',
+                status: 'notBuilt',
                 message: `The file '${this.getFileName(entry.path)}' has not been processed yet.\n\nProcessing will start automatically soon. Do you want to start processing immediately?`,
                 title: 'File Awaiting Processing',
                 buildState: null,
@@ -331,21 +334,39 @@ class FileAvailabilityChecker {
     }
 
     /**
-     * Handles the job of a build that is running or ended without its output
+     * A build of the file under way: 'queued' (it waits for its turn) or 'building' (it runs), as the views say it
+     * (activeBuildState, BUILD_WORDS), never by the name of a task state.
+     * @param {'queued' | 'building'} phase
+     * @param {Object|null} job - the build job of the file, if any
+     * @param {Object} entry
+     * @returns {AvailabilityResult}
+     */
+    buildUnderWay(phase, job, entry) {
+        const fileName = this.getFileName(entry.path);
+        const active = job && isActiveState(job.currentState) ? job : null;
+        const queued = phase === 'queued';
+        const timeInfo = active ? this.getTimeInfo(active, queued ? 'Queued' : 'Started') : '';
+        return {
+            available: false,
+            status: phase,
+            message: queued
+                ? `The build of '${fileName}' waits for its turn and starts by itself.\n\nStatus: ${BUILD_WORDS.queued}${timeInfo}\n\nThe viewer can be opened automatically when the build ends, or you can try again later.`
+                : `The file '${fileName}' is currently being processed.\n\nStatus: ${BUILD_WORDS.building}${timeInfo}\n\nThe viewer can be opened automatically when processing completes, or you can try again in a few minutes.`,
+            title: queued ? 'File Queued for Processing' : 'File Being Processed',
+            buildState: active,
+            entry,
+            actions: ['cancel', 'wait-and-open']
+        };
+    }
+
+    /**
+     * Handles the job of a build that is under way or ended without its output
      */
     handleExistingBuildState(buildState, entry) {
         const fileName = this.getFileName(entry.path);
 
         if (isActiveState(buildState.currentState)) {
-            const timeInfo = this.getTimeInfo(buildState);
-            return {
-                available: false,
-                status: 'building',
-                message: `The file '${fileName}' is currently being processed.\n\nStatus: ${buildState.currentState}${timeInfo}\n\nThe viewer can be opened automatically when processing completes, or you can try again in a few minutes.`,
-                title: 'File Being Processed',
-                buildState: buildState,
-                actions: ['cancel', 'wait-and-open']
-            };
+            return this.buildUnderWay(activeBuildState(buildState, entry) ?? 'queued', buildState, entry);
         }
 
         if (buildState.currentState === 'Failed') {
@@ -413,9 +434,10 @@ class FileAvailabilityChecker {
     }
 
     /**
-     * Gets time information from build state
+     * Gets time information from build state: how long ago its task was created, after `label` ('Started', or 'Queued'
+     * for a build that waits for its turn)
      */
-    getTimeInfo(buildState) {
+    getTimeInfo(buildState, label = 'Started') {
         if (!buildState.createdAt) return '';
 
         const created = new Date(buildState.createdAt);
@@ -423,13 +445,13 @@ class FileAvailabilityChecker {
         const diffMs = now - created;
         const diffMins = Math.floor(diffMs / 60000);
 
-        if (diffMins < 1) return '\nStarted: less than a minute ago';
-        if (diffMins === 1) return '\nStarted: 1 minute ago';
-        if (diffMins < 60) return `\nStarted: ${diffMins} minutes ago`;
+        if (diffMins < 1) return `\n${label}: less than a minute ago`;
+        if (diffMins === 1) return `\n${label}: 1 minute ago`;
+        if (diffMins < 60) return `\n${label}: ${diffMins} minutes ago`;
 
         const diffHours = Math.floor(diffMins / 60);
-        if (diffHours === 1) return '\nStarted: 1 hour ago';
-        return `\nStarted: ${diffHours} hours ago`;
+        if (diffHours === 1) return `\n${label}: 1 hour ago`;
+        return `\n${label}: ${diffHours} hours ago`;
     }
 }
 

@@ -38,7 +38,7 @@
                 <slot />
                 <!-- The file cannot open yet: its build is missing, running, on hold or failed -->
                 <div v-if="build" class="viewer-build" role="status" aria-live="polite" :data-status="build.status">
-                    <i class="fa-solid viewer-build-icon" :class="build.status === 'building' ? 'fa-circle-notch fa-spin' : 'fa-triangle-exclamation'" aria-hidden="true" />
+                    <i class="fa-solid viewer-build-icon" :class="buildIcon" aria-hidden="true" />
                     <div class="viewer-build-title">{{ build.title }}</div>
                     <p class="viewer-build-text">{{ build.text }}</p>
                     <p v-if="build.error" class="viewer-build-error" role="alert">{{ build.error }}</p>
@@ -218,6 +218,11 @@ const datasetRef = computed(() => {
 // The dataset path the address names, or '' (a saved view names none; a cut link cannot be read)
 const routePath = computed(() => filePathOfRoute(route));
 const shownName = computed(() => props.name ?? (routePath.value ? ddb.pathutils.basename(routePath.value) : ''));
+
+// The icon of the build state, the one the badge of a tile has: the spinner while it runs, the clock while it waits for
+// its turn, the gear when nothing builds it, a warning otherwise
+const BUILD_ICONS = Object.freeze({ building: 'fa-circle-notch fa-spin', queued: 'fa-clock', notBuilt: 'fa-gear' });
+const buildIcon = computed(() => BUILD_ICONS[props.build?.status] ?? 'fa-triangle-exclamation');
 
 const shellEl = ref(null);
 const panelEl = ref(null);

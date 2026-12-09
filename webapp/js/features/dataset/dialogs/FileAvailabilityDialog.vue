@@ -7,8 +7,8 @@
                         <span style="white-space: pre-line;">{{ message }}</span>
                     </PrimeMessage>
 
-                    <!-- Progress indicator for build in progress -->
-                    <div v-if="status === 'building' && waitingForBuild" class="build-progress">
+                    <!-- Progress indicator for a build under way (queued or running) -->
+                    <div v-if="(status === 'building' || status === 'queued') && waitingForBuild" class="build-progress">
                         <div class="ui active inline loader small" />
                         <span class="ms-2">Waiting for build completion...</span>
                         <div class="progress-timer">{{ formatWaitTime() }}</div>
@@ -256,6 +256,7 @@ export default {
                 case 'not-generated':
                     return 'warn';
                 case 'queued':
+                case 'notBuilt':
                     return 'info';
                 case 'not-found':
                     return 'warn';

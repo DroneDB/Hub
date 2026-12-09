@@ -65,3 +65,27 @@ describe('FileAvailabilityDialog of a model whose 3D Tiles could not be generate
         expect(wrapper.emitted('open-alternative')).toEqual([[alternative]]);
     });
 });
+
+// A build that waits for its turn is a build under way: Wait and Open waits for it as for one that runs
+describe('FileAvailabilityDialog of a file whose build waits for its turn', () => {
+    const queued = {
+        title: 'File Queued for Processing', status: 'queued', actions: ['cancel', 'wait-and-open'], hint: '', entry: { path: 'ortho.tif' },
+        message: "The build of 'ortho.tif' waits for its turn and starts by itself.\n\nStatus: Queued"
+    };
+
+    it('says Queued, and shows the wait once Wait and Open is chosen', async () => {
+        vi.useFakeTimers();
+        try {
+            await render(queued);
+            expect(wrapper.text()).toContain('Status: Queued');
+            expect(wrapper.find('.p-message').classes()).toContain('p-message-info');
+            expect(wrapper.find('.build-progress').exists()).toBe(false);
+            await wrapper.findAll('button').find(b => b.text() === 'Wait and Open').trigger('click');
+            expect(wrapper.find('.build-progress').exists()).toBe(true);
+        } finally {
+            wrapper.unmount();
+            wrapper = null;
+            vi.useRealTimers();
+        }
+    });
+});

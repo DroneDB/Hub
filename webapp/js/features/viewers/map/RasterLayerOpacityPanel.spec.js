@@ -484,6 +484,27 @@ describe('RasterLayerOpacityPanel a raster that is building', () => {
         expect(wrapper.find('.placeholder-text').text()).toBe('Building: new.tif');
     });
 
+    // The row of a raster whose build waits for its turn says Queued, as its tile does, and Building once it runs
+    it('says Queued while the build waits for its turn and Building once it runs', () => {
+        let phase = 'queued';
+        percent = 0;
+        const waiting = path => row(path, {
+            placeholder: { kind: 'building', path, text: `Queued: ${path}`, progress: () => percent, phase: () => phase }
+        });
+        render({ layers: [waiting('new.tif')] });
+        expect(wrapper.find('.placeholder-text').text()).toBe('Queued: new.tif');
+
+        phase = 'building';
+        percent = 5;
+        render({ layers: [waiting('new.tif')] });
+        expect(wrapper.find('.placeholder-text').text()).toBe('Building 5 %: new.tif');
+
+        // A layer resolved while it ran and that the BuildManager shows waiting again (a rebuild) says so
+        phase = 'queued';
+        render({ layers: [building('new.tif')].map(l => ({ ...l, placeholder: { ...l.placeholder, phase: () => phase } })) });
+        expect(wrapper.find('.placeholder-text').text()).toBe('Queued: new.tif');
+    });
+
     it('offers Zoom to layer, which asks for the footprint of the path', async () => {
         percent = 10;
         render({ layers: [building('new.tif'), row('a.tif')] });

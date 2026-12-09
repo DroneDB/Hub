@@ -38,6 +38,15 @@ describe('ViewerShell build state', () => {
         expect(mountShell(notice({ canBuild: false })).find('.viewer-build button').exists()).toBe(false);
     });
 
+    // The icons of the tile badges: the clock for a build that waits for its turn, the gear when nothing builds the file
+    it('shows the clock, without the spinner, while the build waits for its turn, and the gear for a file never built', () => {
+        const queued = mountShell(notice({ status: 'queued', title: 'Queued', canBuild: false })).find('.viewer-build-icon').classes();
+        expect(queued).toContain('fa-clock');
+        expect(queued).not.toContain('fa-spin');
+        expect(mountShell(notice({ status: 'notBuilt', title: 'Not built yet' })).find('.viewer-build-icon').classes()).toContain('fa-gear');
+        expect(mountShell(notice()).find('.viewer-build-icon').classes()).toContain('fa-triangle-exclamation');
+    });
+
     it('says why the build could not start', () => {
         expect(mountShell(notice({ error: 'Build already in progress' })).find('.viewer-build-error').text()).toBe('Build already in progress');
     });

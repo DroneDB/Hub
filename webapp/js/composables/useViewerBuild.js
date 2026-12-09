@@ -13,19 +13,26 @@
 import { computed, ref, toValue, watch } from 'vue';
 import BuildManager from '@/libs/build/buildManager';
 import { isTerminalState } from '@/libs/tasks/taskStates';
+import { activeBuildState, BUILD_WORDS } from '@/libs/build/entryBuild';
 import { formatNumber } from '@/libs/format';
 import { useBuildCompletion } from '@/composables/useBuildCompletion';
 import { can, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 
 /** The statuses of the availability check that are a build state the viewer waits on (the others are errors). */
-export const BUILD_WAIT_STATUSES = Object.freeze(['building', 'queued', 'rebuild', 'not-generated', 'blocked', 'failed', 'unknown']);
+export const BUILD_WAIT_STATUSES = Object.freeze(['building', 'queued', 'notBuilt', 'rebuild', 'not-generated', 'blocked', 'failed', 'unknown']);
+
+/** The statuses of a build under way: it waits for its turn, or it runs. */
+const UNDER_WAY_STATUSES = Object.freeze(['queued', 'building']);
+
+/** @param {string | undefined} status */
+const isUnderWay = status => UNDER_WAY_STATUSES.includes(/** @type {string} */ (status));
 
 /** @param {{ status?: string } | null | undefined} availability */
 export const isBuildWait = availability => !!availability && BUILD_WAIT_STATUSES.includes(/** @type {string} */ (availability.status));
 
 /**
  * @typedef {object} ViewerBuildNotice
- * @property {'building' | 'queued' | 'rebuild' | 'not-generated' | 'blocked' | 'failed' | 'unknown'} status
+ * @property {'building' | 'queued' | 'notBuilt' | 'rebuild' | 'not-generated' | 'blocked' | 'failed' | 'unknown'} status
  * @property {string} title
  * @property {string} text
  * @property {number | null} percent  how far a running build is (0-100), or null
@@ -62,6 +69,18 @@ export function notGeneratedWords({ output, reason } = {}) {
  */
 export function failedText(reason) {
     return reason ? `The build of this file failed: ${reason.replace(/\.?$/, '.')}` : 'The build of this file failed.';
+}
+
+/**
+ * The state of the build the notice shows: a build under way now (this page started it, or the task list says so) by the
+ * one rule of the views, from the build job the page follows and the entry the check read (activeBuildState): 'queued'
+ * while it waits for its turn, 'building' while it runs. Otherwise what the check found.
+ * @param {{ status?: string, entry?: any }} result  the availability result of a file that cannot open yet
+ * @param {{ currentState: string } | null | undefined} job  the build job of the file the page follows
+ * @returns {ViewerBuildNotice['status']}
+ */
+export function noticeStatus(result, job) {
+    return activeBuildState(job, result.entry) ?? /** @type {ViewerBuildNotice['status']} */ (result.status);
 }
 
 /**
@@ -128,10 +147,10 @@ export function useViewerBuild({ dataset, path, permissions = NO_PERMISSIONS, re
             startError.value = '';
             return;
         }
-        // The build ended while the file was being checked (its end found no notice to reload): the result says it runs,
-        // the build state says it ended, so the file is checked once more
+        // The build ended while the file was being checked (its end found no notice to reload): the result says it is under
+        // way, the build state says it ended, so the file is checked once more
         const state = completion.buildState.value;
-        if (result.status === 'building' && state && isTerminalState(state.currentState)) reloadForEnd();
+        if (isUnderWay(result.status) && state && isTerminalState(state.currentState)) reloadForEnd();
     }
 
     /** @type {import('vue').ComputedRef<ViewerBuildNotice | null>} */
@@ -139,13 +158,13 @@ export function useViewerBuild({ dataset, path, permissions = NO_PERMISSIONS, re
         const result = availability.value;
         if (!result) return null;
         const builder = mayBuild();
-        // A build that runs now (this page started it, or the task list says so) is the state, whatever the check found before
-        const status = completion.building.value ? 'building' : /** @type {ViewerBuildNotice['status']} */ (result.status);
+        const status = noticeStatus(result, completion.buildState.value);
         const percent = status === 'building' ? completion.percent.value : null;
-        const never = status === 'queued';
+        const never = status === 'notBuilt';
         const words = {
-            building: ['Building…', 'The file is being built. It opens here when the build ends.'],
-            queued: ['Not built yet', builder ? 'This file has no build to show yet. Build it to open it here.' : 'This file has no build to show yet. Somebody who can write to the dataset can build it.'],
+            building: [BUILD_WORDS.building, 'The file is being built. It opens here when the build ends.'],
+            queued: [BUILD_WORDS.queued, 'The build of this file waits for its turn and starts by itself. The file opens here when the build ends.'],
+            notBuilt: ['Not built yet', builder ? 'This file has no build to show yet. Build it to open it here.' : 'This file has no build to show yet. Somebody who can write to the dataset can build it.'],
             // Built before this viewer could show it (a model with only its Nexus output): only a rebuild makes what it needs
             rebuild: ['Rebuild needed', builder ? 'The build of this file has no output this viewer can show. Rebuild it to open it here.' : 'The build of this file has no output this viewer can show. Somebody who can write to the dataset can rebuild it.'],
             failed: ['The build failed', `${failedText(/** @type {any} */ (result).reason)} ${builder ? 'Rebuild it to try again.' : 'Somebody who can write to the dataset can rebuild it.'}`],
@@ -161,7 +180,7 @@ export function useViewerBuild({ dataset, path, permissions = NO_PERMISSIONS, re
             text,
             percent,
             // A build that waits for files starts by itself when they arrive: one started now builds nothing
-            canBuild: builder && status !== 'building' && status !== 'not-generated' &&
+            canBuild: builder && !isUnderWay(status) && status !== 'not-generated' &&
                 /** @type {any} */ (result).awaitingFiles !== true,
             actionLabel: never ? 'Build' : 'Rebuild',
             error: startError.value,
@@ -180,7 +199,7 @@ export function useViewerBuild({ dataset, path, permissions = NO_PERMISSIONS, re
         if (!ds || !file || !mayBuild()) return;
         startError.value = '';
         try {
-            await BuildManager.startBuild(ds, file, availability.value?.status !== 'queued');
+            await BuildManager.startBuild(ds, file, availability.value?.status !== 'notBuilt');
         } catch (e) {
             startError.value = /** @type {Error} */ (e)?.message || 'The build could not be started.';
         }

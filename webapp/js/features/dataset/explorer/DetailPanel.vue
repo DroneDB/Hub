@@ -440,8 +440,8 @@ export default {
                 const buildState = BuildManager.getBuildState(this.dataset, this.file.entry.path);
                 if (buildState) {
                     this.buildState = buildState;
-                    const activeStates = ['Processing', 'Enqueued', 'Scheduled', 'Awaiting', 'Created'];
-                    if (activeStates.includes(buildState.currentState)) {
+                    // A build of the file under way, queued or running, by the one rule of the views
+                    if (activeBuildState(buildState, null) !== null) {
                         this.buildLoading = true;
                     }
                 }

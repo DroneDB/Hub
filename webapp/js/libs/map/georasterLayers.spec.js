@@ -63,8 +63,14 @@ describe('resolveLayer', () => {
         expect(r).toEqual({ status: 'unavailable', entry: built, reason: 'Building', building: true });
     });
 
+    it('waits for a build that waits for its turn, and says it is queued, not building', async () => {
+        FileAvailabilityChecker.check.mockResolvedValue({ available: false, status: 'queued', title: 'File Queued for Processing' });
+        const r = await resolveLayer(fakeDataset({ 'a.tif': raster('a.tif') }), 'a.tif');
+        expect(r).toMatchObject({ status: 'unavailable', reason: 'Queued', building: true });
+    });
+
     it('is not building for a build that failed or never ran', async () => {
-        FileAvailabilityChecker.check.mockResolvedValue({ available: false, status: 'queued', title: 'File Awaiting Processing' });
+        FileAvailabilityChecker.check.mockResolvedValue({ available: false, status: 'notBuilt', title: 'File Awaiting Processing' });
         const r = await resolveLayer(fakeDataset({ 'a.tif': raster('a.tif') }), 'a.tif');
         expect(r.building).toBeUndefined();
         expect(r.reason).toBe('File Awaiting Processing');
@@ -147,6 +153,21 @@ describe('toMapFiles', () => {
         expect(file.placeholder).toMatchObject({ path: 'a.tif', kind: 'building', text: 'Building: a.tif', footprint });
         expect(file.placeholder.progress()).toBe(62);
         expect(spy).toHaveBeenCalledWith(ds, 'a.tif');
+        spy.mockRestore();
+    });
+
+    it('gives the state of the build of a waiting layer as it is now, by the rule of the views: queued, then building', () => {
+        const spy = vi.spyOn(BuildManager, 'getBuildState');
+        const ds = fakeDataset();
+        const resolved = new Map([['a.tif', { status: 'unavailable', entry: raster('a.tif'), reason: 'Queued', building: true }]]);
+        const [file] = toMapFiles(ds, ['a.tif'], resolved);
+
+        spy.mockReturnValue({ path: 'a.tif', currentState: 'Enqueued' });
+        expect(file.placeholder.phase()).toBe('queued');
+        spy.mockReturnValue({ path: 'a.tif', currentState: 'Processing' });
+        expect(file.placeholder.phase()).toBe('building');
+        spy.mockReturnValue(null);
+        expect(file.placeholder.phase()).toBeNull();
         spy.mockRestore();
     });
 

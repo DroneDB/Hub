@@ -85,6 +85,7 @@
 import { inject } from 'vue';
 import AddLayerButton from './AddLayerButton.vue';
 import { distinctLabels, formatNumber } from '@/libs/format';
+import { BUILD_WORDS } from '@/libs/build/entryBuild';
 import { usePreference } from '@/composables/usePreference';
 import { PREF, DEVICE_PREF_DEFAULTS } from '@/libs/preferences';
 
@@ -192,11 +193,17 @@ export default {
                 this.wideFolded = folded;
             }
         },
-        /** What the row of a layer that is not drawn says; a build that runs says how far it is (the state is reactive) */
+        /**
+         * What the row of a layer that is not drawn says; a build under way says where it is now, queued or building, and
+         * a build that runs how far it is (the state is reactive)
+         */
         placeholderText(layer) {
-            const { text, progress } = layer.placeholder;
+            const { text, progress, phase } = layer.placeholder;
+            const now = typeof phase === 'function' ? phase() : null;
+            if (now === 'queued') return text.replace(/^(Building|Queued)/, BUILD_WORDS.queued);
             const percent = typeof progress === 'function' ? progress() : null;
-            return percent == null ? text : text.replace(/^Building/, `Building ${formatNumber(percent, 0)} %`);
+            const building = percent == null ? 'Building' : `Building ${formatNumber(percent, 0)} %`;
+            return now === 'building' || percent != null ? text.replace(/^(Building|Queued)/, building) : text;
         },
         isChanged(layer) {
             return this.changedPaths.includes(layer.path);

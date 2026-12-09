@@ -68,7 +68,7 @@ describe('useViewerBuild', () => {
     it('has no notice while the file opens', () => {
         const { wait, scope } = setup();
         expect(wait.notice.value).toBeNull();
-        wait.setAvailability(availability('queued'));
+        wait.setAvailability(availability('notBuilt'));
         wait.setAvailability(null);
         expect(wait.notice.value).toBeNull();
         scope.stop();
@@ -76,13 +76,13 @@ describe('useViewerBuild', () => {
 
     it('offers Build for a file never built, to a writer only', () => {
         const writer = setup();
-        writer.wait.setAvailability(availability('queued'));
-        expect(writer.wait.notice.value).toMatchObject({ status: 'queued', title: 'Not built yet', canBuild: true, actionLabel: 'Build' });
+        writer.wait.setAvailability(availability('notBuilt'));
+        expect(writer.wait.notice.value).toMatchObject({ status: 'notBuilt', title: 'Not built yet', canBuild: true, actionLabel: 'Build' });
         writer.scope.stop();
 
         const reader = setup({ canWrite: false });
-        reader.wait.setAvailability(availability('queued'));
-        expect(reader.wait.notice.value).toMatchObject({ status: 'queued', canBuild: false });
+        reader.wait.setAvailability(availability('notBuilt'));
+        expect(reader.wait.notice.value).toMatchObject({ status: 'notBuilt', canBuild: false });
         expect(reader.wait.notice.value.text).toContain('Somebody who can write');
         reader.scope.stop();
     });
@@ -93,7 +93,7 @@ describe('useViewerBuild', () => {
         [2, 'Read/Write/Delete', true],
         [3, 'Admin', true]
     ])('offers Build and Rebuild at level %i (%s) exactly when the permissions allow a build: %s', (level, _name, allowed) => {
-        for (const status of ['queued', 'rebuild', 'failed']) {
+        for (const status of ['notBuilt', 'rebuild', 'failed']) {
             const { wait, scope } = setup({ level });
             wait.setAvailability(availability(status));
             expect(wait.notice.value.canBuild).toBe(allowed);
@@ -105,7 +105,7 @@ describe('useViewerBuild', () => {
     it('offers no build when the permissions are not known yet', () => {
         const scope = effectScope();
         const wait = scope.run(() => useViewerBuild({ dataset, path: () => PATH, reload: vi.fn() }));
-        wait.setAvailability(availability('queued'));
+        wait.setAvailability(availability('notBuilt'));
         expect(wait.notice.value.canBuild).toBe(false);
         scope.stop();
     });
@@ -175,10 +175,41 @@ describe('useViewerBuild', () => {
         scope.stop();
     });
 
+    // The notice says what the tiles say: Queued (the clock) while the build waits for its turn, Building… once it runs
+    it('says Queued, with no number and no button, while the build waits for its turn, and Building… once it runs', () => {
+        const { wait, scope } = setup();
+        wait.setAvailability(availability('queued'));
+        listChanges([task('Enqueued')]);
+        expect(wait.notice.value).toMatchObject({ status: 'queued', title: 'Queued', percent: null, canBuild: false });
+        expect(wait.notice.value.text).toContain('waits for its turn');
+
+        listChanges([task('Processing', { progressPercent: 40 })]);
+        expect(wait.notice.value).toMatchObject({ status: 'building', title: 'Building… 40 %', percent: 40 });
+        scope.stop();
+    });
+
+    it('says Queued, not Building…, for a build the page started that waits for its turn', () => {
+        const { wait, scope } = setup();
+        wait.setAvailability(availability('failed'));
+        listChanges([task('Failed')]);
+        listChanges([task('Enqueued', { taskId: 't2', createdAt: '2026-11-01T11:00:00Z' })]);
+        expect(wait.notice.value).toMatchObject({ status: 'queued', title: 'Queued', canBuild: false });
+        scope.stop();
+    });
+
+    // The build of a companion file runs under its path: the server's word that the file builds wins over a job that waits
+    it('says Building… when the server says the file builds while its own job waits', () => {
+        const { wait, scope } = setup();
+        wait.setAvailability(availability('building', { entry: { path: PATH, buildStatus: 'building' } }));
+        listChanges([task('Enqueued')]);
+        expect(wait.notice.value.status).toBe('building');
+        scope.stop();
+    });
+
     it('starts the build as a rebuild unless the file was never built, and shows it running at once', async () => {
         const start = vi.spyOn(BuildManager, 'startBuild').mockResolvedValue(true);
         const never = setup();
-        never.wait.setAvailability(availability('queued'));
+        never.wait.setAvailability(availability('notBuilt'));
         await never.wait.build();
         expect(start).toHaveBeenLastCalledWith(dataset, PATH, false);
         never.scope.stop();
@@ -215,7 +246,7 @@ describe('useViewerBuild', () => {
         listChanges([task('Succeeded')]);
         expect(reload).not.toHaveBeenCalled();
 
-        wait.setAvailability(availability('queued'));
+        wait.setAvailability(availability('notBuilt'));
         listChanges([task('Processing', { taskId: 't2', createdAt: '2026-11-01T11:00:00Z' })]);
         listChanges([task('Succeeded', { taskId: 't2', createdAt: '2026-11-01T11:00:00Z' })]);
         await Promise.resolve();
@@ -257,7 +288,7 @@ describe('useViewerBuild', () => {
         const reload = vi.fn(() => new Promise(resolve => { finish = resolve; }));
         const { wait, scope } = setup({ reload });
         listChanges([task('Processing')]);
-        wait.setAvailability(availability('queued'));
+        wait.setAvailability(availability('notBuilt'));
         listChanges([task('Failed')]);
         expect(reload).toHaveBeenCalledTimes(1);
 
@@ -275,7 +306,7 @@ describe('useViewerBuild', () => {
     });
 
     it('is a build wait for the build statuses, and for no other', () => {
-        for (const status of ['building', 'queued', 'rebuild', 'blocked', 'failed', 'unknown']) expect(isBuildWait({ status })).toBe(true);
+        for (const status of ['building', 'queued', 'notBuilt', 'rebuild', 'blocked', 'failed', 'unknown']) expect(isBuildWait({ status })).toBe(true);
         for (const status of ['not-found', 'error', 'ready']) expect(isBuildWait({ status })).toBe(false);
         expect(isBuildWait(null)).toBe(false);
     });

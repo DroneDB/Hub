@@ -11,6 +11,7 @@
 import ddb from 'ddb';
 import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
 import BuildManager from '@/libs/build/buildManager';
+import { activeBuildState, BUILD_WORDS } from '@/libs/build/entryBuild';
 import { isGeoraster } from '@/libs/entryTypes';
 import FolderPicker from '@/components/FolderPicker.vue';
 
@@ -42,8 +43,10 @@ export async function resolveLayer(dataset, path) {
     try {
         const availability = await FileAvailabilityChecker.check(dataset, entry, 'map');
         if (!availability.available) {
-            // A build that runs ends with the raster: the layer waits for it, with its progress, and not as a missing file
+            // A build under way ends with the raster: the layer waits for it (with its progress while it runs), and not as
+            // a missing file. A build that waits for its turn says so, as the tile of the file does
             if (availability.status === 'building') return { status: 'unavailable', entry, reason: 'Building', building: true };
+            if (availability.status === 'queued') return { status: 'unavailable', entry, reason: BUILD_WORDS.queued, building: true };
             return { status: 'unavailable', entry, reason: availability.title || 'Not available' };
         }
     } catch (/** @type {any} */ e) {
@@ -93,11 +96,13 @@ export function toMapFiles(dataset, paths, resolved) {
         // `text` names the file by its path (the layer panel), `shortText` by its name (the narrow label of a split band)
         const placeholder = { path, kind, text: `${r.reason}: ${path}`, shortText: `${r.reason}: ${label}` };
         if (r.building) {
-            // The footprint is where the map looks while it builds; the progress is read when it is shown (the
-            // BuildManager's state is reactive), so a poll does not make a new placeholder and the map does not redraw
+            // The footprint is where the map looks while it builds; the progress and the state of the build (queued, then
+            // building: the one rule of the views) are read when they are shown (the BuildManager's state is reactive), so
+            // a poll does not make a new placeholder and the map does not redraw
             Object.assign(placeholder, {
                 footprint: r.entry?.polygon_geom ?? null,
-                progress: () => BuildManager.getBuildProgress(dataset, path)
+                progress: () => BuildManager.getBuildProgress(dataset, path),
+                phase: () => activeBuildState(BuildManager.getBuildState(dataset, path), r.entry)
             });
         }
         return { path: uri, entry: null, label, selected: false, placeholder };
