@@ -33,6 +33,7 @@ import { filePathOfRoute } from '@/libs/dataset/datasetLinks';
 import { setTitle } from '@/libs/utils';
 import { ApiError, InvalidLinkError, isNotFound } from '@/libs/ddb/apiError';
 import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
+import { cannotOpenAs } from '@/libs/openItemDefaults';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 /**
@@ -101,7 +102,7 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
                 throw listError;
             }
         }
-        if (e && ((types && !types.includes(e.type)) || (accepts && !accepts(e)))) throw new Error(`${e.path} cannot be opened as ${typeLabel}`);
+        if (e && ((types && !types.includes(e.type)) || (accepts && !accepts(e)))) throw new Error(cannotOpenAs(e.path, typeLabel));
 
         let granted = { ...NO_PERMISSIONS };
         try {

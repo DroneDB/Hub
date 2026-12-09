@@ -39,6 +39,20 @@ const VIEWERS = Object.freeze([
     { id: 'open-pdf', view: null, label: 'Open', icon: 'fa-regular fa-file-pdf', accepts: e => !!e && isPdfFile(e), isDefault: e => !!e && isPdfFile(e) }
 ]);
 
+/** What a viewer says of a file it does not show ("house.obj cannot be opened as a 3D model"). @param {string} path @param {string} typeLabel */
+const cannotOpenAs = (path, typeLabel) => `${path} cannot be opened as ${typeLabel}`;
+
+/** The names of 3D model files (OBJ, PLY, STL, glTF, GLB). */
+const MODEL_NAME = /\.(obj|ply|stl|gltf|glb)$/i;
+
+/**
+ * A file named as a 3D model that libddb indexed as a generic file: it found no model it reads in it (a glTF of Gaussian
+ * splats, the tile of a splat set, a broken mesh). No viewer opens it, and the browser would only download it, in a
+ * window that closes itself.
+ * @param {any} entry
+ */
+const isUnreadableModel = entry => ofTypes(T.GENERIC)(entry) && MODEL_NAME.test(entry.path || '');
+
 /** The row of the viewer `entry` opens in by default, or null (the lightbox, the browser, a folder). */
 function defaultViewerFor(entry) {
     return (entry && VIEWERS.find(row => row.isDefault(entry))) || null;
@@ -51,4 +65,4 @@ function defaultViewFor(entry) {
     return defaultViewerFor(entry)?.view || undefined;
 }
 
-export { VIEWERS, defaultViewerFor, isLocalVector, defaultViewFor };
+export { VIEWERS, defaultViewerFor, isLocalVector, defaultViewFor, cannotOpenAs, isUnreadableModel };

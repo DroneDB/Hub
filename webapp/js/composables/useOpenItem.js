@@ -2,12 +2,13 @@
  * useOpenItem - what a double click on a dataset file does:
  * a folder opens, a viewer opens in a new tab once its build output exists (or the build
  * dialog explains why not), archives extract, text opens in the editor, PDFs in the
- * viewer, photos and videos in the lightbox, anything else in the browser.
+ * viewer, photos and videos in the lightbox, a file named as a 3D model that is none (isUnreadableModel) is said to
+ * be one that cannot be opened, anything else opens in the browser.
  */
 import ddb from 'ddb';
 import emitter from '@/libs/eventBus';
 import { openInBrowser } from '@/libs/openInBrowser';
-import { defaultViewFor } from '@/libs/openItemDefaults';
+import { cannotOpenAs, defaultViewFor, isUnreadableModel } from '@/libs/openItemDefaults';
 import { isArchiveFile, isPhotoRaster } from '@/libs/entryTypes';
 import { encodeVizParamsHash } from '@/libs/map/vizParamsHash';
 import { notOnTheMap, tellNotOnTheMap } from '@/libs/map/notOnTheMap';
@@ -101,6 +102,8 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
             if (can('entry.upload', permissions.value) && isArchiveFile(entry)) actions.extract(node);
             else if (shouldOpenAsText(entry)) actions.editText(entry);
             else if (isPdfFile(entry)) actions.viewPdf(entry);
+            // Said here, as the model viewer says it: the browser would download it in a window that closes itself
+            else if (isUnreadableModel(entry)) notify.warn(`${cannotOpenAs(pathutils.basename(entry.path), 'a 3D model')}: DroneDB found no 3D model it can show in it.`, { summary: 'Cannot open' });
             else if (!showInLightbox(node)) openInBrowser(node.path);
             return;
         }

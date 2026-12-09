@@ -219,3 +219,38 @@ describe('Plant Health', () => {
         expect(window.open).not.toHaveBeenCalled();
     });
 });
+
+describe('a file named as a 3D model that is not one', () => {
+    const generic = path => ({ path: `ddb://x/o/d/${path}`, entry: { path, hash: 'g', type: ddb.entry.type.GENERIC } });
+
+    it('says it cannot be opened as a 3D model and opens no window (the tile of a splat set)', async () => {
+        const ctx = setup();
+        await ctx.openItem(generic('splats/0_0_0.glb'));
+        expect(window.open).not.toHaveBeenCalled();
+        expect(notify.warn).toHaveBeenCalledTimes(1);
+        expect(notify.warn.mock.calls[0][0]).toBe('0_0_0.glb cannot be opened as a 3D model: DroneDB found no 3D model it can show in it.');
+    });
+
+    it('says so for every model name, in any case', async () => {
+        for (const name of ['a.GLB', 'b.gltf', 'c.obj', 'd.ply', 'e.stl']) {
+            notify.warn.mockReset();
+            await setup().openItem(generic(name));
+            expect(notify.warn).toHaveBeenCalledTimes(1);
+        }
+        expect(window.open).not.toHaveBeenCalled();
+    });
+
+    it('opens a model in its viewer and another generic file in the browser, as before', async () => {
+        const ctx = setup();
+        checker.check.mockResolvedValueOnce(ready);
+        await ctx.openItem({ path: 'ddb://x/o/d/house.glb', entry: { path: 'house.glb', hash: 'm', type: ddb.entry.type.MODEL } });
+        expect(window.open.mock.calls[0][0]).toMatch(/\/model$/);
+        const { openItem } = useOpenItem({
+            dataset: { name: 'ds' }, route: { org: 'o', ds: 'd' }, permissions: { value: permissionsOfLevel(1) },
+            dialogs: { open: vi.fn() }, actions: { showError: vi.fn() }, showInLightbox: () => false, openPlantHealth: vi.fn()
+        });
+        await openItem(generic('notes.bin'));
+        expect(window.open).toHaveBeenCalledTimes(2);
+        expect(notify.warn).not.toHaveBeenCalled();
+    });
+});
