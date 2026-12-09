@@ -15,8 +15,16 @@ function datasetFor({ loggedIn = true, organization = null } = {}) {
 }
 
 describe('mayReadTasks', () => {
-    it('is the task.read row of the matrix: the read of the organization', () => {
-        expect(PERMISSION_MATRIX['task.read']).toEqual({ scope: 'organization', capability: 'read' });
+    it('is the task.read row of the matrix: the read of the organization, by its members only', () => {
+        expect(PERMISSION_MATRIX['task.read']).toEqual({ scope: 'organization', capability: 'read', membersOnly: true });
+    });
+
+    // GET /orgs gives a public organization canRead for anybody signed in, and isMember for its members only
+    it('is false for a signed-in user who is not a member of a public organization, true for a Read Only member', async () => {
+        const outsider = datasetFor({ organization: { slug: 'acme', isPublic: true, permissions: { canRead: true, isMember: false } } });
+        await expect(mayReadTasks(outsider.dataset)).resolves.toBe(false);
+        const reader = datasetFor({ organization: { slug: 'acme', isPublic: true, permissions: { canRead: true, isMember: true } } });
+        await expect(mayReadTasks(reader.dataset)).resolves.toBe(true);
     });
 
     it('is false for a visitor, who is asked nothing', async () => {
@@ -26,7 +34,7 @@ describe('mayReadTasks', () => {
     });
 
     it('is true for a member of the organization at any level, and for its owner or an administrator', async () => {
-        for (const permissions of [{ canRead: true }, { canRead: true, canWrite: true, canDelete: true, canAdmin: true }]) {
+        for (const permissions of [{ canRead: true, isMember: true }, { canRead: true, canWrite: true, canDelete: true, canAdmin: true, isMember: true }]) {
             const { dataset, registry, readableInfo } = datasetFor({ organization: { slug: 'acme', permissions } });
             await expect(mayReadTasks(dataset)).resolves.toBe(true);
             expect(registry.Organization).toHaveBeenCalledWith('acme');

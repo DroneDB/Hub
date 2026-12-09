@@ -39,7 +39,7 @@ describe('useViewerEntry from the route', () => {
         expect(dataset.listOne).toHaveBeenCalledWith('f/a.tif');
         expect(v.entry.value).toEqual(entryOf('f/a.tif'));
         expect(v.ddbURI.value).toBe('ddb://o/d/f/a.tif');
-        expect(v.permissions.value).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false });
+        expect(v.permissions.value).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false, isMember: false });
         expect(setSelectedFiles).toHaveBeenCalledWith([{ path: 'ddb://o/d/f/a.tif' }]);
         expect(setTitle).toHaveBeenCalledWith('a.tif - Map');
         expect(v.loading.value).toBe(false);

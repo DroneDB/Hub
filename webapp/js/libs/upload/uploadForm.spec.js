@@ -6,9 +6,9 @@ import {
 import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const orgs = [
-    { slug: 'alice', name: 'alice', permissions: { canWrite: true } },
-    { slug: 'survey-team', name: 'Survey Team', permissions: { canWrite: false } },
-    { slug: 'drone-lab', name: 'Drone Lab', permissions: { canWrite: true } },
+    { slug: 'alice', name: 'alice', permissions: { canWrite: true, isMember: true } },
+    { slug: 'survey-team', name: 'Survey Team', permissions: { canWrite: false, isMember: true } },
+    { slug: 'drone-lab', name: 'Drone Lab', permissions: { canWrite: true, isMember: true } },
     { slug: 'no-permissions', name: 'None' }
 ];
 

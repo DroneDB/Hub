@@ -167,7 +167,7 @@ describe('DatasetsPage map view', () => {
         expect(toolbar.find('input[aria-label="Search datasets"]').exists()).toBe(true);
         expect(toolbar.find('.view-select').exists()).toBe(true);
         expect(wrapper.find('.org-header .org-actions').exists()).toBe(false); // a user who cannot write
-        wrapper.vm.orgInfo = { ...wrapper.vm.orgInfo, permissions: { canWrite: true } };
+        wrapper.vm.orgInfo = { ...wrapper.vm.orgInfo, permissions: { canWrite: true, isMember: true } };
         await flushPromises();
         const actions = wrapper.find('.org-header .org-actions');
         expect(actions.findAll('button').map(b => b.attributes('title') || b.text())).toEqual(['Import Dataset', 'Create Dataset']);
@@ -679,7 +679,7 @@ describe('DatasetsPage create actions', () => {
     });
 
     it('shows them in an empty organization the user may write', async () => {
-        await renderEmpty({ canRead: true, canWrite: true, canDelete: false, canManageMembers: false });
+        await renderEmpty({ canRead: true, canWrite: true, canDelete: false, canManageMembers: false, isMember: true });
         expect(createActions()).toEqual(['Import Dataset', 'Create Dataset']);
         // The empty state has the buttons that fill the organization, and the table is not drawn
         expect(emptyActions()).toEqual(['Create dataset', 'Import', 'Upload']);
@@ -694,7 +694,7 @@ describe('DatasetsPage create actions', () => {
     });
 
     it('names the query of a search without a match, with a Clear search button that empties the search', async () => {
-        await renderEmpty({ canRead: true, canWrite: true, canDelete: false, canManageMembers: false });
+        await renderEmpty({ canRead: true, canWrite: true, canDelete: false, canManageMembers: false, isMember: true });
         await wrapper.find('input[aria-label="Search datasets"]').setValue('nomatchxyz');
         expect(wrapper.find('.empty-state h3').text()).toBe('No datasets match "nomatchxyz"');
         // A search that found nothing is not an empty organization: no Create, Import or Upload beside it
@@ -998,11 +998,11 @@ describe('DatasetsPage at each level of the user', () => {
 
     // An older Registry sends canManageMembers and no canAdmin: the Admin rule follows it
     it('takes canManageMembers for the admin capability when the organization has no canAdmin', async () => {
-        await render(3, { permissions: { canRead: true, canWrite: true, canDelete: true, canManageMembers: true } });
+        await render(3, { permissions: { canRead: true, canWrite: true, canDelete: true, canManageMembers: true, isMember: true } });
         expect(has('Edit Organization')).toBe(true);
         expect(wrapper.find('.org-tags').text()).toContain('Admin');
         wrapper.unmount();
-        await render(2, { permissions: { canRead: true, canWrite: true, canDelete: true, canManageMembers: false } });
+        await render(2, { permissions: { canRead: true, canWrite: true, canDelete: true, canManageMembers: false, isMember: true } });
         expect(has('Edit Organization')).toBe(false);
         expect(wrapper.find('.org-tags').text()).toContain('Editor+');
     });

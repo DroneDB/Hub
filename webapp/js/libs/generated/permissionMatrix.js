@@ -8,7 +8,7 @@
 /** @typedef {'read' | 'write' | 'delete' | 'admin'} Capability */
 /** @typedef {'organization' | 'dataset'} PermissionScope */
 /** @typedef {{ value: number, key: string, name: string, role: string }} PermissionLevel */
-/** @typedef {{ scope: PermissionScope, capability: Capability }} PermissionRow */
+/** @typedef {{ scope: PermissionScope, capability: Capability, membersOnly: boolean }} PermissionRow */
 
 // The organization levels, lowest first, with the name and the role tag shown for each
 /** @type {readonly Readonly<PermissionLevel>[]} */
@@ -23,22 +23,24 @@ export const PERMISSION_LEVELS = Object.freeze([
 /** @type {readonly Capability[]} */
 export const CAPABILITIES = Object.freeze(['read', 'write', 'delete', 'admin']);
 
-// Every guarded action: what it is done on and the capability it needs
+// Every guarded action: what it is done on and the capability it needs. A row with membersOnly needs the
+// isMember of the organization's permissions too: the public read of a public organization grants none of them
 /** @type {Readonly<Record<string, Readonly<PermissionRow>>>} */
 export const PERMISSION_MATRIX = Object.freeze({
-    'dataset.read': Object.freeze({ scope: 'dataset', capability: 'read' }),
-    'entry.copyToDataset': Object.freeze({ scope: 'dataset', capability: 'read' }),
-    'dataset.create': Object.freeze({ scope: 'organization', capability: 'write' }),
-    'entry.upload': Object.freeze({ scope: 'dataset', capability: 'write' }),
-    'entry.createFolder': Object.freeze({ scope: 'dataset', capability: 'write' }),
-    'entry.edit': Object.freeze({ scope: 'dataset', capability: 'write' }),
-    'entry.move': Object.freeze({ scope: 'dataset', capability: 'write' }),
-    'entry.build': Object.freeze({ scope: 'dataset', capability: 'write' }),
-    'dataset.edit': Object.freeze({ scope: 'dataset', capability: 'write' }),
-    'entry.delete': Object.freeze({ scope: 'dataset', capability: 'delete' }),
-    'entry.deleteSource': Object.freeze({ scope: 'dataset', capability: 'delete' }),
-    'dataset.delete': Object.freeze({ scope: 'dataset', capability: 'delete' }),
-    'organization.edit': Object.freeze({ scope: 'organization', capability: 'admin' }),
-    'organization.manageMembers': Object.freeze({ scope: 'organization', capability: 'admin' }),
-    'organization.delete': Object.freeze({ scope: 'organization', capability: 'admin' }),
+    'dataset.read': Object.freeze({ scope: 'dataset', capability: 'read', membersOnly: false }),
+    'entry.copyToDataset': Object.freeze({ scope: 'dataset', capability: 'read', membersOnly: false }),
+    'task.read': Object.freeze({ scope: 'organization', capability: 'read', membersOnly: true }),
+    'dataset.create': Object.freeze({ scope: 'organization', capability: 'write', membersOnly: true }),
+    'entry.upload': Object.freeze({ scope: 'dataset', capability: 'write', membersOnly: false }),
+    'entry.createFolder': Object.freeze({ scope: 'dataset', capability: 'write', membersOnly: false }),
+    'entry.edit': Object.freeze({ scope: 'dataset', capability: 'write', membersOnly: false }),
+    'entry.move': Object.freeze({ scope: 'dataset', capability: 'write', membersOnly: false }),
+    'entry.build': Object.freeze({ scope: 'dataset', capability: 'write', membersOnly: false }),
+    'dataset.edit': Object.freeze({ scope: 'dataset', capability: 'write', membersOnly: false }),
+    'entry.delete': Object.freeze({ scope: 'dataset', capability: 'delete', membersOnly: false }),
+    'entry.deleteSource': Object.freeze({ scope: 'dataset', capability: 'delete', membersOnly: false }),
+    'dataset.delete': Object.freeze({ scope: 'dataset', capability: 'delete', membersOnly: false }),
+    'organization.edit': Object.freeze({ scope: 'organization', capability: 'admin', membersOnly: true }),
+    'organization.manageMembers': Object.freeze({ scope: 'organization', capability: 'admin', membersOnly: true }),
+    'organization.delete': Object.freeze({ scope: 'organization', capability: 'admin', membersOnly: true }),
 });

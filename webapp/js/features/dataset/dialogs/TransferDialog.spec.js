@@ -7,7 +7,7 @@ import { ApiError } from '@/libs/ddb/apiError';
 import { SOURCE_GONE_NOTICE } from '@/libs/dataset/transferMode';
 
 const { transferObj, writable, getOrganizations, info, list } = vi.hoisted(() => {
-    const writable = { canRead: true, canWrite: true, canDelete: false, canManageMembers: false };
+    const writable = { canRead: true, canWrite: true, canDelete: false, canManageMembers: false, isMember: true };
     return {
         transferObj: vi.fn(),
         info: vi.fn(),

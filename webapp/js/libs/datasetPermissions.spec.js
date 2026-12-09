@@ -14,8 +14,10 @@ const GRANTED = {
     3: ['read', 'write', 'delete', 'admin']
 };
 
-// The booleans of the server for a level: the one of a capability is set when the level grants it
+// The booleans of the server for a member at a level: the one of a capability is set when the level grants it, and the
+// member is a member of the organization (isMember)
 const dtoOf = level => ({
+    isMember: true,
     canRead: GRANTED[level].includes('read'),
     canWrite: GRANTED[level].includes('write'),
     canDelete: GRANTED[level].includes('delete'),
@@ -26,8 +28,8 @@ const dtoOf = level => ({
 describe('can: every row of the matrix at every level', () => {
     const rows = Object.entries(PERMISSION_MATRIX);
 
-    it('has the 15 rows of the permission matrix', () => {
-        expect(rows).toHaveLength(15);
+    it('has the 16 rows of the permission matrix', () => {
+        expect(rows).toHaveLength(16);
     });
 
     describe.each(rows)('%s', (action, row) => {
@@ -43,9 +45,9 @@ describe('can: every row of the matrix at every level', () => {
         });
 
         it('takes an organization of an older Registry, which sends canManageMembers and no canAdmin, as admin through that one', () => {
-            const older = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true };
+            const older = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true, isMember: true };
             expect(can(action, older)).toBe(true);
-            const olderMember = { canRead: true, canWrite: true, canDelete: true, canManageMembers: false };
+            const olderMember = { canRead: true, canWrite: true, canDelete: true, canManageMembers: false, isMember: true };
             expect(can(action, olderMember)).toBe(row.capability !== 'admin');
         });
     });
@@ -66,8 +68,8 @@ describe('can: every row of the matrix at every level', () => {
     });
 
     it('prefers canAdmin over canManageMembers when the server sends both', () => {
-        expect(can('organization.edit', { canAdmin: true, canManageMembers: false })).toBe(true);
-        expect(can('organization.edit', { canAdmin: false, canManageMembers: true })).toBe(false);
+        expect(can('organization.edit', { canAdmin: true, canManageMembers: false, isMember: true })).toBe(true);
+        expect(can('organization.edit', { canAdmin: false, canManageMembers: true, isMember: true })).toBe(false);
     });
 
     it('throws for an action that is not in the matrix, whatever the permissions', () => {
@@ -77,16 +79,36 @@ describe('can: every row of the matrix at every level', () => {
     });
 
     it('does not change what it is given', () => {
-        const dto = Object.freeze({ canRead: true, canManageMembers: true });
+        const dto = Object.freeze({ canRead: true, canManageMembers: true, isMember: true });
         expect(can('organization.edit', dto)).toBe(true);
-        expect(dto).toEqual({ canRead: true, canManageMembers: true });
+        expect(dto).toEqual({ canRead: true, canManageMembers: true, isMember: true });
+    });
+});
+
+// The rows of the members of an organization (membersOnly: the tasks, creating datasets, the organization's own) need its
+// isMember: the read of a public organization by a signed-in user who is not a member grants canRead and none of them
+describe('the rows of the members of an organization', () => {
+    const MEMBERS_ONLY = Object.entries(PERMISSION_MATRIX).filter(([, row]) => row.membersOnly).map(([action]) => action);
+
+    it('are the rows of the organization scope, task.read among them', () => {
+        expect(MEMBERS_ONLY).toContain('task.read');
+        expect(MEMBERS_ONLY.sort()).toEqual(Object.entries(PERMISSION_MATRIX).filter(([, row]) => row.scope === 'organization').map(([a]) => a).sort());
+    });
+
+    it('are refused to a non-member of a public organization, granted to a Read Only member, refused to a visitor', () => {
+        const publicNonMember = { canRead: true, canWrite: false, canDelete: false, canAdmin: false, canManageMembers: false, isMember: false };
+        expect(can('task.read', publicNonMember)).toBe(false);
+        expect(can('task.read', { ...publicNonMember, isMember: true })).toBe(true);
+        expect(can('task.read', null)).toBe(false);
+        // A row of the dataset needs no membership: the dataset's own permissions say it
+        expect(can('dataset.read', publicNonMember)).toBe(true);
     });
 });
 
 describe('the mapping of the server permissions', () => {
     it('maps the booleans of a dataset from its root entry, with no admin', () => {
         const root = { properties: { permissions: { canRead: true, canWrite: true, canDelete: false } } };
-        expect(permissionsOf(root)).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false });
+        expect(permissionsOf(root)).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false, isMember: false });
     });
 
     it('grants nothing for a missing root entry, properties or permissions', () => {
@@ -101,8 +123,8 @@ describe('the mapping of the server permissions', () => {
     });
 
     it('maps an organization, its canAdmin or, absent, its canManageMembers', () => {
-        expect(organizationPermissionsOf({ permissions: { canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true } }))
-            .toEqual({ canRead: true, canWrite: true, canDelete: true, canAdmin: true });
+        expect(organizationPermissionsOf({ permissions: { canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true, isMember: true } }))
+            .toEqual({ canRead: true, canWrite: true, canDelete: true, canAdmin: true, isMember: true });
         expect(organizationPermissionsOf({ permissions: { canRead: true, canWrite: true, canDelete: true, canManageMembers: true } }).canAdmin)
             .toBe(true);
         expect(organizationPermissionsOf({ permissions: { canRead: true, canWrite: true } }).canAdmin).toBe(false);
@@ -111,8 +133,8 @@ describe('the mapping of the server permissions', () => {
     });
 
     it('turns every value into a boolean', () => {
-        expect(normalizePermissions({ canRead: 1, canWrite: 'yes', canDelete: 0, canAdmin: undefined }))
-            .toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false });
+        expect(normalizePermissions({ canRead: 1, canWrite: 'yes', canDelete: 0, canAdmin: undefined, isMember: 1 }))
+            .toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false, isMember: true });
     });
 
     it('has the permissions of the owner of an organization grant every action', () => {
@@ -128,7 +150,8 @@ describe('the levels', () => {
                 canRead: GRANTED[value].includes('read'),
                 canWrite: GRANTED[value].includes('write'),
                 canDelete: GRANTED[value].includes('delete'),
-                canAdmin: GRANTED[value].includes('admin')
+                canAdmin: GRANTED[value].includes('admin'),
+                isMember: true
             });
         }
         expect(permissionsOfLevel(-1)).toEqual(NO_PERMISSIONS);

@@ -35,7 +35,7 @@ vi.mock('@/libs/upload/uploadRequests', () => ({ createUploadRequests: vi.fn(() 
 
 const { default: UploadPage } = await import('./UploadPage.vue');
 
-const org = (slug, name, canWrite) => ({ org: { slug, name, permissions: { canWrite } } });
+const org = (slug, name, canWrite) => ({ org: { slug, name, permissions: { canWrite, isMember: true } } });
 const file = (name, size = 10, extra = {}) => Object.assign(new File(['x'.repeat(size)], name), extra);
 
 let wrapper;
@@ -89,7 +89,7 @@ describe('UploadPage form', () => {
 
     it('shows the logo of the chosen organization in the picker', async () => {
         mocks.reg.orgs.getOrganizations.mockResolvedValue([
-            { org: { slug: 'alice', name: 'alice', permissions: { canWrite: true }, logoUrl: '/orgs/alice/logo?v=1' } },
+            { org: { slug: 'alice', name: 'alice', permissions: { canWrite: true, isMember: true }, logoUrl: '/orgs/alice/logo?v=1' } },
             org('drone-lab', 'Drone Lab', true)
         ]);
         mountPage();

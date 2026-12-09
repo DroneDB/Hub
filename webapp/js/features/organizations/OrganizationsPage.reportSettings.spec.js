@@ -18,12 +18,12 @@ vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
 
 const { default: OrganizationsPage } = await import('./OrganizationsPage.vue');
 
-const permissions = (canWrite, canManageMembers) => ({ canRead: true, canWrite, canDelete: false, canManageMembers });
+const permissions = (canWrite, canManageMembers, isMember = true) => ({ canRead: true, canWrite, canDelete: false, canManageMembers, isMember });
 const ORGS = [
     { slug: 'owned', name: 'Owned', owner: 'ann', isPublic: false, datasetCount: 2, permissions: permissions(true, true) },
     { slug: 'admin-member', name: 'Admin member', owner: 'bob', isPublic: false, datasetCount: 1, permissions: permissions(true, true) },
     { slug: 'reader', name: 'Reader', owner: 'bob', isPublic: false, datasetCount: 3, permissions: permissions(false, false) },
-    { slug: 'visited', name: 'Visited', owner: 'bob', isPublic: true, permissions: permissions(false, false) }
+    { slug: 'visited', name: 'Visited', owner: 'bob', isPublic: true, permissions: permissions(false, false, false) }
 ];
 
 let wrapper;

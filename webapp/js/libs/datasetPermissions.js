@@ -13,18 +13,20 @@ import { CAPABILITIES, PERMISSION_LEVELS, PERMISSION_MATRIX } from '@/libs/gener
 
 /**
  * The booleans the server sends, mapped: one per capability. `canManageMembers` of an organization
- * is the admin capability under its old name (`canAdmin` is absent from an older server).
- * @typedef {{ canRead: boolean, canWrite: boolean, canDelete: boolean, canAdmin: boolean }} Permissions
+ * is the admin capability under its old name (`canAdmin` is absent from an older server). `isMember`: the user is a
+ * member of the organization (any level), its owner or a server administrator; the read of a public organization by
+ * anybody else grants `canRead` and no membership. The rows of the matrix marked membersOnly need it.
+ * @typedef {{ canRead: boolean, canWrite: boolean, canDelete: boolean, canAdmin: boolean, isMember: boolean }} Permissions
  */
 
 /** The name of each capability's boolean, in the order of CAPABILITIES (a level grants those up to its own). */
 const BOOLEAN_OF = Object.freeze({ read: 'canRead', write: 'canWrite', delete: 'canDelete', admin: 'canAdmin' });
 
 /** @type {Readonly<Permissions>} */
-export const NO_PERMISSIONS = Object.freeze({ canRead: false, canWrite: false, canDelete: false, canAdmin: false });
+export const NO_PERMISSIONS = Object.freeze({ canRead: false, canWrite: false, canDelete: false, canAdmin: false, isMember: false });
 
 /** What the owner of an organization and an administrator of the instance can do with it. */
-export const ADMIN_PERMISSIONS = Object.freeze({ canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true });
+export const ADMIN_PERMISSIONS = Object.freeze({ canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true, isMember: true });
 
 /**
  * The booleans of the server's DTO as `Permissions`: a missing object grants nothing, a missing
@@ -38,7 +40,8 @@ export function normalizePermissions(dto) {
         canRead: !!dto.canRead,
         canWrite: !!dto.canWrite,
         canDelete: !!dto.canDelete,
-        canAdmin: !!(dto.canAdmin ?? dto.canManageMembers)
+        canAdmin: !!(dto.canAdmin ?? dto.canManageMembers),
+        isMember: !!dto.isMember
     };
 }
 
@@ -71,7 +74,9 @@ export function organizationPermissionsOf(org) {
 export function can(action, permissions) {
     const row = Object.hasOwn(PERMISSION_MATRIX, action) ? PERMISSION_MATRIX[action] : null;
     if (!row) throw new Error(`Unknown permission action: ${action}`);
-    return normalizePermissions(permissions)[BOOLEAN_OF[row.capability]];
+    const granted = normalizePermissions(permissions);
+    // A row of the members of the organization: the public read of a public organization grants none of them
+    return granted[BOOLEAN_OF[row.capability]] && (!row.membersOnly || granted.isMember);
 }
 
 /**
@@ -100,6 +105,8 @@ export function permissionsOfLevel(value) {
     PERMISSION_LEVELS.forEach((level, i) => {
         if (level.value <= value) granted[BOOLEAN_OF[CAPABILITIES[i]]] = true;
     });
+    // A member, at any level
+    granted.isMember = granted.canRead;
     return granted;
 }
 

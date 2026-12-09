@@ -29,7 +29,7 @@ beforeEach(() => {
 
 async function render(info) {
     reg.Organization = vi.fn(() => ({
-        info: () => Promise.resolve({ slug: 'acme', name: 'Acme Drone Lab', permissions: { canManageMembers: true, canWrite: true }, ...info }),
+        info: () => Promise.resolve({ slug: 'acme', name: 'Acme Drone Lab', permissions: { canManageMembers: true, canWrite: true, isMember: true }, ...info }),
         datasetsPage: vi.fn(() => Promise.resolve({ items: [], total: 0 }))
     }));
     wrapper = mount(DatasetsPage, {

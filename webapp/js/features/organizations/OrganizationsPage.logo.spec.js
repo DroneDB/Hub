@@ -17,8 +17,8 @@ vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
 const { default: OrganizationsPage } = await import('./OrganizationsPage.vue');
 const { _resetPrefListenersForTests } = await import('@/libs/preferences');
 
-const ADMIN = { canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true };
-const EDITOR = { canRead: true, canWrite: true };
+const ADMIN = { canRead: true, canWrite: true, canDelete: true, canAdmin: true, canManageMembers: true, isMember: true };
+const EDITOR = { canRead: true, canWrite: true, isMember: true };
 const dto = (slug, extra = {}) => ({
     slug, name: slug.toUpperCase(), description: '', owner: 'zed', isPublic: false, permissions: ADMIN,
     creationDate: '2026-01-01T00:00:00Z', logoUrl: null, ...extra

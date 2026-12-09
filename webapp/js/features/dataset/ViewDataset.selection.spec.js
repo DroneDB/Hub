@@ -142,7 +142,7 @@ describe('ViewDataset detail panel and root entry', () => {
         h_.explorerAttrs.onSelectionChanged(c);
         await vi.waitFor(() => expect(wrapper.find('.panel-stub').exists()).toBe(true));
         expect(h_.panelProps.selection).toEqual([a, b, c]);
-        expect(h_.panelProps.permissions).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false });
+        expect(h_.panelProps.permissions).toEqual({ canRead: true, canWrite: true, canDelete: false, canAdmin: false, isMember: false });
         // It follows the selection as it changes, with no event
         h_.selected.value = [a];
         await flushPromises();
@@ -173,7 +173,7 @@ describe('ViewDataset passes the permissions of the dataset to every surface of 
             document.body.insertAdjacentHTML('beforeend', '<div id="app"></div>');
             wrapper = mount(ViewDataset, { global: { stubs, plugins: [createPinia()] } });
             await flushPromises();
-            const expected = { canRead: true, canWrite: level >= 1, canDelete: level >= 2, canAdmin: false };
+            const expected = { canRead: true, canWrite: level >= 1, canDelete: level >= 2, canAdmin: false, isMember: false };
 
             expect(h_.explorerAttrs.permissions, name).toEqual(expected);
             h_.selected.value = [file('a.jpg', T.IMAGE, MB)];

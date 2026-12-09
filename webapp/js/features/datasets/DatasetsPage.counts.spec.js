@@ -25,7 +25,7 @@ let datasetsPage;
 let info;
 
 /** An organization of 26 datasets: the server answers a search with the matching ones. */
-async function render({ view, orgInfo = { name: 'Org', slug: 'org', datasetCount: 26, permissions: { canManageMembers: true, canWrite: true } }, total = 26, items } = {}) {
+async function render({ view, orgInfo = { name: 'Org', slug: 'org', datasetCount: 26, permissions: { canManageMembers: true, canWrite: true, isMember: true } }, total = 26, items } = {}) {
     globalThis.HubOptions = {};
     _resetPrefListenersForTests();
     localStorage.clear();

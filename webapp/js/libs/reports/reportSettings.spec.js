@@ -80,7 +80,7 @@ describe('canEditReportSettings', () => {
     };
 
     it('reads the organization of the dataset: its administrators can edit the settings', async () => {
-        const info = vi.fn(async () => ({ slug: 'acme', permissions: { canManageMembers: true } }));
+        const info = vi.fn(async () => ({ slug: 'acme', permissions: { canManageMembers: true, isMember: true } }));
         const ds = datasetOf(info);
         expect(await canEditReportSettings(ds)).toBe(true);
         expect(ds.registry.Organization).toHaveBeenCalledWith('acme');

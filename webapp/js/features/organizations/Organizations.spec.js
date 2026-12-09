@@ -51,7 +51,7 @@ describe('Organizations.fetchOrganizations', () => {
 
 describe('Organizations.onMembersPermissionsChanged', () => {
     const { onMembersPermissionsChanged, fetchOrganizations } = Organizations.methods;
-    const OLD = { slug: 'acme', permissions: { canManageMembers: true } };
+    const OLD = { slug: 'acme', permissions: { canManageMembers: true, isMember: true } };
     function membersView() {
         const vm = { ...fakeView(), membersDialogOpen: true, selectedOrgForMembers: OLD, organizations: [OLD] };
         vm.fetchOrganizations = () => fetchOrganizations.call(vm);
@@ -155,7 +155,7 @@ describe('Public organizations', () => {
 
     it('shows no write action on a Public organization the user can only read', async () => {
         const readOnly = { canRead: true, canWrite: false, canDelete: false, canManageMembers: false };
-        const owner = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true };
+        const owner = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true, isMember: true };
         await renderPage([
             { slug: 'mine', name: 'Mine', owner: 'ann', isPublic: false, permissions: owner },
             { slug: 'open', name: 'Open', owner: 'bob', isPublic: true, permissions: readOnly }
@@ -167,8 +167,8 @@ describe('Public organizations', () => {
     });
 
     it('keeps the place of each action on every row, so the buttons line up (an empty place where one does not apply)', async () => {
-        const owner = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true };
-        const member = { canRead: true, canWrite: false, canDelete: false, canManageMembers: false };
+        const owner = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true, isMember: true };
+        const member = { canRead: true, canWrite: false, canDelete: false, canManageMembers: false, isMember: true };
         await renderPage([
             { slug: 'mine', name: 'Mine', owner: 'ann', isPublic: false, permissions: owner },
             { slug: 'team', name: 'Team', owner: 'bob', isPublic: false, permissions: member, datasetCount: 2 }
@@ -180,13 +180,13 @@ describe('Public organizations', () => {
     });
 
     it('keeps no place for an action that no row of the list has', async () => {
-        const member = { canRead: true, canWrite: false, canDelete: false, canManageMembers: false };
+        const member = { canRead: true, canWrite: false, canDelete: false, canManageMembers: false, isMember: true };
         await renderPage([{ slug: 'team', name: 'Team', owner: 'bob', isPublic: false, permissions: member, datasetCount: 2 }]);
         expect(card('Team').findAll('.org-row-buttons > *').map(el => el.attributes('aria-label'))).toEqual(['Report settings']);
     });
 
     it('draws the delete of a card as a text button, not a solid one, and keeps the edit outlined', async () => {
-        const owner = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true };
+        const owner = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true, isMember: true };
         await renderPage([{ slug: 'mine', name: 'Mine', owner: 'ann', isPublic: false, permissions: owner }]);
         const del = card('Mine').find('button[aria-label="Delete organization"]');
         expect(del.classes()).toEqual(expect.arrayContaining(['p-button-danger', 'p-button-text']));
@@ -313,7 +313,7 @@ describe('the actions of an organization at each level of the user', () => {
     });
 
     it('takes the admin permission from canManageMembers when an older Registry sends no canAdmin', async () => {
-        const older = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true };
+        const older = { canRead: true, canWrite: true, canDelete: true, canManageMembers: true, isMember: true };
         await renderPage([member(3, 'old', { permissions: older })]);
         expect(actions('old')).toEqual(['Manage members', 'Report settings', 'Edit organization', 'Delete organization']);
     });
