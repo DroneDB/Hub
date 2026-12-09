@@ -40,7 +40,7 @@ describe('the page', () => {
     });
 
     // The last row of a table goes to the next page with the row before it, never alone under the repeated header
-    it('keeps the two last rows of each table of three rows or more together, in either orientation', () => {
+    it('keeps the two last rows of each table of three rows or more together, and its title with its first two rows, in either orientation', () => {
         for (const orientation of ['landscape', 'portrait']) {
             const more = [4, 5].map(ref => mapFeature(`a${ref}`, ref, 'point', { type: 'Point', coordinates: [11, 45] }, { name: `Point ${ref}` }));
             const definition = build(pdfModel({ features: [...threeItems(), ...more], templateExtra: { paper: 'A4', orientation } }));
@@ -52,7 +52,11 @@ describe('the page', () => {
                 const body = node.table.body;
                 expect(body.at(-2).every(cell => /^keep-rows-tail:/.test(cell.headlineLevel))).toBe(true);
                 expect(body.at(-1).every(cell => /^keep-rows-last:/.test(cell.headlineLevel))).toBe(true);
-                expect(body.slice(0, -2).some(row => row.some(cell => cell.headlineLevel))).toBe(false);
+                // The second row is kept with the title, which is the node before the table
+                expect(body[2].every(cell => / ?keep-rows-first:\d+$/.test(cell.headlineLevel))).toBe(true);
+                expect([body[0], body[1], ...body.slice(3, -2)].some(row => row.some(cell => cell.headlineLevel))).toBe(false);
+                const key = body[2][0].headlineLevel.match(/keep-rows-first:(\d+)/)[1];
+                expect(nodesOf(definition.content).some(n => n.style === 'tableTitle' && n.headlineLevel === `keep-rows-head:${key}`)).toBe(true);
             }
         }
     });

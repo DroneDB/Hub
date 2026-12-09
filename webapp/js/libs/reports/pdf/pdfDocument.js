@@ -189,7 +189,9 @@ export function buildPdfDocument(model, { assets, qr, origin }) {
         footer: drawnBy(footer(model, layout)),
         background: background(layout, colours, coverPart ? coverBackground(layout, colours, !!assets.logo) : null),
         content: drawn(content),
-        // The last row of a table goes to the next page with the row before it, never alone under the repeated header
+        // The title of a table goes to the next page with its first two rows, never alone with the header and one row at the
+        // bottom of a page; the last row of a table goes to the next page with the row before it, never alone under the
+        // repeated header
         pageBreakBefore: keepRowsPageBreak
     };
 }

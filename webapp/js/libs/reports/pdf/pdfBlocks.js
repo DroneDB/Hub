@@ -6,7 +6,7 @@
  *
  * Content is pdfmake document-definition nodes: plain data, with no DOM and no PDF library loaded.
  */
-import { keepLastRowsTogether } from '@/libs/reports/pdf/pdfKeepRows';
+import { keepTableTogether } from '@/libs/reports/pdf/pdfKeepRows';
 import { markdownToPdf } from '@/libs/reports/pdf/pdfMarkdown';
 import { figureBox } from '@/libs/reports/pdf/pdfLayout';
 import { INK, MUTED, RULE, SUBTLE, TRACK, WHITE, INFO_FILL, WARNING_FILL, tint, textOn, toneColour } from '@/libs/reports/pdf/pdfTheme';
@@ -285,10 +285,12 @@ function table(block, ctx) {
         if (index === 0 && destination && ctx.destinations.has(destination)) Object.assign(cell, { linkToDestination: destination, color: ctx.colours.primary });
         return cell;
     }));
+    // The title stays with the first two rows, the last row with the one before it (libs/reports/pdf/pdfKeepRows)
+    const kept = keepTableTogether({ text: block.title, style: 'tableTitle', color: ctx.colours.primary }, [header, ...body], 1);
     return [
-        { text: block.title, style: 'tableTitle', color: ctx.colours.primary },
+        kept.title,
         {
-            table: { headerRows: 1, dontBreakRows: true, widths: block.columns.map((/** @type {any} */ c) => (c.key === REST_COLUMN ? '*' : 'auto')), body: keepLastRowsTogether([header, ...body], 1) },
+            table: { headerRows: 1, dontBreakRows: true, widths: block.columns.map((/** @type {any} */ c) => (c.key === REST_COLUMN ? '*' : 'auto')), body: kept.body },
             layout: {
                 hLineWidth: (/** @type {number} */ i, /** @type {any} */ node) => (i === 0 || i === 1 || i === node.table.body.length ? 0 : 0.5),
                 vLineWidth: () => 0,
