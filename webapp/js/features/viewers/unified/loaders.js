@@ -17,6 +17,7 @@ import { fetchMvtMetadata } from '@/composables/useMvtLayer';
 import { appliedPixelRatio } from '@/libs/pixelRatio';
 import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
 import { opensOnGlobe } from './globePlacement';
+import { listenWithCurrentLoadEvents } from './tilesLoadEvents';
 import { readDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { withDefaultBands } from '@/libs/map/rgbBands';
 
@@ -44,6 +45,8 @@ async function addTileset(scene, url, errorTarget) {
     });
     // The renderer's default, set because its docs say otherwise and this viewer once disabled it
     tileset.tiles.loadAncestors = true;
+    // Giro3D listens for the first content with the renderer's deprecated event, which logs a warning
+    listenWithCurrentLoadEvents(tileset.tiles);
     scene.shadeUntexturedTiles(tileset);
     await scene.instance.add(tileset);
     scene.configureTilesetStreaming(tileset);
