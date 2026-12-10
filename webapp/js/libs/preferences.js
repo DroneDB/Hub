@@ -221,7 +221,7 @@ export const PREF_DEFAULTS = frozen({
     [PREF.ORG_PAGE]: frozen({ itemsPerPage: /** @type {number|null} */ (null), pageSizeChosen: false, ownedOnly: true, sortColumn: 'name', sortDirection: /** @type {'asc'|'desc'} */ ('asc'), view: DEFAULT_LIST_VIEW }),
     [PREF.ADMIN_USERS]: frozen({ itemsPerPage: /** @type {number|null} */ (null), pageSizeChosen: false }),
     [PREF.ADMIN_TASKS]: frozen({ itemsPerPage: /** @type {number|null} */ (null), pageSizeChosen: false }),
-    [PREF.SPLAT_NAV_MODE]: 'fly',
+    [PREF.SPLAT_NAV_MODE]: 'earth',
     [PREF.SPLAT_QUALITY]: 'auto',
     [PREF.MODEL_DETAIL]: 'high',
     [PREF.MODEL_LIGHTING]: frozen({ ambientIntensity: 0.4, directionalIntensity: 0.7, shininess: 25 }),

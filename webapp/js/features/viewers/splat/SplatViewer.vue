@@ -42,8 +42,9 @@
                 <i class="fa-solid fa-plane" />
             </button>
             <button class="btn-overlay" :class="{ active: navMode === 'earth' }"
-                    title="Earth navigation: drag to pan, right-drag to orbit, wheel to zoom" aria-label="Earth navigation" @click="navMode = 'earth'">
-                <i class="fa-solid fa-earth-americas" />
+                    title="Orbit navigation: drag to pan, right-drag to orbit, wheel to zoom, double-click to focus" aria-label="Orbit navigation"
+                    @click="navMode = 'earth'">
+                <i class="fa-solid fa-arrows-spin" />
             </button>
             <button class="btn-overlay" :class="{ active: showInfo }" title="About this splat and its downloads" aria-label="About this splat"
                     :aria-expanded="showInfo" @click="showInfo = !showInfo">
@@ -90,7 +91,7 @@
 <script setup>
 /**
  * SplatViewer - a Gaussian splat (Spark.js on three.js): streamed level of detail for paged
- * .rad files, fly and earth navigation, saved camera views with a tour, ground-plane
+ * .rad files, orbit and fly navigation, saved camera views with a tour, ground-plane
  * calibration. The stage (renderer, Spark, loop, disposal), the camera rig, the two navigation
  * modes, the presentation and the camera sidecar are modules next to this view; the view wires
  * them to each other.
@@ -305,6 +306,7 @@ function frameCamera() {
     // The mesh stays at the origin and unit scale: the point size is in the splats, not the mesh
     splatMesh.position.set(0, 0, 0);
     rig.frame(box, splatMesh.quaternion, framing, extent ?? box, { faceBox, roomShot, crowding });
+    earth.fit(rig.boundsDiagonal);
     return settled;
 }
 
@@ -323,6 +325,10 @@ function renderFrame(time) {
     if (fly.update(dt)) onUserInteract();
     else presentation.update(dt);
     rig.updateControls(dt);
+
+    // A wheel step or a double-click glides; a presentation takes the camera from it
+    if (presentation.mode) earth.stopAnimation();
+    else earth.animate(dt);
 
     // controls.update() looks at the target: reassert our own orientation
     const mode = presentation.mode;
@@ -407,7 +413,7 @@ async function loadSplat() {
     const el = canvas.value;
     fly = new FlyControls(rig, hooks('fly'));
     fly.attach(el, (t, type, fn, opts) => listeners.add(t, type, fn, opts));
-    earth = new EarthControls(rig, el, stage.scene, hooks('earth'));
+    earth = new EarthControls(rig, el, stage.scene, { ...hooks('earth'), pick: (x, y) => stage?.pickAt(x, y) ?? null });
     earth.attach((t, type, fn, opts) => listeners.add(t, type, fn, opts));
     presentation = new Presentation(rig, {
         cameras: () => cameras.value,
@@ -432,7 +438,7 @@ async function loadSplat() {
         listen: (target, type, fn) => listeners.add(target, type, fn),
         setNavigationEnabled: enabled => { navigationSuspended = !enabled; stage.controls.enabled = enabled; },
         // Spark keeps its extra set of splats for picking only while something is being picked
-        onActive: kind => { measureKind.value = kind; stage?.setPicking(kind !== null); },
+        onActive: kind => { measureKind.value = kind; stage?.setPicking('measure', kind !== null); },
         onChange: list => views.setMeasurements(list),
         onMiss: () => notify.info('No splat there: click on the scene.', { summary: 'Measure' })
     }, count => { measureCount.value = count; });
@@ -495,12 +501,14 @@ function setTilt(roll, pitch) {
     if (measureTool) measureTool.refresh();
 }
 
-// Earth mode: our pointer handlers pan / orbit / zoom; fly mode: OrbitControls pans and zooms
+// Orbit mode (the value 'earth'): our pointer handlers pan / orbit / zoom on the splats they pick;
+// fly mode: OrbitControls pans and zooms
 function applyNavMode() {
     if (!stage) return;
     const earthMode = navMode.value === 'earth';
     stage.controls.enablePan = !earthMode;
     stage.controls.enableZoom = !earthMode;
+    stage.setPicking('navigate', earthMode);
     if (earthMode) {
         presentation.stop();
     } else {

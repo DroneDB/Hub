@@ -12,12 +12,15 @@
  * viewer turns like the splat mesh, and its HTML labels are drawn by a CSS2DRenderer into the
  * `labelLayer` element when one is given. `pickSplat(ndc)` finds the point of the splats under a
  * point of the screen: the one thing the measurement and the pins need from the splats.
+ * `pickAt(clientX, clientY)` is the navigation's: the splat point under a point of the page, or
+ * one just beside it when the ray passes between splats.
  *
  *   assertWebGL2();                                   // a friendly error before anything loads
  *   const stage = createSplatStage({ THREE, OrbitControls, Spark, canvas, streaming, onFrame });
  *   const mesh = await stage.loadMesh({ url, paged: true }, onProgress);   // null when disposed meanwhile
  *   if (mesh) stage.start();                          // ...and stage.dispose() when the viewer goes away
  *   const hit = stage.pickSplat({ x: 0, y: 0 });      // { point, distance } or null
+ *   stage.setPicking('measure', true);                // Spark keeps a set of splats to pick from while any reason holds it
  *
  * Quality (`applyQuality`) and picking (`setPicking`) change while the scene is open: Spark reads
  * the level-of-detail budget, the mesh's level-of-detail scale and the picking set again every
@@ -40,11 +43,18 @@ export { MAX_PIXEL_RATIO };
 const BACKGROUND = () => tokenHex('--ddb-viewer-bg');
 
 // How many splats of the level of detail Spark keeps up to date for picking, while a measurement
-// or a pin is being placed. Picking a paged .rad is best against that set: it is the detail of the
+// or a pin is being placed or the orbit navigation is on. Picking a paged .rad is best against that set: it is the detail of the
 // view at the full budget, where the splats being drawn are foveated. Spark's own defaults,
 // written down because the viewer depends on them
 const PICK_SPLATS = 25000;
 const PICK_SPLATS_TOUCH = 10000;
+// The navigation picks at every press and wheel step, where a measurement picks a point to keep: a
+// coarser set is enough for the depth of a pan or an orbit, and each ray costs in proportion to the set
+const PICK_SPLATS_NAVIGATE = 10000;
+// A ray of pickAt that passes between splats: rays on a ring this far (CSS px) around it, the
+// nearest hit first, stand in for the window of pixels point cloud viewers pick in
+const PICK_RING_PX = 10;
+const PICK_RING_RAYS = 6;
 
 /**
  * Whether the browser can create a WebGL 2 context (Spark needs it).
@@ -118,8 +128,8 @@ export function createSplatStage({
     // Kept: its sort and level-of-detail workers, its pager and its GPU textures end only with dispose()
     const touch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
     const pickSplats = touch ? PICK_SPLATS_TOUCH : PICK_SPLATS;
-    // No picking set until a measurement asks for one (setPicking): a worker pass every 500 ms that
-    // nothing reads would be spent for the whole visit
+    // No picking set until a measurement or the navigation asks for one (setPicking): a worker pass
+    // every 500 ms that nothing reads would be spent for the whole visit
     // Spark allocates its pool of paged splats whole, at 16.7 million splats (more than a GB of
     // memory) unless told: the budget is the device's, and the preset narrows it (applyQuality)
     const device = { memoryGb: memory?.memoryGb ?? deviceMemoryGb(), mobile: memory?.mobile ?? isMobile(), shDegree: memory?.shDegree, splatCount: memory?.splatCount };
@@ -198,17 +208,26 @@ export function createSplatStage({
         if (mesh) qualifyMesh(mesh);
     }
 
+    // The reasons picking is wanted for ('measure', 'navigate'), with the set each wants: one turning
+    // it off leaves the others'
+    const pickingFor = new Map();
+
     /**
      * Whether Spark keeps a set of level-of-detail splats for picking (`pickSplat`): worth its
-     * cost only while something is being measured or placed. Without it picking uses the splats
-     * being drawn, which is what an unpaged file always did.
+     * cost only while something is being measured or placed, or the navigation picks. Kept while
+     * any `reason` wants it, as large as the largest wants ('navigate' a coarser one). Without it
+     * picking uses the splats being drawn, which is what an unpaged file always did.
+     * @param {string} reason
      * @param {boolean} on
      */
-    function setPicking(on) {
+    function setPicking(reason, on) {
         if (disposed) return;
-        spark.lodRaycast = on ? pickSplats : 0;
+        if (on) pickingFor.set(reason, reason === 'navigate' ? Math.min(PICK_SPLATS_NAVIGATE, pickSplats) : pickSplats);
+        else pickingFor.delete(reason);
+        const active = pickingFor.size > 0;
+        spark.lodRaycast = active ? Math.max(...pickingFor.values()) : 0;
         // The set Spark stopped updating describes a view that is gone
-        if (!on && mesh) mesh.raycastIndices = undefined;
+        if (!active && mesh) mesh.raycastIndices = undefined;
     }
 
     // The paged splats of a .rad (the one paged format the Hub streams), read by the Hub's range transport
@@ -267,6 +286,30 @@ export function createSplatStage({
         return hit ? { point: hit.point.clone(), distance: hit.distance } : null;
     }
 
+    /**
+     * The splat point under a point of the page (client pixels), or null. A ray that passes between
+     * splats is followed by rays on a ring around it, the nearest hit winning: a press on a sparse
+     * roof or a thin pole still finds it.
+     * @param {number} clientX
+     * @param {number} clientY
+     * @returns {any | null}  a new vector in the world
+     */
+    function pickAt(clientX, clientY) {
+        if (disposed || !mesh) return null;
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const at = (x, y) => pickSplat({ x: ((x - rect.left) / rect.width) * 2 - 1, y: -((y - rect.top) / rect.height) * 2 + 1 });
+        const hit = at(clientX, clientY);
+        if (hit) return hit.point;
+        let best = null;
+        for (let i = 0; i < PICK_RING_RAYS; i++) {
+            const angle = (2 * Math.PI * i) / PICK_RING_RAYS;
+            const ring = at(clientX + PICK_RING_PX * Math.cos(angle), clientY + PICK_RING_PX * Math.sin(angle));
+            if (ring && (!best || ring.distance < best.distance)) best = ring;
+        }
+        return best ? best.point : null;
+    }
+
     /** Draws every frame: Spark streams and traverses its level of detail from render(). */
     function start() {
         if (disposed) return;
@@ -303,7 +346,7 @@ export function createSplatStage({
     }
 
     return {
-        renderer, scene, camera, controls, spark, overlay, loadMesh, pickSplat, applyQuality, setPicking, start, dispose,
+        renderer, scene, camera, controls, spark, overlay, loadMesh, pickSplat, pickAt, applyQuality, setPicking, start, dispose,
         get disposed() { return disposed; },
         /** The budget of the pool of paged splats in force (splatMemory.js), and whether the memory it derives from was reported by the browser. */
         get memoryBudget() { return budget; },

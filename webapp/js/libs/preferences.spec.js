@@ -303,12 +303,14 @@ describe('prefChoice', () => {
     it('keeps a value that is one of the choices', () => {
         for (const quality of PREF_CHOICES[PREF.SPLAT_QUALITY]) expect(prefChoice(PREF.SPLAT_QUALITY, quality)).toBe(quality);
         expect(prefChoice(PREF.SPLAT_NAV_MODE, 'earth')).toBe('earth');
+        expect(prefChoice(PREF.SPLAT_NAV_MODE, 'fly')).toBe('fly');
     });
 
     it('reads a value that is not one as the default of the preference', () => {
         for (const bad of ['ultra', 'AUTO', '', null, undefined, 2, true, ['low'], { low: 1 }]) {
             expect(prefChoice(PREF.SPLAT_QUALITY, bad)).toBe('auto');
-            expect(prefChoice(PREF.SPLAT_NAV_MODE, bad)).toBe('fly');
+            // The splat viewer opens in orbit navigation (the value 'earth') unless the user chose fly
+            expect(prefChoice(PREF.SPLAT_NAV_MODE, bad)).toBe('earth');
         }
     });
 

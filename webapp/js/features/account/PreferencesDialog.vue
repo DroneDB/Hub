@@ -337,7 +337,7 @@ const TABS = [
                 title: 'Gaussian splats',
                 controls: [
                     select('splat-nav-mode', 'Navigation mode', usePreference(PREF.SPLAT_NAV_MODE, PREF_DEFAULTS[PREF.SPLAT_NAV_MODE]),
-                        [{ value: 'fly', label: 'Fly' }, { value: 'earth', label: 'Earth' }]),
+                        [{ value: 'earth', label: 'Orbit' }, { value: 'fly', label: 'Fly' }]),
                     select('splat-quality', 'Quality', splatQuality, QUALITY_CHOICES,
                         { hint: ref('Auto lowers the detail on a slow device and raises it again when there is room.') })
                 ]

@@ -14,6 +14,14 @@
  *    splat viewer's limit of |view direction · up| (its view may also look up from below);
  *  - `buttons`: what the mouse buttons, one finger, two fingers and the wheel do (GEO_BUTTONS).
  *
+ * The splat viewer adds the navigation of photogrammetry viewers on top (all off by default, so the
+ * geo scenes keep theirs): `pick` finds the surface under a screen point; `pivot: 'centre'` turns
+ * about the point at the middle of the view, on that surface, not about a point under the pointer;
+ * `panPlane: 'view'` grabs the surface point under the pointer and pans on the plane through it
+ * that faces the camera, so that point stays under the pointer at any depth; `rotatePerCanvas`
+ * turns by a share of the canvas size; `wheelStep` and `easing` zoom in eased steps toward the
+ * surface under the pointer; `doubleClickFocus` glides to a point double-clicked.
+ *
  * The pose is the camera's, never a stored one: the heading and the tilt are read from it, so a
  * tween that moves the camera through setPose, and Giro3D's update() of every render, never meet
  * a stale state. It has the members Giro3D's view.setControls() and the viewer use (target,
@@ -31,6 +39,8 @@ const ROTATE_SPEED = 0.005;
 const WHEEL_DOLLY = 0.15;
 // The zoom of a wheel notch ('zoom') and of the double-click focus, as the free trackball's
 const SCALE_FACTOR = 1.1;
+// Fraction of the distance to the point grabbed a pixel of a middle-button drag moves the camera ('zoom')
+const DRAG_ZOOM = 0.005;
 // A point near the horizon is very far away: a zoom toward it is bounded at this many times the
 // distance to the target
 const FAR_ANCHOR = 3;
@@ -50,7 +60,7 @@ export const GEO_TILT = Object.freeze({ min: 5, max: 89 });
  * or 'dolly' (the splat viewer's step toward the pointer); `shiftWheel` is 'fov' or a wheel action.
  */
 export const GEO_BUTTONS = Object.freeze({
-    left: 'orbit', ctrlLeft: 'pan', middle: 'pan', right: 'pan', touch: 'orbit',
+    left: 'orbit', ctrlLeft: 'pan', shiftLeft: null, middle: 'pan', right: 'pan', touch: 'orbit',
     twoFinger: 'pan', twist: true, wheel: 'zoom', shiftWheel: 'fov'
 });
 
@@ -75,6 +85,13 @@ export class ConstrainedOrbit {
      * @param options - { getUp, tilt, buttons } and the wiring: `target` (a vector to share as the
      *   target: the splat viewer's OrbitControls one), `canNavigate` (read at every input on top
      *   of `enabled`), `listen: false` (the owner calls attach() with its own listener registry).
+     *   The splat viewer's options: `pick(clientX, clientY)` (the surface point under a screen
+     *   point, a new vector, or null), `pivot` ('pointer' | 'centre'), `panPlane` ('ground' |
+     *   'view'), `rotatePerCanvas` (radians a drag across the whole canvas turns), `wheelStep`
+     *   ({ fraction, throttleMs, floor() }: the share of the distance to the point under the pointer
+     *   one wheel step moves, the time within which further wheel events are one step, and the
+     *   least distance a step is a share of), `easing` (the share of an eased move left after a
+     *   millisecond: 0.98) and `doubleClickFocus`; `now()` is the clock of the wheel steps.
      */
     constructor(libs, camera, domElement, scene, options = {}) {
         const { THREE } = libs;
@@ -88,6 +105,16 @@ export class ConstrainedOrbit {
         this.tiltRange = tiltLimits(options.tilt);
         this.buttons = { ...GEO_BUTTONS, ...options.buttons };
         this.canNavigate = options.canNavigate || (() => true);
+        this.pick = options.pick || null;
+        this.pivotMode = options.pivot || 'pointer';
+        this.panPlane = options.panPlane || 'ground';
+        this.rotatePerCanvas = options.rotatePerCanvas ?? null;
+        this.wheelStep = options.wheelStep ?? null;
+        this.easing = options.easing ?? null;
+        this.now = options.now || (() => performance.now());
+        // Where an eased move (a wheel step, a double-click focus) is going: { camera, target }, or null
+        this._goal = null;
+        this._lastWheelStep = -Infinity;
         /** What the camera looks at, in the middle of the view; on the ground in a geo scene. */
         this.target = options.target || new THREE.Vector3();
         this.minDistance = 0;
@@ -134,7 +161,8 @@ export class ConstrainedOrbit {
             pointermove: e => this.onPointerMove(e),
             pointerup: e => this.onPointerUp(e),
             pointercancel: e => this.onPointerUp(e),
-            contextmenu: e => this.onContextMenu(e)
+            contextmenu: e => this.onContextMenu(e),
+            ...(options.doubleClickFocus && { dblclick: e => this.onDoubleClick(e) })
         };
         this._onWheel = e => this.onWheel(e);
         if (options.listen !== false) this.attach();
@@ -151,8 +179,28 @@ export class ConstrainedOrbit {
         return this.target;
     }
 
-    /** No inertia: nothing runs after a gesture. */
-    stopAnimation() {}
+    /** Stops an eased move where it is (no inertia otherwise: nothing runs after a gesture). */
+    stopAnimation() {
+        this._goal = null;
+    }
+
+    /**
+     * One frame of an eased move (`easing`): the camera and the target close the given share of the
+     * way to where the move goes. Returns whether they moved.
+     * @param {number} dt - seconds since the last frame
+     */
+    animate(dt) {
+        const goal = this._goal;
+        if (!goal) return false;
+        const { camera, target } = this;
+        const f = 1 - Math.pow(this.easing ?? 0, Math.max(dt, 0) * 1000);
+        camera.position.lerp(goal.camera, f);
+        target.lerp(goal.target, f);
+        const eps = 1e-6 * Math.max(1, goal.camera.distanceTo(goal.target));
+        if (camera.position.distanceTo(goal.camera) < eps && target.distanceTo(goal.target) < eps) this._settle();
+        else this._changed();
+        return true;
+    }
 
     /**
      * Giro3D's View.update() calls it before every render: the camera looks at the target,
@@ -369,6 +417,7 @@ export class ConstrainedOrbit {
         if (e.button === 2) return buttons.right;
         if (e.button === 1) return buttons.middle;
         if ((e.ctrlKey || e.metaKey) && buttons.ctrlLeft) return buttons.ctrlLeft;
+        if (e.shiftKey && buttons.shiftLeft) return buttons.shiftLeft;
         return buttons.left;
     }
 
@@ -385,24 +434,101 @@ export class ConstrainedOrbit {
      * camera so a pan stays stable while the camera moves (a new vector, or null).
      */
     screenToPlaneFromStart(clientX, clientY, plane) {
+        return this.screenToPlane(clientX, clientY, plane, this.camStart);
+    }
+
+    /**
+     * Where the ray through a screen point meets `plane`, the ray starting at `origin` (the camera
+     * by default) with the direction it has from the camera as it is (a new vector, or null).
+     */
+    screenToPlane(clientX, clientY, plane, origin = null) {
         const rect = this.domElement.getBoundingClientRect();
         const ndc = { x: ((clientX - rect.left) / (rect.width || 1)) * 2 - 1, y: -((clientY - rect.top) / (rect.height || 1)) * 2 + 1 };
         this._raycaster.setFromCamera(ndc, this.camera);
         this._ray.direction.copy(this._raycaster.ray.direction);
-        this._ray.origin.copy(this.camStart || this._raycaster.ray.origin);
+        this._ray.origin.copy(origin || this._raycaster.ray.origin);
         const hit = this._ray.intersectPlane(plane, this._v[0]);
         return hit ? hit.clone() : null;
     }
 
-    /** A gesture starts at a screen point: the ground plane through the target, the pivot under the point. */
+    /**
+     * A gesture starts at a screen point. Geo scenes: the ground plane through the target, the
+     * pivot under the point. With `panPlane: 'view'` a pan, a zoom drag and two fingers grab the
+     * surface point under the point instead, on the plane through it that faces the camera (a
+     * Shift pan: the level plane through it); with `pivot: 'centre'` an orbit turns about the
+     * target, moved along the middle of the view onto the surface there.
+     */
     beginGesture(clientX, clientY) {
         const { camera } = this;
-        this.plane.setFromNormalAndCoplanarPoint(this.up(), this.target);
+        // An eased move ends where it was going: the gesture starts from there
+        this._settle();
         this.camStart = camera.position.clone();
         this.targetStart = this.target.clone();
-        this.gesturePivot = this.groundPoint(clientX, clientY) || this.target.clone();
         this.lastX = clientX;
         this.lastY = clientY;
+        const gesture = this.gesture;
+        if (this.panPlane === 'view' && (gesture === 'pan' || gesture === 'groundPan' || gesture === 'zoom' || gesture === 'twofinger')) {
+            const grab = this._grabPoint(clientX, clientY);
+            this.plane.setFromNormalAndCoplanarPoint(gesture === 'groundPan' ? this.up() : this._viewDir(this._v[1]), grab);
+            this.gesturePivot = grab;
+            return;
+        }
+        if (this.pivotMode === 'centre' && gesture === 'orbit') {
+            this._targetOnSurface();
+            this.targetStart.copy(this.target);
+            this.gesturePivot = this.target.clone();
+            return;
+        }
+        this.plane.setFromNormalAndCoplanarPoint(this.up(), this.target);
+        this.gesturePivot = this.groundPoint(clientX, clientY) || this.target.clone();
+    }
+
+    // The surface point under a screen point (`pick`), else the point there at the depth of the
+    // target: on the plane through the target that faces the camera (a new vector)
+    _grabPoint(clientX, clientY) {
+        const hit = this.pick ? this.pick(clientX, clientY) : null;
+        if (hit) return hit.clone();
+        const facing = new this.THREE.Plane().setFromNormalAndCoplanarPoint(this._viewDir(this._v[1]), this.target);
+        return this.screenToPlane(clientX, clientY, facing) || this.target.clone();
+    }
+
+    // The target slides along the middle of the view onto the surface there (`pick`); kept where it
+    // is when nothing is there. The view does not change
+    _targetOnSurface() {
+        if (!this.pick) return;
+        const rect = this.domElement.getBoundingClientRect();
+        const hit = this.pick(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        if (!hit) return;
+        const { camera, target } = this;
+        const dir = this._viewDir(this._v[1]);
+        const depth = this._v[2].subVectors(hit, camera.position).dot(dir);
+        if (depth > 1e-9) target.copy(camera.position).addScaledVector(dir, depth);
+    }
+
+    // The target slides along the middle of the view onto the plane of the gesture, when the middle
+    // of the view meets it ahead and not far past the target (a level plane seen at the horizon is
+    // met very far away): after a pan on the plane through the point grabbed
+    _targetOnPlane() {
+        const { camera, target } = this;
+        const dir = this._viewDir(this._v[1]);
+        const along = dir.dot(this.plane.normal);
+        if (Math.abs(along) < 1e-9) return;
+        const depth = -this.plane.distanceToPoint(camera.position) / along;
+        if (depth > 1e-9 && depth <= FAR_ANCHOR * camera.position.distanceTo(target)) target.copy(camera.position).addScaledVector(dir, depth);
+    }
+
+    // The direction the camera looks along (unit), into `out`
+    _viewDir(out) {
+        out.subVectors(this.target, this.camera.position);
+        if (out.lengthSq() < 1e-24) return out.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+        return out.normalize();
+    }
+
+    // Radians of heading and of pitch a drag of (dx, dy) pixels turns
+    _turnOf(dx, dy) {
+        if (this.rotatePerCanvas === null) return [-dx * ROTATE_SPEED, dy * ROTATE_SPEED];
+        const rect = this.domElement.getBoundingClientRect();
+        return [-dx * this.rotatePerCanvas / (rect.width || 1), dy * this.rotatePerCanvas / (rect.height || 1)];
     }
 
     midpoint() {
@@ -447,10 +573,17 @@ export class ConstrainedOrbit {
         Object.assign(this.pointers.get(e.pointerId), { x: e.clientX, y: e.clientY });
         const one = this.pointers.size === 1;
         let moved = true;
-        if (this.gesture === 'pan' && one) {
+        if ((this.gesture === 'pan' || this.gesture === 'groundPan') && one) {
             this.panTo(e.clientX, e.clientY);
+            if (this.panPlane === 'view') this._targetOnPlane();
         } else if (this.gesture === 'orbit' && one) {
-            this.rotateAbout(this.gesturePivot, -(e.clientX - this.lastX) * ROTATE_SPEED, (e.clientY - this.lastY) * ROTATE_SPEED);
+            const [yaw, pitch] = this._turnOf(e.clientX - this.lastX, e.clientY - this.lastY);
+            this.rotateAbout(this.gesturePivot, yaw, pitch);
+            this.lastX = e.clientX;
+            this.lastY = e.clientY;
+        } else if (this.gesture === 'zoom' && one) {
+            // Down: closer to the point grabbed
+            this.zoomToward(this.gesturePivot, (e.clientY - this.lastY) * DRAG_ZOOM);
             this.lastX = e.clientX;
             this.lastY = e.clientY;
         } else if (this.gesture === 'twofinger' && this.pointers.size >= 2) {
@@ -483,6 +616,19 @@ export class ConstrainedOrbit {
         if (this._active()) e.preventDefault();
     }
 
+    // A double-click on the surface glides there (`doubleClickFocus`): the point comes to the middle
+    // of the view and the camera a wheel step closer to it; nothing on a miss
+    onDoubleClick(e) {
+        if (!this._active() || !this.pick) return;
+        const point = this.pick(e.clientX, e.clientY);
+        if (!point) return;
+        this.dispatchEvent(START_EVENT);
+        const goal = this._goalState();
+        goal.camera.lerp(point, this.wheelStep?.fraction ?? 0.2);
+        this._easeTo(goal.camera, point.clone());
+        this.dispatchEvent(END_EVENT);
+    }
+
     onWheel(e) {
         if (!this._active()) return;
         e.preventDefault();
@@ -491,9 +637,13 @@ export class ConstrainedOrbit {
         const fov = e.shiftKey && this.buttons.shiftWheel === 'fov';
         const action = e.shiftKey && !fov ? this.buttons.shiftWheel : this.buttons.wheel;
         // A browser can turn Shift+wheel into a horizontal scroll
-        const notches = wheelNotches(fov ? { deltaMode: e.deltaMode, deltaY: e.deltaY || e.deltaX } : e);
+        const notches = wheelNotches(e.shiftKey ? { deltaMode: e.deltaMode, deltaY: e.deltaY || e.deltaX } : e);
         // No notch (a horizontal swipe): no input, so a flight goes on
         if (!notches) return;
+        if (action === 'step') {
+            this._wheelStepEvent(e.clientX, e.clientY, notches);
+            return;
+        }
         this.dispatchEvent(START_EVENT);
         if (fov) {
             this.setFov(this.camera.fov * Math.pow(this.scaleFactor, notches));
@@ -506,11 +656,79 @@ export class ConstrainedOrbit {
         this.dispatchEvent(END_EVENT);
     }
 
+    // One wheel step ('step'): every event within `throttleMs` of the last step is part of it
+    _wheelStepEvent(clientX, clientY, notches) {
+        const time = this.now();
+        if (time - this._lastWheelStep < (this.wheelStep?.throttleMs ?? 0)) return;
+        this._lastWheelStep = time;
+        this.dispatchEvent(START_EVENT);
+        // Wheel up (a negative delta) steps closer
+        this.wheelStepAt(clientX, clientY, -Math.sign(notches));
+        this.dispatchEvent(END_EVENT);
+    }
+
+    /**
+     * One wheel step at a screen point: the camera and the target move together toward the surface
+     * point under it (`pick`; the target when there is none) by `fraction` of its distance, at least
+     * of `floor()`, away from it for `direction` -1 (never farther than maxDistance), eased. The
+     * target is then on the middle of the view at the distance of that point. A step adds to the
+     * one under way.
+     * @param {number} direction - 1 closer, -1 away
+     */
+    wheelStepAt(clientX, clientY, direction) {
+        const goal = this._goalState();
+        const point = (this.pick && this.pick(clientX, clientY)) || goal.target.clone();
+        const toPoint = point.clone().sub(goal.camera);
+        const distance = toPoint.length();
+        if (!(distance > 1e-9)) return;
+        const { fraction = 0.2, floor } = this.wheelStep || {};
+        let step = direction * fraction * Math.max(distance, floor ? floor() : 0);
+        if (direction < 0 && Number.isFinite(this.maxDistance)) step = Math.max(step, -Math.max(this.maxDistance - distance, 0));
+        if (!step) return;
+        const dir = goal.target.clone().sub(goal.camera).normalize();
+        goal.camera.addScaledVector(toPoint.normalize(), step);
+        goal.target.copy(goal.camera).addScaledVector(dir, goal.camera.distanceTo(point));
+        this._easeTo(goal.camera, goal.target);
+    }
+
+    // Where the camera and the target are going: the end of an eased move, else where they are (copies)
+    _goalState() {
+        const goal = this._goal;
+        return goal
+            ? { camera: goal.camera.clone(), target: goal.target.clone() }
+            : { camera: this.camera.position.clone(), target: this.target.clone() };
+    }
+
+    // Moves the camera and the target there: eased when `easing` is set, else at once
+    _easeTo(camera, target) {
+        if (this.easing === null) {
+            this.camera.position.copy(camera);
+            this.target.copy(target);
+            this._changed();
+            return;
+        }
+        this._goal = { camera, target };
+    }
+
+    // An eased move ends where it was going
+    _settle() {
+        const goal = this._goal;
+        if (!goal) return;
+        this._goal = null;
+        this.camera.position.copy(goal.camera);
+        this.target.copy(goal.target);
+        this._changed();
+    }
+
     // ---- Moves ---------------------------------------------------------------------------
 
     // Two fingers: their middle orbits (the splat viewer) or pans; their twist turns the heading;
     // their pinch zooms, about the ground point grabbed at the start
     twoFingers() {
+        if (this.panPlane === 'view') {
+            this._twoFingersOnView();
+            return;
+        }
         const mid = this.midpoint();
         const dist = this.spread();
         const angle = this.twistAngle();
@@ -519,13 +737,7 @@ export class ConstrainedOrbit {
             this.rotateAbout(pivot, -(mid.x - this.lastX) * ROTATE_SPEED, (mid.y - this.lastY) * ROTATE_SPEED);
             if (this.lastDist > 0 && dist > 0) this.zoomToward(pivot, dist / this.lastDist - 1);
         } else {
-            const from = this.groundPoint(this.lastX, this.lastY);
-            const to = this.groundPoint(mid.x, mid.y);
-            if (from && to) {
-                const moved = from.sub(to);
-                this.camera.position.add(moved);
-                this.target.add(moved);
-            }
+            this._slide(this.groundPoint(this.lastX, this.lastY), this.groundPoint(mid.x, mid.y));
             if (this.buttons.twist && pivot) {
                 // The angle's turn, the shorter way: the fingers turn the ground with them
                 const turn = Math.atan2(Math.sin(angle - this.lastAngle), Math.cos(angle - this.lastAngle));
@@ -537,6 +749,27 @@ export class ConstrainedOrbit {
         this.lastY = mid.y;
         this.lastDist = dist;
         this.lastAngle = angle;
+    }
+
+    // Two or more fingers with `panPlane: 'view'`: the surface point grabbed between them stays
+    // between them as they move, and two of them pinch the camera toward it or away
+    _twoFingersOnView() {
+        const mid = this.midpoint();
+        this._slide(this.screenToPlane(this.lastX, this.lastY, this.plane), this.screenToPlane(mid.x, mid.y, this.plane));
+        const dist = this.spread();
+        if (this.pointers.size === 2 && this.lastDist > 0 && dist > 0) this.zoomAt(this.gesturePivot, dist / this.lastDist);
+        this.lastX = mid.x;
+        this.lastY = mid.y;
+        this.lastDist = dist;
+    }
+
+    // Moves the camera and the target so that the point `from` (under the fingers before) is where
+    // `to` was (under them now); nothing when either is missing
+    _slide(from, to) {
+        if (!from || !to) return;
+        const moved = from.sub(to);
+        this.camera.position.add(moved);
+        this.target.add(moved);
     }
 
     // Keeps the ground point grabbed at the start under the pointer

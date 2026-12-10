@@ -197,10 +197,10 @@ describe('picking', () => {
             await loadPickable([]);
             expect(FakeSplatMesh.last.options.raycastable).toBe(true);
 
-            stage.setPicking(true);
+            stage.setPicking('measure', true);
             expect(stage.spark.lodRaycast).toBeGreaterThan(0);
             FakeSplatMesh.last.raycastIndices = { numSplats: 3, indices: new Uint32Array(3) };
-            stage.setPicking(false);
+            stage.setPicking('measure', false);
             expect(stage.spark.lodRaycast).toBe(0);
             // The set Spark stopped updating is dropped: picking falls back to the splats being drawn
             expect(FakeSplatMesh.last.raycastIndices).toBeUndefined();
@@ -208,15 +208,45 @@ describe('picking', () => {
         }
     });
 
+    it('keeps the set while any reason wants it: a measurement that ends leaves the navigation\'s', async () => {
+        makeStage({ streaming: true });
+        await loadPickable([]);
+        stage.setPicking('navigate', true);
+        stage.setPicking('measure', true);
+        FakeSplatMesh.last.raycastIndices = { numSplats: 3, indices: new Uint32Array(3) };
+        stage.setPicking('measure', false);
+        expect(stage.spark.lodRaycast).toBeGreaterThan(0);
+        expect(FakeSplatMesh.last.raycastIndices).toBeDefined();
+        // Turned off twice by the same reason: still one reason
+        stage.setPicking('measure', false);
+        expect(stage.spark.lodRaycast).toBeGreaterThan(0);
+        stage.setPicking('navigate', false);
+        expect(stage.spark.lodRaycast).toBe(0);
+        expect(FakeSplatMesh.last.raycastIndices).toBeUndefined();
+    });
+
+    it('keeps a coarser set for the navigation alone, the full one while something is measured', async () => {
+        makeStage({ streaming: true });
+        await loadPickable([]);
+        stage.setPicking('navigate', true);
+        const navigate = stage.spark.lodRaycast;
+        stage.setPicking('measure', true);
+        const measure = stage.spark.lodRaycast;
+        expect(navigate).toBeGreaterThan(0);
+        expect(navigate).toBeLessThan(measure);
+        stage.setPicking('measure', false);
+        expect(stage.spark.lodRaycast).toBe(navigate);
+    });
+
     it('asks for fewer splats on a touch screen', () => {
         vi.stubGlobal('navigator', { ...navigator, maxTouchPoints: 5 });
         makeStage();
-        stage.setPicking(true);
+        stage.setPicking('measure', true);
         const touch = stage.spark.lodRaycast;
         stage.dispose();
         vi.stubGlobal('navigator', { ...navigator, maxTouchPoints: 0 });
         makeStage();
-        stage.setPicking(true);
+        stage.setPicking('measure', true);
         expect(touch).toBeLessThan(stage.spark.lodRaycast);
     });
 
@@ -248,6 +278,66 @@ describe('picking', () => {
         const ray = mesh.raycast.mock.calls[0][0].ray;
         expect(ray.direction.x).toBeGreaterThan(0.5);
         expect(ray.direction.y).toBeCloseTo(0, 6);
+    });
+
+    describe('at a point of the page (the navigation)', () => {
+        // The canvas is 800 x 400 at (100, 50) of the page; the camera looks along -z from the origin
+        function placeCanvas() {
+            canvas.getBoundingClientRect = () => ({ left: 100, top: 50, width: 800, height: 400 });
+            stage.camera.position.set(0, 0, 0);
+            stage.camera.lookAt(0, 0, -1);
+            stage.camera.updateMatrixWorld(true);
+        }
+        // The page point of a ray Spark was given
+        const pageOf = ray => {
+            const p = ray.origin.clone().add(ray.direction).project(stage.camera);
+            return { x: 100 + ((p.x + 1) / 2) * 800, y: 50 + ((1 - p.y) / 2) * 400 };
+        };
+
+        it('casts through that point of the canvas and returns the nearest splat point', async () => {
+            makeStage();
+            placeCanvas();
+            const mesh = await loadPickable([6, 4]);
+            const hit = stage.pickAt(500, 250);
+            expect(mesh.raycast).toHaveBeenCalledTimes(1);
+            const at = pageOf(mesh.raycast.mock.calls[0][0].ray);
+            expect(at.x).toBeCloseTo(500, 6);
+            expect(at.y).toBeCloseTo(250, 6);
+            expect(hit.toArray().map(v => Math.round(v * 1e6) / 1e6)).toEqual([0, 0, -4]);
+        });
+
+        it('looks on a ring of 6 rays 10 px around a ray that passes between splats, the nearest hit winning', async () => {
+            makeStage();
+            placeCanvas();
+            await loadPickable([]);
+            const mesh = FakeSplatMesh.last;
+            const tried = [];
+            // Splats only right of the pointer: of the ring, the rays at 0° and ±60° meet them
+            mesh.raycast = vi.fn((raycaster, intersects) => {
+                const at = pageOf(raycaster.ray);
+                tried.push(at);
+                if (at.x - 500 > 4) intersects.push({ distance: 10 - (at.y - 250) / 100, point: new THREE.Vector3(at.x, at.y, 0), object: mesh });
+            });
+            const hit = stage.pickAt(500, 250);
+            expect(tried).toHaveLength(1 + 6);
+            expect(tried.map(t => Math.round(Math.hypot(t.x - 500, t.y - 250)))).toEqual([0, ...Array(6).fill(10)]);
+            // The nearest of the three: the lower right one (60° down the screen)
+            expect(hit.x).toBeCloseTo(505, 4);
+            expect(hit.y).toBeCloseTo(250 + 10 * Math.sin(Math.PI / 3), 4);
+        });
+
+        it('finds nothing where no ray meets a splat, on a canvas with no size, before a mesh or after the stage is gone', async () => {
+            makeStage();
+            placeCanvas();
+            expect(stage.pickAt(500, 250)).toBeNull();
+            const mesh = await loadPickable([]);
+            expect(stage.pickAt(500, 250)).toBeNull();
+            expect(mesh.raycast).toHaveBeenCalledTimes(7);
+            canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 });
+            expect(stage.pickAt(500, 250)).toBeNull();
+            stage.dispose();
+            expect(stage.pickAt(500, 250)).toBeNull();
+        });
     });
 
     it('finds nothing where the ray meets no splat, before a mesh is loaded, or after the stage is gone', async () => {
@@ -340,7 +430,7 @@ describe('quality', () => {
         makeStage();
         stage.dispose();
         stage.applyQuality(LOW);
-        stage.setPicking(true);
+        stage.setPicking('measure', true);
         expect(stage.spark.lodSplatScale).toBeUndefined();
         expect(stage.spark.lodRaycast).toBeUndefined();
     });
