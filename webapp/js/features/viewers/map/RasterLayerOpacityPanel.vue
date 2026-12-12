@@ -14,7 +14,8 @@
         <div v-for="(layer, index) in layers" :key="layer.path" class="raster-opacity-row"
              :class="{ 'raster-opacity-row--hidden': !layer.placeholder && layer.visible === false, 'raster-opacity-row--placeholder': !!layer.placeholder }">
             <div class="row-head">
-                <span class="raster-label" :title="layer.name">{{ labels[index] }}</span>
+                <!-- The text of a placeholder names the file, so the name is not repeated beside it -->
+                <span v-if="!layer.placeholder" class="raster-label" :title="layer.name">{{ labels[index] }}</span>
                 <span v-if="isChanged(layer)" class="changed-badge" :title="CHANGED_TEXT"><i class="fa-solid fa-circle-info" /> {{ CHANGED_TEXT }}</span>
                 <span v-if="layer.placeholder" class="placeholder-text" :title="placeholderText(layer)">{{ placeholderText(layer) }}</span>
                 <!-- Pressed = the layer is shown; the name stays the same, the state is aria-pressed -->
@@ -84,8 +85,8 @@
 <script>
 import { inject } from 'vue';
 import AddLayerButton from './AddLayerButton.vue';
-import { distinctLabels, formatNumber } from '@/libs/format';
-import { BUILD_WORDS } from '@/libs/build/entryBuild';
+import { distinctLabels } from '@/libs/format';
+import { placeholderText as textOfPlaceholder } from '@/libs/map/layerPlaceholders';
 import { usePreference } from '@/composables/usePreference';
 import { PREF, DEVICE_PREF_DEFAULTS } from '@/libs/preferences';
 
@@ -193,17 +194,9 @@ export default {
                 this.wideFolded = folded;
             }
         },
-        /**
-         * What the row of a layer that is not drawn says; a build under way says where it is now, queued or building, and
-         * a build that runs how far it is (the state is reactive)
-         */
+        /** What the row of a layer that is not drawn says now (the state of a build is reactive) */
         placeholderText(layer) {
-            const { text, progress, phase } = layer.placeholder;
-            const now = typeof phase === 'function' ? phase() : null;
-            if (now === 'queued') return text.replace(/^(Building|Queued)/, BUILD_WORDS.queued);
-            const percent = typeof progress === 'function' ? progress() : null;
-            const building = percent == null ? 'Building' : `Building ${formatNumber(percent, 0)} %`;
-            return now === 'building' || percent != null ? text.replace(/^(Building|Queued)/, building) : text;
+            return textOfPlaceholder(layer.placeholder);
         },
         isChanged(layer) {
             return this.changedPaths.includes(layer.path);
@@ -315,8 +308,9 @@ export default {
     cursor: pointer;
 }
 
+/* As wide as its text: the panel is only as wide as its content, so a basis of 0 would leave the text no width */
 .placeholder-text {
-    flex: 1;
+    flex: 1 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -414,11 +408,7 @@ export default {
         min-width: 2.5rem;
     }
 
-    /* The text of the placeholder names the file, so the name is not repeated; the actions go to the right of line 2 */
-    .raster-opacity-row--placeholder .raster-label {
-        display: none;
-    }
-
+    /* The actions of a placeholder go to the right of line 2 */
     .raster-opacity-row--placeholder .row-controls {
         justify-content: flex-end;
     }

@@ -13,7 +13,7 @@
                     <i class="fa-solid fa-caret-left" />
                 </button>
                 <!-- The text of a placeholder wraps: after the _ . - and / of its file name first, inside a word only when one piece is wider than the pill -->
-                <span class="split-label-text" :title="band.placeholder ? band.placeholder.text : band.name"><template v-for="(part, k) in bandTextPieces(i)" :key="k"><wbr v-if="k > 0">{{ part }}</template></span>
+                <span class="split-label-text" :title="band.placeholder ? textOfPlaceholder(band.placeholder) : band.name"><template v-for="(part, k) in bandTextPieces(i)" :key="k"><wbr v-if="k > 0">{{ part }}</template></span>
                 <button v-if="removable && band.placeholder && band.placeholder.kind === 'missing'" class="split-label-btn"
                         title="Pick another raster" aria-label="Pick another raster" @click="$emit('repick', i)">
                     <i class="fa-solid fa-arrows-rotate" />
@@ -61,6 +61,7 @@
  * A mouse wheel over a divider or a band button zooms the map under it, as it does elsewhere on the map.
  */
 import { distinctLabels } from '@/libs/format';
+import { placeholderText as textOfPlaceholder } from '@/libs/map/layerPlaceholders';
 import { breakInFileName } from '@/libs/responsiveColumns';
 
 // The least width of a band, as a fraction of the map
@@ -73,7 +74,7 @@ const FINE_STEP = 0.01;
 export default {
     name: 'RasterSplitOverlay',
     props: {
-        // [{ name, placeholder: { kind, text, shortText? } | null }], leftmost first
+        // [{ name, placeholder: { kind, text, shortText? } | null }], leftmost first (libs/map/layerPlaceholders)
         bands: {
             type: Array,
             required: true
@@ -102,6 +103,7 @@ export default {
         }
     },
     methods: {
+        textOfPlaceholder,
         // The box of the label of band i is the band (the last one ends at the toolbar rail: the --map-rail-reserve token of
         // the map); the label is centred in it and never wider, so it stays on its side of the dividers and in the window.
         // The box is never narrower than the label's buttons (the style: its least width): in a narrower band it reaches
@@ -128,7 +130,7 @@ export default {
         bandText(i) {
             const band = this.bands[i];
             if (!band) return `band ${i + 1}`;
-            return band.placeholder ? (band.placeholder.shortText ?? band.placeholder.text) : this.labels[i];
+            return band.placeholder ? textOfPlaceholder(band.placeholder, { short: true }) : this.labels[i];
         },
 
         /**

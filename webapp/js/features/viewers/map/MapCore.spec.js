@@ -984,6 +984,49 @@ describe('the rows of the layer panel on a viewer-only map', () => {
     });
 });
 
+// The map viewer hands over a raster whose build waits as a placeholder at the path of the file, and the raster at the
+// same path once its build ended: that is another layer
+describe('a raster of a view whose build ends', () => {
+    const waiting = (entry, placeholder = {}) => ({
+        path: `ddb://acme/site/${entry.path}`, entry: null, label: entry.path, selected: false,
+        placeholder: { path: entry.path, name: entry.path, kind: 'building', text: `Queued: ${entry.path}`, footprint: POLYGON, progress: () => null, phase: () => 'queued', ...placeholder }
+    });
+    async function mountWaiting(first) {
+        wrapper = mount(MapCore, {
+            props: { files: [first], dataset, standalone: true, view: viewOf(MAIN, [MAIN]), 'onUpdate:view': next => { reported.push(next); wrapper?.setProps({ view: next }); } },
+            global: { stubs, mocks: { $router: { push: vi.fn() } } },
+            attachTo: document.body
+        });
+        await settle();
+    }
+
+    it('draws the raster in the place of its row when it is built, without a reload', async () => {
+        await mountWaiting(waiting(MAIN));
+        expect(wrapper.vm.rasterLayerList.map(r => [r.path, !!r.placeholder, r.olLayer])).toEqual([[MAIN.path, true, null]]);
+        expect(wrapper.vm.rasterLayer.getLayers().getLength()).toBe(0);
+
+        await wrapper.setProps({ files: [file(MAIN)] });
+        await settle();
+
+        const [row] = wrapper.vm.rasterLayerList;
+        expect(row.placeholder).toBeNull();
+        expect(row.olLayer).not.toBeNull();
+        expect(wrapper.vm.rasterLayer.getLayers().getArray()).toEqual([row.olLayer]);
+        expect(layerPanel().props('layers').map(l => l.placeholder)).toEqual([null]);
+    });
+
+    it('makes its row again with why when the build failed', async () => {
+        await mountWaiting(waiting(MAIN));
+        const failed = { ...waiting(MAIN), placeholder: { path: MAIN.path, kind: 'unavailable', text: `Build failed: ${MAIN.path}`, shortText: `Build failed: ${MAIN.path}` } };
+
+        await wrapper.setProps({ files: [failed] });
+        await settle();
+
+        expect(layerPanel().props('layers').map(l => l.placeholder?.text)).toEqual([`Build failed: ${MAIN.path}`]);
+        expect(wrapper.vm.rasterLayer.getLayers().getLength()).toBe(0);
+    });
+});
+
 describe('the order of the layers when the files change', () => {
     it('keeps the order the user gave on the dataset tab, with the new layer on top', async () => {
         await mountMap([file(MAIN), file(ADDED)], { standalone: false });

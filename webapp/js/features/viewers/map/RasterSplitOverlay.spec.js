@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
+import { nextTick, reactive } from 'vue';
 import RasterSplitOverlay from './RasterSplitOverlay.vue';
 
 const band = (name, placeholder = null) => ({ name, placeholder });
@@ -337,5 +338,29 @@ describe('RasterSplitOverlay wheel', () => {
         expect(wheelOnHandle().defaultPrevented).toBe(false);
         map.addEventListener('wheel', e => e.preventDefault());
         expect(wheelOnHandle().defaultPrevented).toBe(true);
+    });
+});
+
+// The label of a raster whose build waits follows the build as the row of the layer panel does: one rule
+describe('RasterSplitOverlay label of a raster that is built', () => {
+    it('says Queued, then Building with its progress, by the name of the file, with the path as its title', async () => {
+        const state = reactive({ phase: 'queued', percent: null });
+        const waiting = {
+            path: 'f/w5.tif', name: 'w5.tif', kind: 'building', text: 'Queued: f/w5.tif', shortText: 'Queued: w5.tif',
+            phase: () => state.phase, progress: () => state.percent
+        };
+        render({ bands: [band('w5.tif', waiting), band('b.tif')] });
+        const text = () => wrapper.find('.split-label-pill.placeholder .split-label-text');
+        expect(text().text()).toBe('Queued: w5.tif');
+
+        state.phase = 'building';
+        state.percent = 40;
+        await nextTick();
+        expect(text().text()).toBe('Building 40 %: w5.tif');
+        expect(text().attributes('title')).toBe('Building 40 %: f/w5.tif');
+
+        state.phase = 'failed';
+        await nextTick();
+        expect(text().text()).toBe('Build failed: w5.tif');
     });
 });

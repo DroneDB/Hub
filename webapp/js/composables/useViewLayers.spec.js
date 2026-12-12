@@ -509,7 +509,7 @@ describe('useViewLayers a file that is building', () => {
         availability.check.mockResolvedValue({ available: false, status: 'failed', title: 'Processing Error' });
         buildEnd('raw.tif', 'Failed');
 
-        await vi.waitFor(() => expect(layers.files.value[0].placeholder.text).toBe('Processing Error: raw.tif'));
+        await vi.waitFor(() => expect(layers.files.value[0].placeholder.text).toBe('Build failed: raw.tif'));
         expect(layers.files.value[0].placeholder.kind).toBe('unavailable');
     });
 

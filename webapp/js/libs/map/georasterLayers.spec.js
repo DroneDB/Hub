@@ -4,6 +4,7 @@ import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
 import { isGeoraster } from '@/libs/entryTypes';
 import FolderPicker from '@/components/FolderPicker.vue';
 import BuildManager from '@/libs/build/buildManager';
+import { markListed, nextReadMark } from '@/libs/ddb/readOrder';
 import { resolveLayer, resolveLayers, toMapFiles, pickGeoraster } from './georasterLayers';
 
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: { check: vi.fn() } }));
@@ -74,6 +75,14 @@ describe('resolveLayer', () => {
         const r = await resolveLayer(fakeDataset({ 'a.tif': raster('a.tif') }), 'a.tif');
         expect(r.building).toBeUndefined();
         expect(r.reason).toBe('File Awaiting Processing');
+    });
+
+    // The words the row says when it sees the build fail, so a row resolved again after that end keeps them
+    it('says Build failed for a build that failed, and does not wait for it', async () => {
+        FileAvailabilityChecker.check.mockResolvedValue({ available: false, status: 'failed', title: 'Processing Error' });
+        const r = await resolveLayer(fakeDataset({ 'a.tif': raster('a.tif') }), 'a.tif');
+        expect(r.reason).toBe('Build failed');
+        expect(r.building).toBeUndefined();
     });
 
     it('is unavailable when the checker fails', async () => {
@@ -167,6 +176,25 @@ describe('toMapFiles', () => {
         spy.mockReturnValue({ path: 'a.tif', currentState: 'Processing' });
         expect(file.placeholder.phase()).toBe('building');
         spy.mockReturnValue(null);
+        expect(file.placeholder.phase()).toBeNull();
+        spy.mockRestore();
+    });
+
+    // The entry was listed queued; the page then saw its build end (endedMark): the end is the latest word
+    it('gives the end of the build of a waiting layer: failed, or no state once it succeeded', () => {
+        const spy = vi.spyOn(BuildManager, 'getBuildState');
+        const ds = fakeDataset();
+        const [queued] = markListed([{ ...raster('a.tif'), buildStatus: 'queued' }], nextReadMark());
+        const ended = nextReadMark();
+        const resolved = new Map([['a.tif', { status: 'unavailable', entry: queued, reason: 'Queued', building: true }]]);
+        const [file] = toMapFiles(ds, ['a.tif'], resolved);
+        expect(file.placeholder.name).toBe('a.tif');
+
+        spy.mockReturnValue({ path: 'a.tif', currentState: 'Processing' });
+        expect(file.placeholder.phase()).toBe('building');
+        spy.mockReturnValue({ path: 'a.tif', currentState: 'Failed', endedMark: ended });
+        expect(file.placeholder.phase()).toBe('failed');
+        spy.mockReturnValue({ path: 'a.tif', currentState: 'Succeeded', endedMark: ended });
         expect(file.placeholder.phase()).toBeNull();
         spy.mockRestore();
     });

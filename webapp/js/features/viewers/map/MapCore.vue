@@ -414,9 +414,14 @@ export default {
             return !this.embed;
         },
         // Identity of the file set: a change (added, removed, reordered, replaced in place)
-        // rebuilds the layers; anything else is a selection change
+        // rebuilds the layers; anything else is a selection change. A placeholder is another file than the layer
+        // drawn at its path, and than another placeholder: a raster whose build ends (or fails) keeps its path, and
+        // its row and its layer are made again
         filesKey: function () {
-            return this.files.map(f => f.path || (f.entry && f.entry.path)).join('\n');
+            return this.files.map(/** @param {any} f */ f => {
+                const path = f.path || (f.entry && f.entry.path);
+                return f.placeholder && !f.entry ? `${path}\t${f.placeholder.kind}\t${f.placeholder.text}` : path;
+            }).join('\n');
         },
         // The entry of the base file of the view, when it is on the map (a missing one is a placeholder)
         baseEntry: function () {

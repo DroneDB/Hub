@@ -468,7 +468,10 @@ describe('RasterLayerOpacityPanel zoom to layer', () => {
 describe('RasterLayerOpacityPanel a raster that is building', () => {
     let percent;
     const building = path => row(path, {
-        placeholder: { kind: 'building', path, text: `Building: ${path}`, footprint: { type: 'Polygon', coordinates: [[[1, 2], [3, 2], [3, 4], [1, 2]]] }, progress: () => percent }
+        placeholder: {
+            kind: 'building', path, name: path, text: `Building: ${path}`, footprint: { type: 'Polygon', coordinates: [[[1, 2], [3, 2], [3, 4], [1, 2]]] },
+            progress: () => percent, phase: () => 'building'
+        }
     });
     const zoom = path => wrapper.find(`button[aria-label="Zoom to layer: ${path}"]`);
 
@@ -503,6 +506,46 @@ describe('RasterLayerOpacityPanel a raster that is building', () => {
         phase = 'queued';
         render({ layers: [building('new.tif')].map(l => ({ ...l, placeholder: { ...l.placeholder, phase: () => phase } })) });
         expect(wrapper.find('.placeholder-text').text()).toBe('Queued: new.tif');
+    });
+
+    // The state is reactive (the BuildManager's): the row follows it without a new placeholder
+    it('follows the build from Queued to Building to its end, and never says Queued again once it ended', async () => {
+        const state = reactive({ phase: 'queued', percent: null });
+        const waiting = row('w5.tif', {
+            placeholder: { kind: 'building', path: 'w5.tif', name: 'w5.tif', text: 'Queued: w5.tif', progress: () => state.percent, phase: () => state.phase }
+        });
+        render({ layers: [waiting] });
+        const text = () => wrapper.find('.placeholder-text').text();
+        expect(text()).toBe('Queued: w5.tif');
+
+        state.phase = 'building';
+        state.percent = 40;
+        await nextTick();
+        expect(text()).toBe('Building 40 %: w5.tif');
+
+        // It succeeded: the layer is read again and drawn; until then the row says no state it was resolved in
+        state.phase = null;
+        state.percent = null;
+        await nextTick();
+        expect(text()).toBe('w5.tif');
+    });
+
+    it('says Build failed once the build is seen to fail, not the progress it had', async () => {
+        const state = reactive({ phase: 'building' });
+        percent = 90;
+        render({ layers: [row('w5.tif', { placeholder: { ...building('w5.tif').placeholder, phase: () => state.phase } })] });
+        expect(wrapper.find('.placeholder-text').text()).toBe('Building 90 %: w5.tif');
+        state.phase = 'failed';
+        await nextTick();
+        expect(wrapper.find('.placeholder-text').text()).toBe('Build failed: w5.tif');
+    });
+
+    // The text names the file: the name beside it took the width of the row and left the text none
+    it('shows the text of a placeholder row in place of the name of the layer, and the name of a drawn row', () => {
+        percent = 10;
+        render({ layers: [building('new.tif'), missing('gone.tif'), row('a.tif')] });
+        expect(wrapper.findAll('.raster-label').map(label => label.text())).toEqual(['a.tif']);
+        expect(wrapper.findAll('.placeholder-text').map(t => t.text())).toEqual(['Building 10 %: new.tif', 'Missing: gone.tif']);
     });
 
     it('offers Zoom to layer, which asks for the footprint of the path', async () => {

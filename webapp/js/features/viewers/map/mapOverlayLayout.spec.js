@@ -133,6 +133,14 @@ describe('the layer panel on a phone', () => {
         expect(mediaBlock(layerPanelStyle, PHONE)).toBe('');
     });
 
+    // The panel is as wide as its content (max-content): a text with a basis of 0 got no width beside the name of 10rem
+    it('gives the text of a row that is not drawn the width of its text, at every size', () => {
+        const text = ruleOf(layerPanelStyle, '.placeholder-text');
+        expect(text).toMatch(/flex:\s*1 1 auto;/);
+        expect(text).toMatch(/text-overflow:\s*ellipsis/);
+        expect(layerPanelStyle).not.toMatch(/\.placeholder-text\s*\{[^}]*flex:\s*1;/);
+    });
+
     it('folds by hiding everything but the header', () => {
         expect(ruleOf(layerPanelStyle, '.raster-opacity-panel.is-folded > :not(.layers-header)')).toMatch(/display:\s*none/);
     });
