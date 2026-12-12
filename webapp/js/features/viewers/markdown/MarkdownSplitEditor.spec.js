@@ -12,9 +12,16 @@ import { PREF, getPref, setPref, removePref } from '@/libs/preferences';
 
 const originalMatchMedia = window.matchMedia;
 let wrapper;
+let clock;
 
-beforeEach(() => removePref(PREF.MARKDOWN_EDITOR_MODE));
+beforeEach(() => {
+    removePref(PREF.MARKDOWN_EDITOR_MODE);
+    // A render takes no time unless a test says otherwise: the editor waits for a pause in the
+    // typing only after a slow render, and a slow machine must not make a render slow here
+    clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+});
 afterEach(() => {
+    clock.mockRestore();
     wrapper?.unmount();
     wrapper = null;
     window.matchMedia = originalMatchMedia;
@@ -73,7 +80,7 @@ describe('MarkdownSplitEditor', () => {
     it('in a long file, whose render is slow, renders when the typing pauses', async () => {
         // Each render takes 100 ms: the result waits for a pause of 300 ms
         let now = 0;
-        const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 100));
+        clock.mockImplementation(() => (now += 100));
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
         try {
             await mountEditor();
@@ -94,7 +101,6 @@ describe('MarkdownSplitEditor', () => {
             expect(result().find('h1').text()).toBe('Three');
         } finally {
             vi.useRealTimers();
-            clock.mockRestore();
         }
     });
 

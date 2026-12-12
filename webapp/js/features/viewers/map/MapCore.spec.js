@@ -495,7 +495,8 @@ describe('the position of the map in a view', () => {
         await mountMap([file(MAIN)], { standalone: false });
         wrapper.vm.map.getView().setCenter([123, 456]);
         await wrapper.setProps({ files: [file(MAIN), file(ADDED)] });
-        await settle();
+        // The fit comes once the added file is read: wait for it, not for a fixed time
+        await vi.waitFor(() => expect(center()[0]).toBeGreaterThan(mainCenter[0]), { timeout: 5000 });
         // Both files are in view: the centre is between them
         expect(near(center(), mainCenter)).toBe(false);
         expect(near(center(), farCenter)).toBe(false);
