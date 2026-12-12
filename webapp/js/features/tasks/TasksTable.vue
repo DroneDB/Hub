@@ -46,6 +46,8 @@
                         <small v-if="taskTarget(slotProps.data)" class="path-details">{{ targetText(slotProps.data) }}</small>
                         <!-- On a phone the card has the room for the whole target -->
                         <small v-if="taskTarget(slotProps.data)" class="path-full">{{ fullTargetText(slotProps.data) }}</small>
+                        <!-- The node a processing task ran on, as the server words it for this reader ("title @ host" for a writer, the title for the others) -->
+                        <small v-if="slotProps.data.nodeLabel" class="node-label" data-testid="node-label">Node: {{ slotProps.data.nodeLabel }}</small>
                         <!-- The builds this task started: one line with their count -->
                         <small v-if="slotProps.data.childBuilds" class="child-builds">{{ childBuildsText(slotProps.data.childBuilds) }}</small>
                     </div>
@@ -485,9 +487,11 @@ export default {
     font-size: 0.85rem;
 }
 
-.child-builds {
+.child-builds,
+.node-label {
     display: block;
     color: var(--ddb-text-muted);
+    overflow-wrap: anywhere;
 }
 
 .task-cancelled,

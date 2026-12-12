@@ -12,7 +12,8 @@ import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 const reg = vi.hoisted(() => ({
     isAdmin: () => false,
     getUsername: () => 'ann',
-    features: { get: () => true },
+    // Every feature is on but the stored processing nodes, which have a spec of their own (OrganizationsPage.processingNodes)
+    features: { get: name => name !== 'userNodesEnabled' },
     orgs: { getOrganizations: null }
 }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
@@ -302,7 +303,7 @@ describe('the actions of an organization at each level of the user', () => {
             await renderPage([member(3, 'mine')]);
             expect(actions('mine')).toEqual(['Report settings', 'Edit organization', 'Delete organization']);
         } finally {
-            reg.features.get = () => true;
+            reg.features.get = name => name !== 'userNodesEnabled';
         }
     });
 

@@ -151,7 +151,10 @@ export function buildAppSettings({ sections, modified, mode }) {
         const path = settingPath(section.name, field.key);
         setSettingAt(root, path, value);
         count++;
-        if (placeholder) placeholders.push(settingName(path));
+        // A JSON field can hold a secret the server masked inside it (the token of a processing node)
+        if (placeholder || (field.fieldType === 'json' && JSON.stringify(value)?.includes(PLACEHOLDER))) {
+            placeholders.push(settingName(path));
+        }
     }));
 
     return { json: JSON.stringify(root, null, 2), count, placeholders };

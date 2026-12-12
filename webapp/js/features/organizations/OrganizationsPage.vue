@@ -138,6 +138,11 @@
                                     <Button severity="secondary" outlined size="small" icon="fa-solid fa-file-lines"
                                             title="Report settings" aria-label="Report settings" @click.stop="openReportSettings(org)" />
                                 </RowActionSlot>
+                                <!-- The nodes of the organization: its administrators, while the Registry offers stored nodes to them -->
+                                <RowActionSlot v-if="actionColumns.nodes" :shown="rowActions.nodes(org)">
+                                    <Button severity="secondary" outlined size="small" icon="fa-solid fa-server"
+                                            title="Processing nodes" aria-label="Processing nodes" @click.stop="processingNodesOrg = org" />
+                                </RowActionSlot>
                                 <RowActionSlot v-if="actionColumns.edit" :shown="rowActions.edit(org)">
                                     <Button severity="secondary" outlined size="small" :loading="org.editing"
                                             :disabled="org.editing || org.deleting" icon="fa-solid fa-pencil"
@@ -184,6 +189,10 @@
                               :org-slug="reportSettingsOrg.slug"
                               :can-edit="canAdministerOrg(reportSettingsOrg)"
                               @close="reportSettingsOrg = null" />
+        <ProcessingNodesDialog v-if="processingNodesOrg"
+                               :org-slug="processingNodesOrg.slug" :org-name="processingNodesOrg.name || processingNodesOrg.slug"
+                               @unavailable="onNodesUnavailable(processingNodesOrg)"
+                               @close="processingNodesOrg = null" />
 
     </div>
 </template>
@@ -207,6 +216,8 @@ import { useEntityDelete } from '@/composables/useEntityDelete';
 import OrganizationDialog from './OrganizationDialog.vue';
 import OrganizationMembersDialog from './OrganizationMembersDialog.vue';
 import ReportSettingsDialog from './ReportSettingsDialog.vue';
+import ProcessingNodesDialog from '@/features/processingNodes/ProcessingNodesDialog.vue';
+import { userNodesEnabled } from '@/libs/processingNodes/pickerRows';
 import MessageDialog from '@/features/dataset/dialogs/MessageDialog.vue';
 import { setTitle } from '@/libs/utils';
 import { countOf, formatDateTime, formatTimeAgo } from '@/libs/format';
@@ -261,6 +272,7 @@ export default {
         OrganizationDialog,
         OrganizationMembersDialog,
         ReportSettingsDialog,
+        ProcessingNodesDialog,
         Button,
         DataTable,
         Column,
@@ -314,6 +326,9 @@ export default {
 
             // The organization whose report settings are open
             reportSettingsOrg: null,
+            // The organization whose processing nodes are open, and those the Registry refused them for (a 403 of the list)
+            processingNodesOrg: null,
+            nodesRefusedFor: new Set(),
 
             showAll: !settings.ownedOnly,
             searchQuery: '',
@@ -349,6 +364,7 @@ export default {
             return {
                 members: org => mayManageMembers(org),
                 report: org => this.isMemberOf(org),
+                nodes: org => this.canAdministerOrg(org) && userNodesEnabled(reg) && !this.nodesRefusedFor.has(org.slug),
                 edit: org => this.canAdministerOrg(org),
                 delete: org => mayDeleteOrganization(org)
             };
@@ -733,6 +749,11 @@ export default {
 
         openReportSettings(org) {
             this.reportSettingsOrg = org;
+        },
+
+        // The Registry refuses the nodes of this organization to the user (they are off for it): the button goes
+        onNodesUnavailable(org) {
+            this.nodesRefusedFor = new Set([...this.nodesRefusedFor, org.slug]);
         },
 
         // The user changed their own permissions: the list says what they may do now, and the

@@ -60,16 +60,46 @@
                         <small v-else class="muted">All images under this folder will be processed.</small>
                     </div>
 
-                    <!-- Processing node: dropdown when several are configured, details for a single one -->
+                    <!-- Processing node: dropdown when several are offered, details for a single one. The rows of the operator's
+                         nodes read as they always did; once the organization or the user has nodes of their own, each row says where
+                         it comes from and what state it is in, and a row that cannot be used is not selectable -->
                     <div class="mb-3">
                         <label id="task-history-processing-node-label" for="task-history-processing-node" class="d-block mb-1"><strong>Processing node</strong></label>
                         <Select v-if="photogrammetryNodes.length > 1" v-model="photogrammetryForm.nodeId" input-id="task-history-processing-node" aria-labelledby="task-history-processing-node-label"
-                                :options="photogrammetryNodes" option-label="label" option-value="value"
-                                class="w-100" @change="onNodeChanged" />
-                        <div v-else-if="photogrammetryNodes.length === 1" class="pg-node-details">
+                                :options="photogrammetryNodes" option-label="label" option-value="value" :option-disabled="nodeNotSubmittable"
+                                placeholder="No node can be used yet" class="w-100" @change="onNodeChanged">
+                            <template v-if="nodesDecorated" #option="{ option }">
+                                <ProcessingNodeLine :title="option.title" :badge="option.badge" :host="option.host" :state="option.state" :insecure="option.insecure" :show-reason="false" />
+                            </template>
+                        </Select>
+                        <div v-else-if="photogrammetryNodes.length === 1 && !nodesDecorated" class="pg-node-details">
                             <div><strong>{{ photogrammetryNodes[0].title }}</strong></div>
                             <div class="muted">ID: {{ photogrammetryNodes[0].id }}</div>
                         </div>
+                        <div v-if="nodesDecorated && (photogrammetryNodes.length === 1 || selectedNode)" class="pg-node-details mt-2" data-test="selected-node">
+                            <ProcessingNodeLine :title="(selectedNode || photogrammetryNodes[0]).title" :badge="(selectedNode || photogrammetryNodes[0]).badge"
+                                                :host="(selectedNode || photogrammetryNodes[0]).host" :state="(selectedNode || photogrammetryNodes[0]).state"
+                                                :insecure="(selectedNode || photogrammetryNodes[0]).insecure" />
+                        </div>
+
+                        <!-- The rows with something to do: the token of the user for a shared node, in every state (add it, or test,
+                             replace or remove the stored one), and a Test for an organization node that is not verified. A row that
+                             cannot be used waits here for the action that fixes it -->
+                        <ul v-if="actionNodes.length" class="pg-node-actions" data-test="node-actions">
+                            <li v-for="node in actionNodes" :key="node.id" data-test="node-action-row" :data-node="node.id">
+                                <div class="pg-node-action-main">
+                                    <ProcessingNodeLine :title="node.title" :badge="node.badge" :host="node.host" :state="node.state" :insecure="node.insecure" />
+                                    <PrimeMessage v-if="nodeTestResults[node.id]" :severity="nodeTestResults[node.id].severity" :closable="false" class="mt-1" role="status"
+                                                  data-test="node-test-result">
+                                        {{ nodeTestResults[node.id].text }}
+                                    </PrimeMessage>
+                                </div>
+                                <Button v-if="node.source === 'shared'" size="small" severity="secondary" icon="fa-solid fa-key" data-test="node-token-action"
+                                        :label="tokenActionLabel(node)" @click="openTokenDialog(node)" />
+                                <Button v-else size="small" severity="secondary" icon="fa-solid fa-heart-pulse" label="Test" data-test="node-test-action"
+                                        :aria-label="`Test ${node.title}`" :loading="testingNodeId === node.id" :disabled="!!testingNodeId" @click="testOrgNode(node)" />
+                            </li>
+                        </ul>
                     </div>
 
                     <!-- Node status (populated by "Check Node") -->
@@ -179,8 +209,8 @@
             <template #footer>
                 <Button label="Cancel" severity="secondary" @click="photogrammetryDialogOpen = false" />
                 <Button label="Check Node" icon="fa-solid fa-heart-pulse" severity="secondary"
-                        :loading="checkingNode" @click="checkNode" />
-                <Button label="Start" icon="fa-solid fa-play" :loading="submitting" @click="submitPhotogrammetry" />
+                        :loading="checkingNode" :disabled="startDisabled" @click="checkNode" />
+                <Button label="Start" icon="fa-solid fa-play" :loading="submitting" :disabled="startDisabled" @click="submitPhotogrammetry" />
             </template>
         </Window>
 
@@ -189,6 +219,9 @@
                        :is-active="logTask && isActive(logTask.state)" @refresh="refreshLog" />
 
         <DialogHost :dialogs="dialogs" />
+
+        <!-- The token of the user for a node the operator shares -->
+        <PersonalTokenDialog v-if="tokenNode" :node="tokenNode" @changed="onTokenChanged" @close="tokenNode = null" />
 
         <!-- Folder picker for output folder -->
         <FolderPicker v-if="outputFolderPickerOpen" :dataset="dataset" mode="folder"
@@ -231,6 +264,11 @@ import Checkbox from 'primevue/checkbox';
 import PrimeMessage from 'primevue/message';
 import OdxOptionsEditor from '@/features/dataset/OdxOptionsEditor.vue';
 import FolderPicker from '@/components/FolderPicker.vue';
+import ProcessingNodeLine from '@/features/processingNodes/ProcessingNodeLine.vue';
+import PersonalTokenDialog from '@/features/processingNodes/PersonalTokenDialog.vue';
+import { defaultNodeId, rowOf, hasUserRows, userNodesEnabled, loadPickerRows, loadNodeOptions, loadNodeStatus, nodeActionRows, tokenActionLabel } from '@/libs/processingNodes/pickerRows';
+import { refusalText, verificationResult } from '@/libs/processingNodes/nodeAnswers';
+import { ORG_NODE_ACCEPTED } from '@/libs/processingNodes/nodeSentences';
 import Paginator from 'primevue/paginator';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { slugProblem, slugDescription, vSlugInput } from '@/libs/slug';
@@ -294,7 +332,7 @@ export default {
     // ASCII capitals typed in a slug field become lowercase
     directives: { slugInput: vSlugInput },
     components: {
-        DialogHost, Button, Select, Window, InputText, Textarea, Checkbox, PrimeMessage, TasksTable, TaskFilterBar, TaskLogDialog, OdxOptionsEditor, FolderPicker, Paginator
+        DialogHost, Button, Select, Window, InputText, Textarea, Checkbox, PrimeMessage, TasksTable, TaskFilterBar, TaskLogDialog, OdxOptionsEditor, FolderPicker, Paginator, ProcessingNodeLine, PersonalTokenDialog
     },
 
     inject: {
@@ -344,6 +382,11 @@ export default {
 
             photogrammetryDialogOpen: false,
             photogrammetryNodes: [],
+            // The shared node whose token dialog is open
+            tokenNode: null,
+            // What the last Test of an organization node said, by node id, and the node being tested
+            nodeTestResults: {},
+            testingNodeId: null,
             photogrammetryForm: {
                 folder: '',
                 nodeId: undefined,
@@ -437,6 +480,23 @@ export default {
             return slugDescription();
         },
 
+        // The rows say where they come from and what state they are in: some node is not one of the operator's
+        nodesDecorated() {
+            return hasUserRows(this.photogrammetryNodes);
+        },
+        // The row the form is on
+        selectedNode() {
+            return rowOf(this.photogrammetryNodes, this.photogrammetryForm.nodeId) || null;
+        },
+        // The rows listed with their action: the shared nodes (the token of the user) and the organization nodes to test
+        actionNodes() {
+            return nodeActionRows(this.photogrammetryNodes, this.nodeTestResults);
+        },
+        // Nodes are offered and none is selected that a task can start on: Check Node and Start wait
+        startDisabled() {
+            return this.photogrammetryNodes.length > 0 && !this.selectedNode?.submittable;
+        },
+
         /** The list of the node's options is shown: the window has the height (and the width) for it. */
         optionsListShown() {
             return this.photogrammetryForm.preset !== 'custom' && this.availableOdmOptions.length > 0;
@@ -511,20 +571,66 @@ export default {
             if (!this.canRunTasks || this._nodesRequested) return;
             this._nodesRequested = true;
             try {
-                const nodes = await this.dataset.registry.sys.processingNodes() || [];
-                this.photogrammetryNodes = nodes.map(n => ({
-                    value: n.id,
-                    id: n.id,
-                    title: n.title,
-                    label: `${n.title} (${n.id})`
-                }));
-                // Always default to the first node so a selection is present.
-                if (this.photogrammetryNodes.length > 0 && !this.photogrammetryForm.nodeId) {
-                    this.photogrammetryForm.nodeId = this.photogrammetryNodes[0].value;
+                this.photogrammetryNodes = await loadPickerRows(this.dataset.registry, this.dataset.org);
+                // Default to the first node a task can start on, so a selection is present
+                if (!this.photogrammetryForm.nodeId) {
+                    this.photogrammetryForm.nodeId = defaultNodeId(this.photogrammetryNodes);
                 }
             } catch (e) {
                 console.warn('Failed to load processing nodes:', e);
                 this.photogrammetryNodes = [];
+            }
+        },
+
+        // Reads the rows again (the state of a node changes: a token was added, a node was verified or removed). The
+        // node the form is on stays when a task can still start on it; else the first that can is selected
+        async refreshNodeRows() {
+            if (!userNodesEnabled(this.dataset.registry)) return;
+            try {
+                this.photogrammetryNodes = await loadPickerRows(this.dataset.registry, this.dataset.org);
+            } catch (e) {
+                console.warn('Failed to reload processing nodes:', e);
+                return;
+            }
+            const kept = this.selectedNode?.submittable ? this.selectedNode.id : undefined;
+            const nodeId = kept ?? defaultNodeId(this.photogrammetryNodes);
+            if (nodeId !== this.photogrammetryForm.nodeId) {
+                this.photogrammetryForm.nodeId = nodeId;
+                this.onNodeChanged();
+            }
+        },
+
+        // A row that cannot be used is shown in the list and cannot be selected
+        nodeNotSubmittable(node) {
+            return !node.submittable;
+        },
+
+        openTokenDialog(node) {
+            this.tokenNode = node;
+        },
+
+        // The token of the user was saved, removed or tested: the rows say what it did
+        async onTokenChanged() {
+            await this.refreshNodeRows();
+        },
+
+        tokenActionLabel,
+
+        // Asks the Registry to test an organization node (a writer may): the answer is shown on the row, and the rows are
+        // read again for the state the Registry stored. A node that is gone (404) is dropped by the same read
+        async testOrgNode(node) {
+            if (this.testingNodeId) return;
+            this.testingNodeId = node.id;
+            delete this.nodeTestResults[node.id];
+            try {
+                const answer = await this.dataset.registry.processingNodes.test(this.dataset.org, node.id);
+                this.nodeTestResults[node.id] = verificationResult(answer, ORG_NODE_ACCEPTED);
+                await this.refreshNodeRows();
+            } catch (e) {
+                this.nodeTestResults[node.id] = { severity: 'error', text: refusalText(e, 'The node was not tested') };
+                if (e?.status === 404) await this.refreshNodeRows();
+            } finally {
+                this.testingNodeId = null;
             }
         },
 
@@ -638,11 +744,12 @@ export default {
             this.folderPathError = '';
             this.destPathError = '';
             this.nodeStatus = null;
+            this.nodeTestResults = {};
             this.customOptions = [];
             this.availableOdmOptions = [];
             this.photogrammetryForm = {
                 folder: '',
-                nodeId: this.photogrammetryNodes.length > 0 ? this.photogrammetryNodes[0].value : undefined,
+                nodeId: defaultNodeId(this.photogrammetryNodes),
                 name: '',
                 preset: 'default',
                 optionsText: '',
@@ -656,15 +763,27 @@ export default {
 
             // Load NodeODX options for the selected node
             this.loadOdmOptions();
+            // The state of a stored node may have changed since the rows were read
+            this.refreshNodeRows();
         },
 
         async loadOdmOptions() {
             this.optionsLoadFailed = false;
+            const nodes = this.photogrammetryNodes || [];
+            // Nodes are offered and none can be used: there are no options to read
+            if (!this.photogrammetryForm.nodeId && nodes.length > 0) {
+                this.availableOdmOptions = [];
+                return;
+            }
+            const nodeId = this.photogrammetryForm.nodeId || 'default';
             try {
-                const nodeId = this.photogrammetryForm.nodeId || 'default';
-                this.availableOdmOptions = await this.dataset.registry.sys.processingNodeOptions(nodeId) || [];
+                const options = await loadNodeOptions(this.dataset.registry, this.dataset.org, nodes, nodeId) || [];
+                // The user chose another node while this one answered
+                if ((this.photogrammetryForm.nodeId || 'default') !== nodeId) return;
+                this.availableOdmOptions = options;
             } catch (e) {
                 console.warn('Failed to load ODM options:', e);
+                if ((this.photogrammetryForm.nodeId || 'default') !== nodeId) return;
                 this.availableOdmOptions = [];
                 this.optionsLoadFailed = true;
             }
@@ -700,16 +819,16 @@ export default {
         // Returns the status object (also stored in this.nodeStatus). { silent }: no toast (the submit).
         // The toast is the answer of the click on Check Node: a check that the submit makes first (silent) shows none
         async checkNode({ silent = false } = {}) {
-            const nodeId = this.photogrammetryForm.nodeId
-                || (this.photogrammetryNodes[0] && this.photogrammetryNodes[0].value);
+            const nodes = this.photogrammetryNodes;
+            const nodeId = this.photogrammetryForm.nodeId || defaultNodeId(nodes);
             if (!nodeId) {
-                this.$notify.warn('No NodeODX node is configured.', { summary: 'No processing node' });
+                this.$notify.warn(nodes.length ? 'No processing node can be used yet.' : 'No NodeODX node is configured.', { summary: 'No processing node' });
                 return null;
             }
             this.checkingNode = true;
             this.nodeStatus = null;
             try {
-                const status = await this.dataset.registry.sys.processingNodeStatus(nodeId);
+                const status = await loadNodeStatus(this.dataset.registry, this.dataset.org, nodes, nodeId);
                 this.nodeStatus = status;
                 if (!silent) {
                     if (status.reachable) {
@@ -1008,6 +1127,33 @@ export default {
     border-radius: 6px;
     padding: 0.5rem 0.75rem;
     background: var(--ddb-bg-light);
+}
+
+.pg-node-actions {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.pg-node-actions li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border: 1px solid var(--ddb-border);
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+}
+
+.pg-node-action-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1 1 16rem;
 }
 
 .pg-node-details {

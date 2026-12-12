@@ -162,4 +162,15 @@ describe('buildAppSettings', () => {
         expect(copy.json).not.toContain('null');
         expect(copy.count).toBe(1);
     });
+
+    it('full mode: lists a json field that holds a masked secret, such as the token of a processing node', () => {
+        const sections = [{
+            name: 'ProcessingPlatform', fields: [
+                field('NodeOdx', 'json', '[{"Id":"a","Url":"https://node","Token":"<CHANGE-ME>"},{"Id":"b","Url":"https://other"}]'),
+                field('OrgDailyOutputBytes', 'json', '{"default":100}')
+            ]
+        }];
+        const copy = buildAppSettings({ sections, modified: {}, mode: 'full' });
+        expect(copy.placeholders).toEqual(['AppSettings:ProcessingPlatform:NodeOdx']);
+    });
 });

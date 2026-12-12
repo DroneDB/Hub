@@ -18,6 +18,7 @@ import AuthSession from './authSession';
 import FeaturesService from './featuresService';
 import AdminApi from './adminApi';
 import OrganizationsApi from './organizationsApi';
+import ProcessingNodesApi from './processingNodesApi';
 import { PERMISSION_LEVELS } from '../generated/permissionMatrix';
 import { permissionLevelName } from '../datasetPermissions';
 
@@ -55,6 +56,7 @@ export default class Registry {
         // An answer that says the server ended the session: its HttpOnly cookie is expired by the server (authSession)
         this.http = createHttpClient({ baseUrl: url, getToken: () => this.getAuthToken(), onSessionEnded: () => this.session.endServerSession() });
         this.sys = new SysApi(this);
+        this.processingNodes = new ProcessingNodesApi(this);
         this.share = new ShareApi(this);
         this.session = new AuthSession(this);
         this.features = new FeaturesService(this);
