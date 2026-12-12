@@ -8,33 +8,45 @@ import '../css/ol-controls.css';
 
 // Font Awesome 6 icons
 import '@fortawesome/fontawesome-free/css/all.min.css';
+// Inter, self-hosted: no third-party request before the login page renders;
+// each weight's CSS lists its unicode subsets, the browser fetches the ones it needs
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/600.css';
+import '@fontsource/inter/700.css';
+import '@fontsource/inter/800.css';
 
 import './libs/keyboard';
 import './libs/mouse';
-import './dynamic/web';
 
 import { createApp } from 'vue';
 import PrimeVue from 'primevue/config';
-import Lara from '@primevue/themes/lara';
-import { definePreset } from '@primevue/themes';
-import ConfirmationService from 'primevue/confirmationservice';
 import ToastService from 'primevue/toastservice';
-import DialogService from 'primevue/dialogservice';
-import VirtualScroller from '@/components/VirtualScroller.vue';
+import App from './App.vue';
+import { primeVueOptions } from './theme';
+import { notify, setToastService } from '@/libs/notify';
+import { isUnauthorized } from '@/libs/ddb/apiError';
 
 import { createAppRouter } from './router';
+import { handleUnauthorized, markStaleSession } from '@/libs/authRoutes';
+import { startImportNotices } from '@/libs/tasks/importNotices';
+import taskMonitor from '@/libs/tasks/taskMonitor';
+import { mayReadTasks } from '@/libs/tasks/taskAccess';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
+import { createPinia } from 'pinia';
+import { useAuthStore } from '@/stores/auth';
+import { startAppStores } from '@/stores/appStores';
 
 import reg from '@/libs/api/sharedRegistry';
+import { bootSession } from '@/libs/appBoot';
 import { queryParams, inIframe } from '@/libs/utils';
-import {
-    checkAndHandleUpdate,
-    consumePendingUpdateNotice
-} from '@/libs/hubUpdateChecker';
-import HubUpdateNoticeDialog from '@/components/HubUpdateNoticeDialog.vue';
+import { startColorScheme } from '@/libs/colorScheme';
+import { releasePrimeVueStyleHandlers } from '@/libs/primeVueStyles';
 
 /* global __APP_PRODUCTION__ */
 const isProduction = typeof __APP_PRODUCTION__ !== 'undefined' ? __APP_PRODUCTION__ : true;
 
+// lifetime: app (bootstrap)
 window.addEventListener('load', function () {
 
     const params = queryParams(window.location);
@@ -42,155 +54,60 @@ window.addEventListener('load', function () {
     // Hide header if ?embed=1 is in URL
     const embed = !!params.embed || inIframe();
 
-    const router = createAppRouter(embed);
+    // The scheme the inline script of index.html applied, kept in step with the Appearance
+    // preference and the system from now on (an embedded view follows the system). For the page's life
+    startColorScheme({ embedded: embed });
 
-    // Refresh auth tokens and load features before mounting Vue
+    // The features, the update check and the session (libs/appBoot.js says why in that order), then the app
     async function boot() {
-        if (reg.ensureLoggedIn()) {
-            try {
-                await reg.refreshToken();
-                reg.setAutoRefreshToken();
-            } catch (e) {
-                console.log(e.message);
-                if (e.status === 401) {
-                    reg.clearCredentials();
-                }
-            }
-        } else {
-            reg.clearCredentials();
-        }
+        const { reloading, features, updateNotice, hadSession, sessionEnded } = await bootSession(reg, { embed, isProduction });
+        // A reload is in progress: stop the bootstrap to avoid mounting the SPA against a soon-to-be-replaced document
+        if (reloading) return;
 
-        // Always load features (the endpoint is anonymous): this populates
-        // feature flags AND applies Hub branding (window.HubOptions, page
-        // title, favicon links) so the Login page renders the configured
-        // logo / app name as well.
-        let features = null;
-        try {
-            features = await reg.loadFeatures();
-        } catch (e) {
-            console.log(e.message);
-        }
+        // The session ended: a private page goes to Login with the notice, any other page shows
+        // it (an embedded view has no sign-in to offer). Before the router is made: it reads the
+        // address then.
+        markStaleSession({ hadSession, isLoggedIn: reg.isLoggedIn(), embed, ended: sessionEnded });
+        const router = createAppRouter(embed);
 
-        // Detect a server-side Hub upgrade/downgrade. If the version on the
-        // server differs from the bundle's __HUB_VERSION__, persist a notice
-        // and force a hard reload (server already sets Cache-Control: no-cache
-        // on index.html, so the new build is fetched). Skipped in embed mode
-        // and in development.
-        if (
-            checkAndHandleUpdate(features ? features.hubVersion : null, {
-                isEmbed: embed,
-                isProduction
-            })
-        ) {
-            // A reload is in progress: stop the bootstrap to avoid mounting
-            // the SPA against a soon-to-be-replaced document.
-            return;
-        }
+        const versions = {
+            hubVersion: features?.hubVersion ?? null,
+            registryVersion: features?.registryVersion ?? null,
+            ddbVersion: features?.ddbVersion ?? null
+        };
+        const app = createApp(App, { notice: updateNotice, versions });
+        // The running versions, for the administrator's menu in the header: read once, not loaded again
+        app.provide('versions', versions);
 
-        // If the previous session triggered a reload because of an update,
-        // surface a one-shot dialog now (versions match again at this point).
-        const updateNotice = consumePendingUpdateNotice();
-
-        const app = createApp({
-            components: { HubUpdateNoticeDialog },
-            data() {
-                return {
-                    hubUpdateNotice: updateNotice,
-                    hubVersion: features ? features.hubVersion : null,
-                    registryVersion: features ? features.registryVersion : null,
-                    ddbVersion: features ? features.ddbVersion : null
-                };
-            },
-            methods: {
-                onHubUpdateDismissed() {
-                    this.hubUpdateNotice = null;
-                }
-            },
-            computed: {
-                // Forces a remount when switching dataset: /r/:org/:ds is a single route
-                // record, so without a key Vue would reuse the instance and skip its hooks.
-                contentKey() {
-                    const p = this.$route.params;
-                    return p.org && p.ds ? `${p.org}/${p.ds}` : this.$route.path;
-                }
-            },
-            template:
-                '<router-view name="header" />' +
-                '<router-view name="content" :key="contentKey" />' +
-                '<HubUpdateNoticeDialog v-if="hubUpdateNotice"' +
-                '   :notice="hubUpdateNotice"' +
-                '   :hub-version="hubVersion"' +
-                '   :registry-version="registryVersion"' +
-                '   :ddb-version="ddbVersion"' +
-                '   @close="onHubUpdateDismissed" />'
-        });
-
+        // Pinia before the router: the route guards read the auth store
+        const pinia = createPinia();
+        app.use(pinia);
         app.use(router);
-        const DdbPreset = definePreset(Lara, {
-            components: {
-                dataview: {
-                    root: {
-                        borderWidth: '0'
-                    }
-                }
-            },
-            semantic: {
-                primary: {
-                    50:  '#e6f1fd',
-                    100: '#b3d5f9',
-                    200: '#80b8f5',
-                    300: '#4d9cf0',
-                    400: '#2685e8',
-                    500: '#0070e0',
-                    600: '#0060bf',
-                    700: '#004a95',
-                    800: '#00356b',
-                    900: '#001f40',
-                    950: '#001122'
-                },
-                colorScheme: {
-                    light: {
-                        primary: {
-                            color: '#0070e0',
-                            contrastColor: '#ffffff',
-                            hoverColor: '#0060bf',
-                            activeColor: '#004a95'
-                        },
-                        highlight: {
-                            background: '#e8f4ff',
-                            focusBackground: '#d8e8f8',
-                            color: '#0070e0',
-                            focusColor: '#004a95'
-                        }
-                    }
-                }
-            }
-        });
+        app.use(PrimeVue, primeVueOptions);
+        // PrimeVue's style elements must not keep the first component of their kind (a closed viewer) for the page's life
+        releasePrimeVueStyleHandlers(document);
 
-        app.use(PrimeVue, {
-            theme: {
-                preset: DdbPreset,
-                options: {
-                    darkModeSelector: false
-                }
-            }
-        });
-        app.use(ConfirmationService);
+        // The server rejected the session or a private page needs one: one place
+        // decides - end the session and sign in, then come back here
+        reg.onUnauthorized(error => handleUnauthorized(router, useAuthStore(pinia), error));
+        // A sign-out in another tab: this one says so and offers Sign in
+        useAuthStore(pinia).bindRouter(router);
+        // An import that runs in the background says when it ends, on any page
+        startImportNotices(dataset => router.push(datasetLocation(dataset)));
+        // The task lists are read only where the user may read them (the members of the organization): no refused request
+        taskMonitor.setAccessCheck(mayReadTasks);
         app.use(ToastService);
-        app.use(DialogService);
 
-        // Global properties (replaces Vue.prototype)
-        app.config.globalProperties.$embed = params.embed ? true : false;
+        // The one toast host (root template) and the notifier every component uses
+        setToastService(app.config.globalProperties.$toast);
+        app.config.globalProperties.$notify = notify;
 
-        // Global component registration
-        app.component('VirtualScroller', VirtualScroller);
+        // Embedded (?embed=1 or inside an iframe): no header, no toolbar relays
+        app.provide('embed', embed);
 
         app.config.errorHandler = function (err, vm, info) {
-            // Catch unauthorized error globally
-            if (err.message === "Unauthorized") {
-                router.push({ name: "Login" }).catch(() => { });
-                return;
-            }
+            // Already handled by reg.onUnauthorized
+            if (isUnauthorized(err)) return;
 
             // Log error with context
             console.error(`Vue error in ${info}:`, err);
@@ -201,6 +118,11 @@ window.addEventListener('load', function () {
             }
             // In production, don't re-throw to avoid complete white screen
         };
+
+        // The stores that watch their state, made outside any component: the account sync of the preferences, started
+        // once the boot token refresh has settled (a refresh that cleared the credentials has left the user logged out,
+        // so nothing loads), and the clipboard (stores/appStores.js)
+        startAppStores(pinia, { embed });
 
         app.mount("#app");
 

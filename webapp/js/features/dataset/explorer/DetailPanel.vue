@@ -1,39 +1,56 @@
 <template>
-    <div class="detail-panel" v-if="file">
+    <div v-if="multiple || file" class="detail-panel" role="region" :aria-label="multiple ? 'Selection' : 'File details'">
+        <!-- One line: the icon, the name (an ellipsis in the middle keeps its extension) and a small Close -->
         <div class="detail-header">
-            <h3 class="ui header">
-                <i class="icon" :class="file.icon"></i>
-                <div class="content">
-                    {{ file.label }}
-                </div>
+            <h3 class="detail-title">
+                <i class="detail-title-icon" :class="multiple ? 'fa-regular fa-square-check' : file.icon" aria-hidden="true" />
+                <span v-if="multiple" class="detail-title-text" :title="summary.summary">{{ summary.summary }}</span>
+                <TruncatedName v-else :text="file.label" />
             </h3>
-            <Button severity="secondary" outlined @click="handleClose" title="Close" icon="fa-solid fa-xmark" />
+            <Button class="detail-close" severity="secondary" text rounded size="small" title="Close" aria-label="Close"
+                    icon="fa-solid fa-xmark" @click="handleClose" />
         </div>
 
-        <div class="detail-content">
+        <!-- Several items selected: the summary of the selection, not the properties of one file -->
+        <div v-if="multiple" ref="detailContent" class="detail-content selection-summary">
+            <p v-if="summary.hasFolder" class="selection-note">The size does not count what is inside the folders.</p>
+            <p class="selection-types">{{ summary.typesText }}</p>
+            <ul class="selection-names text-selectable">
+                <li v-for="name in summary.names" :key="name">{{ name }}</li>
+                <li v-if="summary.more">and {{ summary.more }} more</li>
+            </ul>
+            <div class="actions-section">
+                <div class="action-buttons">
+                    <Button v-for="a in selectionActions" :key="a.id" :severity="a.danger ? 'danger' : 'secondary'" :outlined="a.danger"
+                            :icon="a.icon" :label="a.label" :disabled="!a.enabled" :title="a.disabledReason || undefined" @click="a.run()" />
+                </div>
+            </div>
+        </div>
+
+        <div v-else ref="detailContent" class="detail-content">
             <!-- Thumbnail section -->
-            <div class="thumbnail-section" v-if="hasThumbnailSupport">
-                <div class="thumbnail-container">
+            <div v-if="hasThumbnailSupport" class="thumbnail-section">
+                <div ref="thumbnailContainer" class="thumbnail-container">
                     <img v-if="thumbnail && !loading && !buildLoading"
-                        @error="handleImageError"
-                        :src="thumbnail"
-                        class="detail-thumbnail" />
+                         :src="thumbnail" alt="Preview"
+                         class="detail-thumbnail"
+                         @error="handleImageError">
 
-                    <i v-else-if="file.icon && !loading && !buildLoading"
-                        class="icon massive"
-                        :class="file.icon" />
+                    <i v-else-if="file.icon && !loading && !buildSpinning"
+                       class="icon massive"
+                       :class="file.icon" />
 
-                    <i class="fa-solid fa-circle-notch fa-spin loading massive" v-if="buildLoading || loading" />
+                    <i v-if="buildSpinning || loading" class="fa-solid fa-circle-notch fa-spin loading massive" />
 
                     <div v-if="shouldShowBuildBadge" class="build-status" :class="buildBadgeClass">
-                        <i class="icon" :class="buildBadgeIcon"></i>
+                        <i class="icon" :class="buildBadgeIcon" />
                         <span>{{ buildBadgeLabel }}</span>
                     </div>
                 </div>
             </div>
 
-            <!-- Build status explanation (queued/pending/failed) -->
-            <div class="build-explanation-section" v-if="buildExplanation">
+            <!-- Build status explanation (queued/pending/not built) -->
+            <div v-if="buildExplanation" class="build-explanation-section">
                 <Message :severity="buildExplanation.severity" :closable="false">
                     {{ buildExplanation.text }}
                 </Message>
@@ -41,28 +58,43 @@
 
             <!-- Properties section -->
             <div class="properties-section text-selectable">
-                <h4 class="ui dividing header">Properties</h4>
-                <PropsTable v-if="allProperties" :obj="allProperties" :preserveOrder="true" :copyableValues="copyableValues" />
+                <PropsTable v-if="allProperties" :obj="allProperties" :preserve-order="true" :copyable-values="copyableValues"
+                            :row-notes="rowNotes" :entry-type="file.entry.type" :grouped="!isDatasetRoot" />
             </div>
 
             <!-- Actions section -->
             <div class="actions-section">
-                <h4 class="ui dividing header">Actions</h4>
                 <div class="action-buttons">
-                    <Button severity="secondary" @click="handleOpen" icon="fa-regular fa-folder-open" label="Open" />
-                    <Button severity="secondary" @click="handleShare" v-if="!isDirectory" icon="fa-solid fa-share-nodes" label="Share/Embed" />
-                    <Button severity="secondary" @click="handleBuild"
-                        v-if="isBuildableFile && !hasActiveBuild" icon="fa-solid fa-gear" label="Build" />
+                    <Button severity="secondary" :icon="openAction.icon" :label="openAction.label" @click="handleOpen" />
+                    <Button v-if="!isDirectory" severity="secondary" icon="fa-solid fa-share-nodes" label="Share/Embed" @click="handleShare" />
+                    <Button v-if="canBuild" severity="secondary"
+                            icon="fa-solid fa-gear" label="Build" @click="handleBuild" />
+                    <Button v-if="isGeoraster" severity="secondary" :icon="COMPARE_ICON" label="Compare to"
+                            title="Compare this georaster with others of the dataset" @click="handleCompareTo" />
                 </div>
             </div>
+
+            <!-- Saved views that show this file -->
+            <section v-if="usedInViews.length" class="views-section">
+                <h4>
+                    <i :class="VIEWS_ICON" aria-hidden="true" />
+                    <span>Used in views</span>
+                </h4>
+                <ul class="views-list">
+                    <li v-for="v in usedInViews" :key="v.uid">
+                        <a class="view-link" :href="viewUrl(v)" target="_blank" rel="noopener" :title="`Open the view in a new tab: ${v.name}`">
+                            <i class="view-icon" :class="SAVED_VIEW_ICON" aria-hidden="true" />
+                            <span class="view-name">{{ v.name }}</span>
+                            <i class="view-new-tab fa-solid fa-arrow-up-right-from-square" aria-hidden="true" />
+                        </a>
+                    </li>
+                </ul>
+            </section>
         </div>
-        <BuildConfirmDialog v-if="buildConfirmDialogOpen"
-            @confirm="handleBuildConfirmOk"
-            @cancel="buildConfirmDialogOpen = false" />
     </div>
-    <div class="detail-panel-empty" v-else>
+    <div v-else class="detail-panel-empty">
         <Message severity="info" :closable="false" icon="fa-solid fa-circle-info">
-            <strong>No Selection</strong><br />
+            <strong>No Selection</strong><br>
             Select an item to view its details
         </Message>
     </div>
@@ -70,18 +102,41 @@
 
 <script>
 import { thumbs } from 'ddb';
+import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import BuildManager from '@/libs/build/buildManager';
-import { isFileBuilt, formatMissingDeps } from '@/libs/build/buildHelpers';
+import { isBuildableType, hasThumbnail } from '@/libs/entryTypeCapabilities';
+import { isGeoraster as isGeorasterEntry } from '@/libs/entryTypes';
+import { openPresentation, resolveAction } from '@/libs/dataset/explorerActions';
+import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
+import { describeSelection } from '@/libs/dataset/selection';
+import { canBuildFile, isFileBuilt } from '@/libs/build/buildHelpers';
+import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
+import { shownBuildStatus, activeBuildState, canAskForThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
-import PropsTable from '@/components/PropsTable.vue';
+import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
+import { useBandNames } from '@/composables/useBandNames';
+import TruncatedName from '@/components/TruncatedName.vue';
 import Button from 'primevue/button';
 import Message from 'primevue/message';
-import { buildAllProperties, isDirectory } from '@/libs/propertiesUtils';
-import BuildConfirmDialog from '@/features/dataset/dialogs/BuildConfirmDialog.vue';
+import { buildAllProperties, buildCopyableValues, buildRowNotes, isDirectory, getFileTypeName, getFileSizeDisplay, formatModifiedDate } from '@/libs/propertiesUtils';
+import { usePreference } from '@/composables/usePreference';
+import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
+import { savedViewUrl, fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
+import { returnFolderOf } from '@/libs/dataset/datasetLinks';
+import { viewsUsing } from '@/libs/views/viewStore';
+import { COMPARE_ICON, VIEWS_ICON } from '@/libs/glyphs';
+import { SAVED_VIEW_ICON } from '@/libs/datasetGroupInfo';
+import { isSameDataset } from '@/libs/build/datasetIdentity';
+
+// The preview box is as wide as the panel, and as high as 18.75rem at most (css); a box that is not measured
+// yet (the panel is not on the page) is taken as 400 CSS px wide
+const PREVIEW_FALLBACK_CSS_PX = 400;
+const PREVIEW_MAX_HEIGHT_CSS_PX = 300;
 
 export default {
-    components: { PropsTable, Button, Message, BuildConfirmDialog },
-    emits: ['close', 'open', 'share', 'buildStarted', 'buildError'],
+    components: { PropsTable, TruncatedName, Button, Message },
+    // The page asks before rebuilding (useDatasetActions.confirmBuild)
+    inject: { showBuildConfirm: { default: null } },
     props: {
         file: {
             type: Object,
@@ -90,47 +145,128 @@ export default {
         },
         dataset: {
             type: Object,
-            required: false
+            default: null
+        },
+        // The dataset's saved views (libs/views/viewStore listViews)
+        views: {
+            type: Array,
+            default: () => []
+        },
+        // The items selected now (listing.selected): with several, the panel summarizes them
+        selection: {
+            type: Array,
+            default: () => []
+        },
+        // What the user may do in the dataset (libs/datasetPermissions.js): Delete, Build
+        permissions: {
+            type: Object,
+            default: () => NO_PERMISSIONS
         }
+    },
+    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems'],
+    setup(props) {
+        // Lengths, speeds and areas follow the measurement units preference as it changes; the bands of a raster are named
+        // as Plant Health names them
+        return {
+            COMPARE_ICON, VIEWS_ICON, SAVED_VIEW_ICON, measureUnit: usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]),
+            bandNames: useBandNames(() => props.dataset, () => props.file)
+        };
     },
     data: function () {
         return {
             thumbnail: null,
+            // The size the shown thumbnail was requested at (the long side, px)
+            thumbnailSize: 0,
             loading: false,
             buildState: null,
             buildLoading: false,
-            error: null,
-            buildConfirmDialogOpen: false
+            error: null
         }
     },
     computed: {
+        multiple() {
+            return this.selection.length > 1;
+        },
+        summary() {
+            return describeSelection(this.selection);
+        },
+        // The registry's Download and Delete, as the panel shows them for the selection
+        selectionActions() {
+            const ctx = {
+                getSelectedEntries: () => this.selection,
+                permissions: this.permissions,
+                emit: (event, ...args) => this.$emit(event, ...args)
+            };
+            return ['download', 'delete'].map(id => resolveAction(id, ctx, 'panel')).filter(a => a.visible);
+        },
+        // Open says where the file opens, as the toolbar's Open does (the viewer table)
+        openAction() {
+            return openPresentation(this.file);
+        },
+        isGeoraster() {
+            return !!this.dataset && !!this.file && isGeorasterEntry(this.file.entry);
+        },
+        usedInViews() {
+            return this.isGeoraster ? viewsUsing(this.views, this.file.entry.path) : [];
+        },
         isDirectory() {
             return this.file && isDirectory(this.file.entry);
         },
+        // The dataset's own entry has readable rows of its own (name, license...), not the sections of a file
+        isDatasetRoot() {
+            return !!this.file && ddb.entry.isDatasetRoot(this.file.entry);
+        },
         hasThumbnailSupport() {
             if (!this.file || this.isDirectory) return false;
-            return thumbs.supportedForType(this.file.entry.type);
+            return hasThumbnail(this.file.entry.type);
+        },
+        // The file can have its thumbnail now (it needs no build, or it is built): until then the preview is the type
+        // icon and nothing is asked for (the server answers 404 for a file that is not built)
+        thumbnailReady() {
+            return !!this.file && !this.isDirectory && canAskForThumbnail(this.file.entry);
+        },
+        // The file on show and whether it can have its thumbnail: the preview comes when the same file becomes ready
+        thumbnailReadiness() {
+            return { file: this.file, ready: this.thumbnailReady };
         },
         isBuildableFile() {
             if (!this.file || !this.dataset) return false;
-            return BuildManager.isBuildableType(this.file.entry.type);
+            return isBuildableType(this.file.entry.type);
         },
-        hasActiveBuild() {
-            if (!this.file || !this.dataset) return false;
-            return BuildManager.hasActiveBuild(this.dataset, this.file.entry.path);
+        // Build is offered for a buildable file that is not being built and does not wait for files (the notice says
+        // which to upload: its build starts by itself then)
+        // Whether the BuildManager shows a build of the file that runs (reactive: its state is). A build just started is
+        // shown as "Enqueued" until the task list has its task; one that queued no job goes away without a state change
+        buildActiveInManager() {
+            return !!(this.dataset && this.file && BuildManager.hasActiveBuild(this.dataset, this.file.entry.path));
         },
-        // Effective badge status: the live Hangfire state (once a job exists) takes
-        // priority over the static list-API status. "ready" (built) is the default
-        // and never produces a badge - only queued/processing/pending/failed do.
+        // A user who may not build (a reader, a visitor of a public dataset) has no Build, whatever the file
+        canBuild() {
+            if (!this.file || !this.dataset || !can('entry.build', this.permissions)) return false;
+            return canBuildFile(this.dataset, this.file);
+        },
+        // The build job of the file as the BuildManager has it now (reactive: a queued build that starts to run shows at
+        // once, and a build just started is its "Enqueued" until the task list has its task), else the one the last
+        // build event told
+        shownJob() {
+            const managed = this.dataset && this.file ? BuildManager.getBuildState(this.dataset, this.file.entry.path) : null;
+            return managed || this.buildState;
+        },
+        // A build of the file under way: 'building' (it runs), 'queued' (it waits for its turn) or null, by its job or by
+        // the server's word (libs/build/entryBuild)
+        buildPhase() {
+            return activeBuildState(this.shownJob, this.file && this.file.entry);
+        },
+        // The spinner: a build that runs, or one just started that is not known to wait (a build that waits shows the clock)
+        buildSpinning() {
+            return this.buildPhase === 'building' || (this.buildLoading && this.buildPhase !== 'queued');
+        },
+        // Effective badge status: the job gives progress and failure, the entry says whether the
+        // build exists. "ready" (built) is the default and never produces a badge - only
+        // queued/processing/pending/failed/notBuilt do.
         effectiveBuildStatus() {
-            if (this.buildState) {
-                const state = this.buildState.currentState;
-                if (state === 'Failed') return 'failed';
-                if (state === 'Processing') return 'processing';
-                return null;
-            }
-            const status = this.file && this.file.entry && this.file.entry.buildStatus;
-            return status === 'pending' || status === 'queued' || status === 'failed' ? status : null;
+            if (this.buildPhase === 'building') return 'processing';
+            return shownBuildStatus(this.shownJob, this.file && this.file.entry);
         },
         shouldShowBuildBadge() {
             return !!this.effectiveBuildStatus;
@@ -145,6 +281,8 @@ export default {
                     return 'pending';
                 case 'queued':
                     return 'queued';
+                case 'notBuilt':
+                    return 'not-built';
                 default:
                     return '';
             }
@@ -159,22 +297,31 @@ export default {
                     return 'fa-solid fa-triangle-exclamation';
                 case 'queued':
                     return 'fa-solid fa-clock';
+                case 'notBuilt':
+                    return 'fa-solid fa-gear';
                 default:
                     return '';
             }
         },
+        // A job that succeeded can leave a build on hold: the entry's reason wins over the job's state. The other states
+        // in the words the tiles and the table use (BUILD_WORDS), never the name of a task state
         buildBadgeLabel() {
-            if (this.buildState) return this.buildState.currentState;
+            if (this.effectiveBuildStatus === 'pending') return this.pendingBuild.label;
             switch (this.effectiveBuildStatus) {
-                case 'pending':
-                    return 'On Hold';
+                case 'processing':
+                    return BUILD_WORDS.building;
                 case 'queued':
-                    return 'Queued';
+                    return BUILD_WORDS.queued;
                 case 'failed':
-                    return 'Failed';
+                    return BUILD_WORDS.failed;
+                case 'notBuilt':
+                    return BUILD_WORDS.notBuilt;
                 default:
                     return '';
             }
+        },
+        pendingBuild() {
+            return describeEntryPendingBuild(this.file && this.file.entry);
         },
         // Human-readable explanation of the current build status, shown below the
         // thumbnail so the user understands why the file isn't ready yet.
@@ -182,45 +329,47 @@ export default {
             if (!this.isBuildableFile) return null;
 
             switch (this.effectiveBuildStatus) {
-                case 'pending': {
-                    const deps = this.file.entry.buildMissingDependencies;
-                    return {
-                        severity: 'warn',
-                        text: `Processing is on hold - waiting for: ${formatMissingDeps(deps)}.`
-                    };
-                }
+                case 'pending':
+                    return { severity: 'warn', text: this.pendingBuild.text };
                 case 'queued':
                     return { severity: 'info', text: 'This file is queued for processing.' };
+                // Nothing builds it by itself: the Build button below does, for a user who may build
+                case 'notBuilt':
+                    return { severity: 'info', text: notBuiltText(this.canBuild) };
                 default:
                     return null;
             }
         },
-        extendedProperties() {
-            if (!this.file || !this.file.entry || !this.file.entry.properties) return null;
-            const props = this.file.entry.properties;
-            // Exclude meta and permissions (already shown or internal)
-            const excluded = ['meta', 'permissions'];
-            const filtered = {};
-            for (const key in props) {
-                if (!excluded.includes(key)) {
-                    filtered[key] = props[key];
-                }
-            }
-            return Object.keys(filtered).length > 0 ? filtered : null;
-        },
         allProperties() {
             if (!this.file) return null;
-            return buildAllProperties(this.file);
+            return buildAllProperties(this.file, this.measureUnit, { bandNames: this.bandNames });
         },
         copyableValues() {
-            if (!this.file || !this.file.entry || !this.file.entry.hash) return {};
-            return { size: this.file.entry.hash };
+            return buildCopyableValues(this.file);
+        },
+        rowNotes() {
+            return buildRowNotes(this.file);
         }
     },
     watch: {
+        // The build the spinner waits for is no longer there (a build that queued no job is dropped without an event):
+        // the spinner goes with it, and the preview is shown again
+        buildActiveInManager(active) {
+            if (active || !this.buildLoading) return;
+            this.buildLoading = false;
+            if (this.file && !ddb.entry.isDirectory(this.file.entry) && !this.thumbnail) void this.loadThumbnail();
+        },
+        // The file on show says it is built now (its listing was read again when its build ended): its preview is asked
+        // for once. Another file on show is the file watcher's (loadDetails)
+        thumbnailReadiness(now, before) {
+            if (now.file !== before?.file || !now.ready || before.ready) return;
+            if (!this.thumbnail && !this.buildLoading) void this.loadThumbnail();
+        },
         file: {
             immediate: true,
             handler(newFile) {
+                // Another file starts at the top: the scroll position of the one before would show its preview cropped
+                this.scrollToTop();
                 if (newFile) {
                     this.loadDetails();
                 } else {
@@ -233,23 +382,66 @@ export default {
         if (this.dataset && this.file) {
             this.setupBuildListeners();
         }
+        this.observePreviewBox();
+    },
+    updated() {
+        // The box exists once a file is selected, and is another element when the panel changes its root
+        this.observePreviewBox();
     },
     beforeUnmount() {
         this.cleanupBuildListeners();
+        this._boxObserver?.disconnect();
     },
     methods: {
+        // The content scrolls inside the panel (.detail-content); a panel that has no content yet has nothing to reset
+        scrollToTop() {
+            const reset = () => { if (this.$refs.detailContent) this.$refs.detailContent.scrollTop = 0; };
+            reset();
+            // The element of the new file is rendered after this change: the same reset once it is there
+            this.$nextTick(reset);
+        },
+
+        // The size to request for the preview: the box's width times the pixel ratio, in the steps of
+        // A bitmap of the box's CSS size is soft on a 2x screen
+        previewRequestSize() {
+            const box = this.$refs.thumbnailContainer;
+            const width = box ? box.clientWidth : 0;
+            return thumbnailRequestSize(Math.max(width > 0 ? width : PREVIEW_FALLBACK_CSS_PX, PREVIEW_MAX_HEIGHT_CSS_PX));
+        },
+
+        // The panel can be dragged wider (or the window resized) after the preview came: a box that needs
+        // a larger step loads that one (a smaller box keeps the bitmap it has)
+        observePreviewBox() {
+            const box = this.$refs.thumbnailContainer || null;
+            if (box === this._observedBox) return;
+            this._boxObserver?.disconnect();
+            this._boxObserver = null;
+            this._observedBox = box;
+            if (!box || typeof ResizeObserver === 'undefined') return;
+            this._boxObserver = new ResizeObserver(() => this.onPreviewBoxResize());
+            this._boxObserver.observe(box);
+        },
+
+        onPreviewBoxResize() {
+            if (!this.thumbnail || this.loading || !this.file || !hasThumbnail(this.file.entry.type)) return;
+            const size = this.previewRequestSize();
+            if (size <= this.thumbnailSize) return;
+            this.thumbnailSize = size;
+            this.thumbnail = thumbs.fetch(this.file.path, size, this.file.entry.hash);
+        },
+
         async loadDetails() {
             this.resetDetails();
 
             if (!this.file) return;
 
             // Check for builds if applicable
-            if (this.dataset && BuildManager.isBuildableType(this.file.entry.type)) {
+            if (this.dataset && isBuildableType(this.file.entry.type)) {
                 const buildState = BuildManager.getBuildState(this.dataset, this.file.entry.path);
                 if (buildState) {
                     this.buildState = buildState;
-                    const activeStates = ['Processing', 'Enqueued', 'Scheduled', 'Awaiting', 'Created'];
-                    if (activeStates.includes(buildState.currentState)) {
+                    // A build of the file under way, queued or running, by the one rule of the views
+                    if (activeBuildState(buildState, null) !== null) {
                         this.buildLoading = true;
                     }
                 }
@@ -263,6 +455,7 @@ export default {
 
         resetDetails() {
             this.thumbnail = null;
+            this.thumbnailSize = 0;
             this.loading = false;
             this.buildState = null;
             this.buildLoading = false;
@@ -270,15 +463,19 @@ export default {
         },
 
         async loadThumbnail() {
-            if (this.loading) return;
+            // Nothing to ask for until the file can have its thumbnail: the icon shows, and the entry that says it is
+            // built brings the preview (thumbnailReadiness)
+            if (this.loading || !this.thumbnailReady) return;
 
             this.loading = true;
 
             try {
-                if (thumbs.supportedForType(this.file.entry.type)) {
-                    this.thumbnail = await thumbs.fetch(this.file.path, 512);
-                    this.buildLoading = false;
-                }
+                // The box is on the page after a render: measure it, not the fallback
+                if (!this.$refs.thumbnailContainer) await this.$nextTick();
+                const size = this.previewRequestSize();
+                this.thumbnail = await thumbs.fetch(this.file.path, size, this.file.entry.hash);
+                this.thumbnailSize = size;
+                this.buildLoading = false;
             } catch (e) {
                 console.warn('Failed to load thumbnail:', e);
                 this.error = e.message;
@@ -293,54 +490,15 @@ export default {
         },
 
         getFileType(file) {
-            const typeMap = {
-                [ddb.entry.type.DIRECTORY]: 'Folder',
-                [ddb.entry.type.GENERIC]: 'File',
-                [ddb.entry.type.GEOIMAGE]: 'GeoImage',
-                [ddb.entry.type.GEORASTER]: 'GeoRaster',
-                [ddb.entry.type.POINTCLOUD]: 'Point Cloud',
-                [ddb.entry.type.IMAGE]: 'Image',
-                [ddb.entry.type.DRONEDB]: 'DroneDB',
-                [ddb.entry.type.MARKDOWN]: 'Markdown',
-                [ddb.entry.type.VIDEO]: 'Video',
-                [ddb.entry.type.MODEL]: '3D Model',
-                [ddb.entry.type.PANORAMA]: 'Panorama',
-                [ddb.entry.type.GEOPANORAMA]: 'GeoPanorama'
-            };
-            return typeMap[file.entry.type] || 'Unknown';
+            return getFileTypeName(file.entry.type);
         },
 
         getFileSize(file) {
-            if (ddb.entry.isDirectory(file.entry)) return '--';
-            if (!file.entry.size) return '--';
-
-            const bytes = file.entry.size;
-            if (bytes === 0) return '0 B';
-
-            const k = 1024;
-            const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-            const i = Math.floor(Math.log(bytes) / Math.log(k));
-
-            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+            return getFileSizeDisplay(file.entry);
         },
 
         getModifiedDate(file) {
-            if (!file.entry.mtime) return '--';
-
-            const date = new Date(file.entry.mtime * 1000);
-            return date.toLocaleString();
-        },
-
-        formatMetaKey(key) {
-            return key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
-        },
-
-        formatMetaValue(value) {
-            if (typeof value === 'object' && value !== null) {
-                if (value.data !== undefined) return value.data;
-                return JSON.stringify(value);
-            }
-            return value;
+            return formatModifiedDate(file.entry.mtime);
         },
 
         handleClose() {
@@ -351,6 +509,13 @@ export default {
             this.$emit('open', this.file);
         },
 
+        handleCompareTo() {
+            openInNewTab(fileViewUrl(this.dataset, this.file.entry.path, { pick: true }));
+        },
+        // The link opens in a new tab: the view goes back to the folder on show
+        viewUrl(view) {
+            return savedViewUrl(this.dataset, view.uid, { from: returnFolderOf(this.$route) });
+        },
         handleShare() {
             this.$emit('share', this.file);
         },
@@ -359,19 +524,14 @@ export default {
             if (!this.dataset || !this.file) return;
 
             try {
-                if (await isFileBuilt(this.dataset, this.file)) {
-                    this.buildConfirmDialogOpen = true;
-                } else {
-                    await BuildManager.startBuild(this.dataset, this.file.entry.path, true);
-                    this.buildLoading = true;
-                }
+                if (await isFileBuilt(this.dataset, this.file) && this.showBuildConfirm) this.showBuildConfirm(this.file, () => this.startBuild());
+                else await this.startBuild();
             } catch (error) {
                 this.$emit('buildError', { file: this.file, error: error.message });
             }
         },
 
-        async handleBuildConfirmOk() {
-            this.buildConfirmDialogOpen = false;
+        async startBuild() {
             if (!this.dataset || !this.file) return;
             try {
                 await BuildManager.startBuild(this.dataset, this.file.entry.path, true);
@@ -392,7 +552,7 @@ export default {
         },
 
         onBuildStateChanged(data) {
-            if (this.file && data.dataset === this.dataset && data.filePath === this.file.entry.path) {
+            if (this.file && isSameDataset(data.dataset, this.dataset) && data.filePath === this.file.entry.path) {
                 this.buildState = data.buildInfo;
                 this.buildLoading = false;
 
@@ -405,7 +565,7 @@ export default {
         },
 
         onBuildStarted(data) {
-            if (this.file && data.dataset === this.dataset && data.filePath === this.file.entry.path) {
+            if (this.file && isSameDataset(data.dataset, this.dataset) && data.filePath === this.file.entry.path) {
                 this.buildLoading = true;
                 this.error = null;
                 this.thumbnail = null;
@@ -425,31 +585,56 @@ export default {
 }
 
 .detail-header {
-    padding: var(--ddb-spacing-lg);
+    padding: var(--ddb-spacing-sm) var(--ddb-spacing-sm) var(--ddb-spacing-sm) var(--ddb-spacing-lg);
     border-bottom: var(--ddb-border-width) solid var(--ddb-border-medium);
     display: flex;
-    justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
 }
 
-.detail-header h3.ui.header {
-    margin: 0;
+.detail-title {
     flex: 1;
-    word-break: break-all;
+    min-width: 0;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
+    font-size: var(--ddb-font-size-base);
+    font-weight: 600;
+    line-height: 1.4;
 }
 
-.detail-header .ui.button {
-    margin-left: 0.5rem;
+.detail-title-icon {
+    flex: none;
+    width: 1.25em;
+    text-align: center;
+    color: var(--ddb-text-muted);
+}
+
+.detail-title-text {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.detail-close {
+    flex: none;
 }
 
 .detail-content {
+    /* Nothing around the content: the properties and the preview take the whole width of the panel, and each other
+       part keeps this much room at its sides */
+    --detail-padding: 1rem;
     flex: 1;
+    min-width: 0;
+    overflow-x: hidden;
     overflow-y: auto;
-    padding: 1rem;
 }
 
+/* The preview is as wide as the panel, with room above and below it */
 .thumbnail-section {
-    margin-bottom: 1.5rem;
+    padding: var(--detail-padding);
 }
 
 .thumbnail-container {
@@ -478,7 +663,7 @@ export default {
     right: var(--ddb-spacing-sm);
     padding: var(--ddb-spacing-sm) var(--ddb-spacing-lg);
     border-radius: var(--ddb-radius-sm);
-    color: white;
+    color: var(--ddb-text-on-color);
     font-weight: bold;
     display: flex;
     gap: var(--ddb-spacing-sm);
@@ -488,42 +673,146 @@ export default {
     background-color: var(--ddb-danger);
 }
 
-.build-status.processing {
-    background-color: var(--ddb-warning);
-}
-
+/* Work that runs or waits its turn is the brand blue; a build that waits for files the user
+   must add is the warning yellow, with dark text */
+.build-status.processing,
 .build-status.queued {
-    background-color: var(--ddb-warning);
+    background-color: var(--ddb-primary);
 }
 
 .build-status.pending {
-    background-color: #e67e22;
+    background-color: var(--ddb-warning);
+    color: var(--ddb-text-on-warning);
+}
+
+/* A file that nothing builds is neutral: it waits for the user, not for the server */
+.build-status.not-built {
+    background-color: var(--ddb-text-secondary);
 }
 
 .build-explanation-section {
     margin-bottom: 1.5rem;
+    padding: 0 var(--detail-padding);
 }
 
+/* The properties take the whole width of the panel, from edge to edge: the long values (a path, the coordinates) get
+   all the room, and the heading bars of the sections reach the edges. Their text keeps the room of the buttons at
+   the sides, so it lines up with them */
 .properties-section {
+    --props-edge-padding: var(--detail-padding);
     margin-bottom: 1.5rem;
-}
-
-.properties-section :deep(.ui.table) {
-    font-size: var(--ddb-font-size-sm);
-}
-
-.properties-section :deep(.ui.table td) {
-    padding: var(--ddb-spacing-xs) var(--ddb-spacing-sm);
 }
 
 .actions-section {
     margin-bottom: 1rem;
+    padding: 0 var(--detail-padding);
 }
 
+/* The actions stand two to a row, each half of it. An action never gets narrower than its label on one line (but
+   for a panel narrower than the label, where the label wraps): one that does not fit beside its neighbour takes a
+   row of its own, as does the one left over by an odd number, so a narrow panel shows them in one column */
 .action-buttons {
+    --action-gap: 0.5rem;
+
     display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
+    flex-wrap: wrap;
+    gap: var(--action-gap);
+}
+
+.action-buttons > * {
+    flex: 1 1 calc(50% - var(--action-gap) / 2);
+    min-width: fit-content;
+}
+
+/* The saved views that show the file: a small heading and one row per view, each row a link to the view (a new
+   tab, which the arrow at its right says). Rows have the border and radius of the action buttons above */
+.views-section {
+    margin: 1.5rem 0 1rem;
+    padding: 0 var(--detail-padding);
+
+    h4 {
+        display: flex;
+        align-items: center;
+        gap: var(--ddb-spacing-sm);
+        margin: 0 0 var(--ddb-spacing-sm);
+        color: var(--ddb-text-secondary);
+        font-size: var(--ddb-font-size-sm);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+    }
+}
+
+.views-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: var(--ddb-border-width) solid var(--ddb-border-separator);
+    border-radius: var(--ddb-radius-md);
+    overflow: hidden;
+
+    li + li {
+        border-top: var(--ddb-border-width) solid var(--ddb-border-separator);
+    }
+}
+
+.view-link {
+    display: flex;
+    align-items: center;
+    gap: var(--ddb-spacing-md);
+    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
+    min-height: 2.5rem;
+    color: var(--ddb-text);
+    text-decoration: none;
+
+    &:hover {
+        background: var(--ddb-bg-hover);
+        color: var(--ddb-text);
+    }
+
+    &:focus-visible {
+        outline: var(--ddb-focus-ring-width) solid var(--ddb-focus-ring-color);
+        outline-offset: calc(-1 * var(--ddb-focus-ring-width));
+    }
+}
+
+.view-icon {
+    flex: none;
+    color: var(--ddb-primary);
+}
+
+/* A long name wraps; the glyphs stay centred beside it */
+.view-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.view-new-tab {
+    flex: none;
+    color: var(--ddb-text-muted);
+    font-size: var(--ddb-font-size-sm);
+    opacity: 0.7;
+}
+
+.view-link:hover .view-new-tab,
+.view-link:focus-visible .view-new-tab {
+    color: var(--ddb-primary);
+    opacity: 1;
+}
+
+.selection-summary {
+    padding: var(--ddb-spacing-lg);
+}
+
+.selection-note {
+    color: var(--ddb-text-muted);
+    font-size: var(--ddb-font-size-sm);
+}
+
+.selection-names {
+    padding-left: 1.25rem;
+    overflow-wrap: anywhere;
 }
 
 .detail-panel-empty {
@@ -536,7 +825,4 @@ export default {
     padding: 2rem;
 }
 
-.detail-panel-empty .ui.message {
-    text-align: center;
-}
 </style>

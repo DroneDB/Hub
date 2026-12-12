@@ -1,17 +1,18 @@
 /**
- * Helpers shared between Map.vue and SingleMap.vue for rendering MVT vector layers
+ * Helpers shared by the dataset map and the single-file map for rendering MVT vector layers
  * backed by the precomputed `/mvt/{hash}/{z}/{x}/{y}.pbf` tile pyramid served by Registry.
  *
- * Kept as plain JS helpers (not a Vue mixin) because the surrounding logic in the two
- * components - selection tracking, listener bookkeeping, zoom-to-extent - differs
- * enough that a mixin would be more confusing than helpful.
+ * Plain JS helpers rather than a feature scope because the surrounding logic of the two
+ * maps - selection tracking, listener bookkeeping, zoom-to-extent - differs.
  */
 import { VectorTile as VectorTileLayer } from 'ol/layer';
 import { VectorTile as VectorTileSource } from 'ol/source';
 import MVT from 'ol/format/MVT';
 import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
+import Point from 'ol/geom/Point';
 import { markRaw } from 'vue';
 import { extractFeatureDisplayName } from '@/libs/propertiesUtils';
+import { labelAnchor, recordTileFeatures } from '@/libs/map/mvtLabels';
 
 const SELECTED_COLOR_DEFAULT = 'rgba(255, 158, 103, 0.8)';
 
@@ -67,7 +68,8 @@ function pickStyle(styles, geometryType, selected) {
  * @param {() => number} opts.getZoom         Returns the current map zoom (for labels).
  * @param {() => boolean} [opts.isSelected]   Optional, when omitted features are always
  *                                            rendered with the base styles.
- * @param {number} [opts.labelMinZoom=16]     Zoom threshold above which labels are drawn.
+ * @param {number} [opts.labelMinZoom=16]     Zoom threshold above which labels are drawn: the name of a
+ *                                            feature, once per feature (libs/map/mvtLabels).
  */
 export function createMvtStyleFunction({ styles, getZoom, isSelected, labelMinZoom = 16 }) {
     return function styleFn(feature) {
@@ -79,23 +81,24 @@ export function createMvtStyleFunction({ styles, getZoom, isSelected, labelMinZo
         const style = base.clone();
 
         const zoom = typeof getZoom === 'function' ? getZoom() : 0;
-        if (zoom >= labelMinZoom) {
-            const label = extractFeatureDisplayName(feature.getProperties(), null);
-            if (label && label !== 'Unknown feature') {
-                style.setText(new Text({
-                    text: label,
-                    font: 'bold 0.75rem Arial, Helvetica, sans-serif',
-                    fill: new Fill({ color: '#000' }),
-                    stroke: new Stroke({ color: '#fff', width: 3 }),
-                    offsetY: -15,
-                    textAlign: 'center',
-                    overflow: true,
-                    maxAngle: 45
-                }));
-            }
-        }
-
-        return style;
+        if (zoom < labelMinZoom) return style;
+        const label = extractFeatureDisplayName(feature.getProperties(), null);
+        if (!label || label === 'Unknown feature') return style;
+        // Once per feature, though its pieces are in several tiles (libs/map/mvtLabels)
+        const anchor = labelAnchor(feature);
+        if (!anchor) return style;
+        return [style, new Style({
+            geometry: new Point(anchor),
+            text: new Text({
+                text: label,
+                font: 'bold 0.75rem Arial, Helvetica, sans-serif',
+                fill: new Fill({ color: '#000' }),
+                stroke: new Stroke({ color: '#fff', width: 3 }),
+                offsetY: -15,
+                textAlign: 'center',
+                overflow: true
+            })
+        })];
     };
 }
 
@@ -117,6 +120,9 @@ export function createMvtVectorLayer({ urlTemplate, styleFunction, useMarkRaw = 
         overlaps: false
     });
 
+    // lifetime: owner - the source is made here and goes with its layer
+    source.on('tileloadend', e => recordTileFeatures(/** @type {any} */ (e.tile)));
+
     const layerInstance = new VectorTileLayer({
         source,
         declutter: true,
@@ -137,7 +143,7 @@ export function createMvtVectorLayer({ urlTemplate, styleFunction, useMarkRaw = 
  */
 export async function fetchMvtMetadata(ddbEntry) {
     try {
-        const resp = await fetch(ddbEntry.getMvtMetadataUrl());
+        const resp = await ddbEntry.dataset.registry.fetchRaw(ddbEntry.getMvtMetadataUrl());
         if (!resp.ok) return { maxZoom: 18, bounds: null };
         const meta = await resp.json();
         return {
