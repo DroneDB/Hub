@@ -18,7 +18,8 @@
  *   unresolved, so the answer of an overtaken request is dropped and nothing is lost.
  * - A layer whose file is being built is a placeholder that says so, with the progress and its footprint (the map looks
  *   there). `useBuildCompletion` follows the layers that cannot be drawn: when the build of one
- *   ends, that layer is resolved again, so the raster is drawn without a reload (a build that failed says so).
+ *   ends, that layer is resolved again, so the raster is drawn without a reload (a build that failed says so), also
+ *   when the build had ended before the page had the task list.
  * - A view in Viewer only (`embed`) neither adds, replaces nor removes a layer.
  *
  *   const layers = useViewLayers({ dataset, state, setState, baseEntry, savedData, dialogs, embed });
@@ -89,11 +90,12 @@ export function useViewLayers({ dataset, state, setState, baseEntry, savedData =
     watch(layerKey, () => { if (pending.value) resolve(); }, { immediate: true });
 
     // The layers that cannot be drawn now: one of them may be a file that is building. The dataset is followed
-    // only while there is one, so a view of rasters that all draw adds no listener
+    // only while there is one, so a view of rasters that all draw adds no listener. Each ended build resolves its layer
+    // once, also a build that ended before the page had the task list (it has no event: it is seen as a state)
     const unavailablePaths = computed(() => layerPaths.value.filter(p => resolved.value.get(p)?.status === 'unavailable'));
     useBuildCompletion(() => (unavailablePaths.value.length ? dataset : null), unavailablePaths, ({ filePath }) => {
         if (layerPaths.value.includes(filePath)) resolve([filePath]);
-    });
+    }, { once: true });
 
     // Empty until every layer is resolved, so the map builds its layers once, with all of them
     const files = computed(/** @param {any[]} [previous] */ previous => {

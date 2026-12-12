@@ -6,16 +6,20 @@ import { defaultState, newLayer } from '@/libs/views/viewState';
 const warn = vi.fn();
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: { check: vi.fn().mockResolvedValue({ available: true }) } }));
 vi.mock('@/components/FolderPicker.vue', () => ({ default: { name: 'FolderPicker' } }));
-// The BuildManager as an event source the test fires: no task list, no poll
-vi.mock('@/libs/build/buildManager', () => {
+// The BuildManager as an event source the test fires, and the build states of a task list the test sets (reactive, as
+// the BuildManager's are): no task list, no poll
+vi.mock('@/libs/build/buildManager', async () => {
+    const { reactive } = await import('vue');
     const listeners = new Set();
+    const states = reactive(new Map());
     return {
         default: {
             on: (event, cb) => listeners.add(cb),
             off: (event, cb) => listeners.delete(cb),
             registerDataset: vi.fn(),
             unregisterDataset: vi.fn(),
-            getBuildState: vi.fn(() => null),
+            getBuildState: vi.fn((ds, path) => states.get(path) ?? null),
+            states,
             getBuildProgress: vi.fn(() => 40),
             fire: data => [...listeners].forEach(cb => cb(data)),
             listenerCount: () => listeners.size
@@ -476,8 +480,27 @@ describe('useViewLayers a file that is building', () => {
     const buildEnd = (filePath, newState = 'Succeeded') => BuildManager.fire({ dataset, filePath, newState });
 
     beforeEach(() => {
+        BuildManager.states.clear();
         dataset.listOne.mockImplementation(async path => ({ ...entryOf(path), polygon_geom: FOOTPRINT }));
         availability.check.mockImplementation(async (_, entry) => (entry.path === 'raw.tif' ? BUILDING : { available: true }));
+    });
+
+    // The first task list of a dataset only loads (the BuildManager tells no end from it): a build that ended between
+    // the read of the layer and that list is seen as its state
+    it('draws the raster when its build ended before the page had the task list, which tells no end', async () => {
+        const { layers } = open(viewOf('raw.tif', ['raw.tif', 'a.tif']));
+        await settled(layers);
+        expect(layers.files.value.find(f => f.label === 'raw.tif').entry).toBeNull();
+        const calls = dataset.listOne.mock.calls.length;
+
+        availability.check.mockResolvedValue({ available: true });
+        BuildManager.states.set('raw.tif', { path: 'raw.tif', currentState: 'Succeeded' });
+
+        await vi.waitFor(() => expect(layers.files.value.find(f => f.label === 'raw.tif').entry).toMatchObject({ path: 'raw.tif' }));
+        // Once, for that build: its event, if one comes after, resolves nothing more
+        buildEnd('raw.tif');
+        await new Promise(r => setTimeout(r, 0));
+        expect(dataset.listOne.mock.calls.length).toBe(calls + 1);
     });
 
     it('keeps a layer that is building as a placeholder that says so, with its footprint and its progress', async () => {

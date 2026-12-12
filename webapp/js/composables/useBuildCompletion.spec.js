@@ -152,6 +152,47 @@ describe('useBuildCompletion', () => {
         expect(listeners()).toBe(0);
     });
 
+    // The first task list of a dataset only loads: the BuildManager tells no end from it
+    it('hands a build that ended before the first task list to a view that waits for its file, once, from its state', async () => {
+        taskMonitor.isLoaded.mockReturnValue(false);
+        const onEnd = vi.fn();
+        const tile = vi.fn();
+        const scope = effectScope();
+        scope.run(() => {
+            useBuildCompletion(dataset, [PATH], onEnd, { once: true });
+            useBuildCompletion(dataset, [PATH], tile);
+        });
+        taskMonitor.isLoaded.mockReturnValue(true);
+        listChanges([task('Succeeded')]);
+        await nextTick();
+        expect(onEnd).toHaveBeenCalledOnce();
+        expect(onEnd).toHaveBeenCalledWith({ filePath: PATH, state: 'Succeeded', succeeded: true, dataset });
+        // A tile tells only the ends it sees happen
+        expect(tile).not.toHaveBeenCalled();
+
+        listChanges([task('Succeeded')]);
+        await nextTick();
+        expect(onEnd).toHaveBeenCalledOnce();
+        scope.stop();
+    });
+
+    it('keeps an end that came while the view did not wait for its file, and hands it over when asked, once', async () => {
+        let waiting = false;
+        const onEnd = vi.fn();
+        const scope = effectScope();
+        const completion = scope.run(() => useBuildCompletion(dataset, [PATH], onEnd, { once: true, waiting: () => waiting }));
+        listChanges([task('Processing')]);
+        listChanges([task('Succeeded')]);
+        await nextTick();
+        expect(onEnd).not.toHaveBeenCalled();
+
+        waiting = true;
+        completion.catchUp();
+        completion.catchUp();
+        expect(onEnd).toHaveBeenCalledOnce();
+        scope.stop();
+    });
+
     it('stops listening and lets the dataset go when its scope ends, but not while the page follows it too', () => {
         const onEnd = vi.fn();
         BuildManager.registerDataset(dataset); // the dataset page

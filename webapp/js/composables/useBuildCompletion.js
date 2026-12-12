@@ -13,6 +13,13 @@
  *
  * It also gives the build the view shows, reactively: `buildState` ({ path, currentState, endedMark? } of the first path that
  * has a build, or null), `building` (that build is active) and `percent` (how far it is, or null).
+ *
+ * A view that waits for the file of a build (a viewer, a layer of the map) passes `{ once: true }`: each ended build of a
+ * path then reaches `onEnd` once, from its event or from its state. A build that ended before the page had the task list
+ * of the dataset has no event (the first list only loads), so it is seen as a state, when that list comes. With `waiting`,
+ * an end is handed over only while the view waits for that path; one that came while it did not is handed over by
+ * `catchUp()` (the view calls it once it waits: its check found the file building while the build ended), else by the
+ * next change of the build.
  */
 import { computed, getCurrentScope, onScopeDispose, toValue, watch } from 'vue';
 import BuildManager from '@/libs/build/buildManager';
@@ -27,21 +34,64 @@ import { datasetKey, isActiveState, isTerminalState } from '@/libs/tasks/taskSta
  */
 
 /**
+ * The ended build of a path as one key: its state and the moment the page saw it end (none for a build that had ended
+ * when the page first read the task list). The event of an end and the state after it give the same key.
+ * @param {string} path @param {string} state @param {number | undefined} endedMark
+ */
+const endKey = (path, state, endedMark) => `${path}\n${state}\n${endedMark ?? ''}`;
+
+/**
  * @param {any} dataset  the ddb Dataset, a ref or a getter of it (null until there is one)
  * @param {string[] | import('vue').Ref<string[]> | (() => string[])} paths  the dataset paths of the files that wait for a build
  * @param {(end: BuildEnd) => void} [onEnd]
+ * @param {{ once?: boolean, waiting?: (path: string) => boolean }} [options]  `once`: each ended build reaches onEnd once,
+ *   from its event or from its state; `waiting`: whether the view waits for the path now (an end it does not wait for is kept)
  */
-export function useBuildCompletion(dataset, paths, onEnd) {
+export function useBuildCompletion(dataset, paths, onEnd, { once = false, waiting = () => true } = {}) {
     const currentDataset = () => toValue(dataset) ?? null;
     const watched = () => (toValue(paths) ?? []).filter(Boolean);
 
-    /** @param {{ dataset: any, filePath: string, newState: string | null }} event */
+    // The ended builds handed to onEnd (`once`)
+    const handed = new Set();
+    /**
+     * Hands an ended build to onEnd: always without `once`; with it, once per build and only while the view waits for it.
+     * @param {any} ds @param {string} filePath @param {string} state @param {number | undefined} endedMark
+     */
+    function hand(ds, filePath, state, endedMark) {
+        if (once) {
+            const key = endKey(filePath, state, endedMark);
+            if (handed.has(key) || !waiting(filePath)) return;
+            handed.add(key);
+        }
+        onEnd?.({ filePath, state, succeeded: state === 'Succeeded', dataset: ds });
+    }
+
+    /** @param {{ dataset: any, filePath: string, newState: string | null, buildInfo?: { endedMark?: number } | null }} event */
     function onBuildStateChanged(event) {
         const ds = currentDataset();
         if (!ds || !event.dataset || datasetKey(event.dataset) !== datasetKey(ds)) return;
         if (!watched().includes(event.filePath) || !event.newState || !isTerminalState(event.newState)) return;
-        onEnd?.({ filePath: event.filePath, state: event.newState, succeeded: event.newState === 'Succeeded', dataset: event.dataset });
+        hand(event.dataset, event.filePath, event.newState, event.buildInfo?.endedMark);
     }
+
+    /** The ended builds of the paths as the BuildManager has them now. */
+    function endedBuilds() {
+        const ds = currentDataset();
+        if (!ds) return [];
+        return watched().map(path => BuildManager.getBuildState(ds, path))
+            .filter(job => !!job && isTerminalState(job.currentState));
+    }
+
+    /** Hands over the ended builds of the paths that were not handed over yet (`once`). */
+    function catchUp() {
+        const ds = currentDataset();
+        if (!once || !ds) return;
+        for (const job of endedBuilds()) hand(ds, job.path, job.currentState, job.endedMark);
+    }
+    // A build that ended before the page had its task list is seen as a state, not as an event
+    const stopEnds = once
+        ? watch(() => endedBuilds().map(job => endKey(job.path, job.currentState, job.endedMark)).join('\t'), catchUp, { immediate: true })
+        : () => {};
 
     // The dataset's builds are followed, and their events listened to, while the view has the dataset (a tile of a file
     // that is not built by libddb has none, so it adds no listener)
@@ -77,9 +127,10 @@ export function useBuildCompletion(dataset, paths, onEnd) {
 
     function stop() {
         stopWatching();
+        stopEnds();
         follow(null);
     }
     if (getCurrentScope()) onScopeDispose(stop);
 
-    return { buildState, building, percent, stop };
+    return { buildState, building, percent, stop, catchUp };
 }
