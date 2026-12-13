@@ -16,6 +16,7 @@ import { navigateByKey } from './navKeys';
 import { alignContentUpAxis, localizeGeocentricContent } from './contentOrientation';
 import { createModelFrame } from './modelFrame';
 import { applyClayShading, createClayMatcap, ModelShading } from './tileShading';
+import { useTargetPixels } from './targetPixels';
 import { deviceMemoryGb } from '@/libs/responsive';
 import { createRangeGetter } from '@/libs/http/rangeRequests';
 import { appliedPixelRatio, watchPixelRatio } from '@/libs/pixelRatio';
@@ -174,6 +175,7 @@ export class UnifiedScene {
     createInstance(crs, backgroundColor) {
         const instance = new this.libs.Instance({ target: this.container, crs, backgroundColor });
         this.instance = instance;
+        useTargetPixels(instance.renderer, this.libs.THREE.Vector4);
         this.applyPixelRatio();
         this.followLayerRequests();
         return instance;
