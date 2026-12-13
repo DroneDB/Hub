@@ -82,7 +82,7 @@ import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import Button from 'primevue/button';
 import PrimeMessage from 'primevue/message';
 import Tab from 'primevue/tab';
-import TabList from 'primevue/tablist';
+import TabList from '@/components/HubTabList.js';
 import TabPanel from 'primevue/tabpanel';
 import TabPanels from 'primevue/tabpanels';
 import Tabs from 'primevue/tabs';

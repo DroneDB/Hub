@@ -36,7 +36,7 @@
  */
 import { computed, ref, watch } from 'vue';
 import Tab from 'primevue/tab';
-import TabList from 'primevue/tablist';
+import TabList from '@/components/HubTabList.js';
 import TabPanel from 'primevue/tabpanel';
 import TabPanels from 'primevue/tabpanels';
 import Tabs from 'primevue/tabs';

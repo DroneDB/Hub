@@ -35,7 +35,7 @@
 import { clone } from '@/libs/utils';
 import { markRaw, useId } from 'vue';
 import Tabs from 'primevue/tabs';
-import TabList from 'primevue/tablist';
+import TabList from '@/components/HubTabList.js';
 import Tab from 'primevue/tab';
 
 /**

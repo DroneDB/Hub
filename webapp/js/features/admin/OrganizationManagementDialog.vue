@@ -109,7 +109,7 @@ import PrimeMessage from 'primevue/message';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
 import Tabs from 'primevue/tabs';
-import TabList from 'primevue/tablist';
+import TabList from '@/components/HubTabList.js';
 import Tab from 'primevue/tab';
 import TabPanels from 'primevue/tabpanels';
 import TabPanel from 'primevue/tabpanel';

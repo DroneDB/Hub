@@ -78,7 +78,7 @@ import { computed, nextTick, onScopeDispose, reactive, ref, toRef, watch } from 
 import Button from 'primevue/button';
 import Select from 'primevue/select';
 import Tab from 'primevue/tab';
-import TabList from 'primevue/tablist';
+import TabList from '@/components/HubTabList.js';
 import TabPanel from 'primevue/tabpanel';
 import TabPanels from 'primevue/tabpanels';
 import Tabs from 'primevue/tabs';
