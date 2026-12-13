@@ -217,13 +217,12 @@ import OrganizationDialog from './OrganizationDialog.vue';
 import OrganizationMembersDialog from './OrganizationMembersDialog.vue';
 import ReportSettingsDialog from './ReportSettingsDialog.vue';
 import ProcessingNodesDialog from '@/features/processingNodes/ProcessingNodesDialog.vue';
-import { userNodesEnabled } from '@/libs/processingNodes/pickerRows';
 import MessageDialog from '@/features/dataset/dialogs/MessageDialog.vue';
 import { setTitle } from '@/libs/utils';
 import { countOf, formatDateTime, formatTimeAgo } from '@/libs/format';
 import { actionsOfAnyRow } from '@/libs/rowActions';
 import { ADMIN_PERMISSIONS, can } from '@/libs/datasetPermissions';
-import { ORG_SORT_OPTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, organizationRow, sortOrganizations } from '@/libs/organizationList';
+import { ORG_SORT_OPTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, mayManageProcessingNodes, organizationRow, sortOrganizations } from '@/libs/organizationList';
 import { usePageSize, visibleListHeight, heightOfFirst, averageRowHeight } from '@/composables/usePageSize';
 import { useStackedLayout } from '@/composables/useStackedLayout';
 import { stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS } from '@/libs/responsiveColumns';
@@ -364,7 +363,7 @@ export default {
             return {
                 members: org => mayManageMembers(org),
                 report: org => this.isMemberOf(org),
-                nodes: org => this.canAdministerOrg(org) && userNodesEnabled(reg) && !this.nodesRefusedFor.has(org.slug),
+                nodes: org => mayManageProcessingNodes(org, this.isAdmin) && !this.nodesRefusedFor.has(org.slug),
                 edit: org => this.canAdministerOrg(org),
                 delete: org => mayDeleteOrganization(org)
             };

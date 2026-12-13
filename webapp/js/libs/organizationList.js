@@ -10,6 +10,7 @@ import { parseTimestamp } from '@/libs/utils';
 import { can } from '@/libs/datasetPermissions';
 import { organizationDeleteBlockReason } from '@/libs/deleteBlockReason';
 import { Features } from '@/libs/features';
+import { userNodesEnabled } from '@/libs/processingNodes/pickerRows';
 import reg from '@/libs/api/sharedRegistry';
 
 /** Fields the list can be sorted by. */
@@ -82,6 +83,16 @@ export function mayEditOrganization(org, instanceAdmin = false) {
 export function mayManageMembers(org) {
     return can('organization.manageMembers', org?.permissions) && !organizationsReadOnly()
         && !!reg.features.get(Features.ORGANIZATION_MEMBER_MANAGEMENT);
+}
+
+/**
+ * Whether the user may open the processing nodes of an organization: who may edit it, while the Registry offers stored
+ * nodes to the user. The Registry can still refuse them for one organization (the dialog emits `unavailable`).
+ * @param {OrganizationLike} org  the server's organization
+ * @param {boolean} [instanceAdmin]  the user administers the instance
+ */
+export function mayManageProcessingNodes(org, instanceAdmin = false) {
+    return mayEditOrganization(org, instanceAdmin) && userNodesEnabled(reg);
 }
 
 /**

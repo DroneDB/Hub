@@ -45,9 +45,11 @@
                         </div>
                     </div>
                     <!-- Right: what the user can do in the organization -->
-                    <div v-if="canManageMembers || canCreateDataset" class="org-actions">
+                    <div v-if="canManageMembers || canManageNodes || canCreateDataset" class="org-actions">
                         <Button v-if="canManageMembers" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Manage Members" aria-label="Manage members" icon="fa-solid fa-users" label="Members" @click.stop="openMembersDialog()" />
+                        <Button v-if="canManageNodes" severity="secondary" outlined size="small" class="org-secondary-action"
+                                title="Processing nodes" aria-label="Processing nodes" icon="fa-solid fa-server" label="Processing nodes" @click.stop="nodesDialogOpen = true" />
                         <Button v-if="canCreateDataset" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Import Dataset" aria-label="Import dataset" icon="fa-solid fa-download" label="Import" @click.stop="openImportDialog()" />
                         <Button v-if="canCreateDataset" severity="primary" size="small" class="org-primary-action"
@@ -240,6 +242,8 @@
                                    :can-manage-members="canManageMembers"
                                    @permissions-changed="reloadOrgInfo"
                                    @close="closeMembersDialog" />
+        <ProcessingNodesDialog v-if="nodesDialogOpen" :org-slug="String($route.params.org)" :org-name="orgName"
+                               @unavailable="nodesRefused = true" @close="nodesDialogOpen = false" />
 
     </div>
 </template>
@@ -250,7 +254,7 @@ import ActionButton from '@/components/ActionButton.vue';
 import RowActionSlot from '@/components/RowActionSlot.vue';
 import { actionsOfAnyRow } from '@/libs/rowActions';
 import { can, organizationPermissionsOf, roleOf } from '@/libs/datasetPermissions';
-import { mayEditOrganization, mayManageMembers } from '@/libs/organizationList';
+import { mayEditOrganization, mayManageMembers, mayManageProcessingNodes } from '@/libs/organizationList';
 import ResourceState from '@/components/ResourceState.vue';
 import VisibilityTag from '@/components/VisibilityTag.vue';
 import OrgLogo from '@/components/OrgLogo.vue';
@@ -274,6 +278,7 @@ import ImportDatasetDialog from './ImportDatasetDialog.vue';
 import MessageDialog from '@/features/dataset/dialogs/MessageDialog.vue';
 import OrganizationDialog from '@/features/organizations/OrganizationDialog.vue';
 import OrganizationMembersDialog from '@/features/organizations/OrganizationMembersDialog.vue';
+import ProcessingNodesDialog from '@/features/processingNodes/ProcessingNodesDialog.vue';
 import Button from 'primevue/button';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
@@ -324,6 +329,7 @@ export default {
         ImportDatasetDialog,
         OrganizationDialog,
         OrganizationMembersDialog,
+        ProcessingNodesDialog,
         Button,
         DataTable,
         Column,
@@ -387,6 +393,9 @@ export default {
             orgEditDialogOpen: false,
             orgDialogModel: null,
             membersDialogOpen: false,
+            // The processing nodes of the organization, and whether the Registry refused them for it (a 403 of the list)
+            nodesDialogOpen: false,
+            nodesRefused: false,
 
             contextMenuDataset: null,
 
@@ -424,13 +433,17 @@ export default {
         orgPermissions: function () {
             return organizationPermissionsOf(this.orgInfo);
         },
-        // The pencil of the header and the logo of its dialog, and the Members button: the rules of libs/organizationList,
-        // which the Organizations page follows too (the read-only organizations and member management switches included)
+        // The pencil of the header and the logo of its dialog, and the Members and Processing nodes buttons: the rules of
+        // libs/organizationList, which the Organizations page follows too (the read-only organizations, member management
+        // and user nodes switches included)
         canEditOrg: function () {
             return mayEditOrganization(this.orgInfo, reg.isAdmin());
         },
         canManageMembers: function () {
             return mayManageMembers(this.orgInfo);
+        },
+        canManageNodes: function () {
+            return mayManageProcessingNodes(this.orgInfo, reg.isAdmin()) && !this.nodesRefused;
         },
         // The tag of the header: the role of the highest level the user's permissions grant (none without permissions)
         userRole: function () {

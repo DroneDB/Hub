@@ -2,11 +2,15 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 // Whether the instance manages the members of organizations (the feature the server lists)
-const reg = vi.hoisted(() => ({ memberManagement: true, features: { get: () => reg.memberManagement } }));
+const reg = vi.hoisted(() => ({
+    memberManagement: true,
+    userNodes: true,
+    features: { get: name => (name === 'userNodesEnabled' ? reg.userNodes : reg.memberManagement) }
+}));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
 
 const {
-    ORG_SORT_FIELDS, ORG_SORT_OPTIONS, SORT_DIRECTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers,
+    ORG_SORT_FIELDS, ORG_SORT_OPTIONS, SORT_DIRECTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, mayManageProcessingNodes,
     organizationRow, sortOrganizations
 } = await import('./organizationList');
 
@@ -149,6 +153,7 @@ describe('the actions of an organization', () => {
     afterEach(() => {
         delete globalThis.HubOptions;
         reg.memberManagement = true;
+        reg.userNodes = true;
     });
 
     it.each([0, 1, 2, 3])('follow the rows of the matrix at level %s', level => {
@@ -179,6 +184,17 @@ describe('the actions of an organization', () => {
         expect(mayManageMembers(member(3))).toBe(false);
         expect(mayEditOrganization(member(3))).toBe(true);
         expect(mayDeleteOrganization(member(3))).toBe(true);
+    });
+
+    it('have the processing nodes for who may edit the organization, while the Registry offers stored nodes', () => {
+        expect([0, 1, 2, 3].map(level => mayManageProcessingNodes(member(level)))).toEqual([false, false, false, true]);
+        expect(mayManageProcessingNodes(member(1), true)).toBe(true);
+        expect(mayManageProcessingNodes(null)).toBe(false);
+        reg.userNodes = false;
+        expect(mayManageProcessingNodes(member(3), true)).toBe(false);
+        reg.userNodes = true;
+        globalThis.HubOptions = { readOnlyOrgs: true };
+        expect(mayManageProcessingNodes(member(3), true)).toBe(false);
     });
 
     // The Registry lets the owner of the Public organization edit it and manage its members, and refuses its deletion
