@@ -155,6 +155,17 @@ export async function loadPickerRows(registry, org) {
 }
 
 /**
+ * The rows of the operator's nodes alone, which every organization can use without adding them: the ones with a token of
+ * their own, then the shared ones. A list that does not load leaves out its own rows.
+ * @param {any} registry
+ * @returns {Promise<PickerRow[]>}
+ */
+export async function loadServerRows(registry) {
+    const [config, credentials] = await Promise.all([listOrNone(registry.sys.processingNodes()), listOrNone(registry.processingNodes.credentials())]);
+    return buildPickerRows({ config: config.rows, credentials: credentials.rows });
+}
+
+/**
  * The options of the node a row stands for: the operator's own nodes through the route they always had, the others
  * through the route of the organization (which dials the node with the token of the organization or of the user).
  * @param {any} registry @param {string} org @param {readonly PickerRow[] | null | undefined} rows @param {string} nodeId

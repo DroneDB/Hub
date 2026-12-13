@@ -9,7 +9,7 @@
                 <div class="mt-2"><Button severity="secondary" size="small" label="Retry" icon="fa-solid fa-rotate-right" @click="load" /></div>
             </PrimeMessage>
 
-            <p v-else-if="!sources.length" class="muted mb-0" data-test="nothing-to-import">None of your other organizations has a node you can import.</p>
+            <p v-else-if="!sources.length" class="text-muted mb-0" data-test="nothing-to-import">None of your other organizations has a node you can import.</p>
 
             <form v-else novalidate @submit.prevent="importNode">
                 <PrimeMessage v-if="formError" severity="error" role="alert" :closable="false" class="mb-3" data-test="form-error">{{ formError }}</PrimeMessage>

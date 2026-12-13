@@ -3,10 +3,10 @@
         <div class="node-line-head">
             <strong class="node-title">{{ title }}</strong>
             <Tag v-if="badge" severity="secondary" :value="badge" class="node-badge" data-test="node-badge" />
-            <span v-if="host" class="muted node-host" data-test="node-host">{{ host }}</span>
+            <span v-if="host" class="text-muted node-host" data-test="node-host">{{ host }}</span>
             <Tag v-if="state.label" :severity="state.severity || undefined" :icon="state.icon" :value="state.label" class="node-state" data-test="node-state" />
         </div>
-        <small v-if="showReason && state.reason" class="muted node-reason" data-test="node-reason">{{ state.reason }}</small>
+        <small v-if="showReason && state.reason" class="text-muted node-reason" data-test="node-reason">{{ state.reason }}</small>
         <!-- The token is a query parameter: on http anyone on the way can read it -->
         <small v-if="insecure" class="node-insecure" data-test="node-insecure"><i class="fa-solid fa-lock-open" aria-hidden="true" /> {{ UNENCRYPTED_WARNING }}</small>
     </div>

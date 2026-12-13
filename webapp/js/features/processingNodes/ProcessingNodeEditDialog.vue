@@ -12,7 +12,7 @@
                 <InputText id="node-title" v-model="title" class="w-100" maxlength="100" autocomplete="off" :invalid="!!errors.title"
                            :aria-invalid="errors.title ? 'true' : undefined" :aria-describedby="errors.title ? 'node-title-error' : undefined" />
                 <FieldError id="node-title-error" :message="errors.title" />
-                <small v-if="!errors.title" class="muted">What the people of the organization pick in the photogrammetry window.</small>
+                <small v-if="!errors.title" class="text-muted">What the people of the organization pick in the photogrammetry window.</small>
             </div>
 
             <div v-if="presets.length || (!isNew && currentProvider)" class="mb-3">
@@ -26,14 +26,14 @@
                     <InputText id="node-url" :model-value="lockedPreset.url" class="w-100" readonly data-test="locked-url" :invalid="!!urlError"
                                :aria-invalid="urlError ? 'true' : undefined" :aria-describedby="urlError ? 'node-url-error' : 'node-url-help'" />
                     <FieldError id="node-url-error" :message="urlError" />
-                    <small v-if="!urlError" id="node-url-help" class="muted">The address of {{ lockedPreset.title }} is fixed.</small>
+                    <small v-if="!urlError" id="node-url-help" class="text-muted">The address of {{ lockedPreset.title }} is fixed.</small>
                 </template>
                 <template v-else>
                     <InputText id="node-url" v-model="url" class="w-100" type="url" inputmode="url" autocomplete="off" spellcheck="false"
                                :placeholder="isNew ? 'https://node.example.com' : `Leave empty to keep ${node.displayHost}`" :invalid="!!urlError"
                                :aria-invalid="urlError ? 'true' : undefined" :aria-describedby="urlError ? 'node-url-error' : 'node-url-help'" />
                     <FieldError id="node-url-error" :message="urlError" />
-                    <small v-if="!urlError" id="node-url-help" class="muted">
+                    <small v-if="!urlError" id="node-url-help" class="text-muted">
                         <template v-if="isNew">The address of the NodeODX node, with its port if it is not the usual one.</template>
                         <template v-else>Now {{ node.displayHost }}. Type a new address to change it.</template>
                     </small>
@@ -41,7 +41,7 @@
             </div>
 
             <div class="mb-3">
-                <label for="node-token" class="d-block mb-1"><strong>Token</strong> <span class="muted">(optional)</span></label>
+                <label for="node-token" class="d-block mb-1"><strong>Token</strong> <span class="text-muted">(optional)</span></label>
                 <PasswordInput v-model="token" input-id="node-token" autocomplete="off" :error="errors.token" :disabled="busy || clearToken"
                                :placeholder="isNew ? 'Paste the token of the node' : 'Leave empty to keep the stored token'" />
                 <small v-if="insecure" class="node-insecure mt-1" data-test="insecure-warning"><i class="fa-solid fa-lock-open" aria-hidden="true" /> {{ UNENCRYPTED_WARNING }}</small>
@@ -57,7 +57,7 @@
                 <a :href="helpUrl" data-test="token-help-link" target="_blank" rel="noopener noreferrer">Where to get a token <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" /></a>
             </p>
 
-            <p v-if="!isNew && node.updatedBy" class="muted mb-0" data-test="last-changed">Last changed by {{ node.updatedBy }}{{ changedAt ? ` on ${changedAt}` : '' }}.</p>
+            <p v-if="!isNew && node.updatedBy" class="text-muted mb-0" data-test="last-changed">Last changed by {{ node.updatedBy }}{{ changedAt ? ` on ${changedAt}` : '' }}.</p>
         </form>
     </Window>
 </template>

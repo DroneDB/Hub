@@ -1,5 +1,5 @@
 <template>
-    <Window id="processingNodesDialog" title="Processing nodes" modal size-class="dialog-log" fixed-size close-button cancel-label="Close"
+    <Window id="processingNodesDialog" title="Processing nodes" modal size-class="dialog-xl" fixed-size close-button cancel-label="Close"
             :enter-confirms="false" @close="emit('close')">
         <div class="processing-nodes">
             <div v-if="loading" class="ui active centered inline loader" role="status" aria-label="Loading the processing nodes" />
@@ -28,19 +28,19 @@
                     <div v-for="preset in presets" :key="preset.id" class="preset-card" data-test="preset-card">
                         <div>
                             <strong>{{ preset.title }}</strong>
-                            <div class="muted">{{ hostOf(preset.url) }}</div>
+                            <div class="text-muted">{{ hostOf(preset.url) }}</div>
                         </div>
                         <Button label="Add" icon="fa-solid fa-plus" size="small" :disabled="anyBusy" :aria-label="`Add ${preset.title}`" @click="openAdd(preset)" />
                     </div>
                 </div>
 
-                <p v-if="!nodes.length" class="muted" data-test="empty">This organization has no processing node of its own yet.</p>
+                <p v-if="!nodes.length" class="text-muted" data-test="empty">This organization has no processing node of its own yet.</p>
 
                 <ul v-else class="node-list" aria-label="Processing nodes">
                     <li v-for="node in nodes" :key="node.nodeId" class="node-item" data-test="node-item">
                         <div class="node-main">
                             <ProcessingNodeLine :title="node.title" :badge="providerLabel(node)" :host="node.displayHost" :state="stateOf(node)" :insecure="node.insecure === true" />
-                            <small v-if="node.updatedBy" class="muted" data-test="node-changed">Last changed by {{ node.updatedBy }}{{ node.updatedAtUtc ? ` on ${formatDateTime(node.updatedAtUtc)}` : '' }}</small>
+                            <small v-if="node.updatedBy" class="text-muted" data-test="node-changed">Last changed by {{ node.updatedBy }}{{ node.updatedAtUtc ? ` on ${formatDateTime(node.updatedAtUtc)}` : '' }}</small>
                             <PrimeMessage v-if="results[node.nodeId]" :severity="results[node.nodeId].severity" :closable="false" class="mt-1" role="status" data-test="test-result">
                                 {{ results[node.nodeId].text }}
                             </PrimeMessage>
@@ -55,6 +55,21 @@
                         </div>
                     </li>
                 </ul>
+
+                <!-- What the organization has without adding anything: nothing to do here, so grey and without actions -->
+                <section v-if="serverRows.length" class="mt-4" aria-labelledby="server-nodes-title" data-test="server-nodes">
+                    <h3 id="server-nodes-title" class="server-nodes-title">Nodes of this Hub</h3>
+                    <p class="text-muted mb-2">This organization can already use these nodes: you do not have to add them to each organization.</p>
+                    <ul class="node-list" aria-labelledby="server-nodes-title">
+                        <li v-for="row in serverRows" :key="row.id" class="node-item server-node" data-test="server-node">
+                            <div class="node-main">
+                                <!-- The state of a shared node is the one of the user's own token, which is not the organization's business -->
+                                <ProcessingNodeLine :title="row.title" :state="SERVER_NODE_STATE" />
+                                <small v-if="row.source === 'shared'" data-test="server-node-token">Each user adds their own token for it in the photogrammetry window.</small>
+                            </div>
+                        </li>
+                    </ul>
+                </section>
             </template>
         </div>
 
@@ -74,6 +89,9 @@
  * each node, Add (a custom node, or a preset such as WebODM Lightning, whose address is fixed), Edit, Test, Remove
  * (after a question) and Import from another organization. The nodes never show an address or a token: a node is its
  * title and its host; the Registry keeps the token and asks the node itself.
+ *
+ * Under them, in grey and without actions, the nodes the operator configured for the whole Hub, so that nobody adds to
+ * an organization a node it already has.
  *
  * The dialog is offered when processing nodes of their own are enabled for the user; the Registry refuses the list
  * with a 403 for an organization they are off for, and the dialog says so instead of showing an empty list.
@@ -98,9 +116,12 @@ import { escapeHtml } from '@/libs/sanitize';
 import { formatDateTime } from '@/libs/format';
 import { isForbidden } from '@/libs/ddb/apiError';
 import { formMessageOf } from '@/libs/forms/serverErrors';
-import { nodeStateOf } from '@/libs/processingNodes/nodeState';
+import { configuredState, nodeStateOf } from '@/libs/processingNodes/nodeState';
+import { loadServerRows } from '@/libs/processingNodes/pickerRows';
 import { refusalText, verificationResult } from '@/libs/processingNodes/nodeAnswers';
 import { ORG_NODE_ACCEPTED } from '@/libs/processingNodes/nodeSentences';
+
+const SERVER_NODE_STATE = configuredState();
 
 const props = defineProps({
     orgSlug: { type: String, required: true },
@@ -114,6 +135,8 @@ const unavailable = ref(false);
 const nodes = ref([]);
 const presets = ref([]);
 const importable = ref([]);
+// The nodes of the operator's configuration, which every organization can use
+const serverRows = ref([]);
 // What the last Test of each node said, by node id
 const results = reactive({});
 const busyIds = reactive(new Set());
@@ -164,8 +187,10 @@ async function load() {
         loading.value = false;
         return;
     }
-    // The presets and the nodes that can be imported are extras: the list does not wait for their failure
-    [presets.value, importable.value] = await Promise.all([listOrNone(reg.processingNodes.presets()), listOrNone(reg.processingNodes.importable(props.orgSlug))]);
+    // The presets, the nodes that can be imported and the nodes of the Hub are extras: the list does not wait for their failure
+    [presets.value, importable.value, serverRows.value] = await Promise.all([
+        listOrNone(reg.processingNodes.presets()), listOrNone(reg.processingNodes.importable(props.orgSlug)), loadServerRows(reg)
+    ]);
     loading.value = false;
 }
 
@@ -284,6 +309,17 @@ load();
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+}
+
+/* Grey, and readable: the secondary text colour on the subtle background, not an opacity */
+.server-node {
+    background: var(--ddb-bg-subtle);
+    color: var(--ddb-text-secondary);
+}
+
+.server-nodes-title {
+    margin: 0 0 0.25rem;
+    font-size: inherit;
 }
 
 .node-main {

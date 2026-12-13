@@ -13,7 +13,7 @@
 
             <label for="personal-node-token" class="d-block mb-1"><strong>{{ hasToken ? 'Replace your token' : 'Your token' }}</strong></label>
             <PasswordInput v-model="token" input-id="personal-node-token" autocomplete="off" :error="error" :disabled="busy" placeholder="Paste your token" />
-            <small v-if="hasToken && !error" class="muted d-block mt-1">The stored token is never shown. Paste a new one to replace it.</small>
+            <small v-if="hasToken && !error" class="text-muted d-block mt-1">The stored token is never shown. Paste a new one to replace it.</small>
         </div>
 
         <template #footer>

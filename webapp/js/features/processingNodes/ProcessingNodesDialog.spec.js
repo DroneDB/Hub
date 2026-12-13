@@ -12,7 +12,7 @@ import Select from 'primevue/select';
 import { ApiError } from '@/libs/ddb/apiError';
 
 const hoisted = vi.hoisted(() => ({
-    reg: { features: { value: vi.fn(() => undefined) }, processingNodes: /** @type {any} */ ({}) },
+    reg: { features: { value: vi.fn(() => undefined) }, processingNodes: /** @type {any} */ ({}), sys: /** @type {any} */ ({}) },
     notify: { success: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }
 }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: hoisted.reg }));
@@ -29,6 +29,8 @@ const node = (over = {}) => ({
 let nodes;
 let presets;
 let importable;
+let serverNodes;
+let credentials;
 let api;
 let wrapper;
 
@@ -37,6 +39,7 @@ function makeApi() {
         list: vi.fn(async () => nodes.map(n => ({ ...n }))),
         presets: vi.fn(async () => presets),
         importable: vi.fn(async () => importable),
+        credentials: vi.fn(async () => credentials),
         create: vi.fn(async (org, body) => {
             const row = node({ nodeId: `o_new${nodes.length}`, title: body.title, provider: body.provider ?? null, displayHost: 'new.example.com', version: 1 });
             nodes.push(row);
@@ -84,7 +87,10 @@ beforeEach(() => {
     nodes = [node()];
     presets = [LIGHTNING];
     importable = [];
+    serverNodes = [];
+    credentials = [];
     api = makeApi();
+    hoisted.reg.sys = { processingNodes: vi.fn(async () => serverNodes) };
     hoisted.reg.processingNodes = api;
     hoisted.reg.features.value.mockReturnValue(undefined);
     Object.values(hoisted.notify).forEach(fn => fn.mockClear());
@@ -151,6 +157,45 @@ describe('ProcessingNodesDialog: the list', () => {
         await render();
         expect(text()).not.toMatch(/https?:\/\//);
         expect(body().querySelector('input[type="password"]')).toBeNull();
+    });
+});
+
+describe('ProcessingNodesDialog: the nodes of the Hub', () => {
+    const serverItems = () => [...body().querySelectorAll('[data-test="server-node"]')];
+
+    it('lists the nodes every organization can use, without a button, and says that they need not be added', async () => {
+        serverNodes = [{ id: '1', title: 'Office NodeODX' }];
+        credentials = [{ configNodeId: 'lightning', title: 'Lightning for all', hasToken: false, verified: false, lastVerifyError: null }];
+        await render();
+        expect(body().querySelector('[data-test="server-nodes"]').textContent).toContain('you do not have to add them to each organization');
+        expect(serverItems().map(i => i.querySelector('.node-title').textContent)).toEqual(['Office NodeODX', 'Lightning for all']);
+        expect(body().querySelector('[data-test="server-nodes"]').querySelector('button')).toBeNull();
+        // The nodes of the organization are a list of their own
+        expect(items()).toHaveLength(1);
+    });
+
+    it('says that each user has a token for a shared node, and not the state of the token of this user', async () => {
+        serverNodes = [{ id: '1', title: 'Office NodeODX' }];
+        credentials = [{ configNodeId: 'lightning', title: 'Lightning for all', hasToken: false, verified: false, lastVerifyError: null }];
+        await render();
+        const [own, shared] = serverItems();
+        expect(own.querySelector('[data-test="server-node-token"]')).toBeNull();
+        expect(shared.querySelector('[data-test="server-node-token"]').textContent).toContain('Each user adds their own token');
+        expect(shared.querySelector('[data-test="node-state"]')).toBeNull();
+    });
+
+    it('has no such section on a Hub without nodes, and keeps the nodes of the organization when that list fails', async () => {
+        await render();
+        expect(body().querySelector('[data-test="server-nodes"]')).toBeNull();
+        wrapper.unmount();
+        document.body.innerHTML = '';
+        hoisted.reg.sys.processingNodes = vi.fn().mockRejectedValue(new ApiError('Server error', 500));
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await render();
+        warn.mockRestore();
+        expect(body().querySelector('[data-test="server-nodes"]')).toBeNull();
+        expect(items()).toHaveLength(1);
+        expect(body().querySelector('[data-test="load-error"]')).toBeNull();
     });
 });
 
