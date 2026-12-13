@@ -1,4 +1,5 @@
 import { withColorDepth } from './pointCloudColors';
+import { withPointCoverage } from './pointCloudDetail';
 
 /**
  * The libraries of the 3D viewer: three.js, Giro3D and the
@@ -55,7 +56,8 @@ export async function loadGiro3dLibs() {
         ColorLayer: ColorLayer.default,
         TiledImageSource: TiledImageSource.default,
         VectorTileSource: VectorTileSource.default,
-        PointCloud: PointCloud.default,
+        // Drawn until its points cover the ground (no blocks full of holes beside covered ones)
+        PointCloud: withPointCoverage(PointCloud.default),
         // Colours of the depth the cloud stores (8-bit ones are not turned black)
         COPCSource: withColorDepth(COPCSource.default, THREE.Uint8BufferAttribute),
         Tiles3D: Tiles3D.default,

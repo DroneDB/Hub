@@ -30,3 +30,21 @@ export function reportsDeviceMemory(nav = typeof navigator === 'undefined' ? und
 export function deviceMemoryGb(nav = typeof navigator === 'undefined' ? undefined : navigator) {
     return reportsDeviceMemory(nav) ? nav.deviceMemory : DEFAULT_DEVICE_MEMORY_GB;
 }
+
+/**
+ * Points of a point cloud drawn at once on this device, in the point cloud viewer and in the 3D viewer: 10 M where
+ * memory allows, fewer on devices with less memory (deviceMemoryGb(), GB, capped at 8 by browsers; a value that is not
+ * usable is the default of that helper) and on phones. A desktop whose browser does not report its memory (`reported`
+ * false: desktop Firefox and Safari) keeps the 10 M it always had; the 4 GB default of deviceMemoryGb() sizes the other
+ * budgets and a phone's.
+ * @param {number} memoryGb deviceMemoryGb()
+ * @param {boolean} mobile isMobile()
+ * @param {boolean} [reported] whether the browser gave memoryGb (reportsDeviceMemory())
+ */
+export function pointBudgetFor(memoryGb, mobile, reported = reportsDeviceMemory()) {
+    const known = reported && Number.isFinite(memoryGb) && memoryGb > 0;
+    const memory = known ? memoryGb : mobile ? DEFAULT_DEVICE_MEMORY_GB : 8;
+    let budget = memory >= 8 ? 10_000_000 : Math.max(1_000_000, memory * 1_000_000);
+    if (mobile) budget = Math.min(budget, 3_000_000);
+    return budget;
+}

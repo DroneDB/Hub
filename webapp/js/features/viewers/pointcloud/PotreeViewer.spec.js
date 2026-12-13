@@ -66,7 +66,6 @@ vi.mock('@/libs/potree/potreeResources', () => ({
 }));
 const sessionOptions = vi.hoisted(() => ({ last: null }));
 vi.mock('@/libs/potree/potreeSession', () => ({
-    pointBudgetFor: () => 1000000,
     PotreeSession: class {
         constructor(options) { sessionOptions.last = options; }
         create(factory) { return factory(); }

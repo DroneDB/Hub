@@ -15,6 +15,7 @@ import { EPSG } from '@/libs/constants';
 import { capVectorTileZoom, isFiniteBox, vectorStyle } from './sceneUtils';
 import { fetchMvtMetadata } from '@/composables/useMvtLayer';
 import { appliedPixelRatio } from '@/libs/pixelRatio';
+import { deviceMemoryGb, isMobile, pointBudgetFor } from '@/libs/responsive';
 import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
 import { opensOnGlobe } from './globePlacement';
 import { listenWithCurrentLoadEvents } from './tilesLoadEvents';
@@ -253,6 +254,8 @@ async function loadPointCloud(scene, entry, dataset) {
     if (scene.instance.renderingOptions) scene.instance.renderingOptions.enableEDL = true;
 
     const entity = new PointCloud({ source });
+    // Covering the ground of a large cloud can take tens of millions of points on a large screen
+    entity.maxPoints = pointBudgetFor(deviceMemoryGb(), isMobile());
     await scene.instance.add(entity);
     scene.colorizePointCloud(entity);
     // Automatic sizing can collapse to sub-pixel for sparse or wide clouds

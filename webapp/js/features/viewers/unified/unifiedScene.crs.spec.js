@@ -9,6 +9,7 @@ import proj4 from 'proj4';
 import { get as olGet } from 'ol/proj.js';
 import ddb from 'ddb';
 import { UnifiedScene } from './unifiedScene';
+import { deviceMemoryGb, isMobile, pointBudgetFor } from '@/libs/responsive';
 import { LOADERS } from './loaders';
 import { measureFormatters } from './sceneUtils';
 import {
@@ -88,7 +89,7 @@ describe('a point cloud with a compound CRS in the 3D viewer', () => {
         class Extent { constructor(...args) { this.args = args; } }
         const scene = sceneWith({ COPCSource, PointCloud, Extent });
         scene.view.loadingText = '';
-        scene.setupInstance = vi.fn(() => { scene.instance = { add: async () => {}, renderingOptions: {} }; });
+        scene.setupInstance = vi.fn(() => { scene.instance = { add: async entity => { scene.instance.entity = entity; }, renderingOptions: {} }; });
         Object.assign(scene, {
             colorizePointCloud: vi.fn(), setPointSize: vi.fn(), registerLayer: vi.fn(), frameBox: vi.fn(),
             waitForFirstRender: vi.fn(async () => {}), addBasemap: vi.fn()
@@ -104,6 +105,8 @@ describe('a point cloud with a compound CRS in the 3D viewer', () => {
         expect(scene.addBasemap).toHaveBeenCalledTimes(1);
         expect(scene.addBasemap.mock.calls[0][0].args).toEqual([sceneCrs, 342000, 342100, 3045000, 3045100]);
         expect(scene.view.isLocalPointCloud).toBe(false);
+        // As many points as the point cloud viewer draws on this device
+        expect(scene.instance.entity.maxPoints).toBe(pointBudgetFor(deviceMemoryGb(), isMobile()));
     });
 });
 
