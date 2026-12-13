@@ -160,7 +160,7 @@ describe('DatasetsPage map view', () => {
         expect(locations).not.toHaveBeenCalled();
     });
 
-    it('has the search and the view in the toolbar above the table, and Import and Create in the header', async () => {
+    it('has the search and the view in the toolbar above the table, and Report settings, Import and Create in the header', async () => {
         pendingLocations();
         await render();
         const toolbar = wrapper.find('.list-toolbar');
@@ -170,7 +170,7 @@ describe('DatasetsPage map view', () => {
         wrapper.vm.orgInfo = { ...wrapper.vm.orgInfo, permissions: { canWrite: true, isMember: true } };
         await flushPromises();
         const actions = wrapper.find('.org-header .org-actions');
-        expect(actions.findAll('button').map(b => b.attributes('title') || b.text())).toEqual(['Import Dataset', 'Create Dataset']);
+        expect(actions.findAll('button').map(b => b.attributes('title') || b.text())).toEqual(['Report settings', 'Import Dataset', 'Create Dataset']);
         expect(actions.find('input').exists()).toBe(false);
     });
 

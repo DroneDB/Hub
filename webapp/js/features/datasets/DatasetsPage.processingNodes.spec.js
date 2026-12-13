@@ -65,10 +65,9 @@ describe('DatasetsPage: Processing nodes', () => {
         expect(button().exists()).toBe(false);
     });
 
-    it('is there for the administrator of the instance, also when no other action is', async () => {
+    it('is there for the administrator of the instance, in any organization', async () => {
         reg.admin = true;
         await render(READER);
-        expect(wrapper.findAll('.org-actions button')).toHaveLength(1);
         expect(button().exists()).toBe(true);
     });
 

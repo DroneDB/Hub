@@ -221,8 +221,8 @@ import MessageDialog from '@/features/dataset/dialogs/MessageDialog.vue';
 import { setTitle } from '@/libs/utils';
 import { countOf, formatDateTime, formatTimeAgo } from '@/libs/format';
 import { actionsOfAnyRow } from '@/libs/rowActions';
-import { ADMIN_PERMISSIONS, can } from '@/libs/datasetPermissions';
-import { ORG_SORT_OPTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, mayManageProcessingNodes, organizationRow, sortOrganizations } from '@/libs/organizationList';
+import { ADMIN_PERMISSIONS } from '@/libs/datasetPermissions';
+import { ORG_SORT_OPTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, mayManageProcessingNodes, mayOpenReportSettings, organizationRow, sortOrganizations } from '@/libs/organizationList';
 import { usePageSize, visibleListHeight, heightOfFirst, averageRowHeight } from '@/composables/usePageSize';
 import { useStackedLayout } from '@/composables/useStackedLayout';
 import { stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS } from '@/libs/responsiveColumns';
@@ -362,7 +362,7 @@ export default {
         rowActions() {
             return {
                 members: org => mayManageMembers(org),
-                report: org => this.isMemberOf(org),
+                report: org => mayOpenReportSettings(org, this.isAdmin),
                 nodes: org => mayManageProcessingNodes(org, this.isAdmin) && !this.nodesRefusedFor.has(org.slug),
                 edit: org => this.canAdministerOrg(org),
                 delete: org => mayDeleteOrganization(org)
@@ -721,13 +721,6 @@ export default {
         closeMembersDialog() {
             this.membersDialogOpen = false;
             this.selectedOrgForMembers = null;
-        },
-
-        // The user is a member of the organization (or its owner, or an administrator of the instance). The count of datasets
-        // is the Registry's mark of one: it sends none to a visitor of a public organization
-        isMemberOf(org) {
-            return this.isAdmin || org.owner === this.userName || can('dataset.create', org.permissions)
-                || can('organization.manageMembers', org.permissions) || org.datasetCount != null;
         },
 
         canManageMembersOf(org) {

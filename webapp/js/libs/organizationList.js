@@ -86,6 +86,19 @@ export function mayManageMembers(org) {
 }
 
 /**
+ * Whether the user may open the report settings of an organization: every member of it (its owner included) and an
+ * administrator of the instance; who may edit them is mayEditOrganization. The Registry says it of a member
+ * (`isMember`), and of one only it sends the count of datasets; a visitor of a public organization has neither.
+ * @param {(OrganizationLike & { datasetCount?: number | null }) | null | undefined} org  the server's organization
+ * @param {boolean} [instanceAdmin]  the user administers the instance
+ */
+export function mayOpenReportSettings(org, instanceAdmin = false) {
+    const permissions = /** @type {{ isMember?: boolean } | null | undefined} */ (org?.permissions);
+    return instanceAdmin || permissions?.isMember === true || org?.datasetCount != null
+        || can('dataset.create', org?.permissions) || can('organization.manageMembers', org?.permissions);
+}
+
+/**
  * Whether the user may open the processing nodes of an organization: who may edit it, while the Registry offers stored
  * nodes to the user. The Registry can still refuse them for one organization (the dialog emits `unavailable`).
  * @param {OrganizationLike} org  the server's organization

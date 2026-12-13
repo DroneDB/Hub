@@ -45,9 +45,12 @@
                         </div>
                     </div>
                     <!-- Right: what the user can do in the organization -->
-                    <div v-if="canManageMembers || canManageNodes || canCreateDataset" class="org-actions">
+                    <div v-if="canManageMembers || canOpenReportSettings || canManageNodes || canCreateDataset" class="org-actions">
                         <Button v-if="canManageMembers" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Manage Members" aria-label="Manage members" icon="fa-solid fa-users" label="Members" @click.stop="openMembersDialog()" />
+                        <!-- Every member can look at the report settings; only an administrator edits them (the dialog says which) -->
+                        <Button v-if="canOpenReportSettings" severity="secondary" outlined size="small" class="org-secondary-action"
+                                title="Report settings" aria-label="Report settings" icon="fa-solid fa-file-lines" label="Report settings" @click.stop="reportSettingsOpen = true" />
                         <Button v-if="canManageNodes" severity="secondary" outlined size="small" class="org-secondary-action"
                                 title="Processing nodes" aria-label="Processing nodes" icon="fa-solid fa-server" label="Processing nodes" @click.stop="nodesDialogOpen = true" />
                         <Button v-if="canCreateDataset" severity="secondary" outlined size="small" class="org-secondary-action"
@@ -242,6 +245,8 @@
                                    :can-manage-members="canManageMembers"
                                    @permissions-changed="reloadOrgInfo"
                                    @close="closeMembersDialog" />
+        <ReportSettingsDialog v-if="reportSettingsOpen" :org-slug="String($route.params.org)" :can-edit="canEditOrg"
+                              @close="reportSettingsOpen = false" />
         <ProcessingNodesDialog v-if="nodesDialogOpen" :org-slug="String($route.params.org)" :org-name="orgName"
                                @unavailable="nodesRefused = true" @close="nodesDialogOpen = false" />
 
@@ -254,7 +259,7 @@ import ActionButton from '@/components/ActionButton.vue';
 import RowActionSlot from '@/components/RowActionSlot.vue';
 import { actionsOfAnyRow } from '@/libs/rowActions';
 import { can, organizationPermissionsOf, roleOf } from '@/libs/datasetPermissions';
-import { mayEditOrganization, mayManageMembers, mayManageProcessingNodes } from '@/libs/organizationList';
+import { mayEditOrganization, mayManageMembers, mayManageProcessingNodes, mayOpenReportSettings } from '@/libs/organizationList';
 import ResourceState from '@/components/ResourceState.vue';
 import VisibilityTag from '@/components/VisibilityTag.vue';
 import OrgLogo from '@/components/OrgLogo.vue';
@@ -278,6 +283,7 @@ import ImportDatasetDialog from './ImportDatasetDialog.vue';
 import MessageDialog from '@/features/dataset/dialogs/MessageDialog.vue';
 import OrganizationDialog from '@/features/organizations/OrganizationDialog.vue';
 import OrganizationMembersDialog from '@/features/organizations/OrganizationMembersDialog.vue';
+import ReportSettingsDialog from '@/features/organizations/ReportSettingsDialog.vue';
 import ProcessingNodesDialog from '@/features/processingNodes/ProcessingNodesDialog.vue';
 import Button from 'primevue/button';
 import DataTable from 'primevue/datatable';
@@ -329,6 +335,7 @@ export default {
         ImportDatasetDialog,
         OrganizationDialog,
         OrganizationMembersDialog,
+        ReportSettingsDialog,
         ProcessingNodesDialog,
         Button,
         DataTable,
@@ -393,6 +400,7 @@ export default {
             orgEditDialogOpen: false,
             orgDialogModel: null,
             membersDialogOpen: false,
+            reportSettingsOpen: false,
             // The processing nodes of the organization, and whether the Registry refused them for it (a 403 of the list)
             nodesDialogOpen: false,
             nodesRefused: false,
@@ -433,14 +441,17 @@ export default {
         orgPermissions: function () {
             return organizationPermissionsOf(this.orgInfo);
         },
-        // The pencil of the header and the logo of its dialog, and the Members and Processing nodes buttons: the rules of
-        // libs/organizationList, which the Organizations page follows too (the read-only organizations, member management
-        // and user nodes switches included)
+        // The pencil of the header and the logo of its dialog, and the Members, Report settings and Processing nodes
+        // buttons: the rules of libs/organizationList, which the Organizations page follows too (the read-only
+        // organizations, member management and user nodes switches included)
         canEditOrg: function () {
             return mayEditOrganization(this.orgInfo, reg.isAdmin());
         },
         canManageMembers: function () {
             return mayManageMembers(this.orgInfo);
+        },
+        canOpenReportSettings: function () {
+            return mayOpenReportSettings(this.orgInfo, reg.isAdmin());
         },
         canManageNodes: function () {
             return mayManageProcessingNodes(this.orgInfo, reg.isAdmin()) && !this.nodesRefused;
@@ -1338,22 +1349,24 @@ export default {
             .org-primary-action {
                 flex: 1 1 auto;
             }
+
+            /* The others are icons, as high as Create (their name stays in aria-label and title): with their labels
+               the five actions are wider than the line */
+            .org-secondary-action {
+                align-self: stretch;
+            }
+
+            .org-secondary-action :deep(.p-button-label) {
+                display: none;
+            }
         }
     }
 
-    /* A phone: the secondary actions as icons (their name stays in aria-label and title), as high as Create */
+    /* A phone */
     @media screen and (max-width: 575.98px) {
         /* The tags are a group on their own line under the title: they wrap together, not one by one */
         .org-header .org-tags {
             flex-basis: 100%;
-        }
-
-        .org-header .org-secondary-action {
-            align-self: stretch;
-        }
-
-        .org-header .org-secondary-action :deep(.p-button-label) {
-            display: none;
         }
     }
 

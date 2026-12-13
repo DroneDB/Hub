@@ -10,7 +10,7 @@ const reg = vi.hoisted(() => ({
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
 
 const {
-    ORG_SORT_FIELDS, ORG_SORT_OPTIONS, SORT_DIRECTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, mayManageProcessingNodes,
+    ORG_SORT_FIELDS, ORG_SORT_OPTIONS, SORT_DIRECTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, mayManageProcessingNodes, mayOpenReportSettings,
     organizationRow, sortOrganizations
 } = await import('./organizationList');
 
@@ -195,6 +195,19 @@ describe('the actions of an organization', () => {
         reg.userNodes = true;
         globalThis.HubOptions = { readOnlyOrgs: true };
         expect(mayManageProcessingNodes(member(3), true)).toBe(false);
+    });
+
+    it('have the report settings for every member, and not for a visitor of a public organization', () => {
+        const permissions = { ...permissionsOfLevel(0), isMember: true };
+        expect(mayOpenReportSettings({ slug: 'acme', permissions })).toBe(true);
+        // The count of datasets, which the Registry sends to members only
+        expect(mayOpenReportSettings({ slug: 'acme', datasetCount: 0 })).toBe(true);
+        const visitor = { slug: 'acme', datasetCount: null, permissions: { ...permissions, isMember: false } };
+        expect(mayOpenReportSettings(visitor)).toBe(false);
+        expect(mayOpenReportSettings(visitor, true)).toBe(true);
+        // Nobody is signed in: no permissions
+        expect(mayOpenReportSettings({ slug: 'public', permissions: null })).toBe(false);
+        expect(mayOpenReportSettings(null)).toBe(false);
     });
 
     // The Registry lets the owner of the Public organization edit it and manage its members, and refuses its deletion
