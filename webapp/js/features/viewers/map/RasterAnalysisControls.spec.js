@@ -930,7 +930,7 @@ describe('RasterAnalysisControls results', () => {
         await render({ spotInfo: { value: 3, x: 4, y: 5, hasGeo: false } },
             { isThermal: true, isDirectValue: false, bandCount: 1, dataType: 'UInt16', unit: '', sensorId: 'flir', valueMin: 1, valueMax: 2 });
         const children = [...wrapper.get('.panel-body').element.children];
-        const notice = children.findIndex(c => c.querySelector('[data-testid="raster-thermal-notice"]'));
+        const notice = children.findIndex(c => c.matches('[data-testid="raster-thermal-notice"]'));
         const spot = children.findIndex(c => c.matches('[data-testid="raster-spot-value"]'));
         expect(notice).toBe(0);
         expect(spot).toBeGreaterThan(notice);

@@ -55,14 +55,15 @@
 
             <!-- An error and a measure that runs have no card of their own, and a result that is not there has no × to dismiss
                  them with: they carry the one that clears the overlay. Every × clears all of it, and its name says so -->
-            <div v-if="error" class="section error" data-testid="stockpile-error">
-                <i class="fas fa-exclamation-triangle" />
-                <span class="note-text">{{ error }}</span>
-                <button type="button" class="note-clear" :disabled="!canClear" :title="clearLabel" :aria-label="clearLabel"
-                        data-testid="stockpile-error-clear" @click="$emit('clearOverlay')">
-                    <i class="fas fa-times" aria-hidden="true" />
-                </button>
-            </div>
+            <PanelNote v-if="error" severity="error" class="section" data-testid="stockpile-error">
+                {{ error }}
+                <template #action>
+                    <button type="button" class="note-clear" :disabled="!canClear" :title="clearLabel" :aria-label="clearLabel"
+                            data-testid="stockpile-error-clear" @click="$emit('clearOverlay')">
+                        <i class="fas fa-times" aria-hidden="true" />
+                    </button>
+                </template>
+            </PanelNote>
 
             <div v-if="loading && !result" class="section measuring" role="status" data-testid="stockpile-measuring">
                 <i class="fas fa-spinner fa-spin" aria-hidden="true" />
@@ -73,12 +74,10 @@
                 </button>
             </div>
 
-            <div v-if="pilesError" class="section find-all-note error" data-testid="stockpile-piles-error">
-                <i class="fas fa-exclamation-triangle" aria-hidden="true" /> {{ pilesError }}
-            </div>
-            <div v-else-if="piles && !piles.length" class="section find-all-note" role="status" data-testid="stockpile-piles-empty">
+            <PanelNote v-if="pilesError" severity="error" class="section" data-testid="stockpile-piles-error">{{ pilesError }}</PanelNote>
+            <PanelNote v-else-if="piles && !piles.length" class="section" role="status" data-testid="stockpile-piles-empty">
                 No piles found. Raise the detection sensitivity to find finer ones.
-            </div>
+            </PanelNote>
             <div v-else-if="piles" class="result-card pile-list" data-testid="stockpile-piles">
                 <div class="result-card-header">
                     <span class="result-card-title">{{ pilesTitle }}</span>
@@ -87,7 +86,7 @@
                         <i class="fas fa-times" aria-hidden="true" />
                     </button>
                 </div>
-                <span class="find-all-note pile-base" data-testid="stockpile-piles-base">Volumes above the {{ pilesBaseName }}</span>
+                <span class="pile-base" data-testid="stockpile-piles-base">Volumes above the {{ pilesBaseName }}</span>
                 <div ref="pileRows" class="pile-rows">
                     <div class="pile-head" aria-hidden="true">
                         <span /><span>#</span><span>Area</span><span>Volume</span><span>Confidence</span><span />
@@ -200,10 +199,9 @@
                         <span class="result-value density-error" data-testid="stockpile-cost-error">{{ densityProblem }}</span>
                     </div>
                 </div>
-                <div v-if="!showFillRow" class="fill-hint" data-testid="stockpile-fill-hint">
-                    <i class="fas fa-info-circle" />
+                <PanelNote v-if="!showFillRow" class="fill-hint" data-testid="stockpile-fill-hint">
                     Fill volume is not applicable for the selected base plane method.
-                </div>
+                </PanelNote>
 
                 <!-- The fields keep their labels for assistive technology: the placeholders say what they are for the eye -->
                 <input id="stockpile-volume-panel-identification" v-model="localTitle" type="text" class="panel-input result-field"
@@ -332,6 +330,7 @@
 </template>
 
 <script>
+import PanelNote from '@/components/PanelNote.vue';
 import AnalysisPanel from './AnalysisPanel.vue';
 import { AREA_ICON, EDIT_VERTICES_ICON, STOCKPILE_ICON } from '@/libs/glyphs';
 import StockpileBaseMethodsDialog from './StockpileBaseMethodsDialog.vue';
@@ -361,7 +360,7 @@ const FEET_PER_METRE = 3.28084;
  */
 export default {
     name: 'StockpileVolumePanel',
-    components: { AnalysisPanel, StockpileBaseMethodsDialog, AnalysisTargetSelect },
+    components: { AnalysisPanel, PanelNote, StockpileBaseMethodsDialog, AnalysisTargetSelect },
     // An embedded map has no header, so no Preferences window to open
     // The size class of the map (MapCore provides it); a panel mounted without one is on a map that is not narrow
     inject: { embed: { default: false }, mapSize: { default: null } },
@@ -657,16 +656,6 @@ export default {
 <style scoped>
 /* Shared look and palette: css/_analysis-panel.scss */
 
-.find-all-note {
-    margin: 0;
-    font-size: 0.75rem;
-    color: var(--panel-text-soft);
-}
-
-.find-all-note.error {
-    color: var(--panel-warn-text);
-}
-
 /* The list: one line per pile, as wide as the card, scrolled when there are many. A row is a tick, the button
    that chooses the pile (its four figures) and Add, or the check mark of a pile that was added.
    The list is one grid, and the header, each row and the button of each row take its columns (subgrid): a column is as
@@ -675,6 +664,8 @@ export default {
 .pile-base {
     display: block;
     margin: 0.1rem 0 0.35rem;
+    font-size: 0.75rem;
+    color: var(--panel-text-soft);
 }
 
 .pile-rows {
@@ -958,51 +949,21 @@ export default {
 
 .fill-hint {
     margin-top: 0.35rem;
-    padding: 0.35rem 0.5rem;
-    background: rgba(var(--ddb-glass-rgb), 0.06);
-    border-left: 2px solid rgba(var(--panel-warn-rgb), 0.6);
-    color: var(--panel-text-soft);
-    font-size: 0.72rem;
-    line-height: 1.3;
-    border-radius: 0.2rem;
 }
 
-.fill-hint i {
-    color: var(--panel-accent);
-    margin-right: 0.25rem;
-}
-
-/* A note that has no card (an error, a measure that runs): the icon, the text and the × that dismisses it */
-.section.error,
+/* A measure that runs has no card: the spinner, the text and the × that stops it */
 .section.measuring {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 0.4rem;
+    color: var(--panel-text-soft);
     font-size: 0.75rem;
     line-height: 1.3;
 }
 
-.section.error {
-    color: var(--panel-warn-text);
-    background: rgba(var(--panel-warn-rgb), 0.1);
-    border: 1px solid rgba(var(--panel-warn-rgb), 0.3);
-    border-radius: 4px;
-    padding: 0.4rem 0.5rem;
-}
-
-.section.measuring {
-    align-items: center;
-    color: var(--panel-text-soft);
-}
-
-.section.error > i:first-child,
 .section.measuring > i:first-child {
     color: var(--panel-accent);
     flex-shrink: 0;
-}
-
-.section.error > i:first-child {
-    margin-top: 0.1rem;
 }
 
 .note-text {

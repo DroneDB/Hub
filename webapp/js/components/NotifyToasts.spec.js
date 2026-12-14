@@ -3,6 +3,7 @@
  * own host, and a toast with an action shows its button, which runs it and closes the toast.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import { severityIcon } from '@/libs/severityIcons';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ToastService from 'primevue/toastservice';
@@ -45,14 +46,14 @@ describe('NotifyToasts', () => {
         expect(hosts()).toHaveLength(2);
     });
 
-    it('shows the summary, the detail and the severity icon of a toast as PrimeVue draws them by default', async () => {
+    it('shows the summary, the detail and the icon of a toast, the one a message box has for the same severity', async () => {
         await mountWithService();
         notify.error('Disk full', { summary: 'Save failed' });
         await flushPromises();
         const toast = document.querySelector('.p-toast-message');
         expect(toast.querySelector('.p-toast-summary').textContent).toBe('Save failed');
         expect(toast.querySelector('.p-toast-detail').textContent).toBe('Disk full');
-        expect(toast.querySelector('svg.p-toast-message-icon')).not.toBeNull();
+        expect([...toast.querySelector('.p-toast-message-icon').classList]).toEqual(expect.arrayContaining(severityIcon('error').split(' ')));
         expect(toast.querySelector('.toast-action')).toBeNull();
     });
 

@@ -56,20 +56,14 @@
             </div>
 
             <!-- The raster has not the bands the formula needs -->
-            <div v-if="formulaRefused" class="section" role="alert" data-testid="plant-health-formula-error">
-                <div class="single-band-info">
-                    <i class="fas fa-exclamation-triangle" />
-                    <span>This formula cannot be computed for this image.</span>
-                </div>
-            </div>
+            <PanelNote v-if="formulaRefused" severity="error" class="section" role="alert" data-testid="plant-health-formula-error">
+                This formula cannot be computed for this image.
+            </PanelNote>
 
             <!-- Single band info message -->
-            <div v-if="rasterInfo.bands && rasterInfo.bands.length === 1" class="section">
-                <div class="single-band-info">
-                    <i class="fas fa-info-circle" />
-                    <span>Single band image. Use <strong>Merge Multispectral</strong> to combine bands for vegetation indices.</span>
-                </div>
-            </div>
+            <PanelNote v-if="rasterInfo.bands && rasterInfo.bands.length === 1" class="section">
+                Single band image. Use <strong>Merge Multispectral</strong> to combine bands for vegetation indices.
+            </PanelNote>
 
             <!-- Colormap (when formula is active) -->
             <div v-if="selectedFormula" class="panel-row">
@@ -117,22 +111,20 @@
             <div v-if="statisticsState === 'loading'" class="stats-line" data-testid="plant-health-stats-loading">
                 <LoadingSpinner inline label="Reading the statistics of the raster…" />
             </div>
-            <div v-else-if="statisticsState === 'failed'" class="stats-line statistics-failed" role="alert"
-                 data-testid="plant-health-stats-failed">
-                <span>The statistics could not be read: {{ statisticsError }}</span>
-                <button type="button" class="panel-btn" data-testid="plant-health-stats-retry" @click="loadMetadata">Try again</button>
-            </div>
+            <PanelNote v-else-if="statisticsState === 'failed'" severity="error" role="alert" data-testid="plant-health-stats-failed">
+                The statistics could not be read: {{ statisticsError }}
+                <button type="button" class="panel-btn info-retry" data-testid="plant-health-stats-retry" @click="loadMetadata">Try again</button>
+            </PanelNote>
             <p v-else-if="metadata && metadata.statistics" class="stats-line" data-testid="plant-health-stats">
                 Min {{ formatNum(firstBandStats.min) }} · Max {{ formatNum(firstBandStats.max) }} · Mean {{ formatNum(firstBandStats.mean) }} · σ {{ formatNum(firstBandStats.stddev || firstBandStats.std) }}
             </p>
         </div>
 
         <div v-else-if="rasterInfoError" class="panel-body" role="alert" data-testid="plant-health-info-failed">
-            <div class="single-band-info">
-                <i class="fas fa-exclamation-triangle" />
-                <span>The raster could not be read: {{ rasterInfoError }}</span>
-            </div>
-            <button type="button" class="panel-btn info-retry" @click="loadRasterInfo">Try again</button>
+            <PanelNote severity="error">
+                The raster could not be read: {{ rasterInfoError }}
+                <button type="button" class="panel-btn info-retry" @click="loadRasterInfo">Try again</button>
+            </PanelNote>
         </div>
         <div v-else class="panel-body loading">
             <LoadingSpinner inline label="Loading raster info..." />
@@ -160,6 +152,7 @@
 
 <script>
 import AnalysisPanel from './AnalysisPanel.vue';
+import PanelNote from '@/components/PanelNote.vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import HistogramChart from '@/features/viewers/map/HistogramChart.vue';
 import ColormapDropdown from '@/features/viewers/map/ColormapDropdown.vue';
@@ -199,7 +192,7 @@ function rescaleOf(min, max) {
  * rescaling, and copy-link functionality.
  */
 export default {
-    components: { AnalysisPanel, HistogramChart, ColormapDropdown, BandSelector, PlantHealthFormulasDialog, LoadingSpinner, RescaleFields, StyleViewActions, RasterExportButton },
+    components: { AnalysisPanel, PanelNote, HistogramChart, ColormapDropdown, BandSelector, PlantHealthFormulasDialog, LoadingSpinner, RescaleFields, StyleViewActions, RasterExportButton },
     props: {
         visible: { type: Boolean, default: false },
         dataset: { type: Object, default: null },
@@ -663,35 +656,8 @@ export default {
     color: var(--panel-muted);
 }
 
-.single-band-info {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.4rem;
-    font-size: 0.75rem;
-    color: var(--panel-text-soft);
-    background: rgba(var(--ddb-glass-rgb), 0.05);
-    border: 1px solid rgba(var(--ddb-glass-rgb), 0.1);
-    border-radius: 4px;
-    padding: 0.4rem 0.5rem;
-    line-height: 1.3;
-}
-
-.statistics-failed {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem;
-    color: var(--panel-text-soft);
-}
-
 .info-retry {
+    display: block;
     margin-top: 0.5rem;
 }
-
-.single-band-info i {
-    color: var(--panel-info);
-    margin-top: 0.1rem;
-    flex-shrink: 0;
-}
-
 </style>

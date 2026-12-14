@@ -50,11 +50,9 @@
         <div v-if="rasterInfo" class="panel-body">
             <!-- Raw counts of a sensor (no calibration, not temperatures): the notice. A raster whose values are temperatures
                  says the unit they are in -->
-            <div v-if="isThermal && !thermalUnit" class="section">
-                <div class="no-calibration-info" data-testid="raster-thermal-notice">
-                    <i class="fas fa-info-circle" />&nbsp;No thermal calibration data: Showing raw values.
-                </div>
-            </div>
+            <PanelNote v-if="isThermal && !thermalUnit" severity="warn" class="section" data-testid="raster-thermal-notice">
+                No thermal calibration data: Showing raw values.
+            </PanelNote>
             <div v-else-if="isThermal && !rasterInfo.calibration" class="section">
                 <div class="thermal-file-unit" data-testid="raster-thermal-file-unit">
                     <i class="fas fa-info-circle" />&nbsp;Values in {{ thermalUnit }} from the file.
@@ -89,9 +87,7 @@
                     </button>
                 </div>
                 <LoadingSpinner v-if="areaStatsLoading" inline label="Computing statistics..." />
-                <div v-else-if="areaStatsError" class="profile-error">
-                    <i class="fas fa-exclamation-triangle" /> {{ areaStatsError }}
-                </div>
+                <PanelNote v-else-if="areaStatsError" severity="error">{{ areaStatsError }}</PanelNote>
                 <dl v-else class="stats-grid area-stats">
                     <div v-for="row in areaStatsRows" :key="row.label">
                         <dt>{{ row.label }}</dt>
@@ -111,9 +107,7 @@
                     </button>
                 </div>
                 <LoadingSpinner v-if="profileLoading && !profile" inline label="Computing profile..." />
-                <div v-if="profileError" class="profile-error">
-                    <i class="fas fa-exclamation-triangle" /> {{ profileError }}
-                </div>
+                <PanelNote v-if="profileError" severity="error">{{ profileError }}</PanelNote>
                 <RasterProfileChart v-if="profile"
                                     :profile="profile"
                                     :unit="valueUnit(profile.unit)"
@@ -182,15 +176,13 @@
                            data-testid="raster-nodata-input" @change="onNodataChange">
                 </div>
                 <div v-if="nodataError" class="panel-row-note">
-                    <div class="profile-error" data-testid="raster-nodata-error">
-                        <i class="fas fa-exclamation-triangle" /> {{ nodataError }}
-                    </div>
+                    <PanelNote severity="error" data-testid="raster-nodata-error">{{ nodataError }}</PanelNote>
                 </div>
                 <div v-else-if="nodataInvalid" class="panel-row-note">
-                    <div class="no-calibration-info" data-testid="raster-nodata-invalid">
-                        <i class="fas fa-info-circle" />&nbsp;The NoData value of the file ({{ fileNodataText }}) cannot be held
+                    <PanelNote severity="warn" data-testid="raster-nodata-invalid">
+                        The NoData value of the file ({{ fileNodataText }}) cannot be held
                         by its data type: no pixel is treated as no data. Enter the value of the background (for example 0).
-                    </div>
+                    </PanelNote>
                 </div>
             </div>
         </div>
@@ -217,6 +209,7 @@
 
 <script>
 import AnalysisPanel from './AnalysisPanel.vue';
+import PanelNote from '@/components/PanelNote.vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import ColormapDropdown from '@/features/viewers/map/ColormapDropdown.vue';
 import AnalysisTargetSelect from './AnalysisTargetSelect.vue';
@@ -236,7 +229,7 @@ import { RASTER_ANALYSIS_ICON } from '@/libs/glyphs';
 const formatCount = n => formatNumber(n, 'count');
 
 export default {
-    components: { AnalysisPanel, ColormapDropdown, RasterProfileChart, LoadingSpinner, AnalysisTargetSelect, RescaleFields, StyleViewActions, RasterExportButton },
+    components: { AnalysisPanel, PanelNote, ColormapDropdown, RasterProfileChart, LoadingSpinner, AnalysisTargetSelect, RescaleFields, StyleViewActions, RasterExportButton },
     props: {
         visible: { type: Boolean, default: false },
         dataset: { type: Object, default: null },
@@ -759,25 +752,6 @@ export default {
 .spot-coords {
     font-size: 0.7rem;
     color: var(--panel-text-faint);
-}
-
-.profile-error {
-    font-size: 0.72rem;
-    color: var(--panel-error-text);
-    margin-bottom: 0.25rem;
-}
-
-.no-calibration-info {
-    background: rgba(var(--panel-warn-rgb), 0.15);
-    border: 1px solid rgba(var(--panel-warn-rgb), 0.3);
-    border-radius: 0.25rem;
-    padding: 0.3rem 0.5rem;
-    font-size: 0.75rem;
-    color: var(--panel-warn);
-}
-
-.no-calibration-info i {
-    margin-right: 0.2rem;
 }
 
 .thermal-file-unit {

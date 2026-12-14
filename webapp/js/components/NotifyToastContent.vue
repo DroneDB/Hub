@@ -1,7 +1,7 @@
 <template>
     <!-- The body of a toast, as PrimeVue draws it by default (the icon of the severity, the summary, the detail), and
          the one action a toast may carry. PrimeVue's own classes: the theme styles them -->
-    <component :is="icon" class="p-toast-message-icon" aria-hidden="true" />
+    <i class="p-toast-message-icon" :class="icon" aria-hidden="true" />
     <div class="p-toast-message-text">
         <span class="p-toast-summary">{{ message.summary }}</span>
         <div v-if="message.detail" class="p-toast-detail">{{ message.detail }}</div>
@@ -12,24 +12,19 @@
 <script setup>
 /**
  * NotifyToastContent - the content of every toast of the app (NotifyToasts passes it to each <Toast> host as its
- * `message` template). Without an action it looks as PrimeVue's default content; with one (notify.*(..., { action }))
+ * `message` template). The icon is the one the message boxes have for the same severity. With an action (notify.*(..., { action }))
  * the action is a button under the text, in the colour of the toast's text. A click runs the action and closes the toast.
  */
 import { computed } from 'vue';
-import CheckIcon from '@primevue/icons/check';
-import InfoCircleIcon from '@primevue/icons/infocircle';
-import ExclamationTriangleIcon from '@primevue/icons/exclamationtriangle';
-import TimesCircleIcon from '@primevue/icons/timescircle';
 import { runToastAction } from '@/libs/notify';
+import { severityIcon } from '@/libs/severityIcons';
 
 const props = defineProps({
     // The message PrimeVue holds: { severity, summary, detail, data: { action } }
     message: { type: Object, required: true }
 });
 
-const ICONS = { success: CheckIcon, info: InfoCircleIcon, warn: ExclamationTriangleIcon, error: TimesCircleIcon };
-
-const icon = computed(() => ICONS[props.message.severity] ?? InfoCircleIcon);
+const icon = computed(() => severityIcon(props.message.severity));
 const action = computed(() => props.message.data?.action ?? null);
 </script>
 
