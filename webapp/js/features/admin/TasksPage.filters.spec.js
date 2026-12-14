@@ -4,7 +4,7 @@
  * a click on Created, State or Tool asks the server for that order.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import Select from 'primevue/select';
 
@@ -30,7 +30,7 @@ async function render(search = '', items = [ROW], total = items.length) {
     // The server's page: nothing past the end of the list
     reg.admin.adminTasks = vi.fn(({ skip }) => Promise.resolve({ items: skip < total ? items : [], total }));
     wrapper = mount(TasksPage, {
-        global: { plugins: [PrimeVue], mocks: { $notify: { success: vi.fn(), error: vi.fn() }, $router: { push: vi.fn() } } }
+        global: { plugins: [PrimeVue], stubs: { RouterLink: RouterLinkStub }, mocks: { $notify: { success: vi.fn(), error: vi.fn() }, $router: { push: vi.fn() } } }
     });
     await flushPromises();
     return wrapper;

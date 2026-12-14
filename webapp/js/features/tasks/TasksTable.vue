@@ -55,7 +55,8 @@
             </Column>
             <Column v-if="showDataset" header="Dataset" class="col-fit" v-bind="stackedColumn('Dataset', 'md')">
                 <template #body="slotProps">
-                    <span class="dataset-cell" :title="`${slotProps.data.orgSlug}/${slotProps.data.dsSlug}`">{{ slotProps.data.orgSlug }}/{{ slotProps.data.dsSlug }}</span>
+                    <RouterLink class="dataset-cell" :to="datasetLocation({ org: slotProps.data.orgSlug, ds: slotProps.data.dsSlug })"
+                                :title="`${slotProps.data.orgSlug}/${slotProps.data.dsSlug}`">{{ slotProps.data.orgSlug }}/{{ slotProps.data.dsSlug }}</RouterLink>
                 </template>
             </Column>
             <Column v-if="showOwner" header="Owner" class="col-fit" v-bind="stackedColumn('Owner', 'xl')">
@@ -149,6 +150,7 @@
 </template>
 
 <script>
+import { RouterLink } from 'vue-router';
 import { useTaskFormatting } from '@/composables/useTaskFormatting';
 import Button from 'primevue/button';
 import Tag from 'primevue/tag';
@@ -159,6 +161,7 @@ import ProgressBar from 'primevue/progressbar';
 import EmptyState from '@/components/EmptyState.vue';
 import { stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS } from '@/libs/responsiveColumns';
 import { useStackedLayout } from '@/composables/useStackedLayout';
+import { datasetLocation } from '@/libs/dataset/datasetLinks';
 import { isWaitingForFiles, isWaitingForNode, isCancelled, queuedDetail } from '@/libs/tasks/taskFormat';
 import { childBuildsText } from '@/libs/tasks/taskGroups';
 import { isActiveState } from '@/libs/tasks/taskStates';
@@ -174,7 +177,7 @@ import { offersAction } from '@/composables/useTaskActions';
 export default {
     name: 'TasksTable',
 
-    components: { Button, EmptyState, Tag, DataTable, Column, Skeleton, ProgressBar },
+    components: { Button, EmptyState, Tag, DataTable, Column, Skeleton, ProgressBar, RouterLink },
 
 
     props: {
@@ -209,7 +212,7 @@ export default {
     setup() {
         // Secondary columns leave a narrow table; below `sm` every row is a stacked card with all of them,
         // and the hidden header's sortable cells leave the tab order
-        return { ...useTaskFormatting(), childBuildsText, queuedDetail, stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS, stacked: useStackedLayout() };
+        return { ...useTaskFormatting(), childBuildsText, queuedDetail, datasetLocation, stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS, stacked: useStackedLayout() };
     },
     data() {
         return {

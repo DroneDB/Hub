@@ -8,7 +8,7 @@
  * holds (1320 - 200 - 45 - 56) / 72 = 14 rows.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 
 const reg = vi.hoisted(() => ({
@@ -33,7 +33,7 @@ async function render(search = '', total = 100) {
     reg.admin.adminTasks = vi.fn(({ skip }) => Promise.resolve({ items: skip < total ? [ROW] : [], total }));
     wrapper = mount(TasksPage, {
         attachTo: document.body,
-        global: { plugins: [PrimeVue], mocks: { $notify: { success: vi.fn(), error: vi.fn() }, $router: { push: vi.fn() } } }
+        global: { plugins: [PrimeVue], stubs: { RouterLink: RouterLinkStub }, mocks: { $notify: { success: vi.fn(), error: vi.fn() }, $router: { push: vi.fn() } } }
     });
     await flushPromises();
     return wrapper;

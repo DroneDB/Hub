@@ -5,7 +5,7 @@
  * text, and the sort of the admin list and the empty state that clears the filters.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { mount, RouterLinkStub } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 
 const reg = vi.hoisted(() => ({ features: { value: () => [] } }));
@@ -35,7 +35,7 @@ function screenIsPhone(matches) {
 const mountTable = (props = {}) => {
     wrapper = mount(TasksTable, {
         props: { tasks: [task], tools: [{ id: 'build', title: 'Build' }], rows: 10, showOwner: true, showDataset: true, ...props },
-        global: { plugins: [PrimeVue] }
+        global: { plugins: [PrimeVue], stubs: { RouterLink: RouterLinkStub } }
     });
     return wrapper;
 };
@@ -94,6 +94,19 @@ describe('TasksTable below sm', () => {
         expect(w.find('.p-datatable').classes()).toContain('stacked-table');
         expect(w.find('tbody tr').findAll('td').map(td => td.attributes('data-label') ?? null))
             .toEqual(['State', null, 'Dataset', 'Owner', 'Progress', 'Created', 'Duration', null]);
+    });
+});
+
+describe('TasksTable, the dataset of a task', () => {
+    it('is a link to the page of the dataset', () => {
+        const link = mountTable().findComponent(RouterLinkStub);
+        expect(link.text()).toBe('acme/site');
+        expect(link.props('to')).toEqual({ path: '/r/acme/site' });
+        expect(link.attributes('title')).toBe('acme/site');
+    });
+
+    it('is not in the table of one dataset', () => {
+        expect(mountTable({ showDataset: false }).findComponent(RouterLinkStub).exists()).toBe(false);
     });
 });
 
