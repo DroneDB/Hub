@@ -185,10 +185,10 @@ test('the keyboard reaches a disabled toolbar action and its reason', async () =
             const el = document.activeElement;
             if (el?.getAttribute('aria-label') !== 'Rename') return null;
             const reason = document.getElementById(el.getAttribute('aria-describedby') || '');
-            return { disabled: el.getAttribute('aria-disabled'), reason: reason?.textContent, title: el.getAttribute('title') };
+            return { disabled: el.getAttribute('aria-disabled'), reason: reason?.textContent, tooltip: document.querySelector('.ddb-tooltip--reason')?.textContent };
         });
     }
-    assert.deepEqual(found, { disabled: 'true', reason: 'Select one file to rename', title: 'Rename: Select one file to rename' });
+    assert.deepEqual(found, { disabled: 'true', reason: 'Select one file to rename', tooltip: 'Rename: Select one file to rename' });
 });
 
 // Written, not run in the unit's own check: needs a running Registry and a browser

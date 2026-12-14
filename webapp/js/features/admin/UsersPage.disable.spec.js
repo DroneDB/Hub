@@ -97,8 +97,8 @@ describe('UsersPage Disable and Enable', () => {
         await render();
         const own = rowOf('admin').find('button[aria-label="Disable User"]');
         expect(own.attributes('aria-disabled')).toBe('true');
-        expect(own.attributes('title')).toBe('Disable User: You cannot disable your own account');
         await own.trigger('click');
+        expect(document.querySelector('.ddb-tooltip--reason').textContent).toBe('Disable User: You cannot disable your own account');
         await flushPromises();
         expect(confirmWindow()).toBeNull();
         expect(reg.admin.disableUser).not.toHaveBeenCalled();

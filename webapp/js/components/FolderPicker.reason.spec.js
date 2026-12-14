@@ -62,7 +62,8 @@ describe('FolderPicker disabled rows', () => {
         const target = rowOf(w, 'a.tif').find('.disabled-reason');
         expect(target.attributes('tabindex')).toBe('0');
         expect(target.attributes('aria-disabled')).toBe('true');
-        expect(target.attributes('title')).toBe('Already on the map');
+        await target.trigger('click');
+        expect(document.querySelector('.ddb-tooltip--reason').textContent).toBe('Already on the map');
         // A role, so that aria-disabled is announced: a click on a row chooses it, the name is a button that is disabled
         expect(target.attributes('role')).toBe('button');
         target.element.focus();

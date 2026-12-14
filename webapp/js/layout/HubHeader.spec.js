@@ -609,7 +609,6 @@ describe('HubHeader dataset actions', () => {
         await flushPromises();
         const download = button('Download');
         expect(download.attributes('aria-disabled')).toBe('true');
-        expect(download.attributes('title')).toBe('Download: A download archive is being prepared. Please wait for it to complete.');
         expect(wrapper.find(`#${download.attributes('aria-describedby')}`).text()).toContain('A download archive is being prepared');
         await download.trigger('click');
         expect(wrapper.vm.downloadConfirmOpen).toBe(false);

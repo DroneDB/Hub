@@ -40,9 +40,10 @@ describe('Users: Delete of the built-in admin', () => {
         expect(button.attributes('disabled')).toBeUndefined();
         expect(button.attributes('aria-disabled')).toBe('true');
         expect(describedBy(button)).toBe('The built-in admin account cannot be deleted');
-        expect(button.attributes('title')).toBe('Delete User: The built-in admin account cannot be deleted');
         button.element.focus();
         expect(document.activeElement).toBe(button.element);
+        button.element.click();
+        expect(document.querySelector('.ddb-tooltip--reason').textContent).toBe('Delete User: The built-in admin account cannot be deleted');
     });
 
     it('does not open the delete window on a click, and leaves another user\'s Delete enabled', async () => {
@@ -77,10 +78,10 @@ describe('Organization Management: Delete of the Public organization', () => {
         expect(button.getAttribute('aria-disabled')).toBe('true');
         expect(button.hasAttribute('disabled')).toBe(false);
         expect(document.getElementById(button.getAttribute('aria-describedby')).textContent).toBe('The Public organization cannot be deleted');
-        expect(button.title).toBe('Delete Organization: The Public organization cannot be deleted');
         button.focus();
         expect(document.activeElement).toBe(button);
         button.click();
+        expect(document.querySelector('.ddb-tooltip--reason').textContent).toBe('Delete Organization: The Public organization cannot be deleted');
         await flushPromises();
         expect(wrapper.vm.showDeleteDialog).toBe(false);
     });

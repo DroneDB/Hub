@@ -1,5 +1,6 @@
 <template>
-    <Button v-bind="$attrs" :icon="icon" :label="showLabel ? label : undefined" :aria-label="label" :title="tooltip"
+    <Button v-reason-tooltip="reasonText" v-bind="$attrs" :icon="icon" :label="showLabel ? label : undefined" :aria-label="label"
+            :title="reasonText ? undefined : label"
             :aria-disabled="disabled ? 'true' : undefined" :aria-describedby="describedBy"
             :aria-pressed="pressed === undefined ? undefined : String(!!pressed)"
             :class="{ 'action-disabled': disabled }" @click="onClick">
@@ -13,12 +14,14 @@
 <script>
 import { useId } from 'vue';
 import Button from 'primevue/button';
+import { vReasonTooltip } from '@/libs/reasonTooltip';
 
 /**
  * ActionButton - a button of an action that may not apply now: the one pattern of a disabled
  * action. A disabled action stays focusable (aria-disabled, not disabled) and says why,
- * through aria-describedby (a hidden text) and its tooltip; a click on it does nothing. A toggle
- * gives `pressed` (aria-pressed).
+ * through aria-describedby (a hidden text) and the tooltip of libs/reasonTooltip.js, which shows on hover,
+ * on keyboard focus and on a click or a tap; a click on it does nothing else. An action that is on has its
+ * name as the browser's title. A toggle gives `pressed` (aria-pressed).
  *
  * Props:
  *   label          - the action's name (the accessible name; shown with `showLabel`)
@@ -33,6 +36,7 @@ import Button from 'primevue/button';
 export default {
     name: 'ActionButton',
     components: { Button },
+    directives: { reasonTooltip: vReasonTooltip },
     inheritAttrs: false,
     props: {
         label: { type: String, required: true },
@@ -50,8 +54,9 @@ export default {
         describedBy() {
             return this.disabled && this.disabledReason ? this.reasonId : undefined;
         },
-        tooltip() {
-            return this.disabled && this.disabledReason ? `${this.label}: ${this.disabledReason}` : this.label;
+        // The text of the tooltip of a disabled action; empty when there is no reason to say
+        reasonText() {
+            return this.disabled && this.disabledReason ? `${this.label}: ${this.disabledReason}` : '';
         }
     },
     methods: {

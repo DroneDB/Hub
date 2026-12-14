@@ -233,8 +233,8 @@ describe('UsageAndContactCard', () => {
         expect(saveDisabled()).toBe(true);
         expect(saveReason()).toBe('No changes to save');
         expect(saveButton().disabled).toBe(false);
-        expect(saveButton().title).toBe('Save: No changes to save');
         saveButton().click();
+        expect(document.querySelector('.ddb-tooltip--reason').textContent).toBe('Save: No changes to save');
         await flushPromises();
         expect(h.sys.saveUpdateCheckSettings).not.toHaveBeenCalled();
 

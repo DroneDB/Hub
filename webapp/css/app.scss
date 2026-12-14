@@ -712,6 +712,15 @@ $window-margin-wide: 2rem; // and on a tablet or a desktop
         color: var(--ddb-tooltip-text-dark);
         border: var(--ddb-border-width) solid var(--ddb-border-light);
     }
+
+    // Why an action is off (js/libs/reasonTooltip.js): placed in the window, and the pointer can go onto it
+    &--reason {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: max-content;
+        pointer-events: auto;
+    }
 }
 
 @font-face {

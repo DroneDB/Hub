@@ -146,8 +146,8 @@ describe('DatasetsPage rows of busy datasets', () => {
         const edit = rowOf('aukerman').find('button[aria-label="Edit dataset"]');
 
         expect(edit.attributes('aria-disabled')).toBe('true');
-        expect(edit.attributes('title')).toBe('Edit dataset: The dataset is being imported');
         await edit.trigger('click');
+        expect(document.querySelector('.ddb-tooltip--reason').textContent).toBe('Edit dataset: The dataset is being imported');
         expect(wrapper.vm.dsDialogOpen).toBe(false);
 
         const remove = rowOf('aukerman').find('button[aria-label="Delete dataset"]');

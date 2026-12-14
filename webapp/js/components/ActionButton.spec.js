@@ -28,7 +28,7 @@ describe('ActionButton', () => {
         const b = w.find('button');
         expect(b.attributes('disabled')).toBeUndefined();
         expect(b.attributes('aria-disabled')).toBe('true');
-        expect(b.attributes('title')).toBe('Rename: Select one file to rename');
+        expect(b.attributes('title')).toBeUndefined();
         const reason = document.getElementById(b.attributes('aria-describedby'));
         expect(reason.textContent).toBe('Select one file to rename');
         expect(reason.classList).toContain('visually-hidden');
@@ -36,6 +36,18 @@ describe('ActionButton', () => {
         expect(document.activeElement).toBe(b.element);
         await b.trigger('click');
         expect(w.emitted('click')).toBeUndefined();
+        // The click says why nothing happened
+        expect(document.querySelector('.ddb-tooltip--reason').textContent).toBe('Rename: Select one file to rename');
+        // Once it can run, its name is the browser's title again
+        await w.setProps({ disabled: false });
+        expect(document.querySelector('.ddb-tooltip--reason')).toBeNull();
+        expect(b.attributes('title')).toBe('Rename');
+        w.unmount();
+    });
+
+    it('keeps its name as the title when it is disabled without a reason', () => {
+        const w = mountButton({ label: 'Rename', disabled: true });
+        expect(w.find('button').attributes('title')).toBe('Rename');
         w.unmount();
     });
 

@@ -87,7 +87,8 @@ describe('HubToolbar', () => {
         const b = w.find('button[aria-label="Delete"]');
         expect(b.attributes('disabled')).toBeUndefined();
         expect(b.attributes('aria-disabled')).toBe('true');
-        expect(b.attributes('title')).toBe('Delete: Select the files to delete');
+        // The reason has a tooltip of its own (libs/reasonTooltip.js), not the browser's as well
+        expect(b.attributes('title')).toBeUndefined();
         const reason = w.find(`#${b.attributes('aria-describedby')}`);
         expect(reason.text()).toBe('Select the files to delete');
         await b.trigger('click');
