@@ -29,7 +29,7 @@
                 </div>
 
                 <div class="mb-3">
-                    <label for="import-title" class="d-block mb-1"><strong>Title in {{ targetName }}</strong></label>
+                    <label for="import-title" class="d-block mb-1"><strong>Name in {{ targetName }}</strong></label>
                     <InputText id="import-title" v-model="title" class="w-100" maxlength="100" autocomplete="off" :invalid="!!titleError"
                                :aria-invalid="titleError ? 'true' : undefined" :aria-describedby="titleError ? 'import-title-error' : undefined" :disabled="importing" />
                     <FieldError id="import-title-error" :message="titleError" />

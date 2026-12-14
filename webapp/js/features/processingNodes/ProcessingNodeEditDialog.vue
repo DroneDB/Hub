@@ -8,7 +8,7 @@
             </MessageBox>
 
             <div class="mb-3">
-                <label for="node-title" class="d-block mb-1"><strong>Title</strong></label>
+                <label for="node-title" class="d-block mb-1"><strong>Name</strong></label>
                 <InputText id="node-title" v-model="title" class="w-100" maxlength="100" autocomplete="off" :invalid="!!errors.title"
                            :aria-invalid="errors.title ? 'true' : undefined" :aria-describedby="errors.title ? 'node-title-error' : undefined" />
                 <FieldError id="node-title-error" :message="errors.title" />

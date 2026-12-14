@@ -207,6 +207,7 @@ describe('ProcessingNodesDialog: add', () => {
         expect(field('node-url').value).toBe('https://spark1.webodm.net');
         expect(field('node-url').readOnly).toBe(true);
         expect(field('node-title').value).toBe('WebODM Lightning');
+        expect(body().querySelector('label[for="node-title"]').textContent).toBe('Name');
         expect(body().querySelector('[data-test="org-disclosure"]').textContent).toBe('Everyone in this organization can run jobs with this token, using its credits and its concurrency limit.');
         expect(body().querySelector('[data-test="token-help-link"]').getAttribute('href')).toBe('https://webodm.net/register');
 
@@ -280,9 +281,9 @@ describe('ProcessingNodesDialog: add', () => {
         expect(field('node-url').getAttribute('aria-describedby')).toBe('node-url-error');
 
         // The provider has no place of its own: its refusal is in the form, next to the one of a field that has
-        api.create.mockRejectedValueOnce(new ApiError('Invalid', 400, { errors: { title: ['A node with this title already exists.'], provider: ['Unknown provider.'] } }));
+        api.create.mockRejectedValueOnce(new ApiError('Invalid', 400, { errors: { title: ['A node with this name already exists.'], provider: ['Unknown provider.'] } }));
         await click(confirmButton());
-        expect(body().querySelector('#node-title-error').textContent).toBe('A node with this title already exists.');
+        expect(body().querySelector('#node-title-error').textContent).toBe('A node with this name already exists.');
         expect(body().querySelector('[data-test="form-error"]').textContent).toContain('Unknown provider.');
         expect(body().querySelector('[data-test="form-error"]').textContent).not.toContain('Invalid');
     });
@@ -300,13 +301,13 @@ describe('ProcessingNodesDialog: add', () => {
     });
 
     it('shows the refusal of the Registry at its field, and clears it when the field is edited', async () => {
-        api.create.mockRejectedValueOnce(new ApiError('Invalid', 400, { errors: { title: ['A node with this title already exists.'], url: ['This host is not allowed on this Hub.'] } }));
+        api.create.mockRejectedValueOnce(new ApiError('Invalid', 400, { errors: { title: ['A node with this name already exists.'], url: ['This host is not allowed on this Hub.'] } }));
         await render();
         await click(buttonNamed('Add node'));
         await type('node-title', 'Box');
         await type('node-url', 'https://node.example.com');
         await click(confirmButton());
-        expect(body().querySelector('#node-title-error').textContent).toBe('A node with this title already exists.');
+        expect(body().querySelector('#node-title-error').textContent).toBe('A node with this name already exists.');
         expect(body().querySelector('#node-url-error').textContent).toBe('This host is not allowed on this Hub.');
         await type('node-title', 'Box 2');
         expect(body().querySelector('#node-title-error')).toBeNull();
@@ -525,6 +526,7 @@ describe('ProcessingNodesDialog: import', () => {
         await render();
         await click(buttonNamed('Import from another organization'));
         expect(field('import-title').value).toBe('Alpha box');
+        expect(body().querySelector('label[for="import-title"]').textContent).toMatch(/^Name in /);
         expect(body().querySelector('[data-test="import-disclosure"]').textContent)
             .toBe('Everyone in Acme Survey can run jobs with this token, using the credits and the concurrency limit of its account, the same as in Alpha Org.');
 
@@ -536,21 +538,21 @@ describe('ProcessingNodesDialog: import', () => {
 
     it('shows a taken title under the title field', async () => {
         importable = SOURCE;
-        api.importNode.mockRejectedValueOnce(new ApiError('Conflict', 409, { errors: { title: ['A node with this title already exists.'] } }));
+        api.importNode.mockRejectedValueOnce(new ApiError('Conflict', 409, { errors: { title: ['A node with this name already exists.'] } }));
         await render();
         await click(buttonNamed('Import from another organization'));
         await click(confirmButton());
-        expect(body().querySelector('#import-title-error').textContent).toBe('A node with this title already exists.');
+        expect(body().querySelector('#import-title-error').textContent).toBe('A node with this name already exists.');
         expect(items()).toHaveLength(1);
     });
 
     it('shows a refusal of the address or the provider of the source in the form, next to a taken title under its field', async () => {
         importable = SOURCE;
-        api.importNode.mockRejectedValueOnce(new ApiError('Invalid', 400, { errors: { title: ['A node with this title already exists.'], url: ['This host is not allowed on this Hub.'] } }));
+        api.importNode.mockRejectedValueOnce(new ApiError('Invalid', 400, { errors: { title: ['A node with this name already exists.'], url: ['This host is not allowed on this Hub.'] } }));
         await render();
         await click(buttonNamed('Import from another organization'));
         await click(confirmButton());
-        expect(body().querySelector('#import-title-error').textContent).toBe('A node with this title already exists.');
+        expect(body().querySelector('#import-title-error').textContent).toBe('A node with this name already exists.');
         expect(body().querySelector('[data-test="form-error"]').textContent.trim()).toBe('This host is not allowed on this Hub.');
 
         api.importNode.mockRejectedValueOnce(new ApiError('Unknown provider.', 400, { errors: { provider: ['Unknown provider.'] } }));
