@@ -3,9 +3,9 @@
         <div class="file-availability-dialog">
             <div class="content">
                 <div class="description">
-                    <PrimeMessage :severity="getMessageSeverity()" :closable="false">
+                    <MessageBox :severity="getMessageSeverity()">
                         <span style="white-space: pre-line;">{{ message }}</span>
-                    </PrimeMessage>
+                    </MessageBox>
 
                     <!-- Progress indicator for a build under way (queued or running) -->
                     <div v-if="(status === 'building' || status === 'queued') && waitingForBuild" class="build-progress">
@@ -79,14 +79,14 @@
 import BuildManager from '@/libs/build/buildManager';
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Tag from 'primevue/tag';
 import { formatDateTime } from '@/libs/format';
 import { tagSeverity } from '@/libs/tasks/taskFormat';
 
 export default {
     components: {
-        Window, Button, PrimeMessage, Tag
+        Window, Button, MessageBox, Tag
     },
     props: {
         show: {

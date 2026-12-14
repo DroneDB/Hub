@@ -31,9 +31,9 @@
                         <FieldError id="settings-slug-error" :message="slugError" />
                         <small id="settings-slug-hint" class="field-hint">The dataset is at /r/{{ dataset.org }}/{{ slug.trim() || '…' }}. A slug: {{ slugRuleText }}</small>
                         <!-- A new slug breaks the links that exist: said before it is saved, and asked again on Save -->
-                        <PrimeMessage v-if="slugChanged" severity="warn" :closable="false" class="slug-warning">
+                        <MessageBox v-if="slugChanged" severity="warn" class="slug-warning">
                             {{ slugChangeWarning }}
-                        </PrimeMessage>
+                        </MessageBox>
                     </div>
                 </div>
 
@@ -146,7 +146,7 @@ import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
 import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import FieldError from '@/components/FieldError.vue';
 import DatasetCoverField from '@/components/DatasetCoverField.vue';
 import ddb from 'ddb';
@@ -177,7 +177,7 @@ export default {
     directives: { slugInput: vSlugInput },
     components: {
         LoadingSpinner,
-        Message, Window, Button, Select, InputText, PrimeMessage, FieldError, DatasetCoverField
+        Message, Window, Button, Select, InputText, MessageBox, FieldError, DatasetCoverField
     },
     props: {
         dataset: {

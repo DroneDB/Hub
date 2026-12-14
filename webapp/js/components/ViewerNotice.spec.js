@@ -18,6 +18,7 @@ describe('ViewerNotice', () => {
         const message = wrapper.get('.p-message');
         expect(message.text()).toBe('Detail reduced');
         expect(message.classes()).toContain('p-message-warn');
+        expect(message.find('i.fa-triangle-exclamation').exists()).toBe(true);
         expect(message.attributes('role')).toBe('alert');
         expect(wrapper.find('button').exists()).toBe(false);
     });

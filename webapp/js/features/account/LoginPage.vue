@@ -8,13 +8,13 @@
                 <h1>Welcome Back</h1>
                 <p>Sign in with your credentials</p>
                 <!-- Why the app brought the user here (the one-shot notice) -->
-                <Message v-if="noticeText" severity="info" :closable="false" class="login-notice">{{ noticeText }}</Message>
+                <MessageBox v-if="noticeText" severity="info" class="login-notice">{{ noticeText }}</MessageBox>
                 <Card>
                     <template #content>
                         <Form ref="formRef" :resolver="resolver" class="login-form" aria-label="Sign in" @submit="submit(signIn, $event)">
                             <template #default="$form">
                                 <!-- Why the sign-in failed, inside the card, above the fields -->
-                                <Message v-if="formError" severity="error" :closable="false" role="alert" class="login-error">{{ formError }}</Message>
+                                <MessageBox v-if="formError" severity="error" role="alert" class="login-error">{{ formError }}</MessageBox>
                                 <div class="login-field">
                                     <IconField>
                                         <InputIcon class="fa-solid fa-user" />
@@ -48,7 +48,7 @@
 </template>
 
 <script>
-import Message from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Form from '@primevue/forms/form';
@@ -83,7 +83,7 @@ function tooManyAttemptsText(e) {
 export default {
     name: 'LoginPage',
     components: {
-        Message, Button, InputText, Card, IconField, InputIcon, ProgressSpinner, Form, PasswordInput, FieldError
+        MessageBox, Button, InputText, Card, IconField, InputIcon, ProgressSpinner, Form, PasswordInput, FieldError
     },
     setup: function () {
         // One form: Enter and the button are one guarded submit, the fields are checked

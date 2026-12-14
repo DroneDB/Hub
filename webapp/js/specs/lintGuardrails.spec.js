@@ -23,7 +23,7 @@ describe('lint and build guardrails', () => {
 
     it('guard rules exist for mixins, $parent, raw storage and raw fetch in components', async () => {
         const { GUARDS } = await import(path.join(ROOT, 'eslint-rules', 'guards.mjs'));
-        expect(GUARDS.map(g => g.id)).toEqual(expect.arrayContaining(['mixins', '$parent', 'template-$parent', 'storage', 'network', 'permissions', 'template-permissions']));
+        expect(GUARDS.map(g => g.id)).toEqual(expect.arrayContaining(['mixins', '$parent', 'template-$parent', 'storage', 'network', 'permissions', 'template-permissions', 'message-box']));
     });
 
     it('build tools are devDependencies only', () => {
@@ -51,7 +51,7 @@ describe('lint and build guardrails', () => {
 
 // The guards, run by ESLint on source that breaks them: a rule that is configured but does not match is no guard
 describe('guard rules reject what they name', () => {
-    const GUARD_RULES = new Set(['no-restricted-syntax', 'no-restricted-properties', 'no-restricted-globals', 'vue/no-restricted-syntax']);
+    const GUARD_RULES = new Set(['no-restricted-syntax', 'no-restricted-properties', 'no-restricted-globals', 'vue/no-restricted-syntax', 'no-restricted-imports']);
     const eslint = new ESLint({ cwd: ROOT });
 
     /** The guard messages ESLint gives a source: a component, or a composable when the file is .js. */
@@ -99,6 +99,15 @@ describe('guard rules reject what they name', () => {
         expect(await guardsHit(mixin, 'webapp/js/composables/useSample.js')).toHaveLength(1);
         const both = "export const f = app => { app.mixin({}); return globalThis.localStorage; };\nexport const g = p => p.canWrite;\n";
         expect(await guardsHit(both, 'webapp/js/composables/useSample.js')).toHaveLength(3);
+    });
+
+    it('lets only the message box of the Hub take the one of PrimeVue, which has no icon of its own', async () => {
+        for (const name of ['primevue/message', 'primevue/inlinemessage']) {
+            const source = component(`import Message from '${name}';\nexport default { components: { Message } };`);
+            expect((await guardsHit(source)).join()).toMatch(/MessageBox\.vue/);
+            expect(await guardsHit(source, 'webapp/js/components/MessageBox.vue')).toEqual([]);
+        }
+        expect(await guardsHit(component("import MessageBox from '@/components/MessageBox.vue';\nexport default { components: { MessageBox } };"))).toEqual([]);
     });
 
     it('lets a component that stays clear of them through', async () => {

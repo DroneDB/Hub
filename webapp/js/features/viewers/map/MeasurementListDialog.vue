@@ -5,9 +5,9 @@
                 No measurements on the map.
             </div>
             <template v-else>
-                <PrimeMessage v-if="duplicates.length" severity="warn" :closable="false" class="duplicate-refs" data-testid="duplicate-refs">
+                <MessageBox v-if="duplicates.length" severity="warn" class="duplicate-refs" data-testid="duplicate-refs">
                     {{ duplicateText }}
-                </PrimeMessage>
+                </MessageBox>
                 <div class="measurement-toolbar">
                     <input id="ml-select-all" type="checkbox" class="select-all" :checked="allState === 'all'" :indeterminate="allState === 'some'"
                            :disabled="!visibleMeasurements.length" data-testid="measurement-select-all" @change="toggleItems(visibleMeasurements)">
@@ -151,7 +151,7 @@
 import { getCurrentInstance, nextTick, useId } from 'vue';
 import Window from '@/components/HubWindow';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import SearchField from '@/components/SearchField.vue';
 import MeasurementRow from './MeasurementRow.vue';
@@ -170,7 +170,7 @@ const UNGROUPED = '__ungrouped__';
 export const MEASUREMENT_DRAG_TYPE = 'application/x-ddb-measurements';
 
 export default {
-    components: { Window, Button, ConfirmDialog, PrimeMessage, SearchField, MeasurementRow, MeasurementSelectionBar },
+    components: { Window, Button, ConfirmDialog, MessageBox, SearchField, MeasurementRow, MeasurementSelectionBar },
     props: {
         measurements: {
             type: Array,

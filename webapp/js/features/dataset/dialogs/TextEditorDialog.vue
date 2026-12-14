@@ -6,27 +6,27 @@
 
                 <LoadingSpinner v-if="loading" label="Loading file..." />
 
-                <PrimeMessage v-else-if="fileTooLarge" severity="warn" :closable="false" icon="fa-solid fa-triangle-exclamation">
+                <MessageBox v-else-if="fileTooLarge" severity="warn">
                     <p>File is too large to edit ({{ formattedSize }})</p>
                     <p class="text-muted">Maximum size: {{ formattedMaxSize }}</p>
                     <div class="d-flex flex-wrap justify-content-end gap-2 mt-3 w-100">
                         <Button severity="secondary" label="Close" @click="close" />
                         <Button severity="primary" icon="fa-solid fa-download" label="Download Instead" @click="downloadFile" />
                     </div>
-                </PrimeMessage>
+                </MessageBox>
 
                 <template v-else>
-                    <PrimeMessage v-if="binaryDetected" severity="warn" :closable="false" icon="fa-solid fa-triangle-exclamation">
+                    <MessageBox v-if="binaryDetected" severity="warn">
                         This file is not text: it opens read-only.
-                    </PrimeMessage>
+                    </MessageBox>
 
                     <MarkdownSplitEditor v-if="isMarkdown" v-model="currentContent" class="editor-container"
                                          :path="entry.path" :readonly="isReadonly" :resolve-url="resolveUrl" />
                     <div v-else ref="editorContainer" class="editor-container" />
 
-                    <PrimeMessage v-if="!isReadonly && isModified" severity="info" :closable="false" icon="fa-solid fa-circle-info" class="mt-3">
+                    <MessageBox v-if="!isReadonly && isModified" severity="info" class="mt-3">
                         You have unsaved changes
-                    </PrimeMessage>
+                    </MessageBox>
 
                     <div class="footer-actions">
                         <div class="footer-left">
@@ -65,7 +65,7 @@ import Window from '@/components/HubWindow.vue';
 import Message from '@/components/HubMessage.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import { useListenerBag } from '@/composables/useEventListener';
 import { getLanguageMode, MAX_TEXT_FILE_SIZE, canFormat, formatContent, looksBinary } from '@/libs/textFileUtils';
 import { bytesToSize } from '@/libs/utils';
@@ -83,7 +83,7 @@ export default {
         Message,
         ConfirmDialog,
         Button,
-        PrimeMessage,
+        MessageBox,
         MarkdownSplitEditor
     },
 

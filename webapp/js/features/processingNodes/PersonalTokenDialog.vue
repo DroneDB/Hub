@@ -9,7 +9,7 @@
 
             <ProcessingNodeLine :title="node.title" :badge="node.badge" :state="state" class="mb-3" />
 
-            <PrimeMessage v-if="result" :severity="result.severity" :closable="false" class="mb-3" role="status" data-test="token-result">{{ result.text }}</PrimeMessage>
+            <MessageBox v-if="result" :severity="result.severity" class="mb-3" role="status" data-test="token-result">{{ result.text }}</MessageBox>
 
             <label for="personal-node-token" class="d-block mb-1"><strong>{{ hasToken ? 'Replace your token' : 'Your token' }}</strong></label>
             <PasswordInput v-model="token" input-id="personal-node-token" autocomplete="off" :error="error" :disabled="busy" placeholder="Paste your token" />
@@ -40,7 +40,7 @@
  */
 import { computed, ref } from 'vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Window from '@/components/HubWindow.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import ProcessingNodeLine from './ProcessingNodeLine.vue';

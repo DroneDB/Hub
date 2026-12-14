@@ -4,14 +4,14 @@
             <Form ref="formRef" :resolver="resolver" :initial-values="{ crs: initialCrs }" @submit="submit(apply, $event)">
                 <template #default="$form">
                     <!-- What is wrong with no field of its own (the drawing is gone, the server is down) -->
-                    <PrimeMessage v-if="formError" severity="error" role="alert" :closable="false" class="form-error">
+                    <MessageBox v-if="formError" severity="error" role="alert" class="form-error">
                         {{ formError }}
-                    </PrimeMessage>
+                    </MessageBox>
 
-                    <PrimeMessage severity="info" :closable="false">
+                    <MessageBox severity="info">
                         <strong>Drawing:</strong> {{ drawingName }}<br>
                         <strong>Now:</strong> {{ currentCrs }}
-                    </PrimeMessage>
+                    </MessageBox>
 
                     <div class="my-3 d-flex flex-column gap-2">
                         <div class="d-flex align-items-center gap-2">
@@ -47,7 +47,7 @@
 import { ref } from 'vue';
 import Form from '@primevue/forms/form';
 import Window from '@/components/HubWindow.vue';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import InputText from 'primevue/inputtext';
 import RadioButton from 'primevue/radiobutton';
 import FieldError from '@/components/FieldError.vue';
@@ -60,7 +60,7 @@ import ddb from 'ddb';
 const { pathutils } = ddb;
 
 export default {
-    components: { Window, PrimeMessage, InputText, RadioButton, Form, FieldError },
+    components: { Window, MessageBox, InputText, RadioButton, Form, FieldError },
 
     props: {
         file: { type: Object, required: true },

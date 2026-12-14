@@ -75,9 +75,9 @@
                             </div>
 
                             <div v-if="createError" class="mb-3">
-                                <PrimeMessage severity="error" :closable="false">
+                                <MessageBox severity="error">
                                     {{ createError }}
-                                </PrimeMessage>
+                                </MessageBox>
                             </div>
 
                             <div class="mb-3">
@@ -105,7 +105,7 @@ import Message from '@/components/HubMessage.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Button from 'primevue/button';
 import ActionButton from '@/components/ActionButton.vue';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
 import Tabs from 'primevue/tabs';
@@ -126,7 +126,7 @@ import { latinNameProblem, displayNameLengthProblem } from '@/libs/nameRules';
 export default {
     components: {
         LoadingSpinner,
-        Window, Message, ConfirmDialog, Button, ActionButton, PrimeMessage, InputText,
+        Window, Message, ConfirmDialog, Button, ActionButton, MessageBox, InputText,
         SearchField, EmptyState, Textarea, Tabs, TabList, Tab, TabPanels, TabPanel
     },
     emits: ['close'],

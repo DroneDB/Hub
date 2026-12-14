@@ -2,7 +2,7 @@
     <Window id="newFolder" title="Create folder" modal max-width="70%" fixed-size cancel-label="Cancel" confirm-label="Create" :busy="busy" @confirm="submitForm()" @close="onWindowClose">
         <Form ref="formRef" :resolver="resolver" :initial-values="{ name: '' }" @submit="submit(save, $event)">
             <template #default="$form">
-                <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-2 form-error">{{ formError }}</PrimeMessage>
+                <MessageBox v-if="formError" severity="error" role="alert" class="mb-2 form-error">{{ formError }}</MessageBox>
                 <label for="new-folder-name" class="d-block mb-1 fw-semibold">Folder name</label>
                 <InputText id="new-folder-name" name="name" class="newFolderInput" aria-label="Folder name" placeholder="Folder name"
                            autocomplete="off" :readonly="busy"
@@ -20,7 +20,7 @@
 import Form from '@primevue/forms/form';
 import Window from '@/components/HubWindow.vue';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import FieldError from '@/components/FieldError.vue';
 import { createResolver } from '@/libs/forms/resolver';
 import { entryNameProblem } from '@/libs/nameRules';
@@ -42,7 +42,7 @@ import { useHubForm } from '@/composables/useHubForm';
  *   folder   - dataset path of the folder ('' for the root)
  */
 export default {
-    components: { Window, InputText, Form, FieldError, PrimeMessage },
+    components: { Window, InputText, Form, FieldError, MessageBox },
 
     props: {
         createFolder: { type: Function, required: true },

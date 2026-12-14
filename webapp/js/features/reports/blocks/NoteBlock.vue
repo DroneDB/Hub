@@ -1,12 +1,12 @@
 <template>
-    <PrimeMessage :severity="block.tone === 'warning' ? 'warn' : 'info'" :closable="false" class="report-note" :role="block.tone === 'warning' ? 'alert' : 'status'">
+    <MessageBox :severity="block.tone === 'warning' ? 'warn' : 'info'" class="report-note" :role="block.tone === 'warning' ? 'alert' : 'status'">
         {{ block.text }}
-    </PrimeMessage>
+    </MessageBox>
 </template>
 
 <script setup>
 /** A note block: a line the report says about itself ("No items match the filter"), a warning where something is wrong. */
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 
 defineProps({
     /** { tone: 'info' | 'warning', text } */

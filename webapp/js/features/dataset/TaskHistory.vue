@@ -89,10 +89,10 @@
                             <li v-for="node in actionNodes" :key="node.id" data-test="node-action-row" :data-node="node.id">
                                 <div class="pg-node-action-main">
                                     <ProcessingNodeLine :title="node.title" :badge="node.badge" :host="node.host" :state="node.state" :insecure="node.insecure" />
-                                    <PrimeMessage v-if="nodeTestResults[node.id]" :severity="nodeTestResults[node.id].severity" :closable="false" class="mt-1" role="status"
-                                                  data-test="node-test-result">
+                                    <MessageBox v-if="nodeTestResults[node.id]" :severity="nodeTestResults[node.id].severity" class="mt-1" role="status"
+                                                data-test="node-test-result">
                                         {{ nodeTestResults[node.id].text }}
-                                    </PrimeMessage>
+                                    </MessageBox>
                                 </div>
                                 <Button v-if="node.source === 'shared'" size="small" severity="secondary" icon="fa-solid fa-key" data-test="node-token-action"
                                         :label="tokenActionLabel(node)" @click="openTokenDialog(node)" />
@@ -104,7 +104,7 @@
 
                     <!-- Node status (populated by "Check Node") -->
                     <div v-if="nodeStatus" class="mb-3">
-                        <PrimeMessage :severity="nodeStatus.reachable ? 'success' : 'error'" :closable="false">
+                        <MessageBox :severity="nodeStatus.reachable ? 'success' : 'error'">
                             <template v-if="nodeStatus.reachable">
                                 Node reachable - {{ nodeLoadText(nodeStatus) }}.<span v-if="nodeStatus.engine">
                                     Engine: {{ [nodeStatus.engine, nodeStatus.engineVersion].filter(Boolean).join(' ') }}.</span>
@@ -112,7 +112,7 @@
                             <template v-else>
                                 Node unreachable: {{ nodeStatus.errorMessage }}
                             </template>
-                        </PrimeMessage>
+                        </MessageBox>
                     </div>
                     <div class="mb-3">
                         <label for="task-history-task-name" class="d-block mb-1"><strong>Task name</strong> <span class="muted">(optional)</span></label>
@@ -261,7 +261,7 @@ import Window from '@/components/HubWindow.vue';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
 import Checkbox from 'primevue/checkbox';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import OdxOptionsEditor from '@/features/dataset/OdxOptionsEditor.vue';
 import FolderPicker from '@/components/FolderPicker.vue';
 import ProcessingNodeLine from '@/features/processingNodes/ProcessingNodeLine.vue';
@@ -332,7 +332,7 @@ export default {
     // ASCII capitals typed in a slug field become lowercase
     directives: { slugInput: vSlugInput },
     components: {
-        DialogHost, Button, Select, Window, InputText, Textarea, Checkbox, PrimeMessage, TasksTable, TaskFilterBar, TaskLogDialog, OdxOptionsEditor, FolderPicker, Paginator, ProcessingNodeLine, PersonalTokenDialog
+        DialogHost, Button, Select, Window, InputText, Textarea, Checkbox, MessageBox, TasksTable, TaskFilterBar, TaskLogDialog, OdxOptionsEditor, FolderPicker, Paginator, ProcessingNodeLine, PersonalTokenDialog
     },
 
     inject: {

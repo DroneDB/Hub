@@ -97,10 +97,9 @@
                                 <td>{{ bytes(storageNow.free) }}</td>
                             </tr></tbody>
                         </table>
-                        <PrimeMessage v-if="storageNow.message" :severity="storageNow.severity === 'over' ? 'error' : 'warn'" :closable="false"
-                                      icon="fa-solid fa-triangle-exclamation" size="small" class="mt-2">
+                        <MessageBox v-if="storageNow.message" :severity="storageNow.severity === 'over' ? 'error' : 'warn'" size="small" class="mt-2">
                             {{ storageNow.message }}
-                        </PrimeMessage>
+                        </MessageBox>
                     </template>
                 </div>
             </Alert>
@@ -143,7 +142,7 @@ import emitter from '@/libs/eventBus';
 import Button from 'primevue/button';
 import Menu from 'primevue/menu';
 import ProgressBar from 'primevue/progressbar';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';
 import { useUpdateCheck } from '@/composables/useUpdateCheck';
 import { mapState } from 'pinia';
@@ -185,7 +184,7 @@ export default {
         Button,
         Menu,
         ProgressBar,
-        PrimeMessage
+        MessageBox
     },
     // The versions of the software that runs (from /sys/features, provided by main.js), for the administrator's menu
     inject: { versions: { from: 'versions', default: () => ({}) } },

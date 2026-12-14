@@ -6,15 +6,15 @@
                 <div v-if="loading" class="ui active centered inline loader" />
 
                 <!-- Error message -->
-                <PrimeMessage v-if="error" severity="error" @close="error = null">
+                <MessageBox v-if="error" severity="error" @close="error = null">
                     <strong>Error</strong>: {{ error }}
-                </PrimeMessage>
+                </MessageBox>
 
                 <!-- Feature disabled message -->
-                <PrimeMessage v-if="!featureEnabled" severity="info" :closable="false">
+                <MessageBox v-if="!featureEnabled" severity="info">
                     <strong>Feature Disabled</strong>
                     <p>Organization member management is disabled on this server.</p>
-                </PrimeMessage>
+                </MessageBox>
 
                 <!-- Members list -->
                 <div v-if="featureEnabled">
@@ -91,9 +91,9 @@
                     </div>
 
                     <div v-else>
-                        <PrimeMessage severity="info" :closable="false">
+                        <MessageBox severity="info">
                             No members in this organization yet.
-                        </PrimeMessage>
+                        </MessageBox>
                     </div>
                 </div>
 
@@ -128,7 +128,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import FieldError from '@/components/FieldError.vue';
 import { fieldErrorsOf } from '@/libs/forms/serverErrors';
 import reg from '@/libs/api/sharedRegistry';
@@ -143,7 +143,7 @@ import { ADMIN_LEVEL, DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_OPTIONS } from 
 const sortByUserName = members => [...members].sort((a, b) => a.userName.localeCompare(b.userName, undefined, { sensitivity: 'base' }));
 
 export default {
-    components: { Window, ConfirmDialog, Select, InputText, Button, PrimeMessage, FieldError },
+    components: { Window, ConfirmDialog, Select, InputText, Button, MessageBox, FieldError },
 
     props: {
         orgSlug: { type: String, required: true },

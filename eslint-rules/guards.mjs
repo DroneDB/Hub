@@ -134,6 +134,16 @@ export const GUARDS = [
         allow: []
     },
     {
+        // A box of PrimeVue has no icon unless each host passes one: the Hub's box takes it from the severity
+        id: 'message-box',
+        rule: 'no-restricted-imports',
+        exempt: ['webapp/js/components/MessageBox.vue'],
+        entries: ['primevue/message', 'primevue/inlinemessage'].map(name => (
+            { name, message: 'Use components/MessageBox.vue (HubMessage for a text bound with v-model): it has the icon of its severity.' }
+        )),
+        allow: []
+    },
+    {
         id: 'network',
         rule: 'no-restricted-globals',
         entries: [

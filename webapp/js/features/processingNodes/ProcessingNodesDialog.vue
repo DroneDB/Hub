@@ -4,14 +4,14 @@
         <div class="processing-nodes">
             <div v-if="loading" class="ui active centered inline loader" role="status" aria-label="Loading the processing nodes" />
 
-            <PrimeMessage v-else-if="loadError" severity="error" role="alert" :closable="false" data-test="load-error">
+            <MessageBox v-else-if="loadError" severity="error" role="alert" data-test="load-error">
                 <strong>Error</strong>: {{ loadError }}
                 <div class="mt-2"><Button severity="secondary" size="small" label="Retry" icon="fa-solid fa-rotate-right" @click="load" /></div>
-            </PrimeMessage>
+            </MessageBox>
 
-            <PrimeMessage v-else-if="unavailable" severity="info" :closable="false" data-test="unavailable">
+            <MessageBox v-else-if="unavailable" severity="info" data-test="unavailable">
                 Processing nodes of their own are not available for this organization.
-            </PrimeMessage>
+            </MessageBox>
 
             <template v-else>
                 <p class="mb-3">
@@ -41,9 +41,9 @@
                         <div class="node-main">
                             <ProcessingNodeLine :title="node.title" :badge="providerLabel(node)" :host="node.displayHost" :state="stateOf(node)" :insecure="node.insecure === true" />
                             <small v-if="node.updatedBy" class="text-muted" data-test="node-changed">Last changed by {{ node.updatedBy }}{{ node.updatedAtUtc ? ` on ${formatDateTime(node.updatedAtUtc)}` : '' }}</small>
-                            <PrimeMessage v-if="results[node.nodeId]" :severity="results[node.nodeId].severity" :closable="false" class="mt-1" role="status" data-test="test-result">
+                            <MessageBox v-if="results[node.nodeId]" :severity="results[node.nodeId].severity" class="mt-1" role="status" data-test="test-result">
                                 {{ results[node.nodeId].text }}
-                            </PrimeMessage>
+                            </MessageBox>
                         </div>
                         <div class="node-actions">
                             <Button label="Test" icon="fa-solid fa-heart-pulse" size="small" severity="secondary" :loading="busyIds.has(node.nodeId)"
@@ -104,7 +104,7 @@
  */
 import { computed, reactive, ref } from 'vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Window from '@/components/HubWindow.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ProcessingNodeLine from './ProcessingNodeLine.vue';

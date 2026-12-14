@@ -2,7 +2,7 @@
     <Window id="align-georaster" title="Align GeoTIFF to Reference" modal width="600px" height="auto" fixed-position :busy="running" @close="$emit('close', 'close')">
         <div class="align-dialog">
             <!-- Explanation -->
-            <PrimeMessage severity="info" :closable="false" icon="fa-solid fa-circle-info" class="align-info">
+            <MessageBox severity="info" class="align-info">
                 <div>
                     Aligns the source GeoTIFF to the selected reference by template matching, correcting
                     georeferencing offsets (GPS drift, rotation, scale drift) between two surveys.<br>
@@ -11,7 +11,7 @@
                     The aligned result is added to the dataset as a <em>new</em> GeoTIFF file with the <i>_aligned</i> suffix, the original source is never modified.<br>
                     See the <a :href="docsLink" target="_blank" rel="noopener">Raster Alignment documentation</a> for details.
                 </div>
-            </PrimeMessage>
+            </MessageBox>
 
             <!-- Source (read-only) -->
             <div class="section">
@@ -56,16 +56,16 @@
                 <LoadingSpinner inline label="Validating..." />
             </div>
             <div v-else-if="validationResult">
-                <div v-if="!validationResult.ok" class="result-msg error">
+                <MessageBox v-if="!validationResult.ok" severity="error" class="result-msg">
                     {{ (validationResult.errors || []).join('; ') }}
-                </div>
-                <div v-else-if="(validationResult.warnings || []).length" class="result-msg warn">
+                </MessageBox>
+                <MessageBox v-else-if="(validationResult.warnings || []).length" severity="warn" class="result-msg">
                     {{ validationResult.warnings.join('; ') }}
-                </div>
-                <div v-else class="result-msg ok">
+                </MessageBox>
+                <MessageBox v-else severity="success" class="result-msg">
                     Compatible - Overlap: {{ formatNumber(validationResult.summary && validationResult.summary.overlapPercent, 1) }}%,
                     GSD {{ formatNumber(validationResult.summary && validationResult.summary.sourceGsdM, 3) }} m
-                </div>
+                </MessageBox>
             </div>
 
             <!-- The two tasks: the align and the build of its output, each with its real state -->
@@ -73,16 +73,18 @@
             <HeavyTaskStatus :task="buildTask" label="Build" cancellable :cancelling="cancelling" @cancel="cancelHeavyTask($event, 'Build')" />
 
             <!-- Align result (parsed from the log tail): stays until the user closes the window -->
-            <div v-if="alignResult" ref="resultBox" class="result-msg ok" data-testid="align-result">
-                Aligned - {{ resultText }}
-                <span v-if="alignResult.warning"> - {{ alignResult.warning }}</span>
+            <div v-if="alignResult" ref="resultBox" data-testid="align-result">
+                <MessageBox severity="success" class="result-msg">
+                    Aligned - {{ resultText }}
+                    <span v-if="alignResult.warning"> - {{ alignResult.warning }}</span>
+                </MessageBox>
             </div>
-            <div v-if="done" class="result-msg ok" data-testid="align-done">
+            <MessageBox v-if="done" severity="success" class="result-msg" data-testid="align-done">
                 Output saved as {{ writtenPath }}
-            </div>
+            </MessageBox>
 
             <!-- Error -->
-            <div v-if="errorMsg" class="result-msg error">{{ errorMsg }}</div>
+            <MessageBox v-if="errorMsg" severity="error" class="result-msg">{{ errorMsg }}</MessageBox>
 
         </div>
         <DialogHost :dialogs="dialogs" />
@@ -108,7 +110,7 @@ import Window    from '@/components/HubWindow.vue';
 import Button    from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Select    from 'primevue/select';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';
 import { useRequestScope, isAbort } from '@/composables/useRequestScope';
 import { useDialogs } from '@/composables/useDialogs';
@@ -132,7 +134,7 @@ import { formatAlignResult } from '@/libs/dataset/alignResult';
  */
 export default {
     name: 'AlignDialog',
-    components: { Window, Button, InputText, Select, PrimeMessage, LoadingSpinner, DialogHost, HeavyTaskStatus },
+    components: { Window, Button, InputText, Select, MessageBox, LoadingSpinner, DialogHost, HeavyTaskStatus },
 
     props: {
         sourceEntry: { type: Object, required: true },
@@ -436,7 +438,7 @@ export default {
 .hint-warn {
     display: block;
     margin-top: 0.25rem;
-    color: var(--p-yellow-700);
+    color: var(--ddb-warning-text);
     font-size: 0.8rem;
 }
 
@@ -447,13 +449,6 @@ export default {
 }
 
 .result-msg {
-    margin: 0.4rem 0;
-    padding: 0.5rem 0.75rem;
-    border-radius: 0.375rem;
-    font-size: 0.88rem;
+    margin: var(--ddb-spacing-sm) 0;
 }
-.result-msg.ok    { background: var(--p-green-50); color: var(--p-green-900); }
-.result-msg.warn  { background: var(--p-yellow-50); color: var(--p-yellow-900); }
-.result-msg.error { background: var(--p-red-50); color: var(--p-red-900); }
-
 </style>

@@ -6,7 +6,7 @@
         <div v-else class="dialog">
             <Form ref="formRef" :resolver="resolver" :initial-values="initialValues" @submit="submit(update, $event)">
                 <template #default="$form">
-                    <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</PrimeMessage>
+                    <MessageBox v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</MessageBox>
                     <div class="mb-3">
                         <label for="edit-user-dialog-username" class="d-block mb-1 fw-semibold">Username</label>
                         <InputText id="edit-user-dialog-username" :model-value="user.userName" disabled class="w-100" />
@@ -52,7 +52,7 @@
 import Form from '@primevue/forms/form';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Window from '@/components/HubWindow.vue';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import MultiSelect from 'primevue/multiselect';
 import InputText from 'primevue/inputtext';
 import InputNumber from 'primevue/inputnumber';
@@ -76,7 +76,7 @@ const quotaMegabytes = bytes => (typeof bytes === 'number' && bytes >= 0 ? Math.
 export default {
     components: {
         LoadingSpinner,
-        Window, PrimeMessage, MultiSelect, InputText, InputNumber, Button, Form, FieldError
+        Window, MessageBox, MultiSelect, InputText, InputNumber, Button, Form, FieldError
     },
     props: {
         user: {

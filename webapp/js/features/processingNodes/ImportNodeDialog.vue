@@ -4,15 +4,15 @@
         <div class="import-node">
             <div v-if="loading" class="ui active centered inline loader" role="status" aria-label="Loading the nodes you can import" />
 
-            <PrimeMessage v-else-if="loadError" severity="error" role="alert" :closable="false">
+            <MessageBox v-else-if="loadError" severity="error" role="alert">
                 {{ loadError }}
                 <div class="mt-2"><Button severity="secondary" size="small" label="Retry" icon="fa-solid fa-rotate-right" @click="load" /></div>
-            </PrimeMessage>
+            </MessageBox>
 
             <p v-else-if="!sources.length" class="text-muted mb-0" data-test="nothing-to-import">None of your other organizations has a node you can import.</p>
 
             <form v-else novalidate @submit.prevent="importNode">
-                <PrimeMessage v-if="formError" severity="error" role="alert" :closable="false" class="mb-3" data-test="form-error">{{ formError }}</PrimeMessage>
+                <MessageBox v-if="formError" severity="error" role="alert" class="mb-3" data-test="form-error">{{ formError }}</MessageBox>
 
                 <div class="mb-3">
                     <label id="import-source-org-label" for="import-source-org" class="d-block mb-1"><strong>Organization to copy from</strong></label>
@@ -36,7 +36,7 @@
                 </div>
 
                 <!-- The copy keeps the token of the source: the people of this organization use its account -->
-                <PrimeMessage severity="info" :closable="false" class="mb-0" data-test="import-disclosure">{{ disclosure }}</PrimeMessage>
+                <MessageBox severity="info" class="mb-0" data-test="import-disclosure">{{ disclosure }}</MessageBox>
             </form>
         </div>
     </Window>
@@ -60,7 +60,7 @@
 import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Select from 'primevue/select';
 import Window from '@/components/HubWindow.vue';
 import FieldError from '@/components/FieldError.vue';

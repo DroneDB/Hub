@@ -2,7 +2,7 @@
     <Window id="organizationDialog" :title="title" modal size-class="dialog-lg" fixed-size :confirm-label="isNew ? 'Create' : 'Save'" :busy="busy" @confirm="submitForm()" @close="onWindowClose">
         <Form ref="formRef" :resolver="resolver" :initial-values="initialValues" @submit="submit(saveOrganization, $event)">
             <template #default="$form">
-                <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</PrimeMessage>
+                <MessageBox v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</MessageBox>
                 <div class="mb-3">
                     <label for="organization-dialog-name" class="d-block mb-1 fw-semibold">Name</label>
                     <InputText id="organization-dialog-name" name="name" placeholder="Name" autocomplete="off"
@@ -54,7 +54,7 @@ import Window from '@/components/HubWindow.vue';
 import Checkbox from 'primevue/checkbox';
 import InputText from 'primevue/inputtext';
 import Textarea from 'primevue/textarea';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import FieldError from '@/components/FieldError.vue';
 import OrganizationLogoField from './OrganizationLogoField.vue';
 import { createResolver } from '@/libs/forms/resolver';
@@ -89,7 +89,7 @@ export default {
     // ASCII capitals typed in a slug field become lowercase
     directives: { slugInput: vSlugInput },
     components: {
-        Window, Checkbox, InputText, Textarea, Form, FieldError, PrimeMessage, OrganizationLogoField
+        Window, Checkbox, InputText, Textarea, Form, FieldError, MessageBox, OrganizationLogoField
     },
 
     props: {

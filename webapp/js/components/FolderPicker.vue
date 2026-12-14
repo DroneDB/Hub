@@ -58,9 +58,9 @@
             </DataTable>
         </div>
 
-        <PrimeMessage v-if="errorMessage" severity="error" :closable="false" class="mt-2">
+        <MessageBox v-if="errorMessage" severity="error" class="mt-2">
             {{ errorMessage }}
-        </PrimeMessage>
+        </MessageBox>
 
         <div class="folder-picker-selected">
             <span class="folder-picker-selected-label">{{ mode === 'file' ? 'Selected file:' : 'Selected folder:' }}</span>
@@ -102,7 +102,7 @@ import SortHeader from '@/components/SortHeader.vue';
 import DisabledReason from '@/components/DisabledReason.vue';
 import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ddb from 'ddb';
 import icons from '@/libs/icons';
@@ -140,7 +140,7 @@ const { pathutils, entry } = ddb;
 export default {
     components: {
         LoadingSpinner,
-        Window, Button, InputText, PathBreadcrumb, SortHeader, DisabledReason, DataTable, Column, PrimeMessage, ConfirmDialog
+        Window, Button, InputText, PathBreadcrumb, SortHeader, DisabledReason, DataTable, Column, MessageBox, ConfirmDialog
     },
 
     props: {

@@ -4,18 +4,18 @@
             <form :class="{ error: hasError }" @submit.prevent>
 
                 <!-- Error Message -->
-                <PrimeMessage v-if="errorMessage" severity="error" :closable="false">
+                <MessageBox v-if="errorMessage" severity="error">
                     {{ errorMessage }}
-                </PrimeMessage>
-                <PrimeMessage v-if="sameNameError" severity="error" :closable="false" data-same-name>
+                </MessageBox>
+                <MessageBox v-if="sameNameError" severity="error" data-same-name>
                     {{ sameNameError }}
-                </PrimeMessage>
+                </MessageBox>
 
                 <!-- Source Info -->
-                <PrimeMessage severity="info" :closable="false">
+                <MessageBox severity="info">
                     <strong>Source:</strong> {{ sourceInfo }}
                     <div class="mt-1" data-transfer-note>{{ mode.note }}</div>
-                </PrimeMessage>
+                </MessageBox>
 
                 <!-- Destination Organization -->
                 <div class="my-3">
@@ -78,7 +78,7 @@
 import Window from '@/components/HubWindow.vue';
 import FolderPicker from '@/components/FolderPicker.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Select from 'primevue/select';
 import OrgSelect from '@/components/OrgSelect.vue';
 import InputText from 'primevue/inputtext';
@@ -95,7 +95,7 @@ import { outermostItems, sameNameGroups, sameNameMessage } from '@/libs/dataset/
 
 export default {
     components: {
-        Window, FolderPicker, Button, PrimeMessage, Select, OrgSelect, InputText, Checkbox, ProgressBar
+        Window, FolderPicker, Button, MessageBox, Select, OrgSelect, InputText, Checkbox, ProgressBar
     },
 
     props: {

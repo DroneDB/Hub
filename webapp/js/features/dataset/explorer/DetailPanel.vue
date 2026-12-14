@@ -51,9 +51,9 @@
 
             <!-- Build status explanation (queued/pending/not built) -->
             <div v-if="buildExplanation" class="build-explanation-section">
-                <Message :severity="buildExplanation.severity" :closable="false">
+                <MessageBox :severity="buildExplanation.severity">
                     {{ buildExplanation.text }}
-                </Message>
+                </MessageBox>
             </div>
 
             <!-- Properties section -->
@@ -93,10 +93,10 @@
         </div>
     </div>
     <div v-else class="detail-panel-empty">
-        <Message severity="info" :closable="false" icon="fa-solid fa-circle-info">
+        <MessageBox severity="info">
             <strong>No Selection</strong><br>
             Select an item to view its details
-        </Message>
+        </MessageBox>
     </div>
 </template>
 
@@ -117,7 +117,7 @@ import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
 import { useBandNames } from '@/composables/useBandNames';
 import TruncatedName from '@/components/TruncatedName.vue';
 import Button from 'primevue/button';
-import Message from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import { buildAllProperties, buildCopyableValues, buildRowNotes, isDirectory, getFileTypeName, getFileSizeDisplay, formatModifiedDate } from '@/libs/propertiesUtils';
 import { usePreference } from '@/composables/usePreference';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
@@ -134,7 +134,7 @@ const PREVIEW_FALLBACK_CSS_PX = 400;
 const PREVIEW_MAX_HEIGHT_CSS_PX = 300;
 
 export default {
-    components: { PropsTable, TruncatedName, Button, Message },
+    components: { PropsTable, TruncatedName, Button, MessageBox },
     // The page asks before rebuilding (useDatasetActions.confirmBuild)
     inject: { showBuildConfirm: { default: null } },
     props: {

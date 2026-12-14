@@ -4,9 +4,9 @@
             <form @submit.prevent>
 
                 <!-- Archive Info -->
-                <PrimeMessage severity="info" :closable="false">
+                <MessageBox severity="info">
                     <strong>Archive:</strong> {{ archiveName }}
-                </PrimeMessage>
+                </MessageBox>
 
                 <!-- Destination Path -->
                 <div class="my-3">
@@ -61,7 +61,7 @@
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import InputText from 'primevue/inputtext';
 import Checkbox from 'primevue/checkbox';
 import HeavyTaskStatus from '@/components/HeavyTaskStatus.vue';
@@ -85,7 +85,7 @@ const PHASES = Object.freeze({
 });
 
 export default {
-    components: { Window, Button, PrimeMessage, InputText, Checkbox, HeavyTaskStatus, FolderPicker, LoadingSpinner, DialogHost },
+    components: { Window, Button, MessageBox, InputText, Checkbox, HeavyTaskStatus, FolderPicker, LoadingSpinner, DialogHost },
 
     props: {
         file: { type: Object, required: true },

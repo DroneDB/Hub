@@ -4,13 +4,13 @@
         <LoadingSpinner v-if="loading" />
 
         <div v-else class="dialog">
-            <PrimeMessage severity="info" :closable="false" class="mb-3">
+            <MessageBox severity="info" class="mb-3">
                 Changing password for user: <strong>{{ user.userName }}</strong>
-            </PrimeMessage>
+            </MessageBox>
 
             <Form ref="formRef" :resolver="resolver" @submit="submit(change, $event)">
                 <template #default="$form">
-                    <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</PrimeMessage>
+                    <MessageBox v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</MessageBox>
                     <div class="mb-3">
                         <label for="change-password-dialog-current-password" class="d-block mb-1 fw-semibold">Current Password</label>
                         <PasswordInput name="currentPassword" input-id="change-password-dialog-current-password" placeholder="Enter current password"
@@ -32,7 +32,7 @@
 import Form from '@primevue/forms/form';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Window from '@/components/HubWindow.vue';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import NewPasswordFields from '@/components/NewPasswordFields.vue';
 import reg from '@/libs/api/sharedRegistry';
@@ -47,7 +47,7 @@ export default {
     // another user's: autocomplete off, so the browser does not fill in the admin's own
     components: {
         LoadingSpinner,
-        Window, PrimeMessage, Form, PasswordInput, NewPasswordFields
+        Window, MessageBox, Form, PasswordInput, NewPasswordFields
     },
     props: {
         user: {

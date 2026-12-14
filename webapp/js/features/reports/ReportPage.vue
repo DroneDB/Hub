@@ -15,13 +15,13 @@
 
         <div v-else-if="model" class="report-page">
             <article class="report-document" :aria-label="`Report ${model.name}`" :style="templateColours">
-                <PrimeMessage v-if="anchorMissing" severity="warn" :closable="false" role="alert" class="report-notice" data-testid="item-missing">
+                <MessageBox v-if="anchorMissing" severity="warn" role="alert" class="report-notice" data-testid="item-missing">
                     This item is no longer in this report
-                </PrimeMessage>
-                <PrimeMessage v-for="notice in model.notices" :key="notice.code + notice.text" severity="warn" :closable="false" role="status"
-                              class="report-notice" :data-notice="notice.code">
+                </MessageBox>
+                <MessageBox v-for="notice in model.notices" :key="notice.code + notice.text" severity="warn" role="status"
+                            class="report-notice" :data-notice="notice.code">
                     {{ notice.text }}
-                </PrimeMessage>
+                </MessageBox>
                 <ReportSection v-for="section in model.sections" :key="section.kind" :section="section" />
                 <p v-if="!model.sections.length" class="report-empty">Every section of this report is switched off.</p>
             </article>
@@ -40,7 +40,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import ViewerShell from '@/components/ViewerShell.vue';
 import ResourceState from '@/components/ResourceState.vue';
 import DialogHost from '@/components/DialogHost.vue';

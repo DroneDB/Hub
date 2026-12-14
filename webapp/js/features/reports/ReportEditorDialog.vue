@@ -5,28 +5,28 @@
         <div class="report-editor">
             <div v-if="editor.loading.value" class="ui active centered inline loader" role="status" aria-label="Loading the report editor" />
 
-            <PrimeMessage v-else-if="editor.loadError.value" severity="error" role="alert" :closable="false">
+            <MessageBox v-else-if="editor.loadError.value" severity="error" role="alert">
                 <strong>Error</strong>: {{ editor.loadError.value }}
                 <div class="mt-2"><Button severity="secondary" size="small" label="Retry" icon="fa-solid fa-rotate-right" @click="editor.load()" /></div>
-            </PrimeMessage>
+            </MessageBox>
 
             <template v-else>
                 <!-- The report is stored; some of its files could not be numbered, so their items show a dash until they can be -->
-                <PrimeMessage v-if="editor.failures.value.length" severity="warn" role="alert" :closable="false" class="mb-3" data-testid="numbering-failed">
+                <MessageBox v-if="editor.failures.value.length" severity="warn" role="alert" class="mb-3" data-testid="numbering-failed">
                     The report was saved, but these measurement files could not be numbered. Their items show a dash in place of a reference, with no
                     link, until they can be:
                     <ul class="mb-0">
                         <li v-for="failure in editor.failures.value" :key="failure.file"><strong>{{ failure.file }}</strong>: {{ failure.reason }}</li>
                     </ul>
-                </PrimeMessage>
+                </MessageBox>
 
-                <PrimeMessage v-if="editor.formError.value" severity="error" role="alert" :closable="false" class="mb-3" data-testid="form-error">
+                <MessageBox v-if="editor.formError.value" severity="error" role="alert" class="mb-3" data-testid="form-error">
                     {{ editor.formError.value }}
-                </PrimeMessage>
-                <PrimeMessage v-else-if="editor.showProblems.value && editor.firstProblem.value" severity="error" role="alert" :closable="false" class="mb-3"
-                              data-testid="form-problems">
+                </MessageBox>
+                <MessageBox v-else-if="editor.showProblems.value && editor.firstProblem.value" severity="error" role="alert" class="mb-3"
+                            data-testid="form-problems">
                     The report cannot be saved yet: fix the problems marked below.
-                </PrimeMessage>
+                </MessageBox>
 
                 <ReportEditorEssentials />
                 <Accordion v-model:value="openPanel" class="report-more-options">
@@ -65,7 +65,7 @@ import { computed, ref } from 'vue';
 import Accordion from 'primevue/accordion';
 import FormSection from '@/components/FormSection.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Window from '@/components/HubWindow.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import { useDialogs } from '@/composables/useDialogs';

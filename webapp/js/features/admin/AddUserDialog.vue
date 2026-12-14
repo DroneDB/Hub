@@ -6,7 +6,7 @@
         <div v-else class="dialog">
             <Form ref="formRef" :resolver="resolver" :initial-values="{ roles: [] }" @submit="submit(addUser, $event)">
                 <template #default="$form">
-                    <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</PrimeMessage>
+                    <MessageBox v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</MessageBox>
                     <div class="mb-3">
                         <label for="add-user-dialog-username" class="d-block mb-1 fw-semibold">Username</label>
                         <InputText id="add-user-dialog-username" name="username" placeholder="" class="w-100" autocomplete="off"
@@ -43,7 +43,7 @@
 import Form from '@primevue/forms/form';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Window from '@/components/HubWindow.vue';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import MultiSelect from 'primevue/multiselect';
 import InputText from 'primevue/inputtext';
 import FieldError from '@/components/FieldError.vue';
@@ -59,7 +59,7 @@ import { useHubForm } from '@/composables/useHubForm';
 export default {
     components: {
         LoadingSpinner,
-        Window, PrimeMessage, MultiSelect, InputText, Form, FieldError, NewPasswordFields
+        Window, MessageBox, MultiSelect, InputText, Form, FieldError, NewPasswordFields
     },
     props: {
         availableRoles: {

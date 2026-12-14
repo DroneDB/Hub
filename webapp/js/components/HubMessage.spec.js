@@ -26,6 +26,13 @@ describe('HubMessage', () => {
         expect(wrapper.html()).not.toContain('onerror');
     });
 
+    it('has the icon of its severity, with a close button unless the host takes it away', () => {
+        const wrapper = mountMessage({ modelValue: 'Lost', severity: 'error' });
+        expect(wrapper.findAll('i').map(i => i.classes().includes('fa-circle-exclamation'))).toEqual([true]);
+        expect(wrapper.find('button').exists()).toBe(true);
+        expect(mountMessage({ modelValue: 'Lost', noDismiss: true }).find('button').exists()).toBe(false);
+    });
+
     it('is empty with no text', () => {
         expect(mountMessage({ modelValue: '' }).text()).toBe('');
     });

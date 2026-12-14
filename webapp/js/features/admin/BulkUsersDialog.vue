@@ -4,9 +4,9 @@
             :close-button="!!result" cancel-label="Close"
             @confirm="run" @close="close">
         <div class="bulk-users-dialog">
-            <PrimeMessage severity="info" :closable="false">
+            <MessageBox severity="info">
                 Applies to {{ countOf(users.length, 'selected user') }}: <strong>{{ names }}</strong>
-            </PrimeMessage>
+            </MessageBox>
 
             <div v-if="mode === 'role'" class="field mt-3">
                 <label id="bulk-users-role-label" for="bulk-users-role" class="d-block mb-1 fw-semibold">Role to add</label>
@@ -30,13 +30,13 @@
                                 option-label="label" option-value="value" class="w-100" :disabled="busy || !!result" />
                     </div>
                 </div>
-                <PrimeMessage v-if="loadError" severity="error" role="alert" :closable="false" class="mt-3">{{ loadError }}</PrimeMessage>
+                <MessageBox v-if="loadError" severity="error" role="alert" class="mt-3">{{ loadError }}</MessageBox>
             </template>
 
             <!-- What happened, for each user that it did not work for -->
-            <PrimeMessage v-if="result" :severity="result.failed.length ? 'warn' : 'success'" role="status" :closable="false" class="mt-3 bulk-result">
+            <MessageBox v-if="result" :severity="result.failed.length ? 'warn' : 'success'" role="status" class="mt-3 bulk-result">
                 {{ summary }}
-            </PrimeMessage>
+            </MessageBox>
         </div>
     </Window>
 </template>
@@ -45,7 +45,7 @@
 import Window from '@/components/HubWindow.vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Select from 'primevue/select';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import reg from '@/libs/api/sharedRegistry';
 import { countOf } from '@/libs/format';
 import { pickableRoles, rolesToSend } from '@/libs/roles';
@@ -60,7 +60,7 @@ const LISTED = 5;
  * user, one after the other; the summary says for which users it worked and for which it did not.
  */
 export default {
-    components: { Window, LoadingSpinner, Select, PrimeMessage },
+    components: { Window, LoadingSpinner, Select, MessageBox },
     props: {
         // 'role' adds a role to each user; 'organization' adds each to an organization
         mode: { type: String, required: true },

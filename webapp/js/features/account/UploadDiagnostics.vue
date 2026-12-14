@@ -26,12 +26,12 @@
                 </div>
             </dl>
 
-            <Message v-if="result && result.hint" severity="warn" :closable="false" class="hint">
+            <MessageBox v-if="result && result.hint" severity="warn" class="hint">
                 The reverse proxy window is limiting uploads: one upload stream runs at about
                 {{ (result.hint.windowBytes / 1024).toFixed(0) }} KB per round trip
                 ({{ format(result.hint.capMBps) }}), whatever the connection can do.
                 <a :href="docsUrl" target="_blank" rel="noopener">How to fix it</a>
-            </Message>
+            </MessageBox>
             <p v-if="error" class="error">{{ error }}</p>
 
             <Button :loading="running" :disabled="running" severity="secondary" icon="fa-solid fa-gauge-high" :label="result ? 'Run again' : 'Run test'"
@@ -43,7 +43,7 @@
 <script>
 import Button from 'primevue/button';
 import Card from 'primevue/card';
-import Message from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import reg from '@/libs/api/sharedRegistry';
 import { runUploadProbe } from '@/libs/upload/uploadProbe';
 import { DOCS } from '@/libs/docsLinks';
@@ -54,7 +54,7 @@ import { DOCS } from '@/libs/docsLinks';
  */
 export default {
     name: 'UploadDiagnostics',
-    components: { Button, Card, Message },
+    components: { Button, Card, MessageBox },
     data() {
         return { running: false, result: null, error: '', docsUrl: DOCS.largeUploads };
     },

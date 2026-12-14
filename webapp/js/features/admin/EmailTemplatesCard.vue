@@ -51,9 +51,9 @@
                 </div>
             </div>
 
-            <PrimeMessage v-if="problem" severity="error" :closable="true" class="template-problem" @close="problem = ''">
+            <MessageBox v-if="problem" severity="error" :closable="true" class="template-problem" @close="problem = ''">
                 {{ problem }}
-            </PrimeMessage>
+            </MessageBox>
 
             <div class="card-actions">
                 <span v-if="dirty" class="unsaved me-auto" role="status">Unsaved changes</span>
@@ -100,7 +100,7 @@
 import { computed, nextTick, ref } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Select from 'primevue/select';
 import Tag from 'primevue/tag';
 import Textarea from 'primevue/textarea';

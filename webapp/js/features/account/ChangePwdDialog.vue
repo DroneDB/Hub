@@ -3,8 +3,8 @@
         <div class="dialog">
             <Form ref="formRef" :resolver="resolver" @submit="onSubmit">
                 <template #default="$form">
-                    <Message v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</Message>
-                    <Message v-if="success" severity="success"><strong>Password changed successfully!</strong></Message>
+                    <MessageBox v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</MessageBox>
+                    <MessageBox v-if="success" severity="success"><strong>Password changed successfully!</strong></MessageBox>
                     <div class="mb-3">
                         <label for="change-pwd-dialog-old-password" class="d-block mb-1 fw-semibold">Current Password</label>
                         <PasswordInput name="oldPassword" input-id="change-pwd-dialog-old-password" autocomplete="current-password"
@@ -22,7 +22,7 @@
 <script>
 import Form from '@primevue/forms/form';
 import Window from '@/components/HubWindow.vue';
-import Message from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import NewPasswordFields from '@/components/NewPasswordFields.vue';
 import reg from '@/libs/api/sharedRegistry';
@@ -34,7 +34,7 @@ import { useTimerGroup } from '@/composables/useTimers';
 
 export default {
     components: {
-        Window, Message, Form, PasswordInput, NewPasswordFields
+        Window, MessageBox, Form, PasswordInput, NewPasswordFields
     },
     props: {
 

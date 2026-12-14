@@ -99,12 +99,12 @@
                             :disabled="!canVerify || verifying" :loading="verifying" @click="verify" />
                 </div>
 
-                <PrimeMessage v-if="verifyError" severity="error" :closable="false" class="mt-3">
+                <MessageBox v-if="verifyError" severity="error" class="mt-3">
                     {{ verifyError }}
-                </PrimeMessage>
+                </MessageBox>
 
                 <div v-if="verifyResult && verifyResult.reachable" ref="verifyPanel" class="verify-result mt-3">
-                    <PrimeMessage severity="success" :closable="false">Source reachable</PrimeMessage>
+                    <MessageBox severity="success">Source reachable</MessageBox>
 
                     <div class="verify-stats mt-2 d-flex flex-wrap gap-3">
                         <span v-if="verifyResult.fileCount != null" class="verify-stat">
@@ -175,7 +175,7 @@ import Window from '@/components/HubWindow.vue';
 import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import ProgressBar from 'primevue/progressbar';
 import { bytesToSize } from '@/libs/utils';
 import reg from '@/libs/api/sharedRegistry';
@@ -201,7 +201,7 @@ export default {
     // ASCII capitals typed in a slug field become lowercase
     directives: { slugInput: vSlugInput },
     components: {
-        Window, Select, InputText, Button, PrimeMessage, ProgressBar
+        Window, Select, InputText, Button, MessageBox, ProgressBar
     },
     props: {
         orgSlug: { type: String, required: true },

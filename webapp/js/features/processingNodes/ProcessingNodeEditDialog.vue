@@ -2,10 +2,10 @@
     <Window id="processingNodeEditDialog" :title="isNew ? (preset ? `Add ${preset.title}` : 'Add a processing node') : `Edit ${node.title}`" modal size-class="dialog-xl"
             fixed-size :busy="busy" :confirm-label="isNew ? 'Add node' : 'Save'" :confirm-disabled="!canSave" @close="emit('close')" @confirm="save">
         <form class="node-form" novalidate @submit.prevent="save">
-            <PrimeMessage v-if="formError" severity="error" role="alert" :closable="false" class="mb-3" data-test="form-error">
+            <MessageBox v-if="formError" severity="error" role="alert" class="mb-3" data-test="form-error">
                 {{ formError }}
                 <div v-if="stale" class="mt-2"><Button size="small" severity="secondary" icon="fa-solid fa-rotate-right" label="Reload this node" :disabled="busy" data-test="reload-node" @click="reloadNode" /></div>
-            </PrimeMessage>
+            </MessageBox>
 
             <div class="mb-3">
                 <label for="node-title" class="d-block mb-1"><strong>Title</strong></label>
@@ -52,7 +52,7 @@
             </div>
 
             <!-- Who pays: the token is the organization's, and so are its credits -->
-            <PrimeMessage severity="info" :closable="false" class="mb-3" data-test="org-disclosure">{{ ORG_NODE_DISCLOSURE }}</PrimeMessage>
+            <MessageBox severity="info" class="mb-3" data-test="org-disclosure">{{ ORG_NODE_DISCLOSURE }}</MessageBox>
             <p v-if="helpUrl" class="mb-3">
                 <a :href="helpUrl" data-test="token-help-link" target="_blank" rel="noopener noreferrer">Where to get a token <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true" /></a>
             </p>
@@ -88,7 +88,7 @@ import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import Checkbox from 'primevue/checkbox';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Select from 'primevue/select';
 import Window from '@/components/HubWindow.vue';
 import FieldError from '@/components/FieldError.vue';

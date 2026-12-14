@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 
 const updateUser = vi.fn();
 const setUserQuota = vi.fn();
@@ -121,7 +121,7 @@ describe('EditUserDialog', () => {
         const messages = wrapper.findAll('.form-error');
         expect(messages).toHaveLength(1);
         expect(messages[0].text()).toBe('Cannot remove admin role from admin user');
-        expect(wrapper.findComponent(PrimeMessage).props('severity')).toBe('error');
+        expect(wrapper.findComponent(MessageBox).props('severity')).toBe('error');
         expect(wrapper.findAll('.field-error')).toHaveLength(0);
         expect(notify.error).not.toHaveBeenCalled();
     });

@@ -1,10 +1,10 @@
 <template>
     <div ref="root" class="viewer-notice" data-testid="viewer-notice">
         <!-- PrimeVue's message announces itself (role alert) -->
-        <PrimeMessage :severity="severity" :closable="!!dismiss" @close="dismiss?.()">
+        <MessageBox :severity="severity" :closable="!!dismiss" @close="dismiss?.()">
             <span class="viewer-notice-text">{{ text }}</span>
             <Button v-if="action" :label="action.label" severity="secondary" size="small" class="viewer-notice-action" @click="action.run()" />
-        </PrimeMessage>
+        </MessageBox>
     </div>
 </template>
 
@@ -20,8 +20,8 @@
  *   <ViewerNotice severity="warn" text="Detail reduced on this device" :action="{ label: 'Back to High', run: goBack }" />
  */
 import { onBeforeUnmount, onBeforeUpdate, onUnmounted, onUpdated, ref } from 'vue';
-import PrimeMessage from 'primevue/message';
 import Button from 'primevue/button';
+import MessageBox from '@/components/MessageBox.vue';
 import { focusable, focusLeftToPage } from '@/composables/useOverlay';
 
 /** @typedef {{ label: string, run: () => void }} NoticeAction */
@@ -68,6 +68,8 @@ onUnmounted(afterChange);
 }
 
 .viewer-notice :deep(.p-message) {
+    /* The button of the action is taller than a line: the icon and the close button are centred on it */
+    --message-box-align: center;
     pointer-events: auto;
 }
 

@@ -16,9 +16,9 @@
                     <TabPanel value="view">
                         <h4>Existing Roles</h4>
                         <div v-if="currentRoles.length === 0">
-                            <PrimeMessage severity="info" :closable="false">
+                            <MessageBox severity="info">
                                 No roles found.
-                            </PrimeMessage>
+                            </MessageBox>
                         </div>
                         <div v-else class="role-list">
                             <div v-for="role in currentRoles" :key="role" class="role-item">
@@ -45,7 +45,7 @@
                         <h4>Add New Role</h4>
                         <Form ref="formRef" class="form" :resolver="resolver" :initial-values="{ roleName: '' }" @submit="submit(addRole, $event)">
                             <template #default="$form">
-                                <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</PrimeMessage>
+                                <MessageBox v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</MessageBox>
                                 <div class="field">
                                     <label for="role-management-dialog-role-name">Role Name</label>
                                     <InputText id="role-management-dialog-role-name" ref="txtRoleName" name="roleName" placeholder="Enter role name"
@@ -85,7 +85,7 @@ import Window from '@/components/HubWindow.vue';
 import Message from '@/components/HubMessage.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import InputText from 'primevue/inputtext';
 import Tag from 'primevue/tag';
 import Tabs from 'primevue/tabs';
@@ -103,7 +103,7 @@ import { useHubForm } from '@/composables/useHubForm';
 export default {
     components: {
         LoadingSpinner,
-        Window, Message, ConfirmDialog, Button, PrimeMessage, InputText, Tag, Form, FieldError,
+        Window, Message, ConfirmDialog, Button, MessageBox, InputText, Tag, Form, FieldError,
         Tabs, TabList, Tab, TabPanels, TabPanel
     },
     props: {

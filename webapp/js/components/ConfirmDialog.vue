@@ -5,12 +5,12 @@
         <!-- eslint-disable-next-line vue/no-v-html -- sanitised with libs/sanitize.js -->
         <div v-html="safeMessage" />
 
-        <PrimeMessage v-if="warningMessage" severity="warn" :closable="false" class="mt-3">
+        <MessageBox v-if="warningMessage" severity="warn" class="mt-3">
             <template v-if="warningTitle" #default>
                 <strong>{{ warningTitle }}</strong><br>{{ warningMessage }}
             </template>
             <template v-else #default>{{ warningMessage }}</template>
-        </PrimeMessage>
+        </MessageBox>
 
         <div v-if="requireText" class="mt-3">
             <label :for="inputId" class="d-block mb-1">Type <strong>{{ requireText }}</strong> to confirm</label>
@@ -32,7 +32,7 @@ import Window from '@/components/HubWindow.vue';
 import { useId } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import { sanitizeHtml } from '@/libs/sanitize';
 
 /**
@@ -65,7 +65,7 @@ export default {
         Window,
         Button,
         InputText,
-        PrimeMessage
+        MessageBox
     },
 
     props: {

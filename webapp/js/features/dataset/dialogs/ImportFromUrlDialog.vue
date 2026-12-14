@@ -4,9 +4,9 @@
             <form @submit.prevent="importing ? undefined : runImport()">
 
                 <!-- Error -->
-                <PrimeMessage v-if="errorMessage" severity="error" :closable="false">
+                <MessageBox v-if="errorMessage" severity="error">
                     {{ errorMessage }}
-                </PrimeMessage>
+                </MessageBox>
 
                 <!-- URL input row -->
                 <div class="mb-3">
@@ -23,21 +23,20 @@
 
                 <!-- Verification result -->
                 <div v-if="verifyResult" class="verify-result mb-3">
-                    <PrimeMessage v-if="!verifyResult.reachable" severity="error" :closable="false">
-                        <i class="fa-solid fa-circle-xmark" /> URL not reachable<span v-if="verifyResult.note"> - {{ verifyResult.note }}</span>
-                    </PrimeMessage>
-                    <PrimeMessage v-else-if="verifyResult.blocked" severity="warn" :closable="false">
-                        <i class="fa-solid fa-ban" /> This file type is not allowed for import.
-                    </PrimeMessage>
-                    <PrimeMessage v-else-if="verifyResult.sizeExceedsLimit" severity="warn" :closable="false">
-                        <i class="fa-solid fa-triangle-exclamation" /> File too large<span v-if="verifyResult.note"> - {{ verifyResult.note }}</span>
-                    </PrimeMessage>
-                    <PrimeMessage v-else severity="success" :closable="false">
-                        <i class="fa-solid fa-circle-check" />
+                    <MessageBox v-if="!verifyResult.reachable" severity="error">
+                        URL not reachable<span v-if="verifyResult.note"> - {{ verifyResult.note }}</span>
+                    </MessageBox>
+                    <MessageBox v-else-if="verifyResult.blocked" severity="warn" icon="fa-solid fa-ban">
+                        This file type is not allowed for import.
+                    </MessageBox>
+                    <MessageBox v-else-if="verifyResult.sizeExceedsLimit" severity="warn">
+                        File too large<span v-if="verifyResult.note"> - {{ verifyResult.note }}</span>
+                    </MessageBox>
+                    <MessageBox v-else severity="success">
                         Reachable
                         <span v-if="verifyResult.sizeBytes"> - {{ humanSize(verifyResult.sizeBytes) }}</span>
                         <span v-if="verifyResult.note" class="verify-note"> - {{ verifyResult.note }}</span>
-                    </PrimeMessage>
+                    </MessageBox>
                 </div>
 
                 <!-- File name -->
@@ -88,9 +87,9 @@
                 </div>
 
                 <!-- Success -->
-                <PrimeMessage v-if="importDone" severity="success" :closable="false">
-                    <i class="fa-solid fa-circle-check" /> Import completed. The file will appear in the dataset shortly.
-                </PrimeMessage>
+                <MessageBox v-if="importDone" severity="success">
+                    Import completed. The file will appear in the dataset shortly.
+                </MessageBox>
 
             </form>
 
@@ -133,7 +132,7 @@
  */
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import InputText from 'primevue/inputtext';
 import Checkbox from 'primevue/checkbox';
 import ProgressBar from 'primevue/progressbar';
@@ -146,7 +145,7 @@ import { notify } from '@/libs/notify';
 
 export default {
     /** ImportFromUrlDialog - Single-file URL import dialog. */
-    components: { Window, Button, PrimeMessage, InputText, Checkbox, ProgressBar, FolderPicker },
+    components: { Window, Button, MessageBox, InputText, Checkbox, ProgressBar, FolderPicker },
 
     props: {
         /** ddb Dataset instance for the target dataset. */

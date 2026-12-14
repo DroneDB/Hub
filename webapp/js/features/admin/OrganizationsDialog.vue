@@ -5,13 +5,13 @@
             <div v-if="loading" class="ui active centered inline loader" />
 
             <!-- Error message -->
-            <PrimeMessage v-if="error" severity="error" @close="error = null">
+            <MessageBox v-if="error" severity="error" @close="error = null">
                 <strong>Error</strong>: {{ error }}
-            </PrimeMessage>
+            </MessageBox>
 
-            <PrimeMessage severity="info" :closable="false">
+            <MessageBox severity="info">
                 Managing organizations for user: <strong>{{ user.userName }}</strong>
-            </PrimeMessage>
+            </MessageBox>
 
             <!-- User organizations table -->
             <table v-if="!loading && userOrganizations.length > 0" class="ui celled table stacked-table mt-4">
@@ -60,9 +60,9 @@
                 </tbody>
             </table>
             <div v-else-if="!loading">
-                <PrimeMessage severity="info" :closable="false">
+                <MessageBox severity="info">
                     This user is not a member of any organization.
-                </PrimeMessage>
+                </MessageBox>
             </div>
 
             <Divider v-if="!loading" />
@@ -107,7 +107,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import Select from 'primevue/select';
 import OrgSelect from '@/components/OrgSelect.vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Divider from 'primevue/divider';
 import Tag from 'primevue/tag';
 import reg from '@/libs/api/sharedRegistry';
@@ -117,7 +117,7 @@ import { stackedFrom, stackedCell } from '@/libs/responsiveColumns';
 import { DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_OPTIONS } from '@/libs/datasetPermissions';
 
 export default {
-    components: { Window, ConfirmDialog, Select, OrgSelect, Button, PrimeMessage, Divider, Tag },
+    components: { Window, ConfirmDialog, Select, OrgSelect, Button, MessageBox, Divider, Tag },
 
     props: {
         user: {

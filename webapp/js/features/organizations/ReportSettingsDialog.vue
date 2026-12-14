@@ -5,23 +5,23 @@
         <div ref="root" class="report-settings">
             <div v-if="loading" class="ui active centered inline loader" role="status" aria-label="Loading the report settings" />
 
-            <PrimeMessage v-else-if="loadError" severity="error" role="alert" :closable="false">
+            <MessageBox v-else-if="loadError" severity="error" role="alert">
                 <strong>Error</strong>: {{ loadError }}
                 <div class="mt-2"><Button severity="secondary" size="small" label="Retry" icon="fa-solid fa-rotate-right" @click="load" /></div>
-            </PrimeMessage>
+            </MessageBox>
 
             <template v-else>
-                <PrimeMessage v-if="!canEdit" severity="info" :closable="false" class="mb-3" data-test="read-only-note">
+                <MessageBox v-if="!canEdit" severity="info" class="mb-3" data-test="read-only-note">
                     Only an administrator of the organization can change the report settings. You can look at them here.
-                </PrimeMessage>
+                </MessageBox>
 
-                <PrimeMessage v-if="formError || serverMessages.length || problemCount" severity="error" role="alert" class="mb-3 form-error" data-test="form-error">
+                <MessageBox v-if="formError || serverMessages.length || problemCount" severity="error" role="alert" class="mb-3 form-error" data-test="form-error">
                     <template v-if="formError">{{ formError }}</template>
                     <ul v-if="serverMessages.length" class="mb-0">
                         <li v-for="message in serverMessages" :key="message">{{ message }}</li>
                     </ul>
                     <template v-else-if="problemCount">Fix {{ problemCount === 1 ? 'the problem' : `the ${problemCount} problems` }} marked below, then save.</template>
-                </PrimeMessage>
+                </MessageBox>
 
                 <Tabs v-model:value="activeTab">
                     <TabList>
@@ -80,7 +80,7 @@
  */
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import Button from 'primevue/button';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Tab from 'primevue/tab';
 import TabList from '@/components/HubTabList.js';
 import TabPanel from 'primevue/tabpanel';

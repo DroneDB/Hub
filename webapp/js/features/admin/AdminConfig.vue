@@ -15,15 +15,15 @@
             </div>
         </div>
 
-        <PrimeMessage severity="info" :closable="false" class="config-notice">
+        <MessageBox severity="info" class="config-notice">
             This page does not change the server. Merge the copied keys into appsettings.json, then restart the Registry. Do not replace the file with them.
-        </PrimeMessage>
+        </MessageBox>
 
         <!-- A Copy with an invalid value copies nothing: the page says how many fields it refuses and which -->
-        <PrimeMessage v-if="copyBlocked && invalidFields.length" severity="error" role="alert" :closable="false" class="config-notice invalid-summary">
+        <MessageBox v-if="copyBlocked && invalidFields.length" severity="error" role="alert" class="config-notice invalid-summary">
             Nothing was copied: {{ invalidFields.length === 1 ? '1 field has an invalid value' : `${invalidFields.length} fields have an invalid value` }}
             ({{ invalidFields.map(f => f.name).join(', ') }}). Fix {{ invalidFields.length === 1 ? 'it' : 'them' }} and copy again.
-        </PrimeMessage>
+        </MessageBox>
 
         <LoadingSpinner v-if="loading" size="lg" label="Loading configuration..." />
 
@@ -226,7 +226,7 @@ import Password from 'primevue/password';
 import AutoComplete from 'primevue/autocomplete';
 import Textarea from 'primevue/textarea';
 import Tag from 'primevue/tag';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import { useDialogs } from '@/composables/useDialogs';
 import { useLeaveGuard } from '@/composables/useLeaveGuard';
 import { copyText } from '@/composables/useCopyText';
@@ -250,7 +250,7 @@ export default {
     components: {
         DialogHost, FieldError, LoadingSpinner, UsageAndContactCard, EmailTemplatesCard,
         Accordion, AccordionPanel, AccordionHeader, AccordionContent, Button, InputText, InputNumber,
-        ToggleSwitch, Select, Password, AutoComplete, Textarea, Tag, PrimeMessage
+        ToggleSwitch, Select, Password, AutoComplete, Textarea, Tag, MessageBox
     },
 
     setup() {

@@ -3,7 +3,7 @@
         <div>
             <Form ref="formRef" class="me-2" :resolver="resolver" :initial-values="initialValues" @submit="submit(saveDataset, $event)">
                 <template #default="$form">
-                    <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</PrimeMessage>
+                    <MessageBox v-if="formError" severity="error" role="alert" class="mb-3 form-error">{{ formError }}</MessageBox>
 
                     <div class="row g-3">
                         <div class="col-md-6">
@@ -39,17 +39,17 @@
                     <!-- Editing keeps the URL: the name is the display name only, unless the user asks for a new slug -->
                     <div v-else class="mb-3">
                         <span class="d-block mb-1 fw-semibold">Dataset Slug</span>
-                        <PrimeMessage severity="info" :closable="false">
+                        <MessageBox severity="info">
                             <small>{{ model.slug }}</small>
-                        </PrimeMessage>
+                        </MessageBox>
                         <div class="d-flex align-items-center gap-2 mt-2">
                             <Checkbox v-model="changeSlug" :binary="true" :disabled="busy" input-id="dataset-dialog-change-slug" />
                             <label for="dataset-dialog-change-slug">Change URL (slug)</label>
                         </div>
                         <div v-if="changeSlug" class="mt-2">
-                            <PrimeMessage severity="warn" :closable="false" class="mb-2">
+                            <MessageBox severity="warn" class="mb-2">
                                 {{ slugChangeWarning }}
-                            </PrimeMessage>
+                            </MessageBox>
                             <label for="dataset-dialog-slug" class="d-block mb-1 fw-semibold">New slug</label>
                             <InputText id="dataset-dialog-slug" v-slug-input name="slug" class="w-100" autocomplete="off" spellcheck="false"
                                        :readonly="busy" :invalid="!!errorOf($form, 'slug')"
@@ -92,7 +92,7 @@ import Form from '@primevue/forms/form';
 import Window from '@/components/HubWindow.vue';
 import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Checkbox from 'primevue/checkbox';
 import FieldError from '@/components/FieldError.vue';
 import DatasetCoverField from '@/components/DatasetCoverField.vue';
@@ -138,7 +138,7 @@ export default {
     // ASCII capitals typed in a slug field become lowercase
     directives: { slugInput: vSlugInput },
     components: {
-        Window, Select, InputText, PrimeMessage, Checkbox, Form, FieldError, DatasetCoverField
+        Window, Select, InputText, MessageBox, Checkbox, Form, FieldError, DatasetCoverField
     },
     props: {
         mode: {

@@ -32,9 +32,9 @@
                 </div>
             </template>
         </div>
-        <PrimeMessage v-if="shownError" severity="error" :closable="false" icon="fa-solid fa-triangle-exclamation" size="small">
+        <MessageBox v-if="shownError" severity="error" size="small">
             {{ shownError }}
-        </PrimeMessage>
+        </MessageBox>
         <p class="editor-hint">Apply loads one tile to check the source, then saves it to your account.</p>
         <div class="editor-actions">
             <Button v-if="stored" severity="secondary" size="small" icon="fa-solid fa-xmark" label="Clear" @click="clear" />
@@ -55,7 +55,7 @@
 import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Select from 'primevue/select';
 import { usePreference } from '@/composables/usePreference';
 import {

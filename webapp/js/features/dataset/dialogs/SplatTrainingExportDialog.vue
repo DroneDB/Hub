@@ -5,17 +5,17 @@
             :confirm-disabled="!done && !validation.params" :busy="running"
             @confirm="done ? download() : start()" @close="emit('close', 'close')">
         <div class="training-dialog">
-            <PrimeMessage severity="info" :closable="false">
+            <MessageBox severity="info">
                 Writes what a Gaussian splat trainer needs from the ODM project in
                 <strong>{{ folderLabel }}</strong>: the cameras and points as a COLMAP model, the images and the
                 georeference, in one ZIP. A splat trained from it and uploaded next to its georeference file is
                 placed on the map.
-            </PrimeMessage>
+            </MessageBox>
 
-            <PrimeMessage v-if="odmProject === false" severity="warn" :closable="false">
+            <MessageBox v-if="odmProject === false" severity="warn">
                 This folder does not look like an ODM project: neither <code>cameras.json</code> nor
                 <code>odm_georeferencing/coords.txt</code> was found. The export fails if the project files are missing.
-            </PrimeMessage>
+            </MessageBox>
 
             <div class="field">
                 <label for="training-max-image-size">Largest image side (pixels)</label>
@@ -43,16 +43,16 @@
             <HeavyTaskStatus :task="exportTask" :error="errorMessage" label="Export" cancellable :cancelling="cancelling"
                              @cancel="cancelHeavyTask($event, 'Splat training export')" />
 
-            <PrimeMessage v-if="warnings.length" severity="warn" :closable="false">
+            <MessageBox v-if="warnings.length" severity="warn">
                 <ul class="warnings" aria-label="Warnings of the export">
                     <li v-for="warning in warnings" :key="warning">{{ warning }}</li>
                 </ul>
-            </PrimeMessage>
+            </MessageBox>
 
-            <PrimeMessage v-if="done" severity="success" :closable="false">
+            <MessageBox v-if="done" severity="success">
                 The training data is ready.
                 <a :href="resultUrl" :download="fileName || undefined">Download {{ fileName || 'the ZIP' }}</a>
-            </PrimeMessage>
+            </MessageBox>
         </div>
         <DialogHost :dialogs="dialogs" />
     </Window>
@@ -69,7 +69,7 @@ import { ref, computed, onMounted } from 'vue';
 import Window from '@/components/HubWindow.vue';
 import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import HeavyTaskStatus from '@/components/HeavyTaskStatus.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';

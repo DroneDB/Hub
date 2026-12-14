@@ -3,8 +3,8 @@
 
         <Form ref="formRef" :resolver="resolver" :initial-values="{ name: file.label }" @submit="submit(save, $event)">
             <template #default="$form">
-                <PrimeMessage v-if="formError" severity="error" role="alert" class="mb-2 form-error">{{ formError }}</PrimeMessage>
-                <PrimeMessage v-if="isNestedDataset" severity="warn" class="mb-2 nested-dataset-note">{{ nestedReason }}</PrimeMessage>
+                <MessageBox v-if="formError" severity="error" role="alert" class="mb-2 form-error">{{ formError }}</MessageBox>
+                <MessageBox v-if="isNestedDataset" severity="warn" class="mb-2 nested-dataset-note">{{ nestedReason }}</MessageBox>
                 <InputText id="rename-name" name="name" class="renameInput" aria-label="New name" autocomplete="off" :readonly="busy || isNestedDataset"
                            :invalid="!!errorOf($form, 'name')"
                            :aria-invalid="errorOf($form, 'name') ? 'true' : undefined"
@@ -39,7 +39,7 @@ import Form from '@primevue/forms/form';
 import Window from '@/components/HubWindow.vue';
 import InputText from 'primevue/inputtext';
 import Checkbox from 'primevue/checkbox';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import FieldError from '@/components/FieldError.vue';
 import ddb from 'ddb';
 import { discoverSidecars } from '@/libs/sidecarUtils';
@@ -68,7 +68,7 @@ import { NESTED_DATASET_MOVE_REASON } from '@/libs/dataset/nestedDatasets';
  */
 export default {
     components: {
-        Window, InputText, Checkbox, Form, FieldError, PrimeMessage
+        Window, InputText, Checkbox, Form, FieldError, MessageBox
     },
 
     props: {

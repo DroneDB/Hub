@@ -9,9 +9,9 @@
                 <Button v-if="editor.canEditTemplates.value" severity="secondary" outlined icon="fa-solid fa-pen" label="Edit template"
                         data-testid="edit-template" @click="emit('edit-template')" />
             </div>
-            <PrimeMessage v-if="editor.templateNotice.value" severity="info" :closable="false" class="mt-2" data-testid="template-notice">
+            <MessageBox v-if="editor.templateNotice.value" severity="info" class="mt-2" data-testid="template-notice">
                 {{ editor.templateNotice.value }}
-            </PrimeMessage>
+            </MessageBox>
         </div>
 
         <ReportSettingsField v-for="field in TEXT_FIELDS" :id="`report-${field.key}`" :key="field.key" :label="field.label" :error="shown(field.key)"
@@ -47,7 +47,7 @@
  */
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
 import ReportSettingsField from '@/features/organizations/ReportSettingsField.vue';

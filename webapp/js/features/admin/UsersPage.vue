@@ -191,12 +191,12 @@
         <Window v-if="showDeleteResultDialog" id="deleteResultDialog" :title="deleteResultTitle" modal max-width="50%" fixed-size @close="closeDeleteResultDialog">
             <p v-if="deleteOutcome.done.length === 1">User <strong>{{ deleteOutcome.done[0] }}</strong> has been deleted.</p>
             <p v-else>Deleted {{ countOf(deleteOutcome.done.length, 'user') }}: <strong>{{ deleteOutcome.done.join(', ') }}</strong>.</p>
-            <PrimeMessage v-if="deleteOutcome.failed.length" severity="error" role="alert" :closable="false" class="mb-3">
+            <MessageBox v-if="deleteOutcome.failed.length" severity="error" role="alert" class="mb-3">
                 {{ countOf(deleteOutcome.failed.length, 'user') }} could not be deleted:
                 <ul class="mb-0">
                     <li v-for="failure in deleteOutcome.failed" :key="failure.userName"><strong>{{ failure.userName }}</strong>: {{ failure.message }}</li>
                 </ul>
-            </PrimeMessage>
+            </MessageBox>
 
             <div v-if="deleteResult" class="delete-result-details">
                 <div v-if="deleteResult.successor" class="result-item">
@@ -250,7 +250,7 @@ import OrganizationManagementDialog from './OrganizationManagementDialog.vue';
 import Button from 'primevue/button';
 import Checkbox from 'primevue/checkbox';
 import ActionButton from '@/components/ActionButton.vue';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import Chip from 'primevue/chip';
 import Tag from 'primevue/tag';
 import Select from 'primevue/select';
@@ -306,7 +306,7 @@ export default {
         Button,
         Checkbox,
         ActionButton,
-        PrimeMessage,
+        MessageBox,
         Chip,
         Tag,
         Select,

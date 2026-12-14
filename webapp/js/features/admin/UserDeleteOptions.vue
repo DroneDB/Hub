@@ -25,20 +25,18 @@
             </div>
         </div>
 
-        <PrimeMessage v-if="!successor" severity="warn" :closable="false">
-            <i class="fa-solid fa-triangle-exclamation" />
+        <MessageBox v-if="!successor" severity="warn">
             <strong>Warning:</strong> All user data (organizations, datasets, files) will be permanently deleted.
-        </PrimeMessage>
-        <PrimeMessage v-else severity="info" :closable="false">
-            <i class="fa-solid fa-circle-info" />
+        </MessageBox>
+        <MessageBox v-else severity="info">
             Organizations and datasets will be transferred to <strong>{{ successor }}</strong>.
-        </PrimeMessage>
+        </MessageBox>
     </div>
 </template>
 
 <script setup>
 import Select from 'primevue/select';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 
 /**
  * UserDeleteOptions - the body of the question that deletes one user or several (UsersPage). The single delete and the

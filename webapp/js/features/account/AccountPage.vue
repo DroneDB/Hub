@@ -51,10 +51,9 @@
                                              :aria-valuetext="`${usage.percentText} of ${usage.totalText} used`"
                                              :pt="{ value: { style: { background: usage.color } } }" />
                                 <div class="storage-percentage" :style="{ color: usage.color }">{{ usage.percentText }} used</div>
-                                <PrimeMessage v-if="usage.message" :severity="usage.severity === 'over' ? 'error' : 'warn'" :closable="false"
-                                              icon="fa-solid fa-triangle-exclamation" class="mt-2">
+                                <MessageBox v-if="usage.message" :severity="usage.severity === 'over' ? 'error' : 'warn'" class="mt-2">
                                     {{ usage.message }}
-                                </PrimeMessage>
+                                </MessageBox>
                             </template>
                         </div>
                         <div class="mt-3">
@@ -109,7 +108,7 @@ import Button from 'primevue/button';
 import Card from 'primevue/card';
 import ProgressBar from 'primevue/progressbar';
 import Tag from 'primevue/tag';
-import PrimeMessage from 'primevue/message';
+import MessageBox from '@/components/MessageBox.vue';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
 import { storageUsage } from '@/libs/storageUsage';
@@ -120,7 +119,7 @@ export default {
     name: 'AccountPage',
     components: {
         LoadingSpinner,
-        Message, ChangePwdDialog, UploadDiagnostics, Button, Card, ProgressBar, Tag, PrimeMessage
+        Message, ChangePwdDialog, UploadDiagnostics, Button, Card, ProgressBar, Tag, MessageBox
     },
     data: function () {
         return {
