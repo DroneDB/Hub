@@ -187,7 +187,10 @@
 	background-color: var(--bg-dark-color);
 }
 
-a:hover, a:visited, a:link, a:active{
+/* DroneDB Hub: this stylesheet stays in the page after the viewer is left, so its rules on bare elements (links, canvases,
+   scroll bars) are held to the viewer and to the profile window, which Potree puts in <body>. :where() adds no
+   specificity: inside the viewer they win and lose as before. */
+:where(#potree, #profile_window) a:hover, :where(#potree, #profile_window) a:visited, :where(#potree, #profile_window) a:link, :where(#potree, #profile_window) a:active{
 	color: 				#ccccff;
 	text-decoration: 	none;
 }
@@ -310,7 +313,7 @@ a:hover, a:visited, a:link, a:active{
 }
 
 
-canvas { 
+:where(#potree, #profile_window) canvas { 
 	width: 100%; 
 	height: 100% 
 }
@@ -775,16 +778,16 @@ body{
 
 
 
-::-webkit-scrollbar {
+:where(#potree, #profile_window) ::-webkit-scrollbar {
 	width: 6px;
 	background-color: var(--bg-color);
 }
 
-::-webkit-scrollbar-track {
+:where(#potree, #profile_window) ::-webkit-scrollbar-track {
 
 }
 
-::-webkit-scrollbar-thumb {
+:where(#potree, #profile_window) ::-webkit-scrollbar-thumb {
 	background-color: var(--color-1);
 }
 

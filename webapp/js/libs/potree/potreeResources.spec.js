@@ -34,6 +34,19 @@ describe('potreeResources', () => {
         expect(versioned(['/a.js'], potreeVersion('3.0.0'))).toEqual([`/a.js?v=3.0.0-${POTREE_FILES_DIGEST}`]);
     });
 
+    it('styles no element outside the viewer: its stylesheets stay in the page after the viewer is left', () => {
+        // A rule on a bare element (a:hover) would restyle the whole Hub until the page is reloaded, as it did the items of
+        // the context menu. The rule on body says what app.scss says already, and :root only sets Potree's own variables.
+        const onBareElements = POTREE_RESOURCES.filter(url => url.endsWith('.css')).flatMap(url => {
+            const css = fs.readFileSync(path.resolve(__dirname, '../../../public', `.${url}`), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+            return [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)].map(rule => rule[1].trim())
+                .filter(selector => selector.replace(/\([^()]*\)/g, group => group.replaceAll(',', ' ')).split(',')
+                    .some(part => !/[.#]/.test(part)))
+                .map(selector => `${path.basename(url)}: ${selector}`);
+        });
+        expect(onBareElements).toEqual(['potree.css: :root', 'potree.css: body']);
+    });
+
     it('has no version without a Hub version, as in a development build', () => {
         expect(potreeVersion(null)).toBeNull();
         expect(potreeVersion('')).toBe('');
