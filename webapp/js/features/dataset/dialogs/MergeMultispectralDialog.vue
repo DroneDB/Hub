@@ -47,29 +47,26 @@
                     <template v-if="validationResult">
                         <!-- Errors -->
                         <div v-if="validationResult.errors && validationResult.errors.length > 0" class="validation-errors">
-                            <div v-for="(err, i) in validationResult.errors" :key="'e'+i" class="validation-msg error">
-                                <i class="fa-solid fa-circle-xmark" /> {{ err }}
-                            </div>
+                            <MessageBox v-for="(err, i) in validationResult.errors" :key="'e'+i" severity="error" size="small" class="validation-msg">
+                                {{ err }}
+                            </MessageBox>
                         </div>
                         <!-- Warnings (filtered to remove misalignment duplicates; an identical warning is said once) -->
                         <div v-if="filteredWarnings.length > 0" class="validation-warnings">
-                            <div v-for="(warn, i) in filteredWarnings" :key="'w'+i" class="validation-msg warning">
-                                <i class="fa-solid fa-triangle-exclamation" /> {{ warn.text }}<span v-if="warn.count > 1"> (×{{ warn.count }})</span>
-                            </div>
+                            <MessageBox v-for="(warn, i) in filteredWarnings" :key="'w'+i" severity="warn" size="small" class="validation-msg">
+                                {{ warn.text }}<span v-if="warn.count > 1"> (×{{ warn.count }})</span>
+                            </MessageBox>
                         </div>
                         <!-- Alignment banner -->
-                        <div v-if="alignmentWarning" class="alignment-warning">
-                            <i class="fa-solid fa-circle-info" />
-                            <div>
-                                <strong>Band misalignment detected</strong>
-                                <p>
-                                    Multi-camera sensor (~{{ maxShift }}px shift).
-                                    {{ validationResult.alignment.correctionApplied ? 'Approximate correction will be applied.' : 'No approximate correction applies to these images.' }}
-                                    For accurate results, process the band images with
-                                    <strong>Run Photogrammetry</strong> in the Tasks tab.
-                                </p>
-                            </div>
-                        </div>
+                        <MessageBox v-if="alignmentWarning" severity="warn" size="small" class="alignment-warning">
+                            <strong>Band misalignment detected</strong>
+                            <p>
+                                Multi-camera sensor (~{{ maxShift }}px shift).
+                                {{ validationResult.alignment.correctionApplied ? 'Approximate correction will be applied.' : 'No approximate correction applies to these images.' }}
+                                For accurate results, process the band images with
+                                <strong>Run Photogrammetry</strong> in the Tasks tab.
+                            </p>
+                        </MessageBox>
                         <!-- Summary -->
                         <div v-if="validationResult.ok || (validationResult.errors && validationResult.errors.length === 0)" class="merge-summary">
                             <div v-if="validationResult.summary" class="summary-row">
@@ -110,9 +107,9 @@
                         <Checkbox v-model="deleteSource" :binary="true" input-id="deleteSrcCheckbox" :disabled="submitting" />
                         <label for="deleteSrcCheckbox">Delete source files after merge</label>
                     </div>
-                    <div v-if="mayDeleteSource && deleteSource" class="delete-warning">
-                        <i class="fa-solid fa-triangle-exclamation" /> Source files will be permanently deleted after merge.
-                    </div>
+                    <MessageBox v-if="mayDeleteSource && deleteSource" severity="warn" size="small" class="delete-warning">
+                        Source files will be permanently deleted after merge.
+                    </MessageBox>
                 </div>
                 <div class="bottom-actions">
                     <Button severity="secondary" label="Cancel" :disabled="submitting" @click="close" />
@@ -135,6 +132,7 @@
 <script>
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import DialogHost from '@/components/DialogHost.vue';
+import MessageBox from '@/components/MessageBox.vue';
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
@@ -172,7 +170,7 @@ const PREVIEW_MAX_PX = 1024;
  * itself (deleteSources), once the output is written and opens.
  */
 export default {
-    components: { Window, Button, InputText, Checkbox, LoadingSpinner, DialogHost, HeavyTaskStatus, TruncatedName },
+    components: { Window, Button, InputText, Checkbox, LoadingSpinner, DialogHost, HeavyTaskStatus, MessageBox, TruncatedName },
     props: {
         files: { type: Array, required: true },
         dataset: { type: Object, required: true },
@@ -556,7 +554,7 @@ export default {
     list-style: none;
     margin: 0;
     padding: 0;
-    border: 1px solid var(--p-surface-300);
+    border: 1px solid var(--ddb-border);
     border-radius: 0.375rem;
     overflow: hidden;
     max-height: 280px;
@@ -568,9 +566,9 @@ export default {
     align-items: center;
     gap: 0.5rem;
     padding: 0.35rem 0.5rem;
-    border-bottom: 1px solid var(--p-surface-200);
+    border-bottom: 1px solid var(--ddb-border-separator);
     cursor: grab;
-    background: var(--p-surface-0);
+    background: var(--ddb-bg-surface);
     transition: background 0.15s;
     font-size: 0.85rem;
 }
@@ -580,7 +578,7 @@ export default {
 }
 
 .band-item:hover {
-    background: var(--p-surface-50);
+    background: var(--ddb-bg-hover);
 }
 
 .band-item.drag-over {
@@ -593,7 +591,7 @@ export default {
 }
 
 .drag-handle {
-    color: var(--p-surface-400);
+    color: var(--ddb-text-muted);
     cursor: grab;
 }
 
@@ -618,31 +616,22 @@ export default {
 }
 
 .band-meta {
-    color: var(--p-surface-500);
+    color: var(--ddb-text-muted);
     font-size: 0.75rem;
 }
 
-.validation-msg {
-    padding: 0.25rem 0.5rem;
-    border-radius: 0.25rem;
-    margin-bottom: 0.2rem;
-    font-size: 0.8rem;
-    word-break: break-word;
+.validation-msg,
+.alignment-warning {
+    margin-bottom: var(--ddb-spacing-sm);
 }
 
-.validation-msg.error {
-    background: var(--p-red-50);
-    color: var(--p-red-700);
-}
-
-.validation-msg.warning {
-    background: var(--p-yellow-50);
-    color: var(--p-yellow-700);
+.alignment-warning p {
+    margin-top: var(--ddb-spacing-xs);
 }
 
 .merge-summary {
     padding: 0.4rem 0.5rem;
-    background: var(--p-surface-50);
+    background: var(--ddb-bg-subtle);
     border-radius: 0.375rem;
     font-size: 0.8rem;
     margin-top: 0.5rem;
@@ -653,7 +642,7 @@ export default {
     max-width: min(100%, 28rem);
     max-height: 28rem;
     margin: 0 auto;
-    border: 1px solid var(--p-surface-200);
+    border: 1px solid var(--ddb-border-separator);
     border-radius: 0.375rem;
 }
 
@@ -670,7 +659,7 @@ export default {
     gap: 1rem;
     margin-top: 0.75rem;
     padding-top: 0.75rem;
-    border-top: 1px solid var(--p-surface-200);
+    border-top: 1px solid var(--ddb-border-separator);
 }
 
 .bottom-left {
@@ -688,52 +677,24 @@ export default {
 }
 
 .output-error {
-    color: var(--p-red-600);
+    color: var(--ddb-danger);
     display: block;
     margin-top: 0.2rem;
 }
 
 .output-warning {
-    color: var(--p-yellow-700);
+    color: var(--ddb-warning-text);
     display: block;
     margin-top: 0.2rem;
 }
 
 .delete-warning {
-    font-size: 0.8rem;
-    color: var(--p-yellow-700);
     margin-top: 0.25rem;
 }
 
 .status-info {
-    color: var(--p-surface-500);
+    color: var(--ddb-text-muted);
     font-size: 0.85rem;
-}
-
-.alignment-warning {
-    display: flex;
-    gap: 0.5rem;
-    padding: 0.5rem 0.6rem;
-    background: var(--ddb-warning-bg);
-    border-left: 3px solid var(--ddb-warning);
-    border-radius: 0.375rem;
-    margin-top: 0.5rem;
-    font-size: 0.8rem;
-    color: var(--ddb-warning-text);
-}
-
-.alignment-warning i {
-    margin-top: 0.1rem;
-    font-size: 0.9rem;
-}
-
-.alignment-warning p {
-    margin: 0.2rem 0 0 0;
-}
-
-.alignment-warning a {
-    color: var(--ddb-warning-text);
-    text-decoration: underline;
 }
 
 @media (max-width: 700px) {

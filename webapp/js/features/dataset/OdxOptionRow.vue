@@ -44,13 +44,12 @@
                     class="odm-reset-btn" :aria-label="`Reset ${option.name} to default`" @click="resetToDefault" />
         </div>
 
-        <div v-if="showWarning" class="odm-option-warning">
-            <i class="fa-solid fa-triangle-exclamation" /> {{ warningText }}
-        </div>
+        <MessageBox v-if="showWarning" severity="warn" size="small" class="odm-option-warning">{{ warningText }}</MessageBox>
     </div>
 </template>
 
 <script>
+import MessageBox from '@/components/MessageBox.vue';
 import Checkbox from 'primevue/checkbox';
 import Select from 'primevue/select';
 import InputText from 'primevue/inputtext';
@@ -66,7 +65,7 @@ const warnings = {
 export default {
     name: 'OdxOptionRow',
 
-    components: { Checkbox, Select, InputText, Textarea, Button },
+    components: { Checkbox, Select, InputText, Textarea, Button, MessageBox },
 
     directives: { tooltip: Tooltip },
 
@@ -191,14 +190,5 @@ export default {
 .odm-option-warning {
     margin-left: 1.5rem;
     margin-top: 0.25rem;
-    padding: 0.3rem 0.5rem;
-    background: var(--ddb-warning-bg);
-    border: 1px solid var(--ddb-warning);
-    border-radius: 4px;
-    color: var(--ddb-warning-text);
-    font-size: 0.8rem;
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
 }
 </style>

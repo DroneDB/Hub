@@ -29,31 +29,28 @@
                 <!-- QGIS (legacy single-entry mode) -->
                 <div v-if="shareMode === 'qgis'" class="mt-3">
                     <template v-if="qgisUrl">
-                        <div v-if="!error" class="ui icon positive message">
-                            <i class="fa-solid fa-cloud-arrow-up" />
-                            <div class="content">
-                                <div class="header">From QGIS</div>
-                                <div v-if="typeIs('POINTCLOUD')">
-                                    Layer <i class="fa-solid fa-arrow-right" /> Add Point Cloud Layer <i
-                                        class="fa-solid fa-arrow-right" /> Source Type Protocol: HTTP(s) <i
-                                        class="fa-solid fa-arrow-right" /> copy/paste the URL below.
-                                </div>
-                                <div v-if="typeIs('GEORASTER')">
-                                    Layer <i class="fa-solid fa-arrow-right" /> Add Raster Layer <i
-                                        class="fa-solid fa-arrow-right" /> Source Type Protocol: HTTP(s) <i
-                                        class="fa-solid fa-arrow-right" /> copy/paste the URL below.
-                                </div>
-                                <div v-if="typeIs('VECTOR')" data-testid="qgis-steps-vector">
-                                    Layer → Add Layer → Add Vector Layer → Source Type Protocol: HTTP(S) → paste the URL below (GeoPackage).
-                                </div>
-                                <div v-if="!hasQgisSteps" data-testid="qgis-steps-generic">
-                                    Layer → Add Layer → choose the layer type that matches this file → Source Type Protocol: HTTP(S) → paste the URL below.
-                                </div>
-                                <div v-if="needsAuth" class="auth-note">
-                                    <i class="fa-solid fa-lock" /> For Authentication choose Basic and use your username and password.
-                                </div>
+                        <MessageBox v-if="!error" severity="info">
+                            <strong>From QGIS</strong>
+                            <div v-if="typeIs('POINTCLOUD')">
+                                Layer <i class="fa-solid fa-arrow-right" /> Add Point Cloud Layer <i
+                                    class="fa-solid fa-arrow-right" /> Source Type Protocol: HTTP(s) <i
+                                    class="fa-solid fa-arrow-right" /> copy/paste the URL below.
                             </div>
-                        </div>
+                            <div v-if="typeIs('GEORASTER')">
+                                Layer <i class="fa-solid fa-arrow-right" /> Add Raster Layer <i
+                                    class="fa-solid fa-arrow-right" /> Source Type Protocol: HTTP(s) <i
+                                    class="fa-solid fa-arrow-right" /> copy/paste the URL below.
+                            </div>
+                            <div v-if="typeIs('VECTOR')" data-testid="qgis-steps-vector">
+                                Layer → Add Layer → Add Vector Layer → Source Type Protocol: HTTP(S) → paste the URL below (GeoPackage).
+                            </div>
+                            <div v-if="!hasQgisSteps" data-testid="qgis-steps-generic">
+                                Layer → Add Layer → choose the layer type that matches this file → Source Type Protocol: HTTP(S) → paste the URL below.
+                            </div>
+                            <div v-if="needsAuth" class="auth-note">
+                                <i class="fa-solid fa-lock" /> For Authentication choose Basic and use your username and password.
+                            </div>
+                        </MessageBox>
                         <UrlRow :value="qgisUrl" label="QGIS URL" :copy-icon="copyIcon" @copy="copyToClipboard(qgisUrl)" />
                     </template>
                 </div>
@@ -113,6 +110,7 @@
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Window from '@/components/HubWindow';
 import Message from '@/components/HubMessage';
+import MessageBox from '@/components/MessageBox.vue';
 import Button from 'primevue/button';
 import Select from 'primevue/select';
 import Textarea from 'primevue/textarea';
@@ -173,7 +171,7 @@ function shareModeGroup(label, items) {
 
 export default {
     components: { LoadingSpinner,
-        Window, Message, Button, Select, Textarea, OgcUsageHints, UrlRow, MakeUnlistedPrompt, DialogHost
+        Window, Message, MessageBox, Button, Select, Textarea, OgcUsageHints, UrlRow, MakeUnlistedPrompt, DialogHost
     },
     props: {
         // The file or folder to share, { path, entry }: a folder shares its OGC services

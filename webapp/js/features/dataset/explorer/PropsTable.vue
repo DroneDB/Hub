@@ -2,12 +2,11 @@
     <div class="props-table-wrapper" :class="{ 'props-nested': depth > 0 }">
         <!-- The warning of the file (a coordinate system that was ignored, the files a build left out) stands out above
              its properties, on the whole width: one item for each thing it says -->
-        <div v-if="warnings.length" class="entry-warning" role="note" aria-label="Warning">
-            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true" />
+        <MessageBox v-if="warnings.length" severity="warn" size="small" class="entry-warning" role="note" aria-label="Warning">
             <ul class="entry-warning-lines" :class="{ several: warnings.length > 1 }">
                 <li v-for="(line, i) in warnings" :key="i">{{ line }}</li>
             </ul>
-        </div>
+        </MessageBox>
 
         <!-- Array at root level: each object or array as a sub-table, each number, text or flag as its value (a table
              takes an object or an array: the numbers of an extent are values) -->
@@ -151,6 +150,7 @@ import DataTable from 'primevue/datatable';
 import Column from 'primevue/column';
 import Button from 'primevue/button';
 import Window from '@/components/HubWindow.vue';
+import MessageBox from '@/components/MessageBox.vue';
 import EntryTypeInfoDialog from './EntryTypeInfoDialog.vue';
 import { copyText } from '@/composables/useCopyText';
 import { formatDateTime, formatNumber, UNKNOWN } from '@/libs/format';
@@ -188,6 +188,7 @@ export default {
         Button,
         Window,
         EntryTypeInfoDialog,
+        MessageBox,
         PropsTable: () => import('./PropsTable.vue')
     },
     // Root instance exposes a drill-down opener that any nested PropsTable can
@@ -495,25 +496,13 @@ export default {
     cursor: pointer;
 }
 
-/* The warning yellow with dark text, in both themes, as wide as the panel and in the size of the rows under it */
 .entry-warning {
-    display: flex;
-    align-items: baseline;
-    gap: var(--ddb-spacing-sm);
     margin-bottom: var(--ddb-spacing-sm);
-    padding: var(--ddb-spacing-xs) var(--ddb-spacing-sm);
-    border-radius: 4px;
-    background-color: var(--ddb-warning);
-    color: var(--ddb-text-on-warning);
-    font-size: 0.85rem;
-    overflow-wrap: anywhere;
 }
 
 /* A build writes one line for each thing it could not do: each is an item of its own, with a bullet and a gap when
    there are several, so the second does not read as the end of the first */
 .entry-warning-lines {
-    flex: 1;
-    min-width: 0;
     margin: 0;
     padding: 0;
     list-style: none;

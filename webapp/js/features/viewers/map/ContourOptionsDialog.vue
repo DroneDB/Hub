@@ -87,19 +87,15 @@
             </div>
 
             <!-- A long run: the levels it will draw; Generate asks before it starts -->
-            <div v-if="levelsWarning" class="form-warning" role="status" data-testid="contour-levels-warning">
-                <i class="fas fa-exclamation-triangle" aria-hidden="true" /> {{ levelsWarning }}
-            </div>
+            <MessageBox v-if="levelsWarning" severity="warn" size="small" role="status" data-testid="contour-levels-warning">
+                {{ levelsWarning }}
+            </MessageBox>
 
             <!-- Validation error -->
-            <div v-if="validationError" class="form-error">
-                <i class="fas fa-exclamation-triangle" /> {{ validationError }}
-            </div>
+            <MessageBox v-if="validationError" severity="error" size="small" class="form-error">{{ validationError }}</MessageBox>
 
             <!-- The request was refused, or its result could not be read: there is no task to say it -->
-            <div v-if="error" class="form-error" role="alert" data-testid="contour-error">
-                <i class="fas fa-exclamation-triangle" /> {{ error }}
-            </div>
+            <MessageBox v-if="error" severity="error" size="small" class="form-error" role="alert" data-testid="contour-error">{{ error }}</MessageBox>
 
             <!-- The task: queued, running with its progress and a Cancel, failed with its reason, cancelled -->
             <HeavyTaskStatus :task="task" label="Contours" cancellable :cancelling="cancelling"
@@ -112,6 +108,7 @@
 <script>
 import HeavyTaskStatus from '@/components/HeavyTaskStatus.vue';
 import DialogHost from '@/components/DialogHost.vue';
+import MessageBox from '@/components/MessageBox.vue';
 import Window from '@/components/HubWindow.vue';
 import InputNumber from 'primevue/inputnumber';
 import { useDialogs } from '@/composables/useDialogs';
@@ -128,7 +125,7 @@ import { formatNumber } from '@/libs/format';
  */
 export default {
     name: 'ContourOptionsDialog',
-    components: { Window, InputNumber, HeavyTaskStatus, DialogHost },
+    components: { Window, InputNumber, HeavyTaskStatus, DialogHost, MessageBox },
     props: {
         visible: { type: Boolean, default: false },
         // A request is running (its task): the dialog cannot be closed, the task has its Cancel
@@ -324,21 +321,5 @@ export default {
     gap: 6px;
     font-weight: normal;
     cursor: pointer;
-}
-
-.form-warning {
-    color: var(--ddb-warning-text);
-    font-size: 0.82rem;
-    background: var(--ddb-warning-bg);
-    padding: 6px 10px;
-    border-radius: 4px;
-}
-
-.form-error {
-    color: var(--ddb-danger);
-    font-size: 0.82rem;
-    background: var(--ddb-danger-bg);
-    padding: 6px 10px;
-    border-radius: 4px;
 }
 </style>

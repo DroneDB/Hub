@@ -9,6 +9,7 @@ import PrimeVue from 'primevue/config';
 
 vi.mock('@/composables/useCopyText', () => ({ copyText: vi.fn(() => Promise.resolve()) }));
 import { copyText } from '@/composables/useCopyText';
+import MessageBox from '@/components/MessageBox.vue';
 import PropsTable from './PropsTable.vue';
 import { formatModifiedDate } from '@/libs/propertiesUtils';
 import { readSource, ruleOf } from '@/specs/cssSource';
@@ -69,11 +70,9 @@ describe('PropsTable', () => {
         expect(wrapper.findAll('tbody tr').map(r => r.text())).toEqual(['Type3D Model']);
     });
 
-    it('colours the warning with the warning tokens (yellow, dark text), never an orange', () => {
-        const rule = ruleOf(readSource(__dirname, 'PropsTable.vue'), '.entry-warning');
-        expect(rule).toContain('background-color: var(--ddb-warning)');
-        expect(rule).toContain('color: var(--ddb-text-on-warning)');
-        expect(rule).not.toMatch(/orange/i);
+    it('shows the warning in the warning box every page has, with no colour of its own', () => {
+        expect(mountTable({ obj: { warning: 'x' } }).findComponent(MessageBox).props('severity')).toBe('warn');
+        expect(ruleOf(readSource(__dirname, 'PropsTable.vue'), '.entry-warning')).not.toMatch(/color|background/);
     });
 
     it('stacks the keys of a nested table over their values, which break at spaces, not letter by letter', () => {
