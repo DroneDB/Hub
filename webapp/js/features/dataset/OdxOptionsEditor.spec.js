@@ -29,12 +29,12 @@ afterEach(() => {
 });
 
 // The editor as TaskHistory uses it: v-model is the customizations, the profile options are a prop
-function mountEditor() {
+function mountEditor(available = AVAILABLE) {
     const preset = ref(DEFAULT);
     const custom = ref([]);
     const Host = defineComponent({
         setup: () => () => h(OdxOptionsEditor, {
-            availableOptions: AVAILABLE,
+            availableOptions: available,
             presetOptions: preset.value,
             modelValue: custom.value,
             'onUpdate:modelValue': v => { custom.value = v; }
@@ -114,6 +114,28 @@ describe('OdxOptionsEditor - the processing profile', () => {
     });
 });
 
+describe('OdxOptionsEditor - the options of the node', () => {
+    const groupTexts = () => wrapper.findAll('.odm-option-group').map(g => g.text());
+
+    it('shows the thermal options in their own subgroup, and hides pc-ept', async () => {
+        mountEditor([
+            { name: 'thermal-emissivity', type: 'float', value: '0.95', domain: 'float', help: '' },
+            { name: 'video-limit', type: 'int', value: '500', domain: 'positive integer', help: '' },
+            { name: 'pc-ept', type: 'bool', value: 'false', domain: '', help: '' },
+            { name: 'brand-new-option', type: 'bool', value: 'false', domain: '', help: '' }
+        ]);
+        await flushPromises();
+
+        const [input, other, ...rest] = groupTexts();
+        expect(rest).toEqual([]);
+        expect(input).toContain('Thermal');
+        expect(input).toContain('thermal-emissivity');
+        // An option the editor does not know still shows
+        expect(other).toContain('brand-new-option');
+        expect(rowOf('pc-ept')).toBeUndefined();
+    });
+});
+
 describe('OdxOptionRow', () => {
     function mountRow(option) {
         return mount(OdxOptionRow, { props: { option }, global: { plugins: [PrimeVue], directives: { tooltip: {} } } });
@@ -138,6 +160,25 @@ describe('OdxOptionRow', () => {
         expect(row.emitted('update:value')).toEqual([['2']]);
         expect(row.emitted('reset')).toHaveLength(1);
         expect(row.findComponent({ name: 'InputText' }).props('modelValue')).toBe('5');
+    });
+
+    // NodeODX sends boundary and cameras as a string whose domain is "json"
+    it('loads a JSON file into a JSON option, and refuses a file that is not JSON', async () => {
+        const row = mountRow({ name: 'boundary', type: 'string', domain: 'json', value: '', defaultValue: '', baseValue: '' });
+        const choose = async (name, text) => {
+            const input = row.find('input[type="file"]');
+            Object.defineProperty(input.element, 'files', { configurable: true, value: [{ name, text: async () => text }] });
+            await input.trigger('change');
+            await flushPromises();
+        };
+
+        await choose('area.geojson', '{\n  "type": "Polygon"\n}');
+        expect(row.emitted('update:value')).toEqual([['{"type":"Polygon"}']]);
+        expect(row.findComponent({ name: 'Textarea' }).props('modelValue')).toBe('{"type":"Polygon"}');
+
+        await choose('notes.txt', 'not json');
+        expect(row.emitted('update:value')).toHaveLength(1);
+        expect(row.text()).toContain('notes.txt is not a valid JSON file');
     });
 
     it('offers Reset only for a value other than the one of the profile, and shows the help as it is', () => {

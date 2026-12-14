@@ -1,13 +1,13 @@
 /**
  * OdxOptionsEditor - NodeODX processing options editor.
  *
- * Displays all available NodeODX options grouped by category (mirroring WebODM's
+ * Displays the available NodeODX options grouped by category (mirroring WebODM's
  * EditPresetDialog). Supports grouped (accordion) and flat views, search filtering,
  * and expand/collapse all. Each option is rendered with type-appropriate controls
  * (checkbox, select, text input) via OdxOptionRow.
  *
  * Props:
- *   availableOptions - Array of option objects from API: {name, type, domain, help, value}
+ *   availableOptions - Array of option objects from API: {name, type, domain, help, value}; HIDDEN_OPTIONS are not shown
  *   presetOptions    - Array of preset defaults: [{name, value}, ...]
  *   modelValue       - Current user customizations: [{name, value}, ...]
  *
@@ -114,6 +114,7 @@ const OPTS_GROUPS = [
             { id: 'camera', name: 'Camera Configuration' },
             { id: 'masks', name: 'Masking' },
             { id: 'multispectral', name: 'Multispectral' },
+            { id: 'thermal', name: 'Thermal' },
             { id: 'video', name: 'Video Input' }
         ]
     },
@@ -190,12 +191,18 @@ const OPTION_GROUP_MAP = {
     'use-fixed-camera-params': { group: 'input', subgroup: 'camera' },
     'rolling-shutter': { group: 'input', subgroup: 'camera' },
     'rolling-shutter-readout': { group: 'input', subgroup: 'camera' },
+    'rolling-shutter-correction': { group: 'input', subgroup: 'camera' },
     'ignore-gsd': { group: 'input', subgroup: 'camera' },
     'bg-removal': { group: 'input', subgroup: 'masks' },
     'sky-removal': { group: 'input', subgroup: 'masks' },
     'primary-band': { group: 'input', subgroup: 'multispectral' },
     'radiometric-calibration': { group: 'input', subgroup: 'multispectral' },
     'skip-band-alignment': { group: 'input', subgroup: 'multispectral' },
+    'thermal-distance': { group: 'input', subgroup: 'thermal' },
+    'thermal-humidity': { group: 'input', subgroup: 'thermal' },
+    'thermal-emissivity': { group: 'input', subgroup: 'thermal' },
+    'thermal-ambient-temperature': { group: 'input', subgroup: 'thermal' },
+    'thermal-reflected-temperature': { group: 'input', subgroup: 'thermal' },
     'video-limit': { group: 'input', subgroup: 'video' },
     'video-resolution': { group: 'input', subgroup: 'video' },
     // CRS
@@ -229,6 +236,7 @@ const OPTION_GROUP_MAP = {
     'depthmap-min-consistent-views': { group: 'mvs', subgroup: 'generation' },
     'pc-filter': { group: 'mvs', subgroup: 'filtering' },
     'pc-skip-geometric': { group: 'mvs', subgroup: 'filtering' },
+    'pc-textureless': { group: 'mvs', subgroup: 'filtering' },
     'pc-sample': { group: 'mvs', subgroup: 'filtering' },
     'pc-classify': { group: 'mvs', subgroup: 'postprocess' },
     'pc-rectify': { group: 'mvs', subgroup: 'postprocess' },
@@ -266,6 +274,7 @@ const OPTION_GROUP_MAP = {
     'use-3dmesh': { group: 'orthophoto', subgroup: 'ortho-opts' },
     // Tiles
     '3d-tiles': { group: 'tiles', subgroup: 'tiles-opts' },
+    '3d-tiles-compression': { group: 'tiles', subgroup: 'tiles-opts' },
     'tiles': { group: 'tiles', subgroup: 'tiles-opts' },
     // System & Pipeline Control
     'max-concurrency': { group: 'system', subgroup: 'performance' },
@@ -275,6 +284,10 @@ const OPTION_GROUP_MAP = {
     'rerun-from': { group: 'system', subgroup: 'pipeline' },
     'end-with': { group: 'system', subgroup: 'pipeline' }
 };
+
+// Options the editor does not show: pc-ept writes entwine_pointcloud/, a folder the import of the results skips by
+// default, so it would only make the run longer
+const HIDDEN_OPTIONS = new Set(['pc-ept']);
 
 export default {
     name: 'OdxOptionsEditor',
@@ -310,7 +323,7 @@ export default {
     computed: {
         // Merge available options with preset defaults and user customizations
         allMergedOptions() {
-            const result = this.availableOptions.map(opt => {
+            const result = this.availableOptions.filter((/** @type {{ name: string }} */ opt) => !HIDDEN_OPTIONS.has(opt.name)).map(opt => {
                 const merged = { ...opt };
                 // Set defaultValue from node's default value
                 merged.defaultValue = merged.value !== undefined ? merged.value : '';

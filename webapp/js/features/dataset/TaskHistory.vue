@@ -320,6 +320,24 @@ const ODM_PRESETS = [
         options: [{ name: 'auto-boundary', value: true }, { name: 'radiometric-calibration', value: 'camera' }, { name: 'dsm', value: true }]
     },
     {
+        id: 'buildings',
+        label: 'Buildings',
+        description: 'Dense point cloud and a more detailed mesh. For flights over buildings.',
+        options: [{ name: 'auto-boundary', value: true }, { name: 'mesh-size', value: '300000' }, { name: 'feature-quality', value: 'high' }, { name: 'pc-quality', value: 'high' }]
+    },
+    {
+        id: 'forest',
+        label: 'Forest',
+        description: 'More features per image, to match trees and dense vegetation. The orthophoto is made from the 3D mesh.',
+        options: [{ name: 'auto-boundary', value: true }, { name: 'min-num-features', value: '18000' }, { name: 'use-3dmesh', value: true }, { name: 'feature-quality', value: 'medium' }]
+    },
+    {
+        id: 'field',
+        label: 'Field',
+        description: 'Quick orthophoto of flat land, such as crops. Matches each image only with its nearest ones. No 3D products generated.',
+        options: [{ name: 'fast-orthophoto', value: true }, { name: 'matcher-neighbors', value: '4' }]
+    },
+    {
         id: 'custom',
         label: 'Custom (JSON array)',
         description: 'Manually specify processing options as a JSON array for advanced control.',
@@ -1175,7 +1193,12 @@ export default {
     font-weight: 500;
 }
 
+/* A long value (the JSON of a boundary) is cut: the click goes to the whole of it */
 .pg-option-chip-clickable {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     cursor: pointer;
     transition: background-color 0.2s ease;
 }

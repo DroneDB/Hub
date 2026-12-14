@@ -2,8 +2,8 @@
  * OdmOptionRow - Single NodeODX processing option row.
  *
  * Renders the appropriate input control based on option type (bool, enum,
- * string, int, float, json). Shows help tooltip, reset button, and warning
- * for dangerous options.
+ * string, int, float) or, for JSON, its domain. Shows help tooltip, reset
+ * button, and warning for dangerous options.
  *
  * Props:
  *   option - Option object with name, type, domain, help, defaultValue, baseValue, value
@@ -31,8 +31,15 @@
                     option-label="label" option-value="value" class="w-100" @update:model-value="onInput" />
 
             <!-- JSON: textarea with file import -->
-            <Textarea v-else-if="option.type === 'json'" :model-value="localValue" :aria-labelledby="labelId" :aria-describedby="helpId" rows="2"
-                      placeholder="Paste JSON..." class="w-100" @update:model-value="onInput" />
+            <template v-else-if="isJson">
+                <Textarea :model-value="localValue" :aria-labelledby="labelId" :aria-describedby="helpId" rows="2"
+                          placeholder="Paste JSON or load a file..." class="w-100" @update:model-value="onInput" />
+                <Button type="button" severity="secondary" outlined size="small" icon="fa-solid fa-file-import" label="Load file"
+                        class="odm-load-file" :aria-label="`Load file for ${option.name}`" @click="chooseFile" />
+                <input ref="fileInput" type="file" hidden accept=".json,.geojson,application/json,application/geo+json"
+                       :aria-label="`JSON file for ${option.name}`" @change="onFileChosen">
+                <FieldError :id="labelId + '-file-error'" :message="fileError" />
+            </template>
 
             <!-- String, int, float: text input -->
             <InputText v-else :model-value="localValue" :aria-labelledby="labelId" :aria-describedby="helpId" :placeholder="option.defaultValue ?? ''" class="w-100"
@@ -49,6 +56,7 @@
 </template>
 
 <script>
+import FieldError from '@/components/FieldError.vue';
 import MessageBox from '@/components/MessageBox.vue';
 import Checkbox from 'primevue/checkbox';
 import Select from 'primevue/select';
@@ -65,7 +73,7 @@ const warnings = {
 export default {
     name: 'OdxOptionRow',
 
-    components: { Checkbox, Select, InputText, Textarea, Button, MessageBox },
+    components: { Checkbox, Select, InputText, Textarea, Button, FieldError, MessageBox },
 
     directives: { tooltip: Tooltip },
 
@@ -81,7 +89,9 @@ export default {
 
     data() {
         return {
-            localValue: this.option.value !== undefined ? this.option.value : ''
+            localValue: this.option.value !== undefined ? this.option.value : '',
+            // Why the chosen file was not loaded
+            fileError: ''
         };
     },
 
@@ -92,6 +102,10 @@ export default {
         },
         isEnum() {
             return this.option.type === 'enum' && Array.isArray(this.option.domain);
+        },
+        // NodeODX sends a JSON option (boundary, cameras) as a string whose domain is "json"
+        isJson() {
+            return this.option.domain === 'json';
         },
         enumChoices() {
             if (!Array.isArray(this.option.domain)) return [];
@@ -131,13 +145,32 @@ export default {
     methods: {
         // The user changed the control
         onInput(value) {
+            this.fileError = '';
             this.localValue = value;
             this.$emit('update:value', value);
         },
         // Back to the base value: the customization goes away (the editor removes it), it is not a value of the user
         resetToDefault() {
+            this.fileError = '';
             this.localValue = this.baseValue;
             this.$emit('reset');
+        },
+        chooseFile() {
+            this.fileError = '';
+            /** @type {HTMLInputElement | undefined} */ (this.$refs.fileInput)?.click();
+        },
+        // The content of the file becomes the value, on one line; a file that is not JSON changes nothing
+        async onFileChosen(event) {
+            const input = event.target;
+            const [file] = input.files ?? [];
+            // Choosing the same file again must still fire a change
+            input.value = '';
+            if (!file) return;
+            try {
+                this.onInput(JSON.stringify(JSON.parse(await file.text())));
+            } catch {
+                this.fileError = `${file.name} is not a valid JSON file`;
+            }
         }
     }
 };
@@ -176,6 +209,10 @@ export default {
 .odm-option-control {
     margin-left: 1.5rem;
     margin-bottom: 0.25rem;
+}
+
+.odm-load-file {
+    margin-top: 0.25rem;
 }
 
 .odm-option-actions {
