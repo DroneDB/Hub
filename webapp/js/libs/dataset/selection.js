@@ -83,13 +83,16 @@ export function describeSelection(items = []) {
 
 /**
  * What a list of items is, by kind, counted: "1 file", "2 folders", "3 files and 1 folder" ("0 items" for none).
+ * With `size`, the files have their size after them: "3 files (9.3 MB) and 1 folder". It is written next to the files,
+ * not at the end, because the content of the folders is not in it.
  * @param {Array<any>} items  explorer items
+ * @param {{ size?: boolean }} [options]
  * @returns {string}
  */
-export function itemKindsText(items) {
-    const { count, files, folders } = describeSelection(items);
+export function itemKindsText(items, { size = false } = {}) {
+    const { count, files, folders, sizeText } = describeSelection(items);
     if (!count) return countOf(0, 'item');
-    return [files > 0 && countOf(files, 'file'), folders > 0 && countOf(folders, 'folder')].filter(Boolean).join(' and ');
+    return [files > 0 && countOf(files, 'file') + (size ? ` (${sizeText})` : ''), folders > 0 && countOf(folders, 'folder')].filter(Boolean).join(' and ');
 }
 
 /**

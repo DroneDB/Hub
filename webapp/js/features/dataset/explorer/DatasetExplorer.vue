@@ -6,7 +6,7 @@
         <ContextMenu :items="contextMenu" />
         <Toolbar v-if="tools" :tools="tools" />
         <ExplorerLocationBar v-if="currentPath || locationTools.length" class="mt-2 mx-3"
-                             :path="currentPath" root-path="/" :tools="locationTools" @navigate="goToPath" />
+                             :path="currentPath" root-path="/" :files="files" :loading="isLoadingFiles" :tools="locationTools" @navigate="goToPath" />
         <!-- A list of files is a listbox; an empty folder is not (its empty state has buttons of its own), the
              drop area stays -->
         <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- a listbox (bound role) while it has files; empty, its keys and clicks only clear a selection and it is the drop area -->

@@ -3,7 +3,7 @@
         <ContextMenu :items="contextMenu" />
         <Toolbar v-if="tools" :tools="tools" />
         <ExplorerLocationBar v-if="currentPath || locationTools.length" class="my-2 mx-3"
-                             :path="currentPath" root-path="/" :tools="locationTools" @navigate="goToPath" />
+                             :path="currentPath" root-path="/" :files="files" :loading="isLoadingFiles" :tools="locationTools" @navigate="goToPath" />
         <!-- A click on the empty area clears the selection, Escape does it from the keyboard -->
         <div id="table-view" ref="tableview" :class="{ dropping }" role="presentation"
              @keydown.esc="clearSelection"

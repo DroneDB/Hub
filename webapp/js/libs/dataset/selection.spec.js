@@ -64,6 +64,14 @@ describe('the notice of items moved or copied', () => {
         expect(itemKindsText([item('a.jpg', T.GEOIMAGE), item('x', T.DIRECTORY)])).toBe('1 file and 1 folder');
         expect(itemKindsText([])).toBe('0 items');
     });
+
+    it('writes the size after the files, whose size it is, when asked for', () => {
+        const files = [item('a.jpg', T.GEOIMAGE, 3 * MB), item('b.jpg', T.GEOIMAGE, 1.5 * MB)];
+        expect(itemKindsText(files, { size: true })).toBe('2 files (4.5 MB)');
+        expect(itemKindsText([...files, item('x', T.DIRECTORY)], { size: true })).toBe('2 files (4.5 MB) and 1 folder');
+        expect(itemKindsText([item('x', T.DIRECTORY)], { size: true })).toBe('1 folder');
+        expect(itemKindsText([], { size: true })).toBe('0 items');
+    });
 });
 
 describe('selectionSize', () => {
