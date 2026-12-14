@@ -73,6 +73,8 @@ export async function loadGiro3dLibs() {
         ColorMap: ColorMap.default,
         ColorMapMode: ColorMapMode.default,
         Globe: Globe.default,
+        // When a tile of a map is split in finer ones; the globe takes the same rule (UnifiedScene.setupGlobe)
+        mapSubdivisionStrategy: GMap.defaultMapSubdivisionStrategy,
         FeatureCollection: FeatureCollection.default,
         OlVectorSource: OlVectorSource.default,
         OlGeoJSON: OlGeoJSON.default,

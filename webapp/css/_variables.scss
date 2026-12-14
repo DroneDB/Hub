@@ -299,6 +299,9 @@
     // the globe of the 3D viewer
     --ddb-viewer-canvas-bg: #030a03;
     --ddb-viewer-space-bg: #0b1021;
+    // The ground of that globe where the basemap has not loaded yet: a light grey close to the map's
+    // own colours, as the colour of the space reads as a hole in the ground
+    --ddb-viewer-ground-bg: #d9dcdf;
 }
 
 // ── Dark theme ─────────────────────────────────────────────

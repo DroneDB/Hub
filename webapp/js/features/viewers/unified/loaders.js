@@ -175,6 +175,8 @@ async function settleWhenDrawn(scene, tileset, waitMs, settle) {
 async function showOnGlobe(scene, tileset, box, waitMs) {
     let placed = box;
     scene.frameGlobe(tileset, placed);
+    // After the framing: the basemap downloads what the camera sees
+    scene.addGlobeBasemap();
     await settleWhenDrawn(scene, tileset, waitMs, () => {
         placed = scene.groundGlobeTileset(tileset, placed);
         if (!scene.userInteracted) scene.frameGlobe(tileset, placed);

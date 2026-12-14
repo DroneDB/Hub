@@ -107,6 +107,65 @@ describe('frameGlobe', () => {
     });
 });
 
+describe('the globe and its basemap', () => {
+    const GROUND = 6378137;
+
+    /** A scene built by the real setupGlobe, its Giro3D recording what is put in the scene and where the camera was then */
+    function globeScene(globeClass) {
+        const added = [];
+        const { scene } = makeScene();
+        const instance = scene.instance;
+        instance.add = entity => added.push([entity, instance.view.camera.position.length()]);
+        class Globe {
+            constructor(options) { this.options = options; this.layers = []; this.visible = true; }
+            addLayer(layer) { this.layers.push(layer); }
+        }
+        class ColorLayer { constructor({ name }) { this.name = name; } }
+        Object.assign(scene.libs, {
+            Globe: globeClass || Globe, ColorLayer, TiledImageSource: class {}, OSM: class {}, CoordinateSystem: { epsg4978: {} }
+        });
+        scene.createInstance = () => instance;
+        scene.setupGlobe();
+        return { scene, added };
+    }
+    const box = () => new THREE.Box3(new THREE.Vector3(GROUND - 50, -50, -50), new THREE.Vector3(GROUND + 50, 50, 50));
+
+    it('draws nothing of the Earth until the basemap is asked for, and lists it as the first layer', () => {
+        const { scene, added } = globeScene();
+        expect(added).toEqual([]);
+        expect(scene.globe.layers).toEqual([]);
+        expect(scene.view.layers.map(l => l.name)).toEqual(['Basemap (OSM)']);
+    });
+
+    it('puts the globe in the scene with the camera on the data', () => {
+        const { scene, added } = globeScene();
+        scene.frameGlobe({}, box());
+        scene.addGlobeBasemap();
+        expect(added).toHaveLength(1);
+        const [entity, distanceFromEarthCentre] = added[0];
+        expect(entity).toBe(scene.globe);
+        // Less than a kilometre above the ground
+        expect(Math.abs(distanceFromEarthCentre - GROUND)).toBeLessThan(1000);
+        expect(scene.globe.layers.map(l => l.name)).toEqual(['osm']);
+    });
+
+    it('keeps the basemap off when the user turned it off before it was added', () => {
+        const { scene } = globeScene();
+        scene.toggleLayer(scene.view.layers[0]);
+        scene.frameGlobe({}, box());
+        scene.addGlobeBasemap();
+        expect(scene.globe.visible).toBe(false);
+    });
+
+    it('shows the data without a globe when the globe cannot be made', () => {
+        const { scene, added } = globeScene(class { constructor() { throw new Error('no globe'); } });
+        scene.frameGlobe({}, box());
+        expect(() => scene.addGlobeBasemap()).not.toThrow();
+        expect(added).toEqual([]);
+        expect(scene.view.layers).toEqual([]);
+    });
+});
+
 describe.each(['constrained', 'free'])('frameBox (%s strategy)', strategy => {
     it('sizes the planes and the cap through applySceneMetrics: near a quarter of minDistance, far twice the cap and the size', () => {
         const { scene, camera, view } = makeScene({ strategy });
@@ -475,7 +534,7 @@ describe('the 3D Tiles loader', () => {
             instance: { add: vi.fn() },
             setupGlobe: vi.fn(), setupInstance: vi.fn(), configureTilesetStreaming: vi.fn(), shadeUntexturedTiles: vi.fn(),
             localizeTileset: vi.fn((_, box) => box), registerLayer: vi.fn(),
-            frameGlobe: vi.fn(), frameBox: vi.fn(), groundGlobeTileset: vi.fn(box => box), uprightTileset: vi.fn(),
+            frameGlobe: vi.fn(), addGlobeBasemap: vi.fn(), frameBox: vi.fn(), groundGlobeTileset: vi.fn(box => box), uprightTileset: vi.fn(),
             waitForFirstRender: vi.fn(async () => true), afterFirstRender: vi.fn(), userInteracted: false
         };
         // A model's tileset.json, read before the scene is built: in a local frame, so a model is flat

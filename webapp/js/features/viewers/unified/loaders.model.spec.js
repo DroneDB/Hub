@@ -41,9 +41,9 @@ describe('the 3D model loader', () => {
         await LOADERS[ddb.entry.type.MODEL](scene, model({}), dataset);
 
         expect(scene.calls[0]).toEqual(['setupGlobe', { nav: 'constrained' }]);
-        expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'groundGlobeTileset', 'frameGlobe']);
+        expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'addGlobeBasemap', 'groundGlobeTileset', 'frameGlobe']);
         // The camera is framed again on the box rested on the ground
-        expect(scene.calls[3][1]).toEqual({ grounded: true });
+        expect(scene.calls[4][1]).toEqual({ grounded: true });
         // The model stays in the frame of the Earth: not brought back to a local one
         expect(names(scene)).not.toContain('localizeTileset');
         expect(names(scene)).not.toContain('uprightTileset');
@@ -56,7 +56,7 @@ describe('the 3D model loader', () => {
 
         await LOADERS[ddb.entry.type.MODEL](scene, model({}), datasetOf({ root: { transform: ECEF } }));
 
-        expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'groundGlobeTileset']);
+        expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'addGlobeBasemap', 'groundGlobeTileset']);
     });
 
     it('opens a model whose tileset is in a local frame flat and upright, with the free trackball', async () => {

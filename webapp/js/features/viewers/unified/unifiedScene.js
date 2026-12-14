@@ -220,28 +220,52 @@ export class UnifiedScene {
     }
 
     /**
-     * A globe (EPSG:4978) with the OSM basemap on the ellipsoid. Its up axis is the ellipsoid
-     * normal under the data, which frameGlobe knows. A globe is a geo scene: the constrained
-     * orbit unless `nav` says otherwise.
+     * A scene on the globe (EPSG:4978). Its up axis is the ellipsoid normal under the data, which
+     * frameGlobe knows. A globe is a geo scene: the constrained orbit unless `nav` says otherwise.
+     * The globe is made here and drawn from addGlobeBasemap on.
      */
     setupGlobe({ nav = 'constrained' } = {}) {
-        const { Globe, ColorLayer, TiledImageSource, OSM, CoordinateSystem } = this.libs;
+        const { Globe, CoordinateSystem } = this.libs;
         const instance = this.createInstance(CoordinateSystem.epsg4978, tokenHex('--ddb-viewer-space-bg'));
         this.mercatorScale = 1;
         instance.view.camera.up.set(0, 0, 1);
         this.sceneUp = instance.view.camera.up.clone();
         this.addLights({ fill: false });
         try {
-            const globe = new Globe({ backgroundColor: tokenHex('--ddb-viewer-space-bg') });
-            instance.add(globe);
+            const globe = new Globe({
+                backgroundColor: tokenHex('--ddb-viewer-ground-bg'),
+                // The globe's own rule splits a tile of the first five levels only once its images are loaded: a
+                // close view downloaded five levels of the whole Earth, one after the other, before its own tiles
+                subdivisionStrategy: this.libs.mapSubdivisionStrategy
+            });
             this.map = this.globe = globe;
-            globe.addLayer(new ColorLayer({ name: 'osm', source: new TiledImageSource({ source: new OSM() }) }));
             this.registerLayer('Basemap (OSM)', 'fa-solid fa-earth-europe', () => globe.visible, v => { globe.visible = v; });
         } catch {
             // The basemap is optional
         }
         this.globeUpSet = false;
         this.attachControls(nav);
+    }
+
+    /**
+     * Puts the globe in the scene, with the OSM basemap on it. To be called once the camera is framed on the
+     * data (frameGlobe): before that the camera has the whole Earth in view, and the basemap would
+     * download its tiles, which nobody sees, ahead of the ones around the data.
+     */
+    addGlobeBasemap() {
+        if (!this.globe) return;
+        try {
+            this.instance.add(this.globe);
+            this.globe.addLayer(this.createOsmLayer());
+        } catch {
+            // The basemap is optional
+        }
+    }
+
+    /** The layer of the OSM basemap, of a globe or of a flat map. */
+    createOsmLayer() {
+        const { ColorLayer, TiledImageSource, OSM } = this.libs;
+        return new ColorLayer({ name: 'osm', source: new TiledImageSource({ source: new OSM() }) });
     }
 
     /**
@@ -318,7 +342,7 @@ export class UnifiedScene {
      */
     addBasemap(extent, elevation) {
         try {
-            const { Map, ColorLayer, TiledImageSource, OSM } = this.libs;
+            const { Map } = this.libs;
             const extentWithMargin = extent.withRelativeMargin(5);
             const map = new Map({ extent: extentWithMargin });
             this.instance.add(map);
@@ -330,7 +354,7 @@ export class UnifiedScene {
                 map.object3d.position.z = elevation;
                 map.object3d.updateMatrixWorld(true);
             }
-            const basemap = new ColorLayer({ name: 'osm', source: new TiledImageSource({ source: new OSM() }) });
+            const basemap = this.createOsmLayer();
             map.addLayer(basemap);
             this.registerLayer('Basemap (OSM)', 'fa-solid fa-map', () => basemap.visible, v => { basemap.visible = v; });
         } catch {

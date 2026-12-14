@@ -26,6 +26,7 @@ export function recordingScene() {
         registerLayer() {},
         instance: { add: async () => {} },
         frameGlobe: (tileset, box) => calls.push(['frameGlobe', box]),
+        addGlobeBasemap: () => calls.push(['addGlobeBasemap']),
         groundGlobeTileset: (tileset, box) => { calls.push(['groundGlobeTileset', box]); return { grounded: true }; },
         frameBox: record('frameBox'),
         localizeTileset: (tileset, box) => { calls.push(['localizeTileset']); return box; },

@@ -51,7 +51,7 @@ describe('3D Tiles loader', () => {
             await LOADERS[ddb.entry.type.TILES3D](scene, archive({}), dataset);
 
             expect(scene.calls[0]).toEqual(['setupGlobe', { nav: 'constrained' }]);
-            expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'groundGlobeTileset', 'frameGlobe']);
+            expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'addGlobeBasemap', 'groundGlobeTileset', 'frameGlobe']);
         });
 
         it('grounds the archive on its first frame when the loading indicator gave up waiting', async () => {
@@ -61,10 +61,10 @@ describe('3D Tiles loader', () => {
             scene.afterFirstRender = (ready, settle) => later.push(settle);
 
             await LOADERS[ddb.entry.type.TILES3D](scene, archive({}), dataset);
-            expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe']);
+            expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'addGlobeBasemap']);
             later[0]();
 
-            expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'groundGlobeTileset', 'frameGlobe']);
+            expect(names(scene)).toEqual(['setupGlobe', 'frameGlobe', 'addGlobeBasemap', 'groundGlobeTileset', 'frameGlobe']);
         });
 
         it('puts an archive flagged local in a flat scene, upright, with the free trackball', async () => {

@@ -127,7 +127,10 @@ function makeScene() {
     scene.attachControls = vi.fn();
     scene.addLights = vi.fn();
     const setups = {
-        globe: () => scene.setupGlobe(),
+        globe: () => {
+            scene.setupGlobe();
+            scene.addGlobeBasemap();
+        },
         basemap: () => {
             scene.setupInstance(libs.CoordinateSystem.epsg3857);
             scene.addBasemap(Extent);

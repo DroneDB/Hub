@@ -246,6 +246,12 @@ describe('the surfaces that are dark in both themes', () => {
     });
 });
 
+describe('the globe of the 3D viewer', () => {
+    it('draws the ground that has not loaded apart from the space around it, not as a hole', () => {
+        expect(ratio(colour('var(--ddb-viewer-ground-bg)', LIGHT, 'light'), colour('var(--ddb-viewer-space-bg)', LIGHT, 'light'))).toBeGreaterThanOrEqual(UI);
+    });
+});
+
 // ---- Components draw with the tokens ----
 
 describe('the findings drawn with the tokens', () => {
