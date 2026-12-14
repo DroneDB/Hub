@@ -930,6 +930,7 @@ const COMMON_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'CHF', 'JPY', 'CNY
 
 /**
  * The currencies to choose from, the common ones first: [{ value: 'EUR', label: 'EUR - Euro' }, ...].
+ * The names are in English, as the rest of the interface, whatever the browser's language.
  * Without Intl.supportedValuesOf (an older browser) only the common ones.
  * @returns {{ value: string, label: string }[]}
  */
@@ -938,7 +939,7 @@ export function currencyChoices() {
     const rest = all.filter(code => !COMMON_CURRENCIES.includes(code)).sort();
     let names = null;
     try {
-        names = new Intl.DisplayNames(undefined, { type: 'currency' });
+        names = new Intl.DisplayNames('en', { type: 'currency' });
     } catch { /* codes only */ }
     return [...COMMON_CURRENCIES, ...rest].map(code => {
         const name = names?.of(code);

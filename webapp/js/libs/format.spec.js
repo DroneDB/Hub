@@ -3,7 +3,7 @@
  * numbers read by the decimal sign rule, sizes, dates (UNKNOWN when not known), and the units of a pile
  * of material and the amounts of money: metric values shown in the user's units, and back without drift.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
     bulkUnits, stockpileLabel, distinctLabels, middleEllipsis, splitNameEnd, countOf, currencyChoices, formatMoney, normalizeCurrency, pluralize,
     formatNumber, formatNumberList, formatPercent, formatInputNumber, joinNumberTexts, decimalSeparator, localiseNumberText, parseNumber, formatBytes, formatDateTime, formatTime, formatTimeAgo, utcClockToLocal,
@@ -509,6 +509,20 @@ describe('currencyChoices', () => {
         expect(choices.slice(0, 3).map(c => c.value)).toEqual(['USD', 'EUR', 'GBP']);
         expect(new Set(choices.map(c => c.value)).size).toBe(choices.length);
         expect(choices.find(c => c.value === 'EUR').label).toMatch(/^EUR - /);
+    });
+
+    it('names them in English in a browser of another language', () => {
+        const { DisplayNames } = Intl;
+        // The browser's language is what Intl takes when it is given no locale
+        const spy = vi.spyOn(Intl, 'DisplayNames')
+            .mockImplementation(function (locales, options) { return new DisplayNames(locales ?? 'it-IT', options); });
+        inLocale('it-IT');
+        try {
+            const labels = currencyChoices().map(c => c.label);
+            expect(labels).toEqual(expect.arrayContaining(['USD - US Dollar', 'EUR - Euro', 'GBP - British Pound']));
+        } finally {
+            spy.mockRestore();
+        }
     });
 });
 
