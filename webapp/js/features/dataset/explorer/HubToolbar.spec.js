@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import HubToolbar from './HubToolbar.vue';
+import { readSource, ruleOf } from '@/specs/cssSource';
 
 const mountToolbar = tools => mount(HubToolbar, { props: { tools }, global: { plugins: [PrimeVue] } });
 const button = (w, title) => w.find(`button[title="${title}"]`);
@@ -53,16 +54,14 @@ describe('HubToolbar', () => {
         const onClick = vi.fn();
         const grid = pressed => [{ id: 'spacer' }, { id: 'thumbnails', title: 'Thumbnails', icon: 'fa-regular fa-image', pressed, onClick }];
         const w = mountToolbar(grid(true));
-        expect(button(w, 'Thumbnails').classes()).toContain('p-button-contrast');
         expect(button(w, 'Thumbnails').attributes('aria-pressed')).toBe('true');
 
         await button(w, 'Thumbnails').trigger('click');
         expect(onClick).toHaveBeenCalledTimes(1);
         // The toolbar keeps no state of its own: the toggle stays as the tools say until they change
-        expect(button(w, 'Thumbnails').classes()).toContain('p-button-contrast');
+        expect(button(w, 'Thumbnails').attributes('aria-pressed')).toBe('true');
 
         await w.setProps({ tools: grid(false) });
-        expect(button(w, 'Thumbnails').classes()).not.toContain('p-button-contrast');
         expect(button(w, 'Thumbnails').attributes('aria-pressed')).toBe('false');
     });
 
@@ -79,6 +78,17 @@ describe('HubToolbar', () => {
         expect(medium.find('.fa-image').exists()).toBe(false);
         await w.find('button[aria-label="Large thumbnails"]').trigger('click');
         expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    // A tool that is off is grey: one that is on must not look like it, whether it is the toggle in force or not
+    it('fills the toggle in force, and writes S, M and L in the weight of a label', () => {
+        const w = mountToolbar([{ id: 'tile-size-m', title: 'Medium thumbnails', text: 'M', pressed: false, onClick: vi.fn() }]);
+        // PrimeVue hides its own label class in a button without a label, which these are
+        expect(w.find('.tool-text').text()).toBe('M');
+        expect(w.find('.p-button-label').exists()).toBe(false);
+        const source = readSource(__dirname, 'HubToolbar.vue');
+        expect(ruleOf(source, '.tool-text')).toContain('font-weight: var(--p-button-label-font-weight)');
+        expect(ruleOf(source, '.hub-toolbar :deep(.p-button[aria-pressed="true"])')).toContain('background: var(--ddb-selected-bg)');
     });
 
     it('keeps a disabled tool focusable and gives its reason, and does not run it', async () => {

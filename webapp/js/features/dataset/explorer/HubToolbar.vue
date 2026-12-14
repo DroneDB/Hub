@@ -5,9 +5,9 @@
                 <Divider v-if="tool.id === 'separator'" layout="vertical" />
                 <ActionButton v-else :label="tool.title || ''" :icon="tool.icon" :show-label="labelled(tool)"
                               :disabled="!!tool.disabled" :disabled-reason="tool.disabledReason || ''" :pressed="tool.pressed"
-                              :severity="tool.pressed ? 'contrast' : 'secondary'" text size="small"
+                              severity="secondary" text size="small"
                               :data-tool="tool.id" @click="runTool(tool)">
-                    <template v-if="tool.text" #default>{{ tool.text }}</template>
+                    <template v-if="tool.text" #default><span class="tool-text">{{ tool.text }}</span></template>
                 </ActionButton>
             </template>
         </template>
@@ -16,9 +16,9 @@
                 <Divider v-if="tool.id === 'separator'" layout="vertical" />
                 <ActionButton v-else :label="tool.title || ''" :icon="tool.icon" :show-label="labelled(tool)"
                               :disabled="!!tool.disabled" :disabled-reason="tool.disabledReason || ''" :pressed="tool.pressed"
-                              :severity="tool.pressed ? 'contrast' : 'secondary'" text size="small"
+                              severity="secondary" text size="small"
                               :data-tool="tool.id" @click="runTool(tool)">
-                    <template v-if="tool.text" #default>{{ tool.text }}</template>
+                    <template v-if="tool.text" #default><span class="tool-text">{{ tool.text }}</span></template>
                 </ActionButton>
             </template>
             <template v-if="overflowTools.length">
@@ -162,5 +162,22 @@ export default {
 .hub-toolbar :deep(.p-toolbar-end) {
     flex-wrap: nowrap;
     min-width: 0;
+}
+
+/* The weight of a button's label: S, M and L next to Grid and List looked disabled in the regular weight
+   (not .p-button-label itself, which PrimeVue hides in a button without a label) */
+.tool-text {
+    font-weight: var(--p-button-label-font-weight);
+}
+
+/* The toggle in force is filled, as a selected row is: by the shade of its text alone, the others next to it read as disabled */
+.hub-toolbar :deep(.p-button[aria-pressed="true"]) {
+    background: var(--ddb-selected-bg);
+    color: var(--p-highlight-color);
+}
+
+.hub-toolbar :deep(.p-button[aria-pressed="true"]:hover) {
+    background: var(--ddb-selected-active-bg);
+    color: var(--p-highlight-color);
 }
 </style>
