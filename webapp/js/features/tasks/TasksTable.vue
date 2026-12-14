@@ -55,7 +55,9 @@
             </Column>
             <Column v-if="showDataset" header="Dataset" class="col-fit" v-bind="stackedColumn('Dataset', 'md')">
                 <template #body="slotProps">
+                    <!-- In a new tab: the list keeps its place -->
                     <RouterLink class="dataset-cell" :to="datasetLocation({ org: slotProps.data.orgSlug, ds: slotProps.data.dsSlug })"
+                                target="_blank" rel="noopener" :aria-label="`${slotProps.data.orgSlug}/${slotProps.data.dsSlug} (opens in a new tab)`"
                                 :title="`${slotProps.data.orgSlug}/${slotProps.data.dsSlug}`">{{ slotProps.data.orgSlug }}/{{ slotProps.data.dsSlug }}</RouterLink>
                 </template>
             </Column>

@@ -98,11 +98,14 @@ describe('TasksTable below sm', () => {
 });
 
 describe('TasksTable, the dataset of a task', () => {
-    it('is a link to the page of the dataset', () => {
+    it('is a link to the page of the dataset, in a new tab', () => {
         const link = mountTable().findComponent(RouterLinkStub);
         expect(link.text()).toBe('acme/site');
         expect(link.props('to')).toEqual({ path: '/r/acme/site' });
         expect(link.attributes('title')).toBe('acme/site');
+        expect(link.attributes('target')).toBe('_blank');
+        expect(link.attributes('rel')).toBe('noopener');
+        expect(link.attributes('aria-label')).toBe('acme/site (opens in a new tab)');
     });
 
     it('is not in the table of one dataset', () => {
