@@ -1,18 +1,23 @@
 <template>
     <div v-if="multiple || file || folder" class="detail-panel" role="region" :aria-label="multiple ? 'Selection' : file ? 'File details' : 'Folder details'">
-        <!-- One line: the icon, the name (an ellipsis in the middle keeps its extension) and a small Close -->
+        <!-- One line: the icon, the name (an ellipsis in the middle keeps its extension), a small Deselect while something
+             is selected (the registry's Clear selection) and a small Close -->
         <div class="detail-header">
             <h3 class="detail-title">
                 <i class="detail-title-icon" :class="multiple ? 'fa-regular fa-square-check' : file ? file.icon : 'fa-regular fa-folder-open'" aria-hidden="true" />
-                <span v-if="multiple" class="detail-title-text" :title="summary.summary">{{ summary.summary }}</span>
+                <span v-if="multiple" class="detail-title-text" :title="summary.summary">{{ summary.countText }} selected</span>
                 <TruncatedName v-else :text="file ? file.label : folder.name" />
             </h3>
+            <Button v-if="clearAction.visible && clearAction.enabled" class="detail-deselect" severity="secondary" text size="small"
+                    label="Deselect" :title="clearAction.label" @click="clearAction.run()" />
             <Button class="detail-close" severity="secondary" text rounded size="small" title="Close" aria-label="Close"
                     icon="fa-solid fa-xmark" @click="handleClose" />
         </div>
 
         <!-- Several items selected: the summary of the selection, not the properties of one file -->
         <div v-if="multiple" ref="detailContent" class="detail-content selection-summary">
+            <!-- The size under the title, not in it: the title shares its line with Deselect and Close -->
+            <p class="selection-size">Total size: {{ summary.sizeText }}</p>
             <p v-if="summary.hasFolder" class="selection-note">The size does not count what is inside the folders.</p>
             <p class="selection-types">{{ summary.typesText }}</p>
             <ul class="selection-names text-selectable">
@@ -71,8 +76,6 @@
                             icon="fa-solid fa-gear" label="Build" @click="handleBuild" />
                     <Button v-if="isGeoraster" severity="secondary" :icon="COMPARE_ICON" label="Compare to"
                             title="Compare this georaster with others of the dataset" @click="handleCompareTo" />
-                    <Button v-if="clearAction.visible && clearAction.enabled" severity="secondary" :icon="clearAction.icon" :label="clearAction.label"
-                            @click="clearAction.run()" />
                 </div>
             </div>
 
@@ -215,11 +218,11 @@ export default {
                 emit: (event, ...args) => this.$emit(event, ...args)
             });
         },
-        // The registry's Download, Clear selection and Delete, as the panel shows them for the selection
+        // The registry's Download and Delete, as the panel shows them for the selection
         selectionActions() {
-            return ['download', 'clear-selection', 'delete'].map(id => resolveAction(id, this.actionContext, 'panel')).filter(a => a.visible);
+            return ['download', 'delete'].map(id => resolveAction(id, this.actionContext, 'panel')).filter(a => a.visible);
         },
-        // Clear selection under the file: the panel goes back to the folder
+        // Deselect in the header (the registry's Clear selection): the panel goes back to the folder
         clearAction() {
             return resolveAction('clear-selection', this.actionContext, 'panel');
         },
@@ -642,8 +645,15 @@ export default {
     text-overflow: ellipsis;
 }
 
-.detail-close {
+.detail-close,
+.detail-deselect {
     flex: none;
+}
+
+/* Deselect is a small word beside the name, which keeps the room it needs */
+.detail-deselect.p-button {
+    padding: 0.125rem 0.375rem;
+    font-size: var(--ddb-font-size-xs, 0.75rem);
 }
 
 .detail-content {
@@ -827,6 +837,11 @@ export default {
 
 .selection-summary {
     padding: var(--ddb-spacing-lg);
+}
+
+.selection-size {
+    margin-top: 0;
+    font-weight: 600;
 }
 
 .selection-note {
