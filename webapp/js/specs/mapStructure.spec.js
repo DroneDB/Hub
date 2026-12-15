@@ -40,8 +40,9 @@ describe('map family structure', () => {
         }
     });
 
-    it('has a MapCore that knows no comparison', () => {
-        expect(read('MapCore.vue')).not.toMatch(/comparison/i);
+    // The compare view and its saved comparisons became saved views; a pile compared with another survey is no such comparison
+    it('has a MapCore that knows no compare view', () => {
+        expect(read('MapCore.vue')).not.toMatch(/useComparison|useMapComparison|savedComparisons|CompareMap|CompareToolbar/);
     });
 
     it('routes the file and the saved view to the map viewer, and has no compare route', () => {
