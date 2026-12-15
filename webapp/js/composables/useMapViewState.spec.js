@@ -604,8 +604,12 @@ describe('the default bands of a GeoImage base', () => {
         return new URL(image.src, 'http://localhost').searchParams.get('bands');
     };
 
-    /** The map of a saved view of the merged GeoImage, its default bands read. @returns {Promise<any>} the layer of the image */
-    async function openSaved(view) {
+    /**
+     * The map of a saved view of the merged GeoImage, its default bands read. With `panel`, the Plant Health panel of the
+     * address (#path=) opens as MapCore opens it: as the layers are built, before the state of the view is applied to them.
+     * @returns {Promise<any>} the layer of the image
+     */
+    async function openSaved(view, { panel = false } = {}) {
         const dataset = { getRasterValueInfo: vi.fn(), getRasterInfo: vi.fn(async () => ({ bands: MERGED })) };
         start(view, { draw: null, dataset, savedLayers: [IMAGE] });
         const entry = { path: IMAGE, hash: 'h-image', type: ddb.entry.type.GEOIMAGE, polygon_geom: POLYGON, properties: {} };
@@ -615,6 +619,7 @@ describe('the default bands of a GeoImage base', () => {
         // As MapCore's file layers put it in the raster group
         rasterGroup.getLayers().push(olLayer);
         rasters.syncRasterLayers([{ file, olLayer }]);
+        if (panel) plantHealth.openPlantHealth(IMAGE);
         await settle();
         await plantHealth.seedRasterDefaults();
         await settle();
@@ -666,6 +671,23 @@ describe('the default bands of a GeoImage base', () => {
         plantHealth.handleVizParamsChanged({});
         await settle();
         expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('gives the panel opened with the view the style the view draws, and the style the map changes to while it is open', async () => {
+        const NDVI = { formula: 'NDVI', colormap: 'rdylgn', rescale: '0,0.4', stretch: 'custom' };
+        await openSaved({ ...saved, base: { ...saved.base, vizParams: NDVI } }, { panel: true });
+        expect(plantHealth.plantHealthInitialParams.value).toEqual(NDVI);
+
+        // The panel gives the style it opened with: it stays the panel's, nothing changes
+        plantHealth.handleVizParamsChanged({ ...NDVI });
+        await settle();
+        expect(plantHealth.plantHealthInitialParams.value).toEqual(NDVI);
+        expect(emit).not.toHaveBeenCalled();
+
+        // Another state of the view (Back): the open panel takes the style the map draws now
+        target.value = { ...saved, base: { ...saved.base, vizParams: { bands: '4,2,1' } } };
+        await settle();
+        expect(plantHealth.plantHealthInitialParams.value).toEqual({ bands: '4,2,1' });
     });
 
     it('a view saved with the default bands chosen shows a change for other bands', async () => {

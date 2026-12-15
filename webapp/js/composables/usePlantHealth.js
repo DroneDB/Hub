@@ -46,8 +46,27 @@ const definition = {
             // The rasters whose info was read for their default bands (or is being read): once each
             _bandsReadPaths: new Set(),
             // The unit of the raster of each layer whose value info was read, for the legend
-            rasterUnits: {}
+            rasterUnits: {},
+            // The style the open panel shows: the one it opened with, then the last one it gave
+            _panelStyle: null,
+            // The kept style of the raster of the open panel the last time it was looked at (the object itself): a change
+            // made by the panel or from outside it (a saved view applied once the layers are built, Back) replaces it
+            _seenPanelLayerStyle: undefined
         };
+    },
+    watch: {
+        // The open panel shows what the map draws: a style its raster is given from outside the panel (the state of a
+        // view, applied after the panel of the address opened; another state of the view) is the one it takes
+        vizParamsByPath(styles) {
+            const path = this.plantHealthFilePath;
+            if (!this.plantHealthVisible || !path) return;
+            const style = styles[path];
+            if (style === this._seenPanelLayerStyle) return;
+            this._seenPanelLayerStyle = style;
+            if (this._sameRasterStyle(path, style, this._panelStyle)) return;
+            this._panelStyle = style || null;
+            this.plantHealthInitialParams = { ...style };
+        }
     },
     methods: {
         openPlantHealth(file, options) {
@@ -66,6 +85,8 @@ const definition = {
             } else {
                 this.plantHealthInitialParams = null;
             }
+            this._panelStyle = this.plantHealthInitialParams;
+            this._seenPanelLayerStyle = cached;
         },
 
         closePlantHealth() {
@@ -95,6 +116,7 @@ const definition = {
 
         handleVizParamsChanged(chosen) {
             const path = this.plantHealthFilePath;
+            this._panelStyle = chosen;
             // Another style: its tiles tell again
             this.plantHealthFormulaError = false;
             // The same choice as the style kept, in another form (the default bands or none): the kept one stays as it is

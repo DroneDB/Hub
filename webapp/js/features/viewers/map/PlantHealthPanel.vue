@@ -403,6 +403,15 @@ export default {
             },
             immediate: true
         },
+        // The map draws the raster with a style given from outside the panel (the state of a saved view, applied after the
+        // panel of the address opened; another state of the view): the panel shows that one. Before the raster info is
+        // read, loadRasterInfo takes it
+        initialParams(params) {
+            if (!params || !this.rasterInfo) return;
+            this.clearStyle();
+            this._initialParamsApplied = false;
+            this.takeInitialStyle();
+        },
         busyText(text) {
             this.$emit('busy', text);
         }
@@ -427,8 +436,11 @@ export default {
                 return;
             }
             this.takeStyleChoices(this.rasterInfo);
+            await this.takeInitialStyle();
+        },
 
-            // The style of the link or the layer (from the URL hash)
+        // The style of the link or the layer (initialParams) once per raster, else the statistics of the bands
+        async takeInitialStyle() {
             const initial = this.initialParams && !this._initialParamsApplied ? this.initialParams : null;
             if (initial) {
                 this._initialParamsApplied = true;

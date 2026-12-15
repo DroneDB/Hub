@@ -362,6 +362,18 @@ describe('PlantHealthPanel opened again on another raster', () => {
         const last = wrapper.emitted('vizParamsChanged').at(-1)[0];
         expect(last).toMatchObject({ formula: 'EXG', colormap: 'viridis', rescale: '0.2,0.8' });
     });
+
+    it('shows the style the layer is given after the raster was read: a saved view applied once the panel is open', async () => {
+        await renderWith(CLEAN_STATS, { pick: null });
+        expect(wrapper.find('#plant-health-panel-formula').element.value).toBe('');
+
+        await wrapper.setProps({ initialParams: { formula: 'NDVI', colormap: 'rdylgn', rescale: '0,0.4', stretch: 'custom' } });
+        await flushPromises();
+        expect(wrapper.find('#plant-health-panel-formula').element.value).toBe('NDVI');
+        expect(wrapper.find('#plant-health-panel-rescale-min').element.value).toBe('0');
+        expect(wrapper.find('#plant-health-panel-rescale-max').element.value).toBe('0.4');
+        expect(dataset.getRasterMetadata).toHaveBeenLastCalledWith('odm_orthophoto/odm_orthophoto.tif', 'NDVI');
+    });
 });
 
 describe('PlantHealthPanel close', () => {
