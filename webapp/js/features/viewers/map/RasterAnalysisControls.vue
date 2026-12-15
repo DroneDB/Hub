@@ -202,7 +202,7 @@
                 <!-- The one export control: the styled image as a task, or the visible extent. This panel is for a
                      raster of one data band, so its colormap makes the styled image -->
                 <RasterExportButton :dataset="dataset" :file-path="filePath" :viz-params="vizParams()" :bbox="visibleBbox"
-                                    :info="rasterInfo" :read-estimate="false" single-band />
+                                    :info="rasterInfo" :raster-info="fileInfo" :read-estimate="false" single-band />
             </div>
         </template>
     </AnalysisPanel>
@@ -269,6 +269,10 @@ export default {
             rasterInfo: null,
             // The value info of the file as it is: in the unit of its band, the one of the defaults
             bandInfo: null,
+            // The raster info of the file (raster-info): its coordinate system says whether the export can cut the visible
+            // extent from it (a camera photo the map places by its footprint has none). Null while it is read or when the
+            // read failed: the export then offers the extent and its submit decides
+            fileInfo: null,
             loadError: false,
             // The thermal formula of the Unit select; '' for a raster whose values are no temperatures
             selectedFormula: '',
@@ -435,6 +439,8 @@ export default {
 
             const path = this.filePath;
             this.loadError = false;
+            // Read beside the value info, which does not wait for it
+            this.loadFileInfo(path);
             try {
                 const info = await this.readInfo('');
                 // The panel closed or moved to another raster while the info was read
@@ -452,6 +458,19 @@ export default {
                 this.loadError = true;
                 this.useDefaults();
                 await this.applyInitialParams();
+            }
+        },
+
+        // The raster info of the file (fileInfo); nothing of the raster before stays while it is read
+        async loadFileInfo(path) {
+            this.fileInfo = null;
+            try {
+                const info = await this.dataset.getRasterInfo(path);
+                // The panel closed or moved to another raster while the info was read
+                if (!this.visible || path !== this.filePath) return;
+                this.fileInfo = info;
+            } catch (e) {
+                console.warn(`Failed to read the raster info of ${path}:`, e);
             }
         },
 
