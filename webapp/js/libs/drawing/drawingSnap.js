@@ -19,7 +19,7 @@ const MAX_BLOCK_DEPTH = 4;
 /** The most points kept: a drawing of many millions of vertices snaps to the first of them, not to none. */
 export const MAX_SNAP_POINTS = 4_000_000;
 
-/** The layer of an entity that names none, and the layer whose entities take the layer of the INSERT that holds them. */
+/** The layer of an entity that names none (an INSERT's own too: the library puts it on layer 0). */
 const DEFAULT_LAYER = '0';
 
 /**
@@ -85,7 +85,8 @@ export function snapSources(dxf) {
     /** @param {any[] | undefined} entities @param {Transform} t @param {string | null} insertLayer @param {number} depth */
     function walk(entities, t, insertLayer, depth) {
         for (const entity of entities ?? []) {
-            // The layer of the INSERT is the one the library draws a block's entities on
+            // The library draws every entity of a block, flattened or instanced, on the layer of the outermost INSERT, whatever
+            // layer the entity has in the block definition
             const layer = insertLayer ?? entity.layer ?? DEFAULT_LAYER;
             switch (entity.type) {
                 case 'LINE':

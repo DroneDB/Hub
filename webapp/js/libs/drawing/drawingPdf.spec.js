@@ -26,6 +26,16 @@ describe('drawingPdfDefinition', () => {
         expect(IMAGE_FIT[1] + 24 + top + bottom).toBeLessThanOrEqual(595.28);
     });
 
+    it('keeps a very long file name on one line, with its start and its extension, so the image stays on the first page', () => {
+        const name = `${'a'.repeat(200)}.dxf`;
+        const [title] = drawingPdfDefinition({ image: 'data:,', name, date }).content[0].columns;
+        expect(title.noWrap).toBe(true);
+        // The text pass adds invisible break points to a long word: noWrap keeps them from being used
+        const shown = title.text.replaceAll('\u200b', '');
+        expect(shown.length).toBeLessThan(80);
+        expect(shown).toMatch(/^a+\u2026a*\.dxf$/);
+    });
+
     it('draws a character its font has no glyph for as a question mark', () => {
         const odd = drawingPdfDefinition({ image: 'data:,', name: '平面图 plan.dxf', date });
         expect(texts(odd)).toContain('??? plan.dxf');

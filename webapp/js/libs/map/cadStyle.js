@@ -42,9 +42,20 @@ const CSS_PX_PER_UNIT = Object.freeze({ px: 1, pt: 96 / 72, mm: 96 / 25.4, cm: 9
  * @typedef {{ pen: Pen | null, brush: Brush | null, label: Label | null }} CadStyle
  */
 
+// What follows the closing quote of a value: the next parameter, or the parenthesis that ends the tool
+const AFTER_CLOSING_QUOTE = /\s*(?:,\s*[A-Za-z0-9_]+\s*:|\)\s*(?:;|$))/y;
+
+/** Whether the quote at `quote` closes a value (a backslash before it is then part of the text). @param {string} text @param {number} quote */
+function closesValue(text, quote) {
+    AFTER_CLOSING_QUOTE.lastIndex = quote + 1;
+    return AFTER_CLOSING_QUOTE.test(text);
+}
+
 /**
  * The tools of a style string with their parameters, or null when the string is not well formed.
- * Quoted values are in double quotes; GDAL writes a quote of the text as \" and any other backslash as it is.
+ * Quoted values are in double quotes; GDAL writes a quote of the text as \" and any other backslash as it is (the DXF
+ * reader escapes the quotes only, not the backslashes), so a text that ends in a backslash ends in \" as well: a \" that
+ * is followed by what ends a tool (the next parameter, or the closing parenthesis) is the end of the text.
  * @param {string} text
  * @returns {Array<{ name: string, params: Map<string, string> }> | null}
  */
@@ -75,7 +86,7 @@ function readTools(text) {
             if (text[i] === '"') {
                 i++;
                 while (i < end && text[i] !== '"') {
-                    if (text[i] === '\\' && text[i + 1] === '"') { value += '"'; i += 2; } else value += text[i++];
+                    if (text[i] === '\\' && text[i + 1] === '"' && !closesValue(text, i + 1)) { value += '"'; i += 2; } else value += text[i++];
                 }
                 if (i >= end) return null;
                 i++;
@@ -222,12 +233,15 @@ export function sizeToPixels(size, { metresPerUnit, groundMetresPerPixel: ground
 
 /**
  * The height of a text on the screen, in CSS pixels: its size over the ground metres of a pixel, or DEFAULT_TEXT_PX
- * when it has no size or the drawing has no known unit.
+ * when it has no size or the drawing has no known unit. A size of zero or less gives 0, which is below MIN_TEXT_PX: the
+ * text is not drawn.
  * @param {Label} label
  * @param {{ metresPerUnit?: number | null, groundMetresPerPixel?: number | null }} scale
  */
 export function labelHeightPixels(label, scale) {
-    return (label.size && sizeToPixels(label.size, scale)) || DEFAULT_TEXT_PX;
+    const pixels = label.size ? sizeToPixels(label.size, scale) : null;
+    // A size of zero (or below) is a text that is not to be seen, not one without a size
+    return pixels === null ? DEFAULT_TEXT_PX : Math.max(0, pixels);
 }
 
 // The text is placed from the anchor of GDAL (1 to 9 on a 3 x 3 grid from the top left, 10 to 12 on the baseline);

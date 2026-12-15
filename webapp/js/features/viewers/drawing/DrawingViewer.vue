@@ -82,7 +82,7 @@ import { formatNumber } from '@/libs/format';
 import keyboard from '@/libs/keyboard';
 import { isTypingTarget } from '@/libs/typingTarget';
 import { inModalDialog } from '@/libs/views/modalFocus';
-import { isDrawingTooLarge } from '@/libs/drawing/drawingSize';
+import { DrawingTooLargeError, isDrawingTooLarge } from '@/libs/drawing/drawingSize';
 import { drawingSourceOf } from '@/libs/drawing/drawingSource';
 import { downloadDrawing, drawingByteLength } from '@/libs/drawing/drawingDownload';
 import { otherViewers } from '@/libs/drawing/drawingAlternatives';
@@ -189,6 +189,11 @@ async function load() {
         await drawing.load(blob);
     } catch (e) {
         if (gone || /** @type {any} */ (e)?.name === 'AbortError') return;
+        // A file whose length nobody said turned out to be above the limit: the same answer as a known size
+        if (e instanceof DrawingTooLargeError) {
+            tooLarge.value = true;
+            return;
+        }
         error.value = failureMessage(ddb.pathutils.basename(entry.value.path), e);
         failed.value = true;
     } finally {

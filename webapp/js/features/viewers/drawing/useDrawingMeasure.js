@@ -13,7 +13,7 @@
  */
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { colorToken } from '@/libs/colorScheme';
-import { isComplete, measureOf, measureSummary, withoutRepeats } from '@/libs/drawing/drawingMeasure';
+import { isComplete, measureOf, measureSummary, withoutRepeats, withoutSecondClick } from '@/libs/drawing/drawingMeasure';
 import { paintMeasurements } from '@/libs/drawing/drawingPaint';
 import { snapPoint, snapSources } from '@/libs/drawing/drawingSnap';
 import { viewOfCamera } from '@/libs/drawing/drawingView';
@@ -64,14 +64,18 @@ export function useDrawingMeasure({ drawing, overlay, units }) {
         return { x: scene.x + origin.x, y: scene.y + origin.y };
     }
 
+    /** How much of the drawing a CSS pixel of the view covers, in its units. */
+    function unitsPerPixel() {
+        const made = /** @type {import('dxf-viewer').DxfViewer} */ (drawing.viewer.value);
+        return viewOfCamera(made.GetCamera()).width / (made.GetCanvas().clientWidth || 1);
+    }
+
     /** Where a point of the scene lands: on a point of the drawing within a few pixels when snapping is on. @param {{ x: number, y: number }} scene */
     function landing(scene) {
-        const made = /** @type {import('dxf-viewer').DxfViewer} */ (drawing.viewer.value);
-        const view = viewOfCamera(made.GetCamera());
         return snapPoint(toDrawing(scene), {
             enabled: snapEnabled.value,
             sources: snapEnabled.value ? snapSourcesOfDrawing() : new Map(),
-            unitsPerPixel: view.width / (made.GetCanvas().clientWidth || 1),
+            unitsPerPixel: unitsPerPixel(),
             hidden: hiddenLayers()
         });
     }
@@ -247,8 +251,11 @@ export function useDrawingMeasure({ drawing, overlay, units }) {
         paint();
     }
 
+    // The two clicks of a double-click have added a point each: the second, if it is within a click of the first, is not a corner
     function onDoubleClick() {
-        if (kind.value) finish();
+        if (!kind.value) return;
+        draft.value = withoutSecondClick(draft.value, CLICK_TOLERANCE_PX * unitsPerPixel());
+        finish();
     }
 
     watch(drawing.viewer, (made, _, onCleanup) => {

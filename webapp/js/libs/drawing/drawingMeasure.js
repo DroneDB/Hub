@@ -67,6 +67,19 @@ export function withoutRepeats(points) {
 }
 
 /**
+ * The points of a measurement that a double-click ends, without the point of its second click: both clicks add one, and
+ * the second may land a pixel or two from the first, which an exact repeat check would not see and which would add a tiny
+ * segment (or a corner) at the end.
+ * @param {Point[]} points
+ * @param {number} tolerance  how near the last point has to be to the one before to be the second click, in the units of the drawing
+ * @returns {Point[]}
+ */
+export function withoutSecondClick(points, tolerance) {
+    const n = points.length;
+    return n > 1 && distance(points[n - 2], points[n - 1]) <= tolerance ? points.slice(0, -1) : points;
+}
+
+/**
  * @typedef {object} Measure
  * @property {string} kind  KIND.DISTANCE or KIND.AREA
  * @property {number[]} segments  the length of each segment (the closing one included for an area)

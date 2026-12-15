@@ -3,6 +3,7 @@
  * What the PDF of the drawing viewer holds: one landscape A4 page with the file name, the date and the view as an image,
  * fitted to the page. It is a module of its own so that the viewer loads it, with the PDF library, on the first export.
  */
+import { middleEllipsis } from '@/libs/format';
 import { localDateStamp } from '@/libs/reports/pdf/pdfFileName';
 import { INK, MUTED } from '@/libs/reports/pdf/pdfTheme';
 import { withPdfText } from '@/libs/reports/pdf/pdfText';
@@ -14,6 +15,9 @@ const PAGE = Object.freeze({ width: 841.89, height: 595.28, margin: 28 });
 const HEADER_HEIGHT = 24;
 /** Left for the layout of the library, so that the image never makes a second page */
 const SLACK = 6;
+
+/** The most characters of the name above the image: a longer name is cut in the middle, so the line is one and the image stays on the page */
+const TITLE_MAX_CHARS = 70;
 
 /** The room the image has on the page, in points. */
 export const IMAGE_FIT = Object.freeze(/** @type {[number, number]} */ ([
@@ -52,7 +56,7 @@ export function drawingPdfDefinition({ image, name, date }) {
         content: withPdfText([
             {
                 columns: [
-                    { text: title, bold: true, fontSize: 12, width: '*' },
+                    { text: middleEllipsis(title, TITLE_MAX_CHARS), noWrap: true, bold: true, fontSize: 12, width: '*' },
                     { text: localDateStamp(date), color: MUTED, alignment: 'right', width: 'auto' }
                 ],
                 margin: [0, 0, 0, HEADER_HEIGHT - 14]

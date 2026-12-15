@@ -3,6 +3,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { downloadDrawing, drawingByteLength } from './drawingDownload';
+import { DrawingTooLargeError } from './drawingSize';
 
 const header = codepage => `  0\nSECTION\n  2\nHEADER\n  9\n$DWGCODEPAGE\n  3\n${codepage}\n  0\nENDSEC\n  0\nTEXT\n  1\n`;
 const bytesOf = text => Uint8Array.from(text, c => c.charCodeAt(0));
@@ -40,6 +41,19 @@ describe('downloadDrawing', () => {
         ['a file the server refuses', () => fetchOf([], { status: 404 }), /answered 404/]
     ])('rejects with the reason for %s', async (_, makeFetch, reason) => {
         await expect(downloadDrawing(makeFetch(), '/d.dxf')).rejects.toThrow(reason);
+    });
+
+    it.each([
+        ['a stream with no length that passes the limit', undefined],
+        ['a Content-Length above the limit', 100]
+    ])('stops %s and closes the stream', async (_, contentLength) => {
+        let cancelled = false;
+        const fetchRaw = vi.fn(async () => new Response(new ReadableStream({
+            pull(controller) { controller.enqueue(new Uint8Array(4)); },
+            cancel() { cancelled = true; }
+        }), { headers: contentLength === undefined ? {} : { 'Content-Length': String(contentLength) } }));
+        await expect(downloadDrawing(fetchRaw, '/d.dxf', { maxBytes: 10 })).rejects.toBeInstanceOf(DrawingTooLargeError);
+        expect(cancelled).toBe(true);
     });
 
     it('asks for the file with the signal it was given', async () => {

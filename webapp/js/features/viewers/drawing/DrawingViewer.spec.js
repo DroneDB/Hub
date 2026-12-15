@@ -145,6 +145,20 @@ describe('DrawingViewer', () => {
         wrapper.unmount();
     });
 
+    it('offers the other viewers too when the length is unknown and the bytes that come are over the limit', async () => {
+        entryValue = { ...entryValue, size: null };
+        fetchRaw = vi.fn(async () => new Response(new ReadableStream({
+            pull(controller) { controller.enqueue(new Uint8Array(8 * MIB)); }
+        })));
+        const wrapper = mountViewer();
+        await flushPromises();
+
+        expect(wrapper.find('.drawing-alternatives').text()).toContain('too large');
+        expect(wrapper.find('.shell-error').text()).toBe('');
+        expect(viewers[0].load).toBeNull();
+        wrapper.unmount();
+    });
+
     it('asks the server how large the DXF of a DWG is, and does not download it over the limit', async () => {
         entryValue = { ...entryValue, path: 'plans/floor.dwg', size: 1 * MIB, artifacts: [{ role: 'vector.dxf', url: '/orgs/acme/ds/site/build/h/vec/drawing.dxf' }] };
         fetchRaw = vi.fn(async () => new Response(null, { headers: { 'Content-Length': String(101 * MIB) } }));

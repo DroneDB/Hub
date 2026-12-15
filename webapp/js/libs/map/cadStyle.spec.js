@@ -73,6 +73,9 @@ describe('parseOgrStyle', () => {
             ['a parenthesis and a colon', 'LABEL(t:"f(x): y)",s:1g)', 'f(x): y)'],
             ['an escaped quote', 'LABEL(t:"say \\"hi\\"",s:1g)', 'say "hi"'],
             ['a backslash that GDAL leaves as it is', 'LABEL(t:"a \\ b",s:1g)', 'a \\ b'],
+            ['a backslash at the end of the text, which looks like an escaped quote', 'LABEL(t:"C:\\",s:1g)', 'C:\\'],
+            ['a backslash at the end of the last parameter', 'LABEL(s:1g,t:"C:\\")', 'C:\\'],
+            ['an escaped quote before a parenthesis of the text', 'LABEL(t:"(see \\"x\\")",s:1g)', '(see "x")'],
             ['two lines', 'LABEL(t:"Office\nMeeting room",s:1g)', 'Office\nMeeting room'],
             ['accents', 'LABEL(t:"Città",s:1g)', 'Città'],
             ['an empty text', 'LABEL(t:"",s:1g)', '']
@@ -123,7 +126,9 @@ describe('the size of a text on the screen', () => {
         ['a text in px', 'LABEL(t:"x",s:15px)', at(1, 5), 15],
         ['a text of the drawing when the drawing has no unit in metres', 'LABEL(t:"x",s:2g)', at(null, 0.1), 12],
         ['a text of the drawing with no metres to the pixel', 'LABEL(t:"x",s:2g)', at(1, 0), 12],
-        ['a text with no size', 'LABEL(t:"x")', at(1, 0.1), 12]
+        ['a text with no size', 'LABEL(t:"x")', at(1, 0.1), 12],
+        ['a text of size zero, which is not seen', 'LABEL(t:"x",s:0g)', at(1, 0.1), 0],
+        ['a text of negative size, which is not seen', 'LABEL(t:"x",s:-2g)', at(1, 0.1), 0]
     ])('is %s', (_name, text, scale, expected) => {
         expect(labelHeightPixels(labelOf(text), scale)).toBeCloseTo(expected, 6);
     });

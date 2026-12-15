@@ -21,8 +21,20 @@ export function byteLengthOf(header) {
  * not a count) is not too large: the server sends the length of a file, so a missing one is no sign of size, and
  * refusing a drawing on it would be a false "too large".
  * @param {number | null | undefined} byteLength
+ * @param {number} [limit]  the largest file that opens
  * @returns {boolean}
  */
-export function isDrawingTooLarge(byteLength) {
-    return typeof byteLength === 'number' && Number.isFinite(byteLength) && byteLength > MAX_DRAWING_BYTES;
+export function isDrawingTooLarge(byteLength, limit = MAX_DRAWING_BYTES) {
+    return typeof byteLength === 'number' && Number.isFinite(byteLength) && byteLength > limit;
+}
+
+/**
+ * The download of a drawing stopped because the file is above the limit: it is what the size rule says when the length was
+ * not known before the download (a HEAD request that failed, no Content-Length) and the bytes came to be too many.
+ */
+export class DrawingTooLargeError extends Error {
+    constructor() {
+        super('the drawing is too large to open here');
+        this.name = 'DrawingTooLargeError';
+    }
 }

@@ -121,6 +121,17 @@ describe('Distance', () => {
         expect(measure.count.value).toBe(1);
     });
 
+    it('is finished by a double-click whose second click is a pixel or two off the first, without a corner there', () => {
+        measure.toggleSnap();
+        measure.start(KIND.DISTANCE);
+        click(10, 20);
+        click(20, 20);
+        // A pixel is 0.1 units here: the second click is 0.2 units (2 px) from the first
+        click(20.2, 20);
+        viewer.canvas.dispatchEvent(new MouseEvent('dblclick'));
+        expect(measure.result.value).toBe('10 m');
+    });
+
     it('does not take the end of a drag of the view for a click, nor a click when no tool is on', () => {
         click(5, 5);
         measure.start(KIND.DISTANCE);
