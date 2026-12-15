@@ -5,7 +5,6 @@
          role="option" :aria-selected="!!file.selected"
          :style="tileStyle" @click="onClick" @contextmenu="onRightClick" @dblclick="onDblClick">
         <!-- A second cue of the selection besides the tint and the outline -->
-        <span v-if="file.selected" class="selected-badge" aria-hidden="true"><i class="fa-solid fa-check" /></span>
         <div class="container" :class="{ bordered: thumbnail !== null }" :style="sizeStyle">
             <!-- Show thumbnail image if we have a thumbnail URL and not loading -->
             <img v-if="thumbnail && !loading && !buildActive"
@@ -516,8 +515,8 @@ export default {
     outline-offset: -2px;
 }
 
-/* Selected: the primary tint, a 2px primary outline (3:1 or more against the page and
-   against the hover grey) and a check badge; it is declared after :hover, so a selected tile keeps its tint
+/* Selected: the primary tint and a 2px primary outline (3:1 or more against the page and
+   against the hover grey), no check badge over the picture; it is declared after :hover, so a selected tile keeps its tint
    under the pointer and never reads as hovered */
 /* Cut (Ctrl+X) and not pasted yet: dimmed, as a file manager does */
 .thumbnail.cut {
@@ -528,28 +527,6 @@ export default {
     background: var(--ddb-selected-bg);
     outline: 2px solid var(--ddb-primary);
     outline-offset: -2px;
-}
-
-.thumbnail .selected-badge {
-    position: absolute;
-    top: var(--ddb-spacing-xs);
-    left: var(--ddb-spacing-xs);
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 1.25rem;
-    height: 1.25rem;
-    border-radius: 50%;
-    background: var(--ddb-primary);
-    color: var(--ddb-text-on-color);
-    font-size: var(--ddb-font-size-sm);
-    pointer-events: none;
-}
-
-.thumbnail .selected-badge i {
-    margin: 0;
-    line-height: 1;
 }
 
 .thumbnail .container {

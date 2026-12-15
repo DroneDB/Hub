@@ -528,12 +528,13 @@ function onSelectionChanged(file) {
     else later(() => { detailFile.value = next; }, 250);
 }
 
-// The column stays closed until the user opens it again (and keeps following the selection meanwhile)
+// The column stays closed until the user opens it again (and keeps following the selection meanwhile). On a phone the
+// panel is the Properties tab, which cannot close: its Close goes back to the files
 function closeDetail() {
     later.clear();
     if (columnMode.value) detailColumnOpen.value = false;
     else if (drawerMode.value) closeDrawer();
-    else detailFile.value = null;
+    else tabs.value?.activateTab('explorer');
 }
 
 // The drawer keeps following the selection while it is closed, for its Details button

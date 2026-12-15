@@ -67,7 +67,8 @@ describe('the tabs below sm', () => {
 
     it('are the bottom navigation: the strip after the content, five equal cells', () => {
         expect(blockAt(phone, phone.indexOf('.tab-switcher.bottom-nav-phone .tab-buttons-strip {'))).toContain('order: 1;');
-        expect(blockAt(phone, phone.indexOf('.tab-switcher.bottom-nav-phone :deep(.p-tab) {'))).toMatch(/flex: 1 1 0;\s*min-width: 0;\s*flex-direction: column;/);
+        // a flex column: a tab of PrimeVue is a block, where the icon ran into its label
+        expect(blockAt(phone, phone.indexOf('.tab-switcher.bottom-nav-phone :deep(.p-tab) {'))).toMatch(/display: flex;[\s\S]*flex: 1 1 0;\s*min-width: 0;\s*flex-direction: column;/);
     });
 
     it('show every label, not only the active one, and have no scroll arrows', () => {

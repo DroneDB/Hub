@@ -173,6 +173,13 @@ describe('ViewDataset follows the window across sm', () => {
         // the only tree is the Browser tab's: no empty first pane with a tree of its own
         expect(wrapper.find('.p-splitterpanel').find('.browser').exists()).toBe(false);
         expect(trees).toBe(1);
+        // the Close of the Properties tab goes back to the files
+        const tabs = wrapper.findComponent(TabSwitcher);
+        tabs.vm.activateTab('properties');
+        await flushPromises();
+        h_.panelProps.onClose();
+        await flushPromises();
+        expect(tabs.vm.activeTab).toBe('explorer');
     });
 
     it('at 844 px: Files, Map, Tasks and the tree in the first pane', async () => {

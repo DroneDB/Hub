@@ -394,7 +394,11 @@ export default {
         bottom: auto;
     }
 
+    /* The icon over its label: a tab of PrimeVue is a block, so it is made a flex column here (as a block the icon and
+       the label ran into each other on one line) */
     .tab-switcher.bottom-nav-phone :deep(.p-tab) {
+        display: flex;
+        align-items: center;
         flex: 1 1 0;
         min-width: 0;
         flex-direction: column;

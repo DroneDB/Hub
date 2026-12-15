@@ -149,13 +149,13 @@ describe('DatasetExplorer keyboard', () => {
 });
 
 describe('DatasetExplorer selected tiles', () => {
-    it('gives a selected tile a check badge besides its tint, and only a selected one', async () => {
+    it('marks a selected tile, and only a selected one', async () => {
         const files = items(3);
         files[1].selected = true;
         mountGrid(files);
         await flushPromises();
         const tiles = w.findAll('[role="option"]');
-        expect(tiles.map(t => t.find('.selected-badge').exists())).toEqual([false, true, false]);
+        expect(tiles.map(t => t.classes().includes('selected'))).toEqual([false, true, false]);
         expect(tiles[1].classes()).toContain('selected');
         expect(tiles[1].attributes('aria-selected')).toBe('true');
         expect(tiles[0].attributes('aria-selected')).toBe('false');
