@@ -21,6 +21,8 @@ import { STYLE_FIELD, parseOgrStyle, sceneStyleOf } from '@/libs/map/cadStyle';
 import { deviceMemoryGb, isMobile, pointBudgetFor } from '@/libs/responsive';
 import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
 import { opensOnGlobe } from './globePlacement';
+import { composeBlocksTileset } from './modelSet';
+import { blocksOf } from '@/libs/modelSet';
 import { listenWithCurrentLoadEvents } from './tilesLoadEvents';
 import { readDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { withDefaultBands } from '@/libs/map/rgbBands';
@@ -258,17 +260,61 @@ async function loadModel(scene, entry, dataset) {
     });
     if (onGlobe) scene.setupGlobe({ nav: 'constrained' });
     else scene.setupInstance(scene.libs.CoordinateSystem.epsg3857, { nav: 'free' });
+    return showModelTiles(scene, url, onGlobe, name(entry), 'fa-solid fa-cube');
+}
+
+/**
+ * The 3D Tiles of a model (or of the blocks of one) in the scene set up for them: on the globe, or upright in a flat
+ * local scene.
+ * @param {any} scene @param {string} url @param {boolean} onGlobe
+ * @param {string} label  the name of the model, in its layer and its errors @param {string} icon
+ */
+async function showModelTiles(scene, url, onGlobe, label, icon) {
     const tileset = await addTileset(scene, url, MODEL_TILES_ERROR_TARGET);
     // Obj2Tiles can emit an empty tileset (infinite volume): it "loads" and shows nothing
     const placed = tileset.getBoundingBox();
-    if (!placed || !isFiniteBox(placed)) throw new Error(`The 3D model '${name(entry)}' is not available in the 3D viewer.\n\nIts 3D Tiles output is empty or invalid and needs to be rebuilt.`);
-    scene.registerLayer(name(entry), 'fa-solid fa-cube', () => tileset.visible, v => { tileset.visible = v; });
+    if (!placed || !isFiniteBox(placed)) throw new Error(`The 3D model '${label}' is not available in the 3D viewer.\n\nIts 3D Tiles output is empty or invalid and needs to be rebuilt.`);
+    scene.registerLayer(label, icon, () => tileset.visible, v => { tileset.visible = v; });
     if (onGlobe) return showOnGlobe(scene, tileset, placed, MODEL_FIRST_RENDER_MS);
     // A model with no place on the Earth is shown in its own local frame, not tilted as on the Earth
     const box = scene.localizeTileset(tileset, placed);
     scene.frameBox(box);
     await scene.waitForFirstRender(() => tileset.tiles.group.children.length > 0, MODEL_FIRST_RENDER_MS, () => tileset.progress);
     scene.uprightTileset(tileset, box);
+}
+
+/**
+ * A model in blocks (libs/modelSet.js): the folder of its metadata.xml, shown as one tileset of the 3D Tiles of its blocks.
+ * The blocks whose tiles are not built yet are left out, and the viewer says which.
+ */
+async function loadModelSet(scene, entry, dataset) {
+    scene.view.loadingText = 'Loading the blocks of the 3D model...';
+    const models = await dataset.search('*', { path: entry.path, recursive: true, type: ddb.entry.type.MODEL });
+    const blocks = blocksOf(entry.path, models);
+    if (!blocks.length) throw new Error(`The folder '${name(entry)}' holds no 3D model to show.`);
+
+    const read = await Promise.all(blocks.map(async block => {
+        const tiles = dataset.Entry(block);
+        const href = tiles.get3DTiles();
+        const tileset = href ? await tiles.readArtifactJson(ArtifactRole.MODEL_3DTILES) : null;
+        return { block, tileset, url: href ? new URL(href, window.location.href).href : null };
+    }));
+    const shown = read.filter(r => r.tileset && r.tileset.root);
+    const missing = read.filter(r => !shown.includes(r)).map(r => name(r.block));
+    if (!shown.length) throw new Error(`The 3D model '${name(entry)}' is not available in the 3D viewer yet.\n\nNone of its ${blocks.length} blocks has its 3D Tiles: they are still being built, or their build failed.`);
+
+    // On the globe when every block is: blocks placed by one metadata.xml are all placed or all local
+    const placedOnGlobe = await Promise.all(shown.map(r => opensOnGlobe(scene.libs, r.block, async () => r.tileset.root.transform)));
+    const onGlobe = placedOnGlobe.every(Boolean);
+    if (onGlobe) scene.setupGlobe({ nav: 'constrained' });
+    else scene.setupInstance(scene.libs.CoordinateSystem.epsg3857, { nav: 'free' });
+
+    const url = URL.createObjectURL(new Blob([JSON.stringify(composeBlocksTileset(shown))], { type: 'application/json' }));
+    if (missing.length) {
+        scene.notify.info(`${missing.length} of ${blocks.length} blocks are not shown: their 3D Tiles are not built yet (${missing.join(', ')}).`,
+            { summary: 'Part of the model', life: 'long' });
+    }
+    return showModelTiles(scene, url, onGlobe, `${name(entry)} (${shown.length} blocks)`, 'fa-solid fa-cubes');
 }
 
 /**
@@ -343,7 +389,8 @@ export const LOADERS = {
     [T.GEORASTER]: loadGeoraster,
     [T.VECTOR]: loadVector,
     [T.MODEL]: loadModel,
-    [T.TILES3D]: loadTiles3D
+    [T.TILES3D]: loadTiles3D,
+    [T.DIRECTORY]: loadModelSet
 };
 
 /**
@@ -354,7 +401,7 @@ export function viewableEntry(entry) {
     const viewable = entry.type === T.GENERIC && /\.3tz$/i.test(entry.path || '') ? { ...entry, type: T.TILES3D } : entry;
     if (!LOADERS[viewable.type]) throw new Error(`'${name(entry)}' is not supported in the 3D viewer.`);
     // Point clouds without SRS, models, tilesets and local drawings render in their own coordinates
-    if (!ddb.entry.hasGeometry(viewable) && ![T.MODEL, T.TILES3D, T.POINTCLOUD].includes(viewable.type) && !isLocalVector(viewable)) {
+    if (!ddb.entry.hasGeometry(viewable) && ![T.MODEL, T.TILES3D, T.POINTCLOUD, T.DIRECTORY].includes(viewable.type) && !isLocalVector(viewable)) {
         throw new Error(`'${name(entry)}' has no geographic footprint and cannot be opened in the 3D viewer.`);
     }
     return viewable;

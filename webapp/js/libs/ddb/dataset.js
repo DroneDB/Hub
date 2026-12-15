@@ -1,3 +1,4 @@
+import pathutils from './pathutils';
 import { Entry } from './entry';
 import { ApiError } from './apiError';
 import { failureMessageOf, isJsonType } from './http/httpClient';
@@ -468,15 +469,21 @@ export default class Dataset {
         return markListed(await this.registry.postFormData(`${this.baseApi}/list`, formData, { signal: options.signal, readOnly: true }), mark);
     }
 
+    /**
+     * The entry at `path`: a file, or a folder (a listing of a folder is what it holds, so its own entry is found in the
+     * folder above it).
+     * @param {string} path
+     */
     async listOne(path){
         const l = await this.list(path);
-        if (l.length === 1){
-            return l[0];
-        }else if (l.length === 0){
-            throw new Error(`Cannot find: ${path}. It might have been renamed or moved.`);
-        }else{
-            throw new Error("listOne returned more than 1 element");
+        if (l.length === 1 && (l[0].path === path || path === undefined || path === null)) return l[0];
+        if (path) {
+            const parent = pathutils.getParentFolder(path) ?? '';
+            const own = (await this.search(pathutils.basename(path), { path: parent, recursive: false })).filter(e => e.path === path);
+            if (own.length === 1) return own[0];
         }
+        if (l.length === 0) throw new Error(`Cannot find: ${path}. It might have been renamed or moved.`);
+        throw new Error("listOne returned more than 1 element");
     }
 
     /**

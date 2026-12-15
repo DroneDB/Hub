@@ -32,6 +32,7 @@ import { isBulkBlocked } from '@/libs/datasetDownloads';
 import { useClipboardStore } from '@/stores/clipboard';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { can } from '@/libs/datasetPermissions';
+import { holdsModelSet } from '@/libs/modelSet';
 
 /**
  * @typedef {'toolbar'|'menu'|'background'|'shortcut'|'header'|'panel'|'location'} Surface
@@ -43,6 +44,7 @@ import { can } from '@/libs/datasetPermissions';
  * @property {any} [dataset]
  * @property {(event: string, ...args: any[]) => void} emit   runs the page's handler of `event`
  * @property {() => any[]} [getFiles]           the items on show (Select all)
+ * @property {string|null} [currentPath]       the dataset path of the folder shown (null: the root)
  * @property {(on: boolean) => void} [selectAll]  selects all items, or none (else 'selectAll' is emitted)
  * @property {() => boolean} [clipboardEmpty]  whether the Hub clipboard is empty (the store by default)
  * @property {'grid'|'table'} [viewMode]       toolbar only
@@ -177,6 +179,18 @@ export const EXPLORER_ACTIONS = Object.freeze([
         run: c => sel(c).forEach(f => c.emit('openItem', f))
     },
     ...viewerActions,
+    {
+        // The folder shown is a model exported in blocks (libs/modelSet.js): its blocks open as one model in the 3D viewer
+        id: 'open-model-set',
+        group: 'open',
+        label: 'Open complete 3D model',
+        icon: 'fa-solid fa-cubes',
+        surfaces: ['location', 'background'],
+        showLabel: true,
+        applies: c => holdsModelSet(c.getFiles ? c.getFiles() : []),
+        shownIn: (c, surface) => surface !== 'location' || holdsModelSet(c.getFiles ? c.getFiles() : []),
+        run: c => c.emit('openModelSet', c.currentPath || '')
+    },
     {
         id: 'rename',
         group: 'edit',

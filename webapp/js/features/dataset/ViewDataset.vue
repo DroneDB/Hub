@@ -137,6 +137,7 @@ import DetailPanel from './explorer/DetailPanel.vue';
 import DatasetLightbox from './DatasetLightbox.vue';
 import DatasetHeader from './DatasetHeader.vue';
 import DatasetReadme from './DatasetReadme.vue';
+import { viewerUrl } from '@/libs/views/viewLinks';
 
 // The Map tab mounts on first activation (prefetched: instant on a warm connection)
 const Map = lazyComponent(() => import(/* webpackChunkName: "dataset-map", webpackPrefetch: true */ '@/features/viewers/map/DatasetMap.vue'), { showLoader: false });
@@ -840,6 +841,8 @@ const toolbarEvents = {
         else if (drawerShown.value) closeDrawer();
         else drawer.value = 'open';
     },
+    // The blocks of the model in the folder shown, as one model in the 3D viewer (a tab of its own, as a file's viewer)
+    openModelSet: folder => window.open(viewerUrl({ baseUrl: '', org: params.org, ds: params.ds, path: folder, view: 'unified' }), `${folder}-unified`),
     setViewMode: mode => {
         // Close any open context menu first
         window.dispatchEvent(new MouseEvent('click'));
@@ -849,6 +852,7 @@ const toolbarEvents = {
 const toolbarContext = {
     getSelectedEntries: () => listing.selected.value,
     getFiles: () => listing.files.value,
+    get currentPath() { return listing.currentPath.value; },
     get permissions() { return folderPermissions.value; },
     dataset,
     get viewMode() { return viewMode.value; },

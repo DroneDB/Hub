@@ -197,8 +197,11 @@ async function load() {
         const viewable = viewableEntry(entry.value);
         // The build artifact must exist (3D Tiles, COPC, COG, MVT/FGB): a clear message, not an
         // empty scene (the dataset page checks before opening; a direct URL comes here)
+        // A folder (the blocks of a model) has no build: its loader says which blocks are not built yet
         const { default: FileAvailabilityChecker } = await import(/* webpackChunkName: "buildcheck" */ '@/libs/build/fileAvailabilityChecker');
-        const availability = await FileAvailabilityChecker.check(dataset.value, viewable, 'unified', { current: true });
+        const availability = ddb.entry.isDirectory(viewable)
+            ? { available: true }
+            : await FileAvailabilityChecker.check(dataset.value, viewable, 'unified', { current: true });
         if (unmounted) return;
         if (!availability.available) {
             // Its build is running, on hold, failed or missing: the shell says so, the viewer opens when the build ends
