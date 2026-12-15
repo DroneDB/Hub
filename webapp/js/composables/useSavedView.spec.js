@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { effectScope, reactive, shallowRef, ref, nextTick } from 'vue';
 import ddb from 'ddb';
 import { b64encode, b64urlEncode } from '@/libs/base64';
-import { defaultState, buildEntryState, newLayer, MAX_VIEWS } from '@/libs/views/viewState';
+import { defaultState, buildEntryState, newLayer, validateState, MAX_VIEWS, MAX_LAYERS } from '@/libs/views/viewState';
 import { removeLayer, addLayer } from '@/libs/views/layerRules';
 import { can, permissionsOf, permissionsOfLevel } from '@/libs/datasetPermissions';
 import { returnFolderOf } from '@/libs/dataset/datasetLinks';
@@ -197,10 +197,21 @@ describe('useSavedView file route', () => {
     });
 
     it('leaves out an add value that cannot be decoded, is not a safe path, repeats a layer or is over the limit', async () => {
-        const add = ['***', enc('../x.tif'), enc('/abs.tif'), enc('f/a.tif'), enc('f/b.tif'), enc('f/b.tif'), 'c', 'd', 'e', 'f', 'g'].map(
-            (v, i) => (i >= 6 ? enc(`${v}.tif`) : v));
+        const names = Array.from({ length: MAX_LAYERS }, (_, i) => `x${i}`);
+        const add = ['***', enc('../x.tif'), enc('/abs.tif'), enc('f/a.tif'), enc('f/b.tif'), enc('f/b.tif'), ...names.map(n => enc(`${n}.tif`))];
         const { view } = await open(fileUrl('f/a.tif', `?${add.map(v => `add=${v}`).join('&')}`));
-        expect(view.state.value.layers.map(l => l.path)).toEqual(['f/a.tif', 'f/b.tif', 'c.tif', 'd.tif', 'e.tif', 'f.tif']);
+        expect(view.state.value.layers.map(l => l.path)).toEqual(['f/a.tif', 'f/b.tif', ...names.slice(0, MAX_LAYERS - 2).map(n => `${n}.tif`)]);
+    });
+
+    it('opens 7 to 12 added files with the timeline on at the first stop and the split off, and fewer with the split on', async () => {
+        const many = await open(fileUrl('f/a.tif', `?${['2026-03-02/b.tif', 'c.tif', 'd.tif', 'e.tif', 'g.tif', 'h.tif'].map(p => `add=${enc(p)}`).join('&')}`));
+        expect(many.view.state.value.layers).toHaveLength(7);
+        expect(many.view.state.value.split.enabled).toBe(false);
+        expect(many.view.state.value.timeline).toEqual({ current: '2026-03-02/b.tif' });
+        scope.stop();
+        const few = await open(fileUrl('f/a.tif', `?add=${enc('b.tif')}`));
+        expect(few.view.state.value.split.enabled).toBe(true);
+        expect(few.view.state.value.timeline).toBeUndefined();
     });
 
     it('takes add and pick off the address and keeps the other keys and the hash', async () => {
@@ -553,6 +564,53 @@ describe('useSavedView dirty and the link note', () => {
             expect(view.dirty.value).toBe(true);
             view.setState(original);
         }
+    });
+});
+
+describe('useSavedView with a timeline', () => {
+    const timelineView = () => ({
+        ...defaultState(base('f/a_20260101.tif'), { baseIsGeoraster: true }),
+        layers: ['f/a_20260101.tif', 'f/b_20260201.tif', 'f/c_20260301.tif'].map(p => newLayer(p, { hash: `h-${p}` })),
+        timeline: { current: 'f/b_20260201.tif' }
+    });
+    async function openTimeline() {
+        return open(viewUrl('v_1'), { dataset: fakeDataset({ items: [savedItem('v_1', 'S', timelineView())] }) });
+    }
+
+    it('opens at the saved stop, and a change of stop is not a change of the view', async () => {
+        const { view } = await openTimeline();
+        expect(view.state.value.timeline).toEqual({ current: 'f/b_20260201.tif' });
+        expect(view.dirty.value).toBe(false);
+        view.setState({ ...view.state.value, timeline: { current: 'f/c_20260301.tif' } });
+        expect(view.state.value.timeline).toEqual({ current: 'f/c_20260301.tif' });
+        expect(view.dirty.value).toBe(false);
+    });
+
+    it('is changed by a date, and by turning the timeline off', async () => {
+        const { view } = await openTimeline();
+        const original = view.state.value;
+        view.setState({ ...original, layers: original.layers.map((l, i) => (i ? l : { ...l, date: '2026-05-05' })) });
+        expect(view.dirty.value).toBe(true);
+        view.setState(original);
+        expect(view.dirty.value).toBe(false);
+        const off = { ...original };
+        delete off.timeline;
+        view.setState(off);
+        expect(view.dirty.value).toBe(true);
+    });
+
+    it('settles the stop when the map hides its layer: the nearest earlier stop shows', async () => {
+        const { view } = await openTimeline();
+        const original = view.state.value;
+        view.setState({ ...original, layers: original.layers.map(l => (l.path === 'f/b_20260201.tif' ? { ...l, visible: false } : l)) });
+        expect(view.state.value.timeline).toEqual({ current: 'f/a_20260101.tif' });
+        expect(validateState(view.state.value).error).toBeNull();
+    });
+
+    it('opens a view saved before the timeline as it was, with no change', async () => {
+        const { view } = await open(viewUrl('v_1'), { dataset: fakeDataset({ items: [savedItem('v_1', 'S', twoLayers())] }) });
+        expect(view.state.value.timeline).toBeUndefined();
+        expect(view.dirty.value).toBe(false);
     });
 });
 

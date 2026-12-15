@@ -37,7 +37,7 @@
             </template>
         </div>
     </Teleport>
-    <Teleport v-if="displayOptions || showCompare" :to="zones.topCenter">
+    <Teleport v-if="displayOptions || showCompare || timelineToggle" :to="zones.topCenter">
         <div class="ol-map-display-buttons ol-unselectable ol-control">
             <button v-if="displayOptions" title="Show direction and speed indicators" aria-label="Show direction and speed indicators"
                     :class="{ active: directionIndicators }" :aria-pressed="directionIndicators"
@@ -48,9 +48,15 @@
                     :class="{ active: flightPath }" :aria-pressed="flightPath" @click="emit('update:flightPath', !flightPath)">
                 <i :class="FLIGHT_PATH_ICON" />
             </button>
-            <button v-if="showCompare" :title="compareLabel" :aria-label="compareLabel"
-                    :class="{ active: splitMode }" :aria-pressed="splitMode" @click="emit(canCompare ? 'toggle-split' : 'compare-to')">
+            <!-- A view with more layers than the split takes keeps the button, off, with the reason in its title -->
+            <button v-if="showCompare" :title="compareTitle" :aria-label="compareTitle" :aria-disabled="splitUnavailableReason ? 'true' : undefined"
+                    :class="{ active: splitMode, disabled: !!splitUnavailableReason }" :aria-pressed="splitMode"
+                    @click="onCompare">
                 <i :class="COMPARE_ICON" />
+            </button>
+            <button v-if="timelineToggle" title="Timeline: show the layers one at a time, in the order of their dates" aria-label="Timeline"
+                    :class="{ active: timelineOn }" :aria-pressed="timelineOn" data-testid="timeline-toolbar-btn" @click="emit('toggle-timeline')">
+                <i :class="TIMELINE_ICON" />
             </button>
         </div>
     </Teleport>
@@ -64,14 +70,15 @@
  *   to go back to and its address is the host page's; a map narrower than `sm` has no Back, its viewer bar does), Reset view, Fullscreen, Report (writers), Save as view (writers, dataset map), Raster Analysis, Stockpile;
  * - top center: direction indicators and flight path (display options), compare: with two
  *   georasters or more it splits the map between them, with one (where `pickToCompare`) it asks
- *   for another to compare to.
+ *   for another to compare to, with more than the split takes it is off and says why; timeline (a view with two
+ *   visible layers or more): shows the layers one at a time.
  */
 import { computed, inject } from 'vue';
 import { supportsFullScreen } from '@/libs/utils';
 import { useFullscreen } from '@/composables/useFullscreen';
 import {
     BACK_ICON, COMPARE_ICON, COPY_LINK_ICON, DIRECTION_ICON, FLIGHT_PATH_ICON, RASTER_ANALYSIS_ICON, REPORT_ICON, RESET_VIEW_ICON, STOCKPILE_ICON,
-    VIEWS_ICON
+    TIMELINE_ICON, VIEWS_ICON
 } from '@/libs/glyphs';
 
 const props = defineProps({
@@ -103,9 +110,14 @@ const props = defineProps({
      * With one georaster the button asks for another to compare to (the dataset map). Off, the
      * button is only the split toggle, from two georasters: a view adds layers in its layer panel
      */
-    pickToCompare: { type: Boolean, default: true }
+    pickToCompare: { type: Boolean, default: true },
+    /** Why the split is unavailable for the number of georasters (a view over the limit of the split): the button is off, with this as its title; '' otherwise */
+    splitUnavailableReason: { type: String, default: '' },
+    /** The timeline button: a view with two visible layers or more */
+    timelineToggle: { type: Boolean, default: false },
+    timelineOn: { type: Boolean, default: false }
 });
-const emit = defineEmits(['back', 'reset', 'fullscreen', 'copy-link', 'report', 'save-view', 'analysis', 'update:directionIndicators', 'update:flightPath', 'toggle-split', 'compare-to']);
+const emit = defineEmits(['back', 'reset', 'fullscreen', 'copy-link', 'report', 'save-view', 'analysis', 'update:directionIndicators', 'update:flightPath', 'toggle-split', 'compare-to', 'toggle-timeline']);
 
 const canFullscreen = supportsFullScreen();
 // The button says what it does next: Fullscreen, then Exit fullscreen (Esc and the browser's controls leave it too)
@@ -117,18 +129,28 @@ const embed = inject('embed', false);
 const mapSize = inject('mapSize', { narrow: false });
 // No georaster: nothing to compare, no button. An embedded map only views what it was given:
 // it splits the georasters it has, but does not pick another one to compare to.
-const showCompare = computed(() => props.splitToggle && props.rasterCount > 0 && (props.canCompare || (props.pickToCompare && !embed)));
+const showCompare = computed(() => props.splitToggle && props.rasterCount > 0
+    && (props.canCompare || !!props.splitUnavailableReason || (props.pickToCompare && !embed)));
 const compareLabel = computed(() => (props.canCompare ? 'Compare georasters side by side' : 'Compare to another georaster'));
-// Split compare draws every raster opaque, which the tools cannot work with: a tool turns it off and opens
+const compareTitle = computed(() => (props.splitUnavailableReason ? `Compare georasters side by side: ${props.splitUnavailableReason}` : compareLabel.value));
+const onCompare = () => {
+    if (props.splitUnavailableReason) return;
+    emit(props.canCompare ? 'toggle-split' : 'compare-to');
+};
+// Split compare and the timeline draw every raster of their own, which the tools cannot work with: a tool turns it off and opens
 const saveViewTitle = computed(() => (props.saveViewDisabled
     ? 'Save as view: the map shows no georaster. Open a file on the map to save a view of it.'
     : 'Save as view: keep these layers, the position and the basemap as a view of the dataset, to reuse in links and reports'));
-const analysisTitle = name => (props.splitMode ? `${name} (turns off split compare)` : name);
+const analysisTitle = name => {
+    if (props.splitMode) return `${name} (turns off split compare)`;
+    return props.timelineOn ? `${name} (turns off the timeline)` : name;
+};
 </script>
 
 <style scoped>
 /* A button that cannot act now keeps its tooltip, which says why: it is dimmed, not disabled */
-.ol-map-buttons button.disabled {
+.ol-map-buttons button.disabled,
+.ol-map-display-buttons button.disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }

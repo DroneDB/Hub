@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import ddb from 'ddb';
 import { buildStandardContextMenu } from './contextMenuItems';
+import { MAX_LAYERS } from './views/viewLimits';
 import { RESCAN_ICON } from './glyphs';
 import { can, permissionsOfLevel } from './datasetPermissions';
 
@@ -192,11 +193,11 @@ describe('the map entries of the context menu', () => {
             '_blank', 'noopener');
     });
 
-    it('"Compare in Map" is offered for 2 to 6 georasters only', () => {
+    it('"Compare in Map" is offered for 2 to the layer limit of georasters only', () => {
         const paths = n => Array.from({ length: n }, (_, i) => `r${i}.tif`);
         expect(visible(mapMenu(paths(2)).compareInMap)).toBe(true);
-        expect(visible(mapMenu(paths(6)).compareInMap)).toBe(true);
-        expect(visible(mapMenu(paths(7)).compareInMap)).toBe(false);
+        expect(visible(mapMenu(paths(MAX_LAYERS)).compareInMap)).toBe(true);
+        expect(visible(mapMenu(paths(MAX_LAYERS + 1)).compareInMap)).toBe(false);
     });
 
     it('offers neither without a dataset', () => {

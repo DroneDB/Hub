@@ -1,6 +1,6 @@
 /**
  * useMapFeatures - the features of the dataset map, wired together (the composition root of MapCore): measurements, plant health, raster analysis, stockpile
- * volume, contours, tooltip, basemap, the raster list, split compare and alerts.
+ * volume, contours, tooltip, basemap, the raster list, split compare, the timeline of a view and alerts.
  *
  * Features share the OpenLayers objects as refs (`map`, `measureControls`, `rasterLayer`,
  * `vectorLayers`, filled by the view when it builds the map) and never call each other:
@@ -26,14 +26,18 @@ import { useStockpileVolume } from '@/composables/useStockpileVolume';
 import { useContourLines } from '@/composables/useContourLines';
 import { useMapPanels } from '@/composables/useMapPanels';
 import { useMapSplitCompare } from '@/composables/useMapSplitCompare';
+import { useMapTimeline } from '@/composables/useMapTimeline';
 import { useRasterLayers } from '@/composables/useRasterLayers';
 import { useAnalysisTarget, ANALYSIS_PANELS } from '@/composables/useAnalysisTarget';
+import { MAX_SPLIT_LAYERS } from '@/libs/views/viewState';
 
 /**
  * @param {{ files: any[], dataset: any, canWrite: boolean, canDelete: boolean, view?: any, savedLayers?: string[] }} props  `view`: the state of the view the map shows, null on the dataset map;
  *   `savedLayers`: the layers of the saved view, whose styles are the user's
- * @param {{ onFileWritten?: (path: string) => void, onFileRemoved?: (path: string) => void, onMeasurementsLoaded?: () => void }} [fileEvents]
- *   told when the map writes or removes a file of the dataset (the measurements), and when it has read them
+ * @param {{ onFileWritten?: (path: string) => void, onFileRemoved?: (path: string) => void, onMeasurementsLoaded?: () => void,
+ *   onViewChange?: (state: any) => void }} [fileEvents]
+ *   told when the map writes or removes a file of the dataset (the measurements), and when it has read them; and the new
+ *   state of the view when the user changes its timeline (on or off, a stop, a date)
  */
 export function useMapFeatures(props, fileEvents = {}) {
     const map = shallowRef(null);
@@ -55,9 +59,23 @@ export function useMapFeatures(props, fileEvents = {}) {
     const rasters = useRasterLayers({
         group: rasterLayer, vectorLayers, splitMode: () => split.splitMode.value,
         // A view has a row, with its own opacity and eye, for a lone raster too
-        perRow: () => !!props.view
+        perRow: () => !!props.view,
+        timeline: () => timeline.timelineShown.value
     });
-    const split = useMapSplitCompare({ map, rasterLayers: rasters.rasterLayerList, onChange: rasters.updateRastersOpacity });
+    // The side-by-side compare of a view takes fewer rasters than the view holds; the dataset map splits any number
+    const split = useMapSplitCompare({
+        map, rasterLayers: rasters.rasterLayerList, onChange: rasters.updateRastersOpacity,
+        maxBands: () => (props.view ? MAX_SPLIT_LAYERS : Infinity)
+    });
+    const timeline = useMapTimeline({
+        view: () => props.view || null, rows: rasters.rasterLayerList, map, splitMode: () => split.splitMode.value,
+        setView: state => (fileEvents.onViewChange || (() => {}))(state), onChange: rasters.updateRastersOpacity
+    });
+    // Split compare and the timeline draw the rasters of their own, which the analysis tools cannot work with: a tool asked for leaves them
+    const leaveRasterComparison = () => {
+        if (split.splitMode.value) split.exitSplitMode();
+        timeline.exitTimeline();
+    };
 
     const measurements = useMapMeasurements({
         canWrite: () => props.canWrite, canDelete: () => props.canDelete, measureControls, currentUnitPref,
@@ -124,26 +142,31 @@ export function useMapFeatures(props, fileEvents = {}) {
         map, measureControls, rasterLayer, vectorLayers, currentUnitPref, dialogs,
         ...alerts,
         ...useMapBasemap(map),
-        ...measurements, ...plantHealth, ...raster, ...stockpile, ...contours, ...tooltip, ...rasters, ...split,
+        ...measurements, ...plantHealth, ...raster, ...stockpile, ...contours, ...tooltip, ...rasters, ...split, ...timeline,
         // Opening an analysis panel closes the others
         openPlantHealth: (...args) => panels.open('plantHealth', ...args),
         openRasterAnalysis: (...args) => panels.open('rasterAnalysis', ...args),
         openStockpileVolume: (...args) => panels.open('stockpile', ...args),
+        // The Plant Health button of a layer: the same layer's button again closes the panel; opening it is asking for a tool
+        togglePlantHealthOf: path => {
+            if (plantHealth.plantHealthVisible.value && plantHealth.plantHealthFilePath.value === path) return panels.close('plantHealth');
+            leaveRasterComparison();
+            return panels.open('plantHealth', path);
+        },
         // The raster the Raster Analysis and Stockpile Volume tools work on (null until the first
         // is opened), the rasters to choose from, and what the toolbar and the selector call
         analysisTargetPath: analysisTarget.targetPath,
         analysisCandidates: computed(() => analysisTarget.candidates.value.map(({ path, label }) => ({ path, label }))),
         analysisEntry: analysisTarget.toolbarEntry,
-        // Split compare draws every raster opaque, which the tools cannot work with: a tool asked for there leaves it first
         toggleAnalysisPanel: kind => {
-            if (split.splitMode.value) split.exitSplitMode();
+            leaveRasterComparison();
             return analysisTarget.requestToggle(kind);
         },
         selectAnalysisTarget: analysisTarget.requestSwitch,
         // A pile of the measurement list: Stockpile Volume opens on the model it was measured on and works on it
         workOnStockpile: feature => {
             if (!feature || !feature.get || feature.get('measurementType') !== 'stockpile') return false;
-            if (split.splitMode.value) split.exitSplitMode();
+            leaveRasterComparison();
             if (!analysisTarget.requestOpenOn('stockpile', feature.get('sourceRaster'))) return false;
             stockpile.selectStockpileFeature(feature);
             fitPile(toRaw(map.value), feature.getGeometry());

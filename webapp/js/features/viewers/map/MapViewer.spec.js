@@ -11,7 +11,7 @@ import { RouterView } from 'vue-router';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 import { b64encode, b64urlEncode } from '@/libs/base64';
-import { buildEntryState, defaultState } from '@/libs/views/viewState';
+import { buildEntryState, defaultState, MAX_LAYERS } from '@/libs/views/viewState';
 import { can, permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const T = ddb.entry.type;
@@ -31,6 +31,7 @@ vi.mock('@/components/TextPromptDialog.vue', () => ({ default: { name: 'TextProm
 vi.mock('@/components/FolderPicker.vue', () => ({ default: { name: 'FolderPicker' } }));
 
 const { createAppRouter } = await import('@/router');
+const { AT_LIMIT_TITLE } = await import('@/composables/useViewLayers');
 
 // ---- Fakes -------------------------------------------------------------------------------------
 
@@ -384,11 +385,11 @@ describe('MapViewer layer actions', () => {
     });
 
     it('disables Add layer at the limit and says why', async () => {
-        const paths = ['f/b.tif', 'f/c.tif', 'f/d.tif', 'f/e.tif', 'f/f.tif'];
+        const paths = Array.from({ length: MAX_LAYERS - 1 }, (_, i) => `f/more${i}.tif`);
         await open(fileUrl('f/a.tif', paths.map(p => `&add=${enc(p)}`).join('').replace('&', '?')));
-        expect(mapProps().view.layers).toHaveLength(6);
+        expect(mapProps().view.layers).toHaveLength(MAX_LAYERS);
         expect(mapProps().addLayerDisabled).toBe(true);
-        expect(mapProps().addLayerTitle).toBe('A view shows at most 6 rasters');
+        expect(mapProps().addLayerTitle).toBe(AT_LIMIT_TITLE);
         expect(mapProps().canAddLayers).toBe(true);
     });
 

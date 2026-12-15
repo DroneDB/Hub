@@ -2,7 +2,8 @@
  * useMapSplitCompare - side-by-side comparison of the map's georasters. Each raster is clipped to its own vertical band; the N-1 dividers are the
  * `splitPositions` fractions (RasterSplitOverlay drags them). rasterLayers[0] is the
  * leftmost band; a placeholder row (no OpenLayers layer) keeps its band empty. Leaving the
- * mode, or dropping below two rasters, removes the clips.
+ * mode, or dropping below two rasters, removes the clips. A map can limit the bands (`maxBands`, a view of the
+ * viewer): with more rasters the mode is unavailable, and it turns off when one more raster arrives while it is on.
  *
  *   const split = useMapSplitCompare({ map, rasterLayers, onChange: () => restyle() });
  */
@@ -16,11 +17,15 @@ import { equalPositions } from '@/libs/views/viewState';
  * @param {import('vue').Ref<any>} ctx.map             the OpenLayers map
  * @param {import('vue').Ref<{ name: string, olLayer: any, placeholder?: any }[]>} ctx.rasterLayers  top-first raster list
  * @param {() => void} [ctx.onChange]                    after entering or leaving the mode
+ * @param {() => number} [ctx.maxBands]                  the most rasters the mode takes; missing: any number (the dataset map)
  */
-export function useMapSplitCompare({ map, rasterLayers, onChange = () => {} }) {
+export function useMapSplitCompare({ map, rasterLayers, onChange = () => {}, maxBands = () => Infinity }) {
     const splitMode = ref(false);
     const splitPositions = ref([]);
-    const canCompare = computed(() => rasterLayers.value.length >= 2);
+    const tooMany = computed(() => rasterLayers.value.length > maxBands());
+    const canCompare = computed(() => rasterLayers.value.length >= 2 && !tooMany.value);
+    // Why the mode is unavailable when it is for the number of rasters, for the title of its button; '' otherwise
+    const splitUnavailableReason = computed(() => (tooMany.value ? `Side by side compare takes at most ${maxBands()} rasters` : ''));
     const splitBands = computed(() => rasterLayers.value.map(r => ({ name: r.name, placeholder: r.placeholder || null })));
     let keys = [];
     // The dividers the mode had when it was left: turning it on again puts them back (for as many rasters), while the map
@@ -75,7 +80,7 @@ export function useMapSplitCompare({ map, rasterLayers, onChange = () => {} }) {
      */
     function enterSplitMode(positions) {
         const n = rasterLayers.value.length;
-        if (n < 2) return;
+        if (n < 2 || n > maxBands()) return;
         const fits = list => Array.isArray(list) && list.length === n - 1;
         const chosen = fits(positions) ? positions : (positions === undefined && fits(lastPositions) ? lastPositions : null);
         splitMode.value = true;
@@ -129,7 +134,7 @@ export function useMapSplitCompare({ map, rasterLayers, onChange = () => {} }) {
     // New, removed or reordered layers (a rebuilt file list) get the clips of their bands:
     // a layer built while the mode is on would otherwise draw over the whole map
     watch(rasterLayers, layers => {
-        if (!splitMode.value || layers.length < 2) return;
+        if (!splitMode.value || !canCompare.value) return;
         const same = layers.length === clippedLayers.length && layers.every((r, i) => r.olLayer === clippedLayers[i]);
         if (same) return;
         if (splitPositions.value.length !== layers.length - 1) splitPositions.value = equalPositions(layers.length);
@@ -138,5 +143,5 @@ export function useMapSplitCompare({ map, rasterLayers, onChange = () => {} }) {
     });
     onScopeDispose(detach);
 
-    return { splitMode, splitPositions, splitBands, canCompare, enterSplitMode, exitSplitMode, toggleSplit, onSplitPositionsChange, setSplit };
+    return { splitMode, splitPositions, splitBands, canCompare, splitUnavailableReason, enterSplitMode, exitSplitMode, toggleSplit, onSplitPositionsChange, setSplit };
 }

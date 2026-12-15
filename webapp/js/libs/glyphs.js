@@ -36,6 +36,8 @@ export const COLLAPSE_ICON = 'fa-solid fa-chevron-right';
 export const DIRECTION_ICON = drawn('direction');
 export const FLIGHT_PATH_ICON = drawn('flight-path');
 export const COMPARE_ICON = drawn('compare');
+// The timeline of a view: its layers one at a time, in the order of their dates
+export const TIMELINE_ICON = 'fa-solid fa-timeline';
 export const CALLOUTS_ICON = drawn('callouts');
 // The reference (`ref`) each annotation shows on the map, and the report made from the annotations of a map
 export const REFERENCES_ICON = 'fa-solid fa-hashtag';

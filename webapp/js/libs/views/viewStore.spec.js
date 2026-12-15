@@ -101,6 +101,15 @@ describe('listViews', () => {
         expect(view.error).toMatch(/layer path/);
     });
 
+    it('lists a view with a timeline that cannot be opened with the reason, and one that can without', async () => {
+        const timeline = { ...saved('v_t', 'timeline'), timeline: { current: 'b/o.tif' } };
+        const bad = { ...saved('v_b', 'both'), timeline: { current: 'b/o.tif' }, split: { enabled: true, positions: [0.5] } };
+        const ds = fakeDataset([{ id: 'm1', mtime: 1, data: { ...timeline, split: { enabled: false, positions: [] } } }, { id: 'm2', mtime: 1, data: bad }]);
+        const views = await listViews(ds);
+        expect(views.find(v => v.uid === 'v_t').error).toBeFalsy();
+        expect(views.find(v => v.uid === 'v_b').error).toMatch(/timeline/);
+    });
+
     it('sorts names the way people read them: accents, case and numbers', async () => {
         const names = ['Site 10', 'site 2', 'Évora', 'Zurich', 'evora b'];
         const ds = fakeDataset(names.map((name, i) => ({ id: `m${i}`, mtime: 1, data: saved(`v_${i}`, name) })));

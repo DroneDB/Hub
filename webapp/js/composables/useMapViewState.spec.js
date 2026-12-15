@@ -14,6 +14,7 @@ import { useAnalysisTarget } from './useAnalysisTarget';
 import { useMapViewState } from './useMapViewState';
 import { usePlantHealth } from './usePlantHealth';
 import { createRasterSource } from '@/libs/map/rasterLayers';
+import { MAX_LAYERS, MAX_SPLIT_LAYERS, validateState } from '@/libs/views/viewState';
 import { PREF, getPref, setPref, safeStorage, _resetPrefListenersForTests } from '@/libs/preferences';
 
 const DSM = 'a/dsm.tif';
@@ -49,7 +50,7 @@ let rasterGroup;
  * A map like MapCore builds it: the real feature composables, the state of the viewer in `target`. With `dataset`, the styles
  * are those of the real Plant Health feature (its defaults read from the dataset), for the saved view of `savedLayers`.
  */
-function start(initial = stateOf(), { draw = initial.layers.map(l => l.path), dataset = null, savedLayers = [] } = {}) {
+function start(initial = stateOf(), { draw = initial.layers.map(l => l.path), dataset = null, savedLayers = [], timelineCurrent = undefined } = {}) {
     target = shallowRef(initial);
     // The parent keeps what the map reports, as the viewer does
     emit = vi.fn((event, state) => { target.value = state; });
@@ -90,7 +91,8 @@ function start(initial = stateOf(), { draw = initial.layers.map(l => l.path), da
             applyBasemap: basemap.applyBasemap,
             analysisTargetPath: analysis.targetPath,
             defaultAnalysisTarget: analysis.defaultTarget,
-            restoreAnalysisTarget: analysis.restoreTarget
+            restoreAnalysisTarget: analysis.restoreTarget,
+            timelineCurrent
         });
         olMap = new OlMap({ view: new View({ center: [10, 20], zoom: 5 }), layers: [basemap.createBasemapLayer(), group.value] });
         map.value = olMap;
@@ -278,6 +280,72 @@ describe('reporting what the user changes', () => {
         await settle();
         expect(analysis.targetPath.value).toBe(analysis.defaultTarget());
         expect(emit).not.toHaveBeenCalled();
+    });
+});
+
+describe('dates and the timeline', () => {
+    const timelineState = () => stateOf([DSM, ORTHO, DTM], {
+        layers: [layer(DSM), layer(ORTHO, { date: '2026-03-02' }), layer(DTM)],
+        timeline: { current: ORTHO }
+    });
+
+    it('reports the dates and the timeline of the parent with every change, as it reports the hashes', async () => {
+        start(timelineState());
+        await settle();
+        setRow(DSM, { opacity: 0.4 });
+        await settle();
+        expect(reported().layers.map(l => l.date)).toEqual([undefined, '2026-03-02', undefined]);
+        expect(reported().timeline).toEqual({ current: ORTHO });
+        expect(reported().layers[0].opacity).toBe(0.4);
+    });
+
+    it('reports a stop that the map shows and the parent does not know, and nothing for the same stop', async () => {
+        let shown = ORTHO;
+        start(timelineState(), { timelineCurrent: () => shown });
+        await settle();
+        expect(emit).not.toHaveBeenCalled();
+        shown = DTM;
+        setRow(DSM, { opacity: 1 });
+        rasters.rasterLayerList.value = [...rasters.rasterLayerList.value];
+        await settle();
+        expect(reported().timeline).toEqual({ current: DTM });
+    });
+
+    it('adds no timeline to a state that has none', async () => {
+        start();
+        await settle();
+        setRow(DSM, { opacity: 0.4 });
+        await settle();
+        expect('timeline' in reported()).toBe(false);
+        expect(reported().layers.some(l => 'date' in l)).toBe(false);
+    });
+});
+
+describe('the state of the dataset map', () => {
+    const rasterPaths = n => Array.from({ length: n }, (_, i) => `r/${i}.tif`);
+
+    it('is split while the map is, up to the split limit of a view', async () => {
+        start(stateOf(), { draw: rasterPaths(MAX_SPLIT_LAYERS) });
+        split.enterSplitMode();
+        await settle();
+        const state = binding.datasetMapState();
+        expect(state.split.enabled).toBe(true);
+        expect(state.split.positions).toHaveLength(MAX_SPLIT_LAYERS - 1);
+        expect(validateState(state).error).toBeNull();
+    });
+
+    it('is saved with the split off over that limit, with no timeline, and keeps as many layers as a view takes', async () => {
+        start(stateOf(), { draw: rasterPaths(MAX_LAYERS + 3) });
+        split.enterSplitMode();
+        await settle();
+        expect(split.splitMode.value).toBe(true);
+        const state = binding.datasetMapState();
+        expect(state.layers).toHaveLength(MAX_LAYERS);
+        expect(state.split).toEqual({ enabled: false, positions: [] });
+        expect('timeline' in state).toBe(false);
+        expect(validateState(state).error).toBeNull();
+        // The map itself still shows all its bands
+        expect(split.splitMode.value).toBe(true);
     });
 });
 

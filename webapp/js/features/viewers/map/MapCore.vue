@@ -19,26 +19,29 @@
                             :show-plant-health-btn="rasterLayerList.length === 1 && !!rasterLayerList[0]?.plantHealthCapable"
                             :plant-health-active="plantHealthVisible"
                             :can-add="layersEditable && canAddLayers" :add-disabled="addLayerDisabled" :add-title="addLayerTitle"
-                            @plant-health="handleLayerPlantHealth(rasterLayerList[0]?.path)" @add="$emit('addLayer')" />
+                            @plant-health="togglePlantHealthOf(rasterLayerList[0]?.path)" @add="$emit('addLayer')" />
             <RasterLayerOpacityPanel v-else-if="!splitMode && (rasterLayerList.length || view)" v-model:layers="rasterLayerList"
                                      :active-plant-health-path="plantHealthVisible ? plantHealthFilePath : null"
                                      :removable="layersEditable && !!view" :can-repick="layersEditable && !!view"
-                                     :changed-paths="changedPaths"
+                                     :changed-paths="changedPaths" :dates="timelineDates"
                                      :can-add="layersEditable && canAddLayers" :add-disabled="addLayerDisabled" :add-title="addLayerTitle"
                                      @reorder="handleRasterLayerReorder"
-                                     @plant-health="handleLayerPlantHealth"
+                                     @plant-health="togglePlantHealthOf"
                                      @toggle-visible="toggleRasterLayerVisible"
                                      @remove="path => $emit('removeLayer', path)"
                                      @repick="path => $emit('repick', path)"
-                                     @zoom-to="zoomToLayer"
+                                     @zoom-to="zoomToLayer" @set-date="({ path, date }) => changeLayerDate(path, date)"
                                      @add="$emit('addLayer')" />
             <RasterSplitOverlay v-if="splitMode" :bands="splitBands" :positions="splitPositions" :removable="layersEditable && !!view"
                                 @update:positions="onSplitPositionsChange"
                                 @move="(index, to) => handleRasterLayerReorder({ fromIndex: index, toIndex: to })"
                                 @remove="index => $emit('removeLayer', rasterLayerList[index].path)"
                                 @repick="index => $emit('repick', rasterLayerList[index].path)" />
-            <!-- The colours of the styled rasters, from the style of the layers (not in the split, whose layers share the map) -->
-            <RasterLegend v-if="!splitMode" :rows="rasterLayerList" :styles="vizParamsByPath" :units="rasterUnits" :dataset="dataset" />
+            <!-- The timeline of a view: the layers one at a time, in the order of their dates -->
+            <MapTimelineBar v-if="timelineOn" :stops="timelineStops" :current="timelineCurrent()" :playing="timelinePlaying" :status="timelineStatus"
+                            @select="selectTimelineStop" @previous="timelinePrevious" @next="timelineNext" @toggle-play="toggleTimelinePlay" />
+            <!-- The colours of the styled rasters, from the style of the layers (not in the split, whose layers share the map; the timeline's is that of the layer it shows) -->
+            <RasterLegend v-if="!splitMode" :rows="legendRows" :styles="vizParamsByPath" :units="rasterUnits" :dataset="dataset" />
             <PlantHealthPanel :visible="plantHealthVisible" :dataset="dataset" :file-path="plantHealthFilePath"
                               :initial-params="plantHealthInitialParams" :visible-bbox="visibleBbox"
                               :formula-error="plantHealthFormulaError" @close="closePlantHealth"
@@ -127,11 +130,12 @@
                     :split-toggle="!standalone || !!view"
                     :analysis-entry="analysisEntry" :raster-count="rasterLayerList.length"
                     :direction-indicators="showDirectionIndicators" :flight-path="showFlightPath"
-                    :split-mode="splitMode" :can-compare="canCompare" :pick-to-compare="!view"
+                    :split-mode="splitMode" :can-compare="canCompare" :pick-to-compare="!view" :split-unavailable-reason="splitUnavailableReason"
+                    :timeline-toggle="!!view && timelineAvailable" :timeline-on="timelineOn"
                     @back="goBack" @reset="resetToInitialView" @fullscreen="toggleFullscreen" @copy-link="toggleLinkPanel" @report="startReport" @save-view="saveMapAsView"
                     @analysis="toggleAnalysisPanel"
                     @update:direction-indicators="setDirectionIndicators" @update:flight-path="setFlightPath"
-                    @toggle-split="toggleSplit" @compare-to="compareTo" />
+                    @toggle-split="toggleSplit" @compare-to="compareTo" @toggle-timeline="toggleTimeline" />
     </div>
 </template>
 
@@ -190,6 +194,7 @@ import MapFilePopup from './MapFilePopup.vue';
 import OpacityControl from './OpacityControl.vue';
 import RasterLayerOpacityPanel from './RasterLayerOpacityPanel.vue';
 import RasterSplitOverlay from './RasterSplitOverlay.vue';
+import MapTimelineBar from './MapTimelineBar.vue';
 import RasterLegend from './RasterLegend.vue';
 import PlantHealthPanel from './PlantHealthPanel.vue';
 import MapStatusChip from './MapStatusChip.vue';
@@ -228,7 +233,7 @@ const MAP_CONTROLS = '.ol-map-display-buttons, .ol-map-buttons, .ol-measure-cont
 export default {
     name: 'MapCore',
     components: {
-        DialogHost, MapToolbar, MapFilePopup, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, RasterLegend, PlantHealthPanel, MapStatusChip,
+        DialogHost, MapToolbar, MapFilePopup, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, MapTimelineBar, RasterLegend, PlantHealthPanel, MapStatusChip,
         RasterAnalysisControls, ContourOptionsDialog, StockpileVolumePanel, MapDialogs, ChangeUnitsDialog, MapSettingsDialog,
         MeasurementListDialog, MeasurementGroupDialog, MapLinkPanel
     },
@@ -334,7 +339,9 @@ export default {
         const features = useMapFeatures(props, {
             onFileWritten: path => emit('fileWritten', path),
             onFileRemoved: path => emit('fileRemoved', path),
-            onMeasurementsLoaded: () => itemFocus && itemFocus.onMeasurementsLoaded()
+            onMeasurementsLoaded: () => itemFocus && itemFocus.onMeasurementsLoaded(),
+            // The timeline's own changes (on or off, a stop, a date) go up as the new state of the view, like the others
+            onViewChange: state => emit('update:view', state)
         });
         itemFocus = useMapItemFocus({ item: () => props.focusItem, measureControls: features.measureControls });
         // "Report": a new report from this map's measurement file and view (the editor opens over it)
@@ -441,6 +448,12 @@ export default {
         // A panel that opens over the link panel's place (they share the corner)
         analysisPanelOpen: function () {
             return this.plantHealthVisible || this.rasterPanelVisible || this.stockpilePanelVisible;
+        },
+        // The rows the colour legend reads: with the timeline on, the layer of the view it shows (the others are not on the map)
+        legendRows: function () {
+            const shown = this.timelineShown;
+            if (!shown) return this.rasterLayerList;
+            return this.rasterLayerList.filter(/** @param {any} row */ row => !shown.layers.has(row.path) || row.path === shown.current);
         }
     },
     watch: {
@@ -1028,12 +1041,6 @@ export default {
                 if (this.selectionControl) this.selectionControl.deactivate();
             }
             if (!Keyboard.isToggleSelectPressed() && this.shortcutsFor(e)) this.selectSingle = false;
-        },
-
-        handleLayerPlantHealth: function (path) {
-            // The same layer's button again closes the panel
-            if (this.plantHealthVisible && this.plantHealthFilePath === path) this.closePlantHealth();
-            else this.openPlantHealth(path);
         }
     }
 };

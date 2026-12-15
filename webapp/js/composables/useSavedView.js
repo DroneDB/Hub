@@ -39,6 +39,7 @@ import { isGeoraster, canOpenInMap } from '@/libs/entryTypes';
 import { readHistoryState, writeHistoryState, replaceQueryKeys, currentLocation } from '@/libs/routeQuery';
 import { filePathOfRoute, returnFolderOf, takeReturnFolderFromAddress, RETURN_FOLDER_STATE } from '@/libs/dataset/datasetLinks';
 import { validateState, workingState, defaultState, buildEntryState, sameView } from '@/libs/views/viewState';
+import { normalizeTimeline } from '@/libs/views/timelineStops';
 import { listViews, proposedViewName, saveNewView, updateView, viewChange } from '@/libs/views/viewStore';
 import { fileViewUrl, savedViewUrl } from '@/libs/views/viewLinks';
 import { itemFromQuery } from '@/libs/views/itemQuery';
@@ -246,12 +247,13 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
         if (routeIdentity(route) === identity.value) persist();
     });
 
-    /** @param {ViewState} next  the working state after a change */
+    /** @param {ViewState} next  the working state after a change; its timeline is settled (a layer hidden by the map, say) */
     function setState(next) {
         const previous = state.value;
-        state.value = next;
-        const fileRoute = !saved.value && previous && previous.base.path !== next.base.path;
-        if (fileRoute) moveTo(`file:${next.base.path}`, fileViewUrl({ org: String(org), ds: String(ds) }, next.base.path));
+        const settled = normalizeTimeline(next, { previous });
+        state.value = settled;
+        const fileRoute = !saved.value && previous && previous.base.path !== settled.base.path;
+        if (fileRoute) moveTo(`file:${settled.base.path}`, fileViewUrl({ org: String(org), ds: String(ds) }, settled.base.path));
         else persist();
     }
 

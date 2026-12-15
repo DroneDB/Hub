@@ -7,6 +7,10 @@
  * panel has a row for it as for any other (its own opacity and eye), so the rows decide whatever
  * their number (`perRow`).
  *
+ * The timeline of a view (`timeline`) shows one layer at a time, and the one it leaves while the next loads: it is
+ * passed in as split compare is, and never written into the rows, so the eyes and the opacities are as they were when it
+ * turns off.
+ *
  *   const rasters = useRasterLayers({ group, vectorLayers, splitMode: () => ..., perRow: () => ... });
  *   rasters.syncRasterLayers(fileLayers.rasterSlots);
  */
@@ -21,13 +25,18 @@ import { rasterLayerPath } from '@/libs/map/rasterLayers';
  * @param {import('vue').Ref<any[]>} ctx.vectorLayers  redrawn on restyle (their style reads the selection)
  * @param {() => boolean} ctx.splitMode               split compare shows every raster opaque
  * @param {() => boolean} [ctx.perRow]                 the rows set opacity and visibility even for a lone raster (a view)
+ * @param {() => ({ current: string, previous: string|null, layers: Set<string> } | null)} [ctx.timeline]
+ *   the layers the timeline shows while it is on, else null: `layers` are the layers of the view, of which only `current`
+ *   and `previous` (the layer it leaves, drawn below it) show; a raster that is no layer of the view (the base file) stays as its row says
  */
-export function useRasterLayers({ group, vectorLayers, splitMode, perRow = () => false }) {
+export function useRasterLayers({ group, vectorLayers, splitMode, perRow = () => false, timeline = () => null }) {
     // [{ name, path, olLayer, opacity, visible, plantHealthCapable, placeholder }], top first; a
     // placeholder row (olLayer null) keeps the place of a raster that cannot be drawn
     const rasterLayerList = ref([]);
     const rasterOpacity = ref(1.0);
     const hasRasters = ref(false);
+    // The collection holds the order of the timeline (the layer it leaves below the one it shows) and not the rows' own
+    let timelineOrdered = false;
 
     /** Puts the group's layers in the order of the list (OL draws the last on top, the list is top first). */
     function applyListOrder(list) {
@@ -97,10 +106,40 @@ export function useRasterLayers({ group, vectorLayers, splitMode, perRow = () =>
         rasterLayerList.value = rasterLayerList.value.map(r => (r.path === path ? { ...r, visible: !r.visible } : r));
     }
 
+    /**
+     * The rows with the layer the timeline leaves directly below the one it shows (top first), so the layer that stays
+     * is drawn under the new one, whatever the order of the layers in the view.
+     * @param {any[]} list @param {{ current: string, previous: string|null }} shown
+     */
+    function timelineOrder(list, { current, previous }) {
+        const left = previous && list.find(r => r.path === previous);
+        if (!left || previous === current || !list.some(r => r.path === current)) return list;
+        const rest = list.filter(r => r !== left);
+        rest.splice(rest.findIndex(r => r.path === current) + 1, 0, left);
+        return rest;
+    }
+
+    /** What a layer shows with, by its row: its opacity and whether its eye is open (the one raster of the dataset map has neither). */
+    function rowSettings(layer, perLayer) {
+        if (!perLayer) return { opacity: rasterOpacity.value, visible: true };
+        // By path: the list holds proxied rows, identity is unreliable
+        const path = rasterLayerPath(layer);
+        const row = rasterLayerList.value.find(r => r.path === path);
+        return { opacity: row ? row.opacity : 1.0, visible: row ? row.visible !== false : true };
+    }
+
     function updateRastersOpacity() {
         if (!group.value) return;
         const rasters = group.value.getLayers();
         hasRasters.value = rasters.getLength() > 0;
+        const shown = timeline();
+        if (shown) {
+            applyListOrder(timelineOrder(rasterLayerList.value, shown));
+            timelineOrdered = true;
+        } else if (timelineOrdered) {
+            applyListOrder(rasterLayerList.value);
+            timelineOrdered = false;
+        }
         if (splitMode()) {
             // Every layer shows in split compare, whatever its row says; the row keeps its value
             rasters.forEach(layer => {
@@ -113,15 +152,11 @@ export function useRasterLayers({ group, vectorLayers, splitMode, perRow = () =>
         // the dataset map always shows, there would be no control to bring it back
         const perLayer = perRow() || rasterLayerList.value.length > 1;
         rasters.forEach(layer => {
-            let opacity = rasterOpacity.value;
-            let visible = true;
-            if (perLayer) {
-                // By path: the list holds proxied rows, identity is unreliable
-                const path = rasterLayerPath(layer);
-                const row = rasterLayerList.value.find(r => r.path === path);
-                opacity = row ? row.opacity : 1.0;
-                visible = row ? row.visible !== false : true;
-            }
+            let { opacity, visible } = rowSettings(layer, perLayer);
+            // The timeline decides which layers of the view show (the eyes decide what its stops are); the opacity stays the row's.
+            // A layer that is not visible draws nothing and asks for no tile
+            const path = rasterLayerPath(layer);
+            if (shown && path && shown.layers.has(path)) visible = path === shown.current || path === shown.previous;
             // Dim selected layers slightly
             if (layer.file && layer.file.selected) opacity *= 0.8;
             layer.setOpacity(opacity);

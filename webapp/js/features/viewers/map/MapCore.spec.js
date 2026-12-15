@@ -36,16 +36,17 @@ const Toolbar = defineComponent({
     props: {
         showBack: Boolean, copyLink: Boolean, report: Boolean, saveView: Boolean, saveViewDisabled: Boolean, analysisEntry: { type: Object, default: null }, splitToggle: Boolean,
         displayOptions: Boolean, splitMode: Boolean, canCompare: Boolean, rasterCount: { type: Number, default: 0 },
-        pickToCompare: { type: Boolean, default: true }
+        pickToCompare: { type: Boolean, default: true }, timelineToggle: Boolean, timelineOn: Boolean, splitUnavailableReason: { type: String, default: '' }
     },
-    emits: ['back', 'copy-link', 'report', 'save-view', 'analysis', 'toggle-split', 'compare-to'],
+    emits: ['back', 'copy-link', 'report', 'save-view', 'analysis', 'toggle-split', 'compare-to', 'toggle-timeline'],
     setup(props, { emit }) {
         return () => h('div', { 'data-stub': 'toolbar' }, [
             h('button', { 'data-back': '', onClick: () => emit('back') }),
             h('button', { 'data-copy': '', onClick: () => emit('copy-link') }),
             props.report ? h('button', { 'data-report': '', onClick: () => emit('report') }) : null,
             props.saveView ? h('button', { 'data-save-view': '', onClick: () => emit('save-view') }) : null,
-            h('button', { 'data-split': '', onClick: () => emit(props.canCompare ? 'toggle-split' : 'compare-to') })
+            h('button', { 'data-split': '', onClick: () => emit(props.canCompare ? 'toggle-split' : 'compare-to') }),
+            h('button', { 'data-timeline': '', onClick: () => emit('toggle-timeline') })
         ]);
     }
 });
@@ -53,9 +54,10 @@ const LayerPanel = defineComponent({
     name: 'RasterLayerOpacityPanel',
     props: {
         layers: { type: Array, default: () => [] }, removable: Boolean, removablePaths: { type: Array, default: null },
-        canRepick: Boolean, canAdd: Boolean, addDisabled: Boolean, addTitle: { type: String, default: '' }, changedPaths: { type: Array, default: () => [] }
+        canRepick: Boolean, canAdd: Boolean, addDisabled: Boolean, addTitle: { type: String, default: '' }, changedPaths: { type: Array, default: () => [] },
+        dates: { type: Object, default: null }
     },
-    emits: ['remove', 'repick', 'add', 'reorder', 'toggle-visible', 'plant-health', 'update:layers', 'zoom-to'],
+    emits: ['remove', 'repick', 'add', 'reorder', 'toggle-visible', 'plant-health', 'update:layers', 'zoom-to', 'set-date'],
     setup() { return () => h('div', { 'data-stub': 'layers' }); }
 });
 const Opacity = defineComponent({
@@ -1131,6 +1133,72 @@ describe('the toolbar', () => {
     });
 });
 
+describe('the timeline of a view', () => {
+    const bar = () => wrapper.findComponent({ name: 'MapTimelineBar' });
+    const toggle = async () => {
+        await toolbar().find('[data-timeline]').trigger('click');
+        await settle();
+    };
+
+    it('is offered in a view from two visible layers, and not on the dataset tab or with one layer', async () => {
+        await mountView([ADDED, MAIN]);
+        expect(toolbar().props('timelineToggle')).toBe(true);
+        wrapper.unmount();
+        await mountView([MAIN]);
+        expect(toolbar().props('timelineToggle')).toBe(false);
+        wrapper.unmount();
+        await mountMap([file(MAIN), file(ADDED)], { standalone: false });
+        expect(toolbar().props('timelineToggle')).toBe(false);
+    });
+
+    it('turns on from the toolbar with the split off, shows one layer, and the split turns it off', async () => {
+        await mountView([ADDED, MAIN], { state: { split: { enabled: true, positions: [0.5] } } });
+        await toggle();
+        expect(reported.at(-1).split.enabled).toBe(false);
+        expect(reported.at(-1).timeline).toEqual({ current: ADDED.path });
+        expect(wrapper.vm.splitMode).toBe(false);
+        expect(bar().exists()).toBe(true);
+        expect(bar().props('current')).toBe(ADDED.path);
+        expect(toolbar().props('timelineOn')).toBe(true);
+        // One raster at a time: the other layer is not drawn
+        expect(wrapper.vm.rasterLayerList.map(r => r.olLayer.getVisible())).toEqual([true, false]);
+
+        await toolbar().find('[data-split]').trigger('click');
+        await settle();
+        expect(wrapper.vm.splitMode).toBe(true);
+        expect(bar().exists()).toBe(false);
+        expect(wrapper.vm.timelineShown).toBeNull();
+    });
+
+    // Moving the slider is not a change of the view; turning it on and a date are
+    it('reports a stop that changes without a change of the view, and a date that is set as one', async () => {
+        await mountView([ADDED, MAIN], { state: { timeline: { current: ADDED.path } } });
+        const before = wrapper.props('view');
+        bar().vm.$emit('select', MAIN.path);
+        await settle();
+        expect(reported.at(-1).timeline).toEqual({ current: MAIN.path });
+        expect(sameView(reported.at(-1), before)).toBe(true);
+        // The layer it leaves stays below it until the new one has drawn its tiles
+        expect(wrapper.vm.timelineShown).toMatchObject({ current: MAIN.path, previous: ADDED.path });
+
+        layerPanel().vm.$emit('set-date', { path: ADDED.path, date: '2026-03-02' });
+        await settle();
+        expect(reported.at(-1).layers.find(l => l.path === ADDED.path).date).toBe('2026-03-02');
+        expect(sameView(reported.at(-1), before)).toBe(false);
+        expect(layerPanel().props('dates')[ADDED.path]).toEqual({ set: '2026-03-02', inPath: '' });
+    });
+
+    it('leaves the rows as they were when it turns off', async () => {
+        await mountView([ADDED, MAIN], { state: { timeline: { current: ADDED.path } } });
+        layerPanel().vm.$emit('update:layers', wrapper.vm.rasterLayerList.map(r => (r.path === MAIN.path ? { ...r, opacity: 0.4 } : r)));
+        await settle();
+        await toggle();
+        expect(reported.at(-1).timeline).toBeUndefined();
+        expect(wrapper.vm.rasterLayerList.map(r => [r.visible, r.opacity])).toEqual([[true, 1], [true, 0.4]]);
+        expect(wrapper.vm.rasterLayerList.map(r => [r.olLayer.getVisible(), r.olLayer.getOpacity()])).toEqual([[true, 1], [true, 0.4]]);
+    });
+});
+
 describe('the analysis tools', () => {
     it('are in the toolbar of a map with an elevation model, on the dataset tab and in a view', async () => {
         await mountMap([file(MAIN)]);
@@ -1501,7 +1569,7 @@ describe('the Report button (a report from this map)', () => {
     });
 
     it('gives the saved view on show when it has no unsaved change, and its state with its name when it has', async () => {
-        await mountView([MAIN], { extra: { viewInfo: { uid: 'v_aaaaaaaa', name: 'Site', dirty: false } } });
+        await mountView([MAIN], { extra: { viewInfo: { uid: 'v_aaaaaaaa', name: 'Site', dirty: false, data: viewOf(MAIN, [MAIN]) } } });
         await wrapper.find('[data-report]').trigger('click');
         await flushPromises();
         expect(wrapper.vm.dialogs.stack.value[0].props.initial.view).toEqual({ uid: 'v_aaaaaaaa' });

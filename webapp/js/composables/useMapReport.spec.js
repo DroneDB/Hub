@@ -1,7 +1,8 @@
 /**
  * The "Report" button of the map: the editor opens with the measurement file as source and the map's view, after the
  * unsaved measurements were offered a Save; a map with no saved measurements opens it with no source. A saved view
- * shown as it was saved is the report's view; any other state on show is given to be saved as a new view.
+ * shown as it was saved, on the stop it was saved at, is the report's view; any other state on show is given to be saved
+ * as a new view.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { defaultState, newLayer } from '@/libs/views/viewState';
@@ -15,7 +16,14 @@ const viewOf = (...paths) => {
 
 describe('viewOfMap', () => {
     it('is the saved view on show when it has no unsaved change', () => {
-        expect(viewOfMap(viewOf('ortho.tif'), { uid: 'v_aaaaaaaa', name: 'Site', dirty: false })).toEqual({ uid: 'v_aaaaaaaa' });
+        const view = viewOf('ortho.tif');
+        expect(viewOfMap(view, { uid: 'v_aaaaaaaa', name: 'Site', dirty: false, data: view })).toEqual({ uid: 'v_aaaaaaaa' });
+    });
+
+    it('is a copy of the state on show for a saved view on another stop of its timeline (a stop is no unsaved change)', () => {
+        const saved = { ...viewOf('2026-01-01/dsm.tif', '2026-02-01/dsm.tif'), timeline: { current: '2026-01-01/dsm.tif' } };
+        const shown = { ...saved, timeline: { current: '2026-02-01/dsm.tif' } };
+        expect(viewOfMap(shown, { uid: 'v_aaaaaaaa', name: 'Site', dirty: false, data: saved })).toEqual({ state: shown, name: 'Site' });
     });
 
     it('is a copy of the state on show, with its name, for a saved view with changes or a new view of a file', () => {
@@ -24,7 +32,7 @@ describe('viewOfMap', () => {
         const changed = viewOfMap(view, { uid: 'v_aaaaaaaa', name: 'Site', dirty: true });
         expect(changed).toEqual({ state: view, name: 'Site' });
         expect(changed.state).not.toBe(view);
-        expect(viewOfMap(view, { uid: '', name: 'ortho.tif', dirty: false })).toEqual({ state: view, name: 'ortho.tif' });
+        expect(viewOfMap(view, { uid: '', name: 'ortho.tif', dirty: false, data: null })).toEqual({ state: view, name: 'ortho.tif' });
     });
 
     it('is the state of the dataset map with no name (the editor names it after its base file), and none without a state', () => {
@@ -45,7 +53,7 @@ describe('useMapReport', () => {
         actions = { create: vi.fn(async () => ({ uid: 'r_aaaaaaaa' })) };
         choose = vi.fn(async () => 'confirm');
         view = viewOf('ortho.tif');
-        info = { uid: 'v_aaaaaaaa', name: 'Site', dirty: false };
+        info = { uid: 'v_aaaaaaaa', name: 'Site', dirty: false, data: view };
         measurements = { isDirty: vi.fn(() => false), hasSaved: vi.fn(() => true), filePath: vi.fn(() => 'ortho_measurements.geojson'), save: vi.fn(async () => {}) };
     });
 

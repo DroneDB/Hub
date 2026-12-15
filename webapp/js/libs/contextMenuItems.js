@@ -14,7 +14,7 @@ import { BUILD_DOWNLOADS, offersBuildDownload } from '@/libs/build/buildDownload
 import { TRAINING_EXPORT_TOOL, isTrainingExportFolder } from '@/features/viewers/splat/trainingExport';
 import { taskToolOffered } from '@/libs/tasks/taskTools';
 import { fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
-import { MAX_LAYERS } from '@/libs/views/viewState';
+import { MAX_LAYERS } from '@/libs/views/viewLimits';
 import { TRANSFER_MODES } from '@/libs/dataset/transferMode';
 import { can } from '@/libs/datasetPermissions';
 import { hasNestedDataset } from '@/libs/dataset/nestedDatasets';

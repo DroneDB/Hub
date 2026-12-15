@@ -3,13 +3,13 @@ import { effectScope, ref, shallowRef, nextTick } from 'vue';
 import { Tile as TileLayer } from 'ol/layer';
 import { useMapSplitCompare } from './useMapSplitCompare';
 
-function setup(n) {
+function setup(n, { maxBands } = {}) {
     const layers = Array.from({ length: n }, (_, i) => ({ name: `r${i}`, olLayer: new TileLayer() }));
     const rasterLayers = ref(layers);
     const map = shallowRef({ render: vi.fn(), getSize: () => [100, 50] });
     const onChange = vi.fn();
     const scope = effectScope();
-    const split = scope.run(() => useMapSplitCompare({ map, rasterLayers, onChange }));
+    const split = scope.run(() => useMapSplitCompare({ map, rasterLayers, onChange, maxBands }));
     const clipped = () => layers.filter(l => l.olLayer.hasListener('prerender')).length;
     return { split, rasterLayers, layers, scope, onChange, clipped };
 }
@@ -62,6 +62,42 @@ describe('useMapSplitCompare', () => {
         await nextTick();
         expect(split.splitMode.value).toBe(false);
         expect(clipped()).toBe(0);
+    });
+
+    describe('in a view, which limits the bands', () => {
+        it('is unavailable with more rasters than the limit, with a reason, and does not start', () => {
+            const { split, clipped } = setup(4, { maxBands: () => 3 });
+            expect(split.canCompare.value).toBe(false);
+            expect(split.splitUnavailableReason.value).toContain('3');
+            split.enterSplitMode();
+            expect(split.splitMode.value).toBe(false);
+            expect(clipped()).toBe(0);
+        });
+
+        it('leaves the mode when one more raster than the limit arrives, and takes it back below the limit', async () => {
+            const { split, rasterLayers, layers, clipped } = setup(3, { maxBands: () => 3 });
+            split.enterSplitMode();
+            expect(split.splitMode.value).toBe(true);
+            expect(split.splitUnavailableReason.value).toBe('');
+            rasterLayers.value = [...layers, { name: 'r3', olLayer: new TileLayer() }];
+            await nextTick();
+            expect(split.splitMode.value).toBe(false);
+            expect(clipped()).toBe(0);
+            expect(split.splitUnavailableReason.value).not.toBe('');
+            rasterLayers.value = layers;
+            await nextTick();
+            split.enterSplitMode();
+            expect(split.splitMode.value).toBe(true);
+        });
+
+        it('is not limited on a map without a limit, the dataset map', () => {
+            const { split, clipped } = setup(9);
+            expect(split.canCompare.value).toBe(true);
+            expect(split.splitUnavailableReason.value).toBe('');
+            split.enterSplitMode();
+            expect(split.splitPositions.value).toHaveLength(8);
+            expect(clipped()).toBe(9);
+        });
     });
 
     it('removes the clips with the owner', () => {

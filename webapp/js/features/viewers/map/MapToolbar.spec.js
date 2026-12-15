@@ -71,6 +71,71 @@ describe('MapToolbar compare button', () => {
     });
 });
 
+describe('MapToolbar timeline button', () => {
+    const timeline = () => zones.topCenter.querySelector('button[aria-label="Timeline"]');
+    const mountWith = props => { wrapper = mount(MapToolbar, { props: { zones, rasterCount: 3, canCompare: true, ...props } }); };
+
+    // Only a view with two visible layers or more has it (MapCore decides: no view, no button)
+    it.each([
+        ['a view with two visible layers or more', { timelineToggle: true }, true],
+        ['the dataset map, or a view with fewer visible layers', { timelineToggle: false }, false]
+    ])('is shown for %s', (_, props, shown) => {
+        mountWith(props);
+        expect(timeline() !== null).toBe(shown);
+    });
+
+    it('is a toggle that says whether the timeline is on, and asks for the change', () => {
+        mountWith({ timelineToggle: true });
+        expect(timeline().getAttribute('aria-pressed')).toBe('false');
+        timeline().click();
+        expect(wrapper.emitted('toggle-timeline')).toHaveLength(1);
+        wrapper.unmount();
+        mountWith({ timelineToggle: true, timelineOn: true });
+        expect(timeline().getAttribute('aria-pressed')).toBe('true');
+        expect(timeline().classList).toContain('active');
+    });
+
+    it('stands beside the compare button in the top centre', () => {
+        mountWith({ timelineToggle: true });
+        const group = zones.topCenter.querySelector('.ol-map-display-buttons');
+        expect(group.contains(timeline())).toBe(true);
+        expect(group.contains(zones.topCenter.querySelector(COMPARE))).toBe(true);
+    });
+
+    it('is the only button of the group on a map that has no compare and no display options', () => {
+        mountWith({ timelineToggle: true, splitToggle: false, displayOptions: false });
+        expect(timeline()).not.toBeNull();
+        expect(zones.topCenter.querySelector(COMPARE)).toBeNull();
+    });
+
+    it('says in the title of the tools that opening one turns it off', () => {
+        mountWith({ timelineToggle: true, timelineOn: true, analysisEntry: { path: 'dsm.tif' } });
+        expect(zones.topRight.querySelector('[data-testid="stockpile-toolbar-btn"]').title).toBe('Stockpile Volume (turns off the timeline)');
+    });
+});
+
+describe('MapToolbar compare button over the limit of the split', () => {
+    const REASON = 'Side by side compare takes at most 6 rasters';
+    const mountWith = props => {
+        wrapper = mount(MapToolbar, { props: { zones, rasterCount: 8, canCompare: false, pickToCompare: false, ...props } });
+        return zones.topCenter.querySelector(COMPARE);
+    };
+
+    it('stays, off, with the reason in its title, and does nothing when pressed', () => {
+        const button = mountWith({ splitUnavailableReason: REASON });
+        expect(button).not.toBeNull();
+        expect(button.title).toContain(REASON);
+        expect(button.getAttribute('aria-disabled')).toBe('true');
+        button.click();
+        expect(wrapper.emitted('toggle-split')).toBeUndefined();
+        expect(wrapper.emitted('compare-to')).toBeUndefined();
+    });
+
+    it('is not there for a view with that many layers when nothing says why', () => {
+        expect(mountWith({})).toBeNull();
+    });
+});
+
 describe('MapToolbar analysis buttons', () => {
     const DEM = { path: 'odm_dem/dsm.tif' };
     const button = id => zones.topRight.querySelector(`[data-testid="${id}"]`);

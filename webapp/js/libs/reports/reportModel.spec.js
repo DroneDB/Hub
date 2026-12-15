@@ -239,6 +239,21 @@ describe('the cover view', () => {
         expect(blocksOf(model, 'cover', 'note')[0].text).toBe('The cover view was deleted');
     });
 
+    it('draws only the layer of the current stop when its timeline is on, and keeps the elevation model of the profiles', () => {
+        const state = coverState({ dsm: true });
+        state.layers = [{ ...state.layers[1], path: 'june.tif' }, state.layers[0], { ...state.layers[1], path: 'dsm.tif' }];
+        state.timeline = { current: 'ortho.tif' };
+        const cover = resolveCover({ state }, { 'dsm.tif': DSM_INFO, 'june.tif': ORTHO_INFO });
+        expect(cover.layers.map(l => l.path)).toEqual(['ortho.tif']);
+        expect(cover.elevation).toMatchObject({ path: 'dsm.tif' });
+        const model = buildReportModel(inputOf([mapFeature('p1', '1', 'point', POINT)], { coverView: { state } }));
+        for (const snapshot of [...blocksOf(model, 'overview', 'mapSnapshot'), ...blocksOf(model, 'items', 'mapSnapshot')]) {
+            expect(snapshot.layers.map(l => l.path)).toEqual(['ortho.tif']);
+        }
+        delete state.timeline;
+        expect(resolveCover({ state }, {}).layers.map(l => l.path)).toEqual(['june.tif', 'ortho.tif', 'dsm.tif']);
+    });
+
     it('draws no layer when no cover view was given', () => {
         expect(resolveCover(null, {})).toMatchObject({ deleted: false, layers: [], basemap: null, view: null, elevation: null });
     });

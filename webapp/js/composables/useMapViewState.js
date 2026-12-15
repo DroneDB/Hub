@@ -18,6 +18,9 @@
  * the map and no layer of the state: its row is left out of the layers, and its style is the `vizParams` of the
  * base, which the map applies and reports like the style of a layer.
  *
+ * The dates of the layers and the timeline (whether it is on, and its current stop) are the parent's, like the
+ * hashes: the map only reports them as it was given them, and a stop it shows that is not the parent's is reported.
+ *
  * The map's own controls keep working as on any map: this binding only translates between them
  * and the state, both ways, and never emits a state that matches the parent's. Nothing is
  * reported before the map shows the state's layers: until then what it shows is not a state.
@@ -29,7 +32,7 @@
  */
 import { watch, onScopeDispose } from 'vue';
 import { unByKey } from 'ol/Observable';
-import { MAX_LAYERS, VIEW_VERSION, georasterState, sameView, samePosition, splitFor, baseWithStyle } from '@/libs/views/viewState';
+import { MAX_LAYERS, MAX_SPLIT_LAYERS, VIEW_VERSION, georasterState, sameView, sameStop, samePosition, splitFor, baseWithStyle } from '@/libs/views/viewState';
 import { sameVizParams } from '@/libs/map/rasterLayers';
 
 /** @typedef {import('@/libs/views/viewState').ViewState} ViewState */
@@ -66,11 +69,13 @@ const sameSet = (a, b) => a.length === b.length && a.every(p => b.includes(p));
  * @param {import('vue').Ref<string|null>} ctx.analysisTargetPath   the elevation model chosen, null until a tool chose one
  * @param {() => string|null} ctx.defaultAnalysisTarget     the one a tool picks when none was chosen
  * @param {(path: string) => boolean} ctx.restoreAnalysisTarget   chooses it without a question or a panel; whether it did
+ * @param {() => string|null} [ctx.timelineCurrent]   the stop the map shows now while the timeline is on; missing, or null: the parent's
  */
 export function useMapViewState(ctx) {
     const {
         view, emit, map, rasterLayerList, rasterOpacity, splitMode, splitPositions, setSplit, vizParamsByPath,
-        refreshRasterLayers, selectedBasemap, applyBasemap, analysisTargetPath, defaultAnalysisTarget, restoreAnalysisTarget
+        refreshRasterLayers, selectedBasemap, applyBasemap, analysisTargetPath, defaultAnalysisTarget, restoreAnalysisTarget,
+        timelineCurrent = () => null
     } = ctx;
     let moveKey = null;
     let shownPaths = '';
@@ -117,6 +122,7 @@ export function useMapViewState(ctx) {
     /** The state the map shows now. @param {ViewState} target */
     function currentState(target) {
         const hashes = new Map(target.layers.map(l => [l.path, l.hash]));
+        const dates = new Map(target.layers.map(l => [l.path, l.date]));
         const position = map.value ? positionOf(map.value.getView()) : null;
         const baseOnly = baseOnlyPath(target);
         return {
@@ -124,18 +130,21 @@ export function useMapViewState(ctx) {
             base: baseWithStyle(target.base, baseOnly ? vizParamsByPath.value[baseOnly] : null),
             layers: rasterLayerList.value.filter(r => r.path !== baseOnly).map(r => {
                 const viz = vizParamsByPath.value[r.path];
+                const date = dates.get(r.path);
                 return {
                     path: r.path,
                     hash: hashes.get(r.path) ?? '',
                     opacity: r.opacity,
                     visible: r.visible !== false,
-                    vizParams: viz && Object.keys(viz).length ? { ...viz } : null
+                    vizParams: viz && Object.keys(viz).length ? { ...viz } : null,
+                    ...(date ? { date } : {})
                 };
             }),
             split: { enabled: splitMode.value, positions: splitMode.value ? [...splitPositions.value] : [] },
             view: position || target.view,
             display: { basemap: selectedBasemap.value || null },
-            analysis: { target: analysisTarget() }
+            analysis: { target: analysisTarget() },
+            ...(target.timeline ? { timeline: { current: timelineCurrent() ?? target.timeline.current } } : {})
         };
     }
 
@@ -153,7 +162,7 @@ export function useMapViewState(ctx) {
         const target = view();
         if (!target || !caughtUp(target)) return;
         const current = currentState(target);
-        if (!sameView(current, target) || !samePosition(current.view, target.view)) emit('update:view', current);
+        if (!sameView(current, target) || !samePosition(current.view, target.view) || !sameStop(current, target)) emit('update:view', current);
     }
 
     /** @param {ViewState} target */
@@ -266,15 +275,21 @@ export function useMapViewState(ctx) {
 
     /**
      * What the dataset map shows, as a view: its georasters (at most the layers a view can have) with their settings, the
-     * position, the basemap and the elevation model; null when it shows no georaster.
+     * position, the basemap and the elevation model; null when it shows no georaster. The map splits any number of
+     * rasters, a view only up to MAX_SPLIT_LAYERS: over that the view is saved with the split off. The dataset map has no
+     * timeline.
      * @returns {ViewState|null}
      */
     function datasetMapState() {
-        const target = georasterState(rasterLayerList.value.slice(0, MAX_LAYERS).map(r => ({ path: r.path })));
-        if (!target) return null;
+        const entry = georasterState(rasterLayerList.value.slice(0, MAX_LAYERS).map(r => ({ path: r.path })));
+        if (!entry) return null;
+        // The dataset map has no timeline
+        const target = { ...entry };
+        delete target.timeline;
         const state = currentState(target);
         state.layers = state.layers.slice(0, MAX_LAYERS);
-        if (state.split.positions.length !== state.layers.length - 1) state.split = splitFor(state.layers.length, state.split.enabled);
+        const split = state.split.enabled && state.layers.length <= MAX_SPLIT_LAYERS;
+        if (!split || state.split.positions.length !== state.layers.length - 1) state.split = splitFor(state.layers.length, split);
         return state;
     }
 

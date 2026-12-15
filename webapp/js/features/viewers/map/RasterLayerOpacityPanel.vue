@@ -18,6 +18,18 @@
                 <span v-if="!layer.placeholder" class="raster-label" :title="layer.name">{{ labels[index] }}</span>
                 <span v-if="isChanged(layer)" class="changed-badge" :title="CHANGED_TEXT"><i class="fa-solid fa-circle-info" /> {{ CHANGED_TEXT }}</span>
                 <span v-if="layer.placeholder" class="placeholder-text" :title="placeholderText(layer)">{{ placeholderText(layer) }}</span>
+                <!-- The date that orders the layer on the timeline: the one set here, else the one in its path. Viewer only reads it -->
+                <span v-if="dateRows[index]" class="date-field">
+                    <template v-if="dateEditable">
+                        <input type="date" class="date-input" min="1990-01-01" max="2099-12-31" :value="dateRows[index].shown"
+                               :aria-label="dateRows[index].label" :title="dateRows[index].hint" @change="onDate(index, $event)">
+                        <button v-if="dateRows[index].set" class="row-btn" type="button" title="Remove the date you set"
+                                :aria-label="'Remove the date of ' + dateRows[index].name" @click.stop="onDate(index, null)">
+                            <i class="fa-solid fa-calendar-xmark" />
+                        </button>
+                    </template>
+                    <span v-else class="date-text" :title="dateRows[index].hint">{{ dateRows[index].shown || NO_DATE }}</span>
+                </span>
                 <!-- Pressed = the layer is shown; the name stays the same, the state is aria-pressed -->
                 <button v-if="!layer.placeholder" class="row-btn eye-btn" type="button"
                         :aria-pressed="layer.visible !== false ? 'true' : 'false'"
@@ -94,6 +106,7 @@ import { PREF, DEVICE_PREF_DEFAULTS } from '@/libs/preferences';
 const LABEL_MAX = 22;
 
 const CHANGED_TEXT = 'Changed since this view was saved';
+const NO_DATE = 'No date';
 
 export default {
     components: { AddLayerButton },
@@ -142,15 +155,24 @@ export default {
         changedPaths: {
             type: Array,
             default: () => []
+        },
+        // The dates of the layers of the view while its timeline is on, by path: { set, inPath } (YYYY-MM-DD, '' for none): the
+        // date the user set and the one in the path. A row that is not in it has no date. Null: no dates are shown
+        dates: {
+            type: Object,
+            default: null
         }
     },
-    emits: ['update:layers', 'reorder', 'plant-health', 'remove', 'repick', 'toggle-visible', 'add', 'zoom-to'],
+    emits: ['update:layers', 'reorder', 'plant-health', 'remove', 'repick', 'toggle-visible', 'add', 'zoom-to', 'set-date'],
     setup() {
         // The size class of the map (MapCore provides it); a panel mounted without one is on a map that is not narrow.
         // On a map that is not narrow or low the panel is folded as the user left it on this device, on every map
         return {
             CHANGED_TEXT,
+            NO_DATE,
             mapSize: inject('mapSize', null),
+            // Provided by the app: true on a view embedded in another page (Viewer only), where the dates are read-only
+            embed: inject('embed', false),
             wideFolded: usePreference(PREF.MAP_LAYERS_FOLDED, DEVICE_PREF_DEFAULTS[PREF.MAP_LAYERS_FOLDED])
         };
     },
@@ -182,6 +204,20 @@ export default {
         },
         foldLabel() {
             return this.isFolded ? 'Unfold layers' : 'Fold layers';
+        },
+        dateEditable() {
+            return !this.embed;
+        },
+        // What each row says of its date, in the order of the rows: null for a row that has none (the timeline is off, or it is no layer of the view)
+        dateRows() {
+            return this.layers.map(layer => {
+                const dates = this.dates && this.dates[layer.path];
+                if (!dates) return null;
+                const { set, inPath } = dates;
+                let hint = inPath ? `Date in the name of the file: ${inPath}` : 'No date in the name of the file';
+                if (set) hint = inPath ? `Date you set. Without it the layer has the date in its name: ${inPath}` : 'Date you set';
+                return { name: layer.name, label: `Date of ${layer.name}`, shown: set || inPath, set, inPath, hint };
+            });
         }
     },
     methods: {
@@ -197,6 +233,13 @@ export default {
         /** What the row of a layer that is not drawn says now (the state of a build is reactive) */
         placeholderText(layer) {
             return textOfPlaceholder(layer.placeholder);
+        },
+        /** A date picked, or the field cleared (the date the user set goes, the date in the path is back); no event: the button of the date set. */
+        onDate(index, event) {
+            const date = event ? event.target.value : '';
+            // The field shows the date in the path again: with no date set the parent has nothing to change, so no new value comes down
+            if (event && !date) event.target.value = this.dateRows[index].inPath;
+            this.$emit('set-date', { path: this.layers[index].path, date: date || null });
         },
         isChanged(layer) {
             return this.changedPaths.includes(layer.path);
@@ -333,6 +376,31 @@ export default {
         color: var(--ddb-text-on-dark);
         background: rgba(var(--ddb-glass-rgb), 0.15);
     }
+}
+
+/* The date of the layer on the timeline: a field on a dark panel */
+.date-field {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.15rem;
+}
+
+.date-input {
+    box-sizing: border-box;
+    width: 8.5rem;
+    padding: 0 0.25rem;
+    border: 1px solid rgba(var(--ddb-glass-rgb), 0.4);
+    border-radius: 0.3rem;
+    background: rgba(var(--ddb-glass-rgb), 0.12);
+    color: inherit;
+    color-scheme: dark;
+    font-size: 0.7rem;
+}
+
+.date-text {
+    font-size: var(--ddb-font-size-sm);
+    font-variant-numeric: tabular-nums;
 }
 
 /* A hidden layer: its name dims, the slider keeps its value */

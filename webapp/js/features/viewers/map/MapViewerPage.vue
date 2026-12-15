@@ -105,8 +105,9 @@ watch([pageTitle, () => route.fullPath], () => { if (pageTitle.value) setTitle(p
  */
 const onMapUpdate = next => setState(JSON.parse(JSON.stringify(next)));
 
-// The view on show, for a report made from the map: its saved view as it is, or its state saved as a new view
-const viewInfo = computed(() => ({ uid: saved.value?.uid ?? '', name: name.value, dirty: !!dirty.value }));
+// The view on show, for a report made from the map: its saved view as it is, or its state saved as a new view. The saved
+// data tells whether the map still shows the stop of its timeline that the view keeps
+const viewInfo = computed(() => ({ uid: saved.value?.uid ?? '', name: name.value, dirty: !!dirty.value, data: saved.value?.data ?? null }));
 
 // The layers of the saved view: the map keeps the style it records for them, none included. A base that is drawn as a raster
 // and is no layer (a GeoImage) has its style in the base: it is one of them too

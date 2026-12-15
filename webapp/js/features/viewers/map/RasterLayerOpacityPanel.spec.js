@@ -8,8 +8,8 @@ const row = (path, extra = {}) => ({ path, name: path, opacity: 1, visible: true
 const missing = path => row(path, { placeholder: { kind: 'missing', text: 'Missing: ' + path } });
 
 let wrapper;
-const render = props => {
-    wrapper = mount(RasterLayerOpacityPanel, { props: { layers: [row('b.tif'), row('a.tif')], ...props } });
+const render = (props, { embed = false } = {}) => {
+    wrapper = mount(RasterLayerOpacityPanel, { props: { layers: [row('b.tif'), row('a.tif')], ...props }, global: { provide: { embed } } });
     return wrapper;
 };
 afterEach(() => {
@@ -48,6 +48,54 @@ describe('RasterLayerOpacityPanel visibility', () => {
         render({ layers: [row('b.tif', { visible: false, opacity: 0.4 }), row('a.tif')] });
         expect(wrapper.find('input[aria-label="Opacity of b.tif"]').element.value).toBe('0.4');
         expect(wrapper.text()).toContain('40%');
+    });
+});
+
+describe('RasterLayerOpacityPanel dates', () => {
+    const dateInput = path => wrapper.find(`input[aria-label="Date of ${path}"]`);
+    const removeDate = path => wrapper.find(`button[aria-label="Remove the date of ${path}"]`);
+    // b.tif has a date the user set over the one in its name, a.tif only the one in its name
+    const dates = { 'b.tif': { set: '2026-05-01', inPath: '2026-03-02' }, 'a.tif': { set: '', inPath: '2026-01-10' } };
+
+    it('has no date field while the timeline is off', () => {
+        render();
+        expect(wrapper.findAll('input[type="date"]')).toHaveLength(0);
+    });
+
+    it('shows the date of each row: the one that was set, else the one in the path', () => {
+        render({ dates });
+        expect(dateInput('b.tif').element.value).toBe('2026-05-01');
+        expect(dateInput('a.tif').element.value).toBe('2026-01-10');
+    });
+
+    it('sets the date picked, and takes away the date set, which brings back the date in the path', async () => {
+        render({ dates });
+        await dateInput('a.tif').setValue('2026-02-03');
+        expect(wrapper.emitted('set-date')).toEqual([[{ path: 'a.tif', date: '2026-02-03' }]]);
+        await removeDate('b.tif').trigger('click');
+        expect(wrapper.emitted('set-date')[1]).toEqual([{ path: 'b.tif', date: null }]);
+        // Only a date that was set can be taken away
+        expect(removeDate('a.tif').exists()).toBe(false);
+        // A field that is cleared takes it away too
+        await dateInput('b.tif').setValue('');
+        expect(wrapper.emitted('set-date')[2]).toEqual([{ path: 'b.tif', date: null }]);
+        // and shows the date in the path again, also where no date was set and so nothing changes
+        await dateInput('a.tif').setValue('');
+        expect(dateInput('a.tif').element.value).toBe('2026-01-10');
+    });
+
+    it('is read-only in Viewer only: the date is shown and nothing edits it', () => {
+        render({ dates }, { embed: true });
+        expect(wrapper.findAll('input[type="date"]')).toHaveLength(0);
+        expect(wrapper.findAll('button[aria-label^="Remove the date"]')).toHaveLength(0);
+        expect(wrapper.text()).toContain('2026-05-01');
+        expect(wrapper.text()).toContain('2026-01-10');
+    });
+
+    it('has no field on a row that is not a layer of the view', () => {
+        render({ dates: { 'a.tif': dates['a.tif'] } });
+        expect(dateInput('b.tif').exists()).toBe(false);
+        expect(dateInput('a.tif').exists()).toBe(true);
     });
 });
 

@@ -9,10 +9,12 @@ const entry = path => ({ path, type: ddb.entry.type.GEORASTER, properties: {} })
 function setup({ split = false, perRow = false } = {}) {
     const group = shallowRef(new LayerGroup());
     const splitMode = { value: split };
+    // What the timeline shows, null while it is off
+    const timeline = { value: null };
     const rasters = effectScope().run(() => useRasterLayers({
-        group, vectorLayers: shallowRef([]), splitMode: () => splitMode.value, perRow: () => perRow
+        group, vectorLayers: shallowRef([]), splitMode: () => splitMode.value, perRow: () => perRow, timeline: () => timeline.value
     }));
-    return { rasters, group, splitMode };
+    return { rasters, group, splitMode, timeline };
 }
 
 // Slots in file order, the way the file layers build them: the group holds their layers in that order
@@ -133,6 +135,59 @@ describe('useRasterLayers', () => {
             rasters.syncRasterLayers(slotsOf(group, 'b.tif'));
             rasters.updateRastersOpacity();
             expect(layerOf('b.tif').getVisible()).toBe(true);
+        });
+    });
+
+    describe('with the timeline on', () => {
+        const shownOf = (current, previous = null, layers = ['a.tif', 'b.tif', 'c.tif']) => ({ current, previous, layers: new Set(layers) });
+        const visibleLayers = () => ['a.tif', 'b.tif', 'c.tif', 'base.tif'].filter(p => layers.has(p) && layerOf(p).getVisible());
+
+        // The rows are never written: the eyes and the opacities are what they were once it is off again
+        it('shows the layer of the stop and the one it leaves, whatever the eyes say, and gives the rows back when it ends', () => {
+            const { rasters, group, timeline } = setup({ perRow: true });
+            rasters.syncRasterLayers(slotsOf(group, 'a.tif', 'b.tif', 'c.tif'));
+            rasters.toggleRasterLayerVisible('c.tif');
+            rasters.rasterLayerList.value = rasters.rasterLayerList.value.map(r => (r.path === 'a.tif' ? { ...r, opacity: 0.4 } : r));
+            const rowsBefore = JSON.stringify(rasters.rasterLayerList.value.map(({ path, opacity, visible }) => ({ path, opacity, visible })));
+            rasters.updateRastersOpacity();
+            expect(visibleLayers()).toEqual(['a.tif', 'b.tif']);
+
+            timeline.value = shownOf('a.tif');
+            rasters.updateRastersOpacity();
+            expect(visibleLayers()).toEqual(['a.tif']);
+            // The layer keeps its own opacity
+            expect(layerOf('a.tif').getOpacity()).toBe(0.4);
+
+            timeline.value = shownOf('b.tif', 'a.tif');
+            rasters.updateRastersOpacity();
+            expect(visibleLayers()).toEqual(['a.tif', 'b.tif']);
+
+            timeline.value = null;
+            rasters.updateRastersOpacity();
+            expect(visibleLayers()).toEqual(['a.tif', 'b.tif']);
+            expect(layerOf('a.tif').getOpacity()).toBe(0.4);
+            expect(JSON.stringify(rasters.rasterLayerList.value.map(({ path, opacity, visible }) => ({ path, opacity, visible })))).toBe(rowsBefore);
+        });
+
+        it('leaves a raster that is no layer of the view as its row says', () => {
+            const { rasters, group, timeline } = setup({ perRow: true });
+            rasters.syncRasterLayers(slotsOf(group, 'base.tif', 'a.tif', 'b.tif'));
+            timeline.value = shownOf('a.tif', null, ['a.tif', 'b.tif']);
+            rasters.updateRastersOpacity();
+            expect(visibleLayers()).toEqual(['a.tif', 'base.tif']);
+        });
+
+        it('draws the layer it leaves below the one it shows, and puts the order of the rows back', () => {
+            const { rasters, group, timeline } = setup({ perRow: true });
+            // The rows, top first: c, b, a
+            rasters.syncRasterLayers(slotsOf(group, 'a.tif', 'b.tif', 'c.tif'));
+            timeline.value = shownOf('b.tif', 'c.tif');
+            rasters.updateRastersOpacity();
+            expect(order(group)).toEqual(['a.tif', 'c.tif', 'b.tif']);
+
+            timeline.value = null;
+            rasters.updateRastersOpacity();
+            expect(order(group)).toEqual(['a.tif', 'b.tif', 'c.tif']);
         });
     });
 

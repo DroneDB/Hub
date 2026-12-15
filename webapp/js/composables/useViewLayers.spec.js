@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { effectScope, shallowRef, nextTick } from 'vue';
 import ddb from 'ddb';
-import { defaultState, newLayer } from '@/libs/views/viewState';
+import { defaultState, newLayer, MAX_LAYERS } from '@/libs/views/viewState';
 
 const warn = vi.fn();
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: { check: vi.fn().mockResolvedValue({ available: true }) } }));
@@ -242,22 +242,22 @@ describe('useViewLayers hashOf', () => {
     });
 });
 
-describe('useViewLayers limit', () => {
-    const six = ['1', '2', '3', '4', '5', '6'].map(n => `${n}.tif`);
+const full = Array.from({ length: MAX_LAYERS }, (_, i) => `${i + 1}.tif`);
 
+describe('useViewLayers limit', () => {
     it('offers Add layer below the limit', async () => {
-        const { layers } = open(viewOf('1.tif', six.slice(0, 5)));
+        const { layers } = open(viewOf('1.tif', full.slice(0, -1)));
         expect(layers.atLimit.value).toBe(false);
         expect(layers.canAdd.value).toBe(true);
         expect(layers.addTitle.value).toBe('Add layer');
     });
 
-    it('turns Add layer off at 6 rasters with its reason as the title, and does not open the picker', async () => {
-        const { layers, dialogs } = open(viewOf('1.tif', six));
+    it('turns Add layer off at the limit with its reason as the title, and does not open the picker', async () => {
+        const { layers, dialogs } = open(viewOf('1.tif', full));
         expect(layers.atLimit.value).toBe(true);
         expect(layers.canAdd.value).toBe(false);
-        expect(layers.addTitle.value).toBe('A view shows at most 6 rasters');
-        expect(AT_LIMIT_TITLE).toBe('A view shows at most 6 rasters');
+        expect(layers.addTitle.value).toBe(AT_LIMIT_TITLE);
+        expect(AT_LIMIT_TITLE).toContain(String(MAX_LAYERS));
         expect(await layers.add()).toBe(false);
         expect(dialogs.open).not.toHaveBeenCalled();
     });
@@ -368,14 +368,14 @@ describe('useViewLayers add', () => {
     });
 
     it('respects the limit reached while the picker was open', async () => {
-        const { layers, dialogs, state } = open(viewOf('1.tif', ['1.tif', '2.tif', '3.tif', '4.tif', '5.tif']));
+        const { layers, dialogs, state } = open(viewOf('1.tif', full.slice(0, -1)));
         await settled(layers);
         dialogs.open.mockImplementation(async () => {
-            state.value = viewOf('1.tif', ['1.tif', '2.tif', '3.tif', '4.tif', '5.tif', '6.tif']);
-            return { path: '7.tif' };
+            state.value = viewOf('1.tif', full);
+            return { path: 'extra.tif' };
         });
         expect(await layers.add()).toBe(false);
-        expect(state.value.layers).toHaveLength(6);
+        expect(state.value.layers).toHaveLength(MAX_LAYERS);
     });
 });
 

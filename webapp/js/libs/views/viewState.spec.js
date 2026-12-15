@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
     isSafeLayerPath, equalPositions, newLayer, defaultState, buildEntryState, validateState, workingState,
-    sameView, samePosition, baseWithStyle, MAX_LAYERS, VIEW_VERSION
+    sameView, sameStop, samePosition, baseWithStyle, MAX_LAYERS, MAX_SPLIT_LAYERS, VIEW_VERSION
 } from './viewState';
 
 const base = { path: 'odm_dem/dsm.tif', hash: 'h-dsm' };
@@ -10,6 +10,15 @@ const base = { path: 'odm_dem/dsm.tif', hash: 'h-dsm' };
 function twoLayers() {
     const s = defaultState(base, { baseIsGeoraster: true });
     s.layers = [newLayer('odm_orthophoto/o.tif', { hash: 'h-o', opacity: 0.8 }), ...s.layers];
+    return s;
+}
+
+/** A valid view of `count` layers with the timeline on at the second one. */
+function withTimeline(count = 3) {
+    const s = defaultState(base, { baseIsGeoraster: true });
+    s.layers = Array.from({ length: count }, (_, i) => newLayer(`f${i}.tif`, { hash: `h${i}` }));
+    s.base = { path: 'f0.tif', hash: 'h0' };
+    s.timeline = { current: 'f1.tif' };
     return s;
 }
 
@@ -81,10 +90,24 @@ describe('buildEntryState', () => {
     });
 
     it('leaves out paths that are unsafe, repeated, not text or over the limit', () => {
-        const many = Array.from({ length: 10 }, (_, i) => `f${i}.tif`);
+        const many = Array.from({ length: 20 }, (_, i) => `f${i}.tif`);
         const s = buildEntryState(base, ['../x.tif', 'a.tif', 'a.tif', 42, null, '/abs.tif', ...many], { baseIsGeoraster: true });
-        expect(s.layers.map(l => l.path)).toEqual([base.path, 'a.tif', 'f0.tif', 'f1.tif', 'f2.tif', 'f3.tif']);
+        expect(s.layers.map(l => l.path)).toEqual([base.path, 'a.tif', ...many.slice(0, MAX_LAYERS - 2)]);
         expect(s.layers).toHaveLength(MAX_LAYERS);
+        expect(validateState(s).error).toBeNull();
+    });
+
+    it('splits up to the split limit and opens more files on the timeline at the first stop, split off', () => {
+        const files = n => Array.from({ length: n }, (_, i) => `f${i}.tif`);
+        const split = buildEntryState(base, files(MAX_SPLIT_LAYERS - 1), { baseIsGeoraster: true });
+        expect(split.split.enabled).toBe(true);
+        expect(split.timeline).toBeUndefined();
+        const dated = ['2026-03-02/f1.tif', '2025-01-01/f2.tif', ...files(MAX_SPLIT_LAYERS - 1)];
+        const timeline = buildEntryState(base, dated, { baseIsGeoraster: true });
+        expect(timeline.layers).toHaveLength(MAX_SPLIT_LAYERS + 2);
+        expect(timeline.split).toEqual({ enabled: false, positions: [] });
+        expect(timeline.timeline).toEqual({ current: '2025-01-01/f2.tif' });
+        expect(validateState(timeline).error).toBeNull();
     });
 
     it('starts a base that is not a georaster with the added files only', () => {
@@ -169,6 +192,38 @@ describe('validateState', () => {
         expect(validateState([]).error).not.toBeNull();
     });
 
+    it('rejects a timeline that is not valid, and a split or a layer count over its limit', () => {
+        const cases = [
+            s => { s.split = { enabled: true, positions: [1 / 3, 2 / 3] }; },
+            s => { s.layers[0].visible = false; s.layers[2].visible = false; },
+            s => { s.timeline = { current: 'unknown.tif' }; },
+            s => { s.layers[1].visible = false; },
+            s => { s.timeline = { current: 3 }; },
+            s => { s.timeline = 'f1.tif'; },
+            s => { s.layers = Array.from({ length: MAX_LAYERS + 1 }, (_, i) => newLayer(`g${i}.tif`)); s.timeline = { current: 'g1.tif' }; },
+            s => { s.timeline = undefined; s.layers = Array.from({ length: MAX_SPLIT_LAYERS + 1 }, (_, i) => newLayer(`g${i}.tif`)); s.split = { enabled: true, positions: Array.from({ length: MAX_SPLIT_LAYERS }, (_, i) => (i + 1) / (MAX_SPLIT_LAYERS + 1)) }; },
+            s => { s.layers[0].date = '2026-02-30'; },
+            s => { s.layers[0].date = '2026-2-3'; },
+            s => { s.layers[0].date = 20260302; }
+        ];
+        for (const mutate of cases) {
+            const s = withTimeline();
+            mutate(s);
+            expect(validateState(s).error, mutate.toString()).not.toBeNull();
+        }
+    });
+
+    it('accepts a timeline, the dates the user set, and a view without them (null counts as none)', () => {
+        const s = withTimeline();
+        s.layers[0].date = '2026-03-02';
+        expect(validateState(s).error).toBeNull();
+        s.layers[0].date = null;
+        expect(validateState(s).error).toBeNull();
+        s.timeline = null;
+        expect(validateState(s).error).toBeNull();
+        expect(validateState(withTimeline(MAX_LAYERS)).error).toBeNull();
+    });
+
     it('rejects a split on a single layer and dividers that are not increasing', () => {
         const one = defaultState(base, { baseIsGeoraster: true });
         one.split = { enabled: true, positions: [] };
@@ -242,6 +297,45 @@ describe('sameView', () => {
         c.display.basemap = 'osm';
         expect(sameView(c, b)).toBe(false);
         expect(sameView(c, { ...c, display: { basemap: 'osm' } })).toBe(true);
+    });
+});
+
+describe('sameView with the timeline', () => {
+    it('does not count a stop that changes, but counts the timeline being on and the dates', () => {
+        const a = withTimeline();
+        const stop = withTimeline();
+        stop.timeline.current = 'f2.tif';
+        expect(sameView(a, stop)).toBe(true);
+        expect(sameStop(a, stop)).toBe(false);
+        expect(sameStop(a, withTimeline())).toBe(true);
+
+        const off = withTimeline();
+        delete off.timeline;
+        expect(sameView(a, off)).toBe(false);
+        const dated = withTimeline();
+        dated.layers[2].date = '2026-03-02';
+        expect(sameView(a, dated)).toBe(false);
+        const other = withTimeline();
+        other.layers[2].date = '2026-03-03';
+        expect(sameView(dated, other)).toBe(false);
+    });
+
+    it('treats a view saved before the timeline as the same as one that says none (absent, null, undefined)', () => {
+        const old = twoLayers();
+        for (const none of [undefined, null]) {
+            const b = { ...twoLayers(), timeline: none };
+            b.layers = b.layers.map(l => ({ ...l, date: none }));
+            expect(sameView(old, b)).toBe(true);
+            expect(sameStop(old, b)).toBe(true);
+        }
+    });
+});
+
+describe('workingState with the timeline', () => {
+    it('keeps the timeline when it is on and has no key for it when it is off', () => {
+        expect(workingState(withTimeline()).timeline).toEqual({ current: 'f1.tif' });
+        expect('timeline' in workingState({ ...twoLayers(), timeline: null })).toBe(false);
+        expect('timeline' in workingState(twoLayers())).toBe(false);
     });
 });
 

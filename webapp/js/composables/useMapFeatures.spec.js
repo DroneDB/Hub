@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { effectScope, reactive, nextTick } from 'vue';
-import { Tile as TileLayer } from 'ol/layer';
+import { Tile as TileLayer, Group as LayerGroup } from 'ol/layer';
 import Feature from 'ol/Feature';
 import OlMap from 'ol/Map';
 import View from 'ol/View';
@@ -14,6 +14,7 @@ import { Polygon } from 'ol/geom';
 import ddb from 'ddb';
 import MeasureControls from '@/libs/map/controls/measureControl';
 import { FileLayers } from '@/libs/map/fileLayers';
+import { defaultState, newLayer, MAX_SPLIT_LAYERS } from '@/libs/views/viewState';
 import { useMapFeatures } from './useMapFeatures';
 
 const T = ddb.entry.type;
@@ -35,7 +36,7 @@ let props;
 let dataset;
 
 /** Starts a map on these entries, bottom first as the files are listed, with its layers built. */
-function start(entries, extra = {}) {
+function start(entries, extra = {}, fileEvents = {}) {
     dataset = {
         getFileContents: vi.fn(async () => { throw Object.assign(new Error('Not found'), { status: 404 }); }),
         writeObj: vi.fn(),
@@ -46,7 +47,7 @@ function start(entries, extra = {}) {
         dataset, canWrite: true, canDelete: true, view: null, ...extra
     });
     scope = effectScope();
-    features = scope.run(() => useMapFeatures(props));
+    features = scope.run(() => useMapFeatures(props, fileEvents));
     features.measureControls.value = new MeasureControls({});
     rebuild();
 }
@@ -284,6 +285,96 @@ describe('split compare', () => {
         await features.toggleAnalysisPanel('rasterAnalysis');
         expect(features.splitMode.value).toBe(false);
         expect(features.rasterPanelVisible.value).toBe(true);
+    });
+});
+
+// A view of georasters that are dated by their names: the stops are in the order of the files
+const datedRaster = i => entryOf(`2026-0${i + 1}-01/dsm.tif`, ['Gray']);
+const viewOf = (entries, extra = {}) => ({
+    ...defaultState({ path: entries[0].path, hash: '' }, { baseIsGeoraster: true }),
+    layers: entries.map(e => newLayer(e.path)),
+    ...extra
+});
+
+describe('the timeline of a view', () => {
+    const rastersOf = n => Array.from({ length: n }, (_, i) => datedRaster(i));
+
+    it.each([
+        ['Stockpile Volume of the toolbar', () => features.toggleAnalysisPanel('stockpile'), () => features.stockpilePanelVisible.value],
+        ['Plant Health of a layer', path => features.togglePlantHealthOf(path), () => features.plantHealthVisible.value]
+    ])('is turned off by a tool asked for (%s), which opens, and the view is told once', async (_, ask, toolOpen) => {
+        const entries = rastersOf(3);
+        const reported = [];
+        start(entries, { view: viewOf(entries, { timeline: { current: entries[0].path } }) }, { onViewChange: state => reported.push(state) });
+        expect(features.timelineOn.value).toBe(true);
+        await ask(entries[0].path);
+        expect(reported).toHaveLength(1);
+        expect(reported[0].timeline).toBeUndefined();
+        expect(toolOpen()).toBe(true);
+    });
+
+    it('is off while split compare is on, and a split turned on by the user leaves no timeline on the map', async () => {
+        const entries = rastersOf(3);
+        start(entries, { view: viewOf(entries, { timeline: { current: entries[0].path } }) });
+        features.toggleSplit();
+        await nextTick();
+        expect(features.splitMode.value).toBe(true);
+        expect(features.timelineOn.value).toBe(false);
+        expect(features.timelineShown.value).toBeNull();
+    });
+
+    it('draws one layer of the view at a time, and the layers are as their rows say once it is off', async () => {
+        const entries = rastersOf(3);
+        start(entries, { view: viewOf(entries, { timeline: { current: entries[1].path } }) });
+        features.rasterLayer.value = new LayerGroup({ layers: features.rasterLayerList.value.map(r => r.olLayer) });
+        features.updateRastersOpacity();
+        const visible = () => features.rasterLayerList.value.map(r => r.olLayer.getVisible());
+        expect(features.timelineShown.value.current).toBe(entries[1].path);
+        expect(visible().filter(Boolean)).toHaveLength(1);
+        props.view = viewOf(entries);
+        await nextTick();
+        features.updateRastersOpacity();
+        expect(visible()).toEqual([true, true, true]);
+    });
+
+    it('has no timeline on the dataset map', () => {
+        start(rastersOf(3));
+        expect(features.timelineOn.value).toBe(false);
+        expect(features.timelineAvailable.value).toBe(false);
+    });
+});
+
+describe('split compare over the limit of a view', () => {
+    const rastersOf = n => Array.from({ length: n }, (_, i) => entryOf(`s${i}/r.tif`, ['Red', 'Green', 'Blue', 'Alpha']));
+
+    it('is unavailable in a view with more layers than the split takes, with the reason, and the dataset map splits any number', () => {
+        const over = rastersOf(MAX_SPLIT_LAYERS + 1);
+        start(over, { view: viewOf(over) });
+        expect(features.canCompare.value).toBe(false);
+        expect(features.splitUnavailableReason.value).not.toBe('');
+        features.toggleSplit();
+        expect(features.splitMode.value).toBe(false);
+        scope.stop();
+
+        start(over);
+        expect(features.canCompare.value).toBe(true);
+        expect(features.splitUnavailableReason.value).toBe('');
+        features.toggleSplit();
+        expect(features.splitMode.value).toBe(true);
+    });
+
+    it('turns off when a layer over the limit is added while it is on', async () => {
+        const within = rastersOf(MAX_SPLIT_LAYERS);
+        start(within, { view: viewOf(within) });
+        // The map has settled with its layers (the mode watches the layers' number between two ticks)
+        await nextTick();
+        features.toggleSplit();
+        expect(features.splitMode.value).toBe(true);
+        props.files = [...props.files, { path: 'ddb://x/y/extra/r.tif', entry: entryOf('extra/r.tif', ['Red']), selected: false }];
+        rebuild();
+        await nextTick();
+        expect(features.splitMode.value).toBe(false);
+        expect(features.rasterLayerList.value).toHaveLength(MAX_SPLIT_LAYERS + 1);
     });
 });
 

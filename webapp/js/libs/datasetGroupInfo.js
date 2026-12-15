@@ -6,6 +6,7 @@
  */
 import { DOCS } from './docsLinks';
 import { VIEWS_ICON, REPORT_ICON, REPORTS_ICON, SAVE_ICON, COPY_LINK_ICON, DELETE_ICON } from './glyphs';
+import { MAX_LAYERS, MAX_SPLIT_LAYERS } from './views/viewLimits';
 
 /**
  * The icons of the menu and the add button of the groups (SavedViews, ReportsList, SidebarGroup use them), so the
@@ -65,8 +66,9 @@ export const SAVED_VIEWS_INFO = Object.freeze({
     id: 'saved-views-info',
     title: 'About views',
     icon: VIEWS_ICON,
-    summary: 'A view is a map of this dataset saved under a name: up to six georasters from any folder, with their order, '
-        + 'opacity and Plant Health settings, the split, the map position, the basemap and the elevation model. '
+    summary: `A view is a map of this dataset saved under a name: up to ${MAX_LAYERS} georasters from any folder, with their order, `
+        + `opacity, dates and Plant Health settings, the split (up to ${MAX_SPLIT_LAYERS} georasters) or the timeline, `
+        + 'the map position, the basemap and the elevation model. '
         + 'It opens again from a short link, and reports use views for their maps.',
     sections: [
         {

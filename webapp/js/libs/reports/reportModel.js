@@ -70,8 +70,9 @@ export function resolveLogo(template, { organizationLogoUrl, brandingLogoUrl }, 
 
 /**
  * What the cover view gives the snapshots: its visible layers in order with their settings, the basemap, the
- * position, and the first elevation layer (the one the profile charts are sampled from). A cover view that was
- * deleted gives no layer: the items are drawn on the basemap only.
+ * position, and the first elevation layer (the one the profile charts are sampled from). A cover view with the
+ * timeline on draws the layer of its current stop only. A cover view that was deleted gives no layer: the items are
+ * drawn on the basemap only.
  * @param {ReportInput['coverView']} coverView
  * @param {Record<string, any>} layerInfo
  */
@@ -81,9 +82,10 @@ export function resolveCover(coverView, layerInfo) {
     const all = state?.layers ?? [];
     const pick = (/** @type {any} */ l) => ({ path: l.path, hash: l.hash ?? '', opacity: l.opacity ?? 1, vizParams: l.vizParams ?? null });
     const elevation = all.find(l => isElevationRaster(layerInfo[l.path]));
+    const shown = state?.timeline ? all.filter(l => l.path === state.timeline.current) : all;
     return {
         deleted,
-        layers: all.filter(l => l.visible !== false).map(pick),
+        layers: shown.filter(l => l.visible !== false).map(pick),
         basemap: state?.display?.basemap ?? null,
         view: state?.view ?? null,
         elevation: elevation ? { path: elevation.path, hash: elevation.hash ?? '', vizParams: elevation.vizParams ?? null } : null
