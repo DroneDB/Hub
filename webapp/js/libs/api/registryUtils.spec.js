@@ -1,6 +1,7 @@
 /**
  * The rename of a dataset from its name: the slug made of the name goes first, so that a slug the
  * Registry refuses (taken) changes nothing, and the name is saved on the dataset at its new slug.
+ * The name of a dataset as its page shows it, else its slug.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -16,7 +17,7 @@ const reg = vi.hoisted(() => ({
 }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
 
-const { renameDataset } = await import('./registryUtils');
+const { renameDataset, readDatasetName } = await import('./registryUtils');
 
 beforeEach(() => {
     calls.length = 0;
@@ -45,5 +46,17 @@ describe('renameDataset', () => {
     it('keeps the slug and saves only the name when the name makes no slug', async () => {
         await expect(renameDataset('org', 'survey-a', 'Москва')).resolves.toEqual({ slug: 'survey-a' });
         expect(calls).toEqual([['metaSet', 'org/survey-a', 'name', 'Москва']]);
+    });
+});
+
+describe('readDatasetName', () => {
+    it.each([
+        ['its name, trimmed', async () => [{ properties: { meta: { name: { data: '  North pit ' } } } }], 'North pit'],
+        ['its slug when it has no name', async () => [{ properties: {} }], 'site'],
+        ['its slug when it cannot be read', async () => { throw new Error('offline'); }, 'site']
+    ])('is %s', async (_, info, name) => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        expect(await readDatasetName({ ds: 'site', info })).toBe(name);
+        warn.mockRestore();
     });
 });

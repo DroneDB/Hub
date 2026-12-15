@@ -26,7 +26,7 @@ import { useStockpileVolume } from '@/composables/useStockpileVolume';
 import { useContourLines } from '@/composables/useContourLines';
 import { useMapPanels } from '@/composables/useMapPanels';
 import { useMapSplitCompare } from '@/composables/useMapSplitCompare';
-import { useMapTimeline } from '@/composables/useMapTimeline';
+import { useMapTimeline, timelineShowsRow } from '@/composables/useMapTimeline';
 import { useRasterLayers } from '@/composables/useRasterLayers';
 import { useAnalysisTarget, ANALYSIS_PANELS } from '@/composables/useAnalysisTarget';
 import { MAX_SPLIT_LAYERS } from '@/libs/views/viewState';
@@ -153,8 +153,7 @@ export function useMapFeatures(props, fileEvents = {}) {
         const shown = timeline.timelineShown.value;
         if (!shown && analysisTarget.targetPath.value) add(analysisTarget.targetPath.value, analysisTarget.targetEntry.value);
         rasters.rasterLayerList.value.forEach(row => {
-            if (!row.olLayer || row.placeholder || row.visible === false) return;
-            if (shown && shown.layers.has(row.path) && row.path !== shown.current) return;
+            if (!row.olLayer || row.placeholder || row.visible === false || !timelineShowsRow(shown, row.path)) return;
             add(row.path, row.olLayer.file?.entry);
         });
         return sources;

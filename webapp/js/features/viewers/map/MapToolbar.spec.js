@@ -251,6 +251,45 @@ describe('MapToolbar on a map narrower than sm', () => {
     });
 });
 
+describe('MapToolbar Save map image button', () => {
+    const image = () => zones.topRight.querySelector('button[aria-label="Save map image"]');
+    const mountWith = (props, provide = {}) => {
+        wrapper = mount(MapToolbar, { props: { zones, saveImage: true, ...props }, global: { provide } });
+    };
+
+    it('is in the rail when asked, and asks for the picture when pressed', () => {
+        mountWith({});
+        image().click();
+        expect(wrapper.emitted('save-image')).toHaveLength(1);
+    });
+
+    it.each([
+        ['it is not asked for', { props: { saveImage: false }, provide: {} }],
+        ['the map is embedded', { props: {}, provide: { embed: true } }],
+        ['the map is narrower than sm', { props: {}, provide: { mapSize: { narrow: true } } }]
+    ])('is not shown when %s', (_, { props, provide }) => {
+        mountWith(props, provide);
+        expect(image()).toBeNull();
+    });
+
+    it('is off in split compare, with the reason in its title, and asks for nothing', () => {
+        mountWith({ splitMode: true, canCompare: true, rasterCount: 2 });
+        expect(image().getAttribute('aria-disabled')).toBe('true');
+        expect(image().classList).toContain('disabled');
+        expect(image().title).toMatch(/split compare/i);
+        image().click();
+        expect(wrapper.emitted('save-image')).toBeUndefined();
+    });
+
+    it('shows progress while the picture is made, and asks for no second one', () => {
+        mountWith({ imageBusy: true });
+        expect(image().getAttribute('aria-busy')).toBe('true');
+        expect(image().querySelector('i').className).toContain('fa-spin');
+        image().click();
+        expect(wrapper.emitted('save-image')).toBeUndefined();
+    });
+});
+
 describe('MapToolbar glyphs', () => {
     it('are one glyph of the set per button, each for its meaning', async () => {
         const icons = await import('@/libs/glyphs');

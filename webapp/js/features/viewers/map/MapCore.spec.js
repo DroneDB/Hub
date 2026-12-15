@@ -35,16 +35,17 @@ const Toolbar = defineComponent({
     name: 'MapToolbar',
     props: {
         showBack: Boolean, copyLink: Boolean, report: Boolean, saveView: Boolean, saveViewDisabled: Boolean, analysisEntry: { type: Object, default: null }, splitToggle: Boolean,
-        displayOptions: Boolean, splitMode: Boolean, canCompare: Boolean, rasterCount: { type: Number, default: 0 },
+        displayOptions: Boolean, splitMode: Boolean, canCompare: Boolean, rasterCount: { type: Number, default: 0 }, saveImage: Boolean, imageBusy: Boolean,
         pickToCompare: { type: Boolean, default: true }, timelineToggle: Boolean, timelineOn: Boolean, splitUnavailableReason: { type: String, default: '' }
     },
-    emits: ['back', 'copy-link', 'report', 'save-view', 'analysis', 'toggle-split', 'compare-to', 'toggle-timeline'],
+    emits: ['back', 'copy-link', 'report', 'save-view', 'save-image', 'analysis', 'toggle-split', 'compare-to', 'toggle-timeline'],
     setup(props, { emit }) {
         return () => h('div', { 'data-stub': 'toolbar' }, [
             h('button', { 'data-back': '', onClick: () => emit('back') }),
             h('button', { 'data-copy': '', onClick: () => emit('copy-link') }),
             props.report ? h('button', { 'data-report': '', onClick: () => emit('report') }) : null,
             props.saveView ? h('button', { 'data-save-view': '', onClick: () => emit('save-view') }) : null,
+            props.saveImage ? h('button', { 'data-save-image': '', onClick: () => emit('save-image') }) : null,
             h('button', { 'data-split': '', onClick: () => emit(props.canCompare ? 'toggle-split' : 'compare-to') }),
             h('button', { 'data-timeline': '', onClick: () => emit('toggle-timeline') })
         ]);
@@ -124,6 +125,11 @@ vi.mock('@/libs/map/mapUtils', async importOriginal => {
         FILE_FIT_OPTIONS: { ...utils.FILE_FIT_OPTIONS, duration: 0 }
     };
 });
+
+// The picture is drawn by code that is loaded on the first click: here it is a recorder of what it was asked to draw
+const drawn = vi.hoisted(() => ({ render: vi.fn() }));
+vi.mock('@/libs/reports/snapshots/mapImage', () => ({ renderMapImage: drawn.render, mapImageFileName: name => `${name}.png` }));
+vi.mock('@/libs/download', () => ({ downloadBlob: vi.fn() }));
 
 const { default: MapCore } = await import('./MapCore.vue');
 
@@ -1686,5 +1692,25 @@ describe('the Back button of the toolbar', () => {
     it('takes the dataset from the address, not from the dataset it shows', async () => {
         const push = await mountAt(fileRoute('flights/dsm.tif'));
         expect(push.mock.calls[0][0].path).toBe('/r/acme/site/files/flights');
+    });
+});
+
+describe('the Save map image button', () => {
+    const saveImage = () => toolbar().find('[data-save-image]');
+
+    it('is offered on the dataset tab and in a view, and draws the rasters on the map under the name of the view', async () => {
+        const { downloadBlob } = await import('@/libs/download');
+        drawn.render.mockReset().mockResolvedValue({ blob: new Blob(['png']), note: null });
+        await mountView([ADDED, MAIN], { extra: { viewInfo: { uid: 'v_aaaaaaaa', name: 'Survey', dirty: false, data: null } } });
+        expect(toolbar().props('saveImage')).toBe(true);
+        // No layout here: the map has the size it would have on the screen
+        wrapper.vm.map.setSize([800, 600]);
+        await saveImage().trigger('click');
+        await vi.waitFor(() => expect(downloadBlob).toHaveBeenCalled());
+        expect(drawn.render.mock.calls[0][0].rasters.map(r => r.file.entry.path)).toEqual([MAIN.path, ADDED.path]);
+        expect(downloadBlob.mock.calls[0][1]).toBe('Survey.png');
+        wrapper.unmount();
+        await mountMap([file(MAIN)], { standalone: false });
+        expect(toolbar().props('saveImage')).toBe(true);
     });
 });

@@ -38,6 +38,7 @@ import {
 import { defaultBaseFile, freeName, newestReport, prefillReport } from '@/libs/reports/reportPrefill';
 import { canEditReportSettings, datasetReportSettings, DEFAULT_SCHEMA, DEFAULT_TEMPLATE } from '@/libs/reports/reportSettings';
 import { resolveTemplate, templateMissingText } from '@/libs/reports/reportModel';
+import { readDatasetName } from '@/libs/api/registryUtils';
 import { loadReportSources } from '@/libs/reports/reportSources';
 
 const LABEL_PATTERN = /^[A-Z0-9]{1,3}$/;
@@ -161,7 +162,7 @@ export function useReportEditor({ dataset, user, entry = null, initial = {}, cho
                 readBaseFiles(),
                 // What a new report is filled in from: best effort, an empty form is still a form
                 entry ? null : listReports(dataset).then(r => r.reports, () => []),
-                entry ? '' : readDatasetName(),
+                entry ? '' : readDatasetName(dataset),
                 canEditReportSettings(dataset)
             ]);
             applySettings(settings);
@@ -210,18 +211,6 @@ export function useReportEditor({ dataset, user, entry = null, initial = {}, cho
             .filter(/** @param {any} f */ f => !isMeasurementFile(f.path))
             .map(/** @param {any} f */ f => ({ path: String(f.path), hash: f.hash || '', georaster: BASE_TYPES[index] === ddb.entry.type.GEORASTER }))
             .sort((/** @type {{ path: string }} */ a, /** @type {{ path: string }} */ b) => a.path.localeCompare(b.path)));
-    }
-
-    /** The name of the dataset as its page shows it, else its slug. */
-    async function readDatasetName() {
-        try {
-            const [root] = await dataset.info();
-            const name = root?.properties?.meta?.name?.data;
-            if (typeof name === 'string' && name.trim()) return name.trim();
-        } catch (e) {
-            console.warn('Cannot read the name of the dataset:', e);
-        }
-        return String(dataset.ds ?? '');
     }
 
     /**

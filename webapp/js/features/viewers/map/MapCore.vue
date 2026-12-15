@@ -126,13 +126,14 @@
         <MapToolbar v-if="zones" :zones="zones" :show-back="standalone && !!dataset" :copy-link="!!linkTarget && !!dataset"
                     :report="canWrite && !embed && !!dataset"
                     :save-view="!view && canWrite && !embed && !!dataset" :save-view-disabled="!rasterLayerList.length"
+                    save-image :image-busy="mapImageBusy"
                     :display-options="!standalone"
                     :split-toggle="!standalone || !!view"
                     :analysis-entry="analysisEntry" :raster-count="rasterLayerList.length"
                     :direction-indicators="showDirectionIndicators" :flight-path="showFlightPath"
                     :split-mode="splitMode" :can-compare="canCompare" :pick-to-compare="!view" :split-unavailable-reason="splitUnavailableReason"
                     :timeline-toggle="!!view && timelineAvailable" :timeline-on="timelineOn"
-                    @back="goBack" @reset="resetToInitialView" @fullscreen="toggleFullscreen" @copy-link="toggleLinkPanel" @report="startReport" @save-view="saveMapAsView"
+                    @back="goBack" @reset="resetToInitialView" @fullscreen="toggleFullscreen" @copy-link="toggleLinkPanel" @report="startReport" @save-view="saveMapAsView" @save-image="saveMapImage"
                     @analysis="toggleAnalysisPanel"
                     @update:direction-indicators="setDirectionIndicators" @update:flight-path="setFlightPath"
                     @toggle-split="toggleSplit" @compare-to="compareTo" @toggle-timeline="toggleTimeline" />
@@ -179,6 +180,8 @@ import { useMapFeatures } from '@/composables/useMapFeatures';
 import { useMapViewState } from '@/composables/useMapViewState';
 import { useMapItemFocus } from '@/composables/useMapItemFocus';
 import { useMapReport } from '@/composables/useMapReport';
+import { useMapImage } from '@/composables/useMapImage';
+import { timelineShowsRow } from '@/composables/useMapTimeline';
 import { useViewActions } from '@/composables/useViewActions';
 import { useViewMeasurements } from '@/composables/useViewMeasurements';
 import { useReportActions } from '@/features/reports/useReportActions';
@@ -376,9 +379,24 @@ export default {
                 save: () => features.saveMeasurements()
             }
         });
+        // "Save map image": the map as a PNG, drawn by code that is loaded on the first click. The name of the view, else
+        // that of the dataset, names the file
+        const mapImage = useMapImage({
+            map: () => features.map.value,
+            rows: () => features.rasterLayerList.value,
+            shown: () => features.timelineShown.value,
+            basemap: () => features.selectedBasemap.value,
+            measureControls: () => features.measureControls.value,
+            timelineStop: () => (features.timelineOn.value ? features.timelineStops.value[features.timelineIndex.value] ?? null : null),
+            scaleUnits: () => scaleLineUnits(features.currentUnitPref.value),
+            viewName: () => props.viewInfo?.name ?? '',
+            dataset: () => props.dataset
+        });
         return {
             ...features,
             ...report,
+            mapImageBusy: mapImage.busy,
+            saveMapImage: mapImage.saveMapImage,
             onFilesFitted: itemFocus.onFilesFitted,
             // Provided by the app: true on a map embedded in another page
             embed: inject('embed', false),
@@ -453,7 +471,7 @@ export default {
         legendRows: function () {
             const shown = this.timelineShown;
             if (!shown) return this.rasterLayerList;
-            return this.rasterLayerList.filter(/** @param {any} row */ row => !shown.layers.has(row.path) || row.path === shown.current);
+            return this.rasterLayerList.filter(/** @param {any} row */ row => timelineShowsRow(shown, row.path));
         }
     },
     watch: {

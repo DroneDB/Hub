@@ -25,6 +25,12 @@
                     :class="{ disabled: saveViewDisabled }" data-testid="save-view-toolbar-btn" @click="!saveViewDisabled && emit('save-view')">
                 <i :class="VIEWS_ICON" />
             </button>
+            <!-- The map as a PNG: not on an embedded map or one narrower than `sm`, and not in split compare, which draws its own bands -->
+            <button v-if="saveImage && !embed && !mapSize.narrow" :title="mapImageTitle" aria-label="Save map image"
+                    :aria-disabled="splitMode ? 'true' : undefined" :aria-busy="imageBusy ? 'true' : undefined"
+                    :class="{ disabled: splitMode }" data-testid="save-map-image-toolbar-btn" @click="!splitMode && !imageBusy && emit('save-image')">
+                <i :class="imageBusy ? 'fa-solid fa-spinner fa-spin' : MAP_IMAGE_ICON" aria-hidden="true" />
+            </button>
             <template v-if="analysisEntry">
                 <button :title="analysisTitle('Raster Analysis')" aria-label="Raster Analysis"
                         data-testid="raster-analysis-toolbar-btn" @click="emit('analysis', 'rasterAnalysis')">
@@ -67,7 +73,7 @@
  * The dataset map's own buttons,
  * teleported into the map's toolbar zones (libs/map/controlZones):
  * - top right: Back and Copy link (single-file map; an embedded map has neither: it has no Hub
- *   to go back to and its address is the host page's; a map narrower than `sm` has no Back, its viewer bar does), Reset view, Fullscreen, Report (writers), Save as view (writers, dataset map), Raster Analysis, Stockpile;
+ *   to go back to and its address is the host page's; a map narrower than `sm` has no Back, its viewer bar does), Reset view, Fullscreen, Report (writers), Save as view (writers, dataset map), Save map image (not on an embedded map or one narrower than `sm`), Raster Analysis, Stockpile;
  * - top center: direction indicators and flight path (display options), compare: with two
  *   georasters or more it splits the map between them, with one (where `pickToCompare`) it asks
  *   for another to compare to, with more than the split takes it is off and says why; timeline (a view with two
@@ -77,8 +83,8 @@ import { computed, inject } from 'vue';
 import { supportsFullScreen } from '@/libs/utils';
 import { useFullscreen } from '@/composables/useFullscreen';
 import {
-    BACK_ICON, COMPARE_ICON, COPY_LINK_ICON, DIRECTION_ICON, FLIGHT_PATH_ICON, RASTER_ANALYSIS_ICON, REPORT_ICON, RESET_VIEW_ICON, STOCKPILE_ICON,
-    TIMELINE_ICON, VIEWS_ICON
+    BACK_ICON, COMPARE_ICON, COPY_LINK_ICON, DIRECTION_ICON, FLIGHT_PATH_ICON, MAP_IMAGE_ICON, RASTER_ANALYSIS_ICON, REPORT_ICON, RESET_VIEW_ICON,
+    STOCKPILE_ICON, TIMELINE_ICON, VIEWS_ICON
 } from '@/libs/glyphs';
 
 const props = defineProps({
@@ -93,6 +99,10 @@ const props = defineProps({
     saveView: { type: Boolean, default: false },
     /** The map shows no georaster: Save as view says why it cannot save */
     saveViewDisabled: { type: Boolean, default: false },
+    /** The Save map image button: the map as a PNG (the dataset map and the map viewer) */
+    saveImage: { type: Boolean, default: false },
+    /** A picture of the map is being made: the button shows it and takes no second click */
+    imageBusy: { type: Boolean, default: false },
     /** Direction indicators and flight path (hidden on the single-file map) */
     displayOptions: { type: Boolean, default: true },
     /** The compare button, shown while the map has a georaster */
@@ -117,7 +127,7 @@ const props = defineProps({
     timelineToggle: { type: Boolean, default: false },
     timelineOn: { type: Boolean, default: false }
 });
-const emit = defineEmits(['back', 'reset', 'fullscreen', 'copy-link', 'report', 'save-view', 'analysis', 'update:directionIndicators', 'update:flightPath', 'toggle-split', 'compare-to', 'toggle-timeline']);
+const emit = defineEmits(['back', 'reset', 'fullscreen', 'copy-link', 'report', 'save-view', 'save-image', 'analysis', 'update:directionIndicators', 'update:flightPath', 'toggle-split', 'compare-to', 'toggle-timeline']);
 
 const canFullscreen = supportsFullScreen();
 // The button says what it does next: Fullscreen, then Exit fullscreen (Esc and the browser's controls leave it too)
@@ -141,6 +151,11 @@ const onCompare = () => {
 const saveViewTitle = computed(() => (props.saveViewDisabled
     ? 'Save as view: the map shows no georaster. Open a file on the map to save a view of it.'
     : 'Save as view: keep these layers, the position and the basemap as a view of the dataset, to reuse in links and reports'));
+// The picture draws the layers of the map; the bands of split compare are drawn over the map by the page, so it cannot show them
+const mapImageTitle = computed(() => {
+    if (props.splitMode) return 'Save map image: not available in split compare. Turn it off to save the map.';
+    return props.imageBusy ? 'Saving the map image...' : 'Save map image: the map as it is on the screen, as a PNG';
+});
 const analysisTitle = name => {
     if (props.splitMode) return `${name} (turns off split compare)`;
     return props.timelineOn ? `${name} (turns off the timeline)` : name;

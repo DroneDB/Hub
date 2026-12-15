@@ -91,16 +91,18 @@ function basemapTileLayer({ name, custom, retina, crossOrigin }) {
 }
 
 /**
- * The basemap layer of a report snapshot: the one a view names (the user's own when it names none), with tiles fetched
- * with `crossOrigin: 'anonymous'` so that the canvas it is drawn on can be exported, at 1x whatever the screen. The
- * interactive map's basemap (useMapBasemap) is made by the same factory and has no such setting.
+ * The basemap layer of an image of a map (a report snapshot, the map image): the one a view names (the user's own when
+ * it names none), with tiles fetched with `crossOrigin: 'anonymous'` so that the canvas it is drawn on can be exported.
+ * Its tiles are 1x whatever the screen, or 2x for an image drawn at a pixel ratio above 1 (`retina`), for a basemap that
+ * has them. The interactive map's basemap (useMapBasemap) is made by the same factory and has no such setting.
  * @param {string | null | undefined} name
+ * @param {{ retina?: boolean }} [options]
  */
-export function createSnapshotBasemap(name) {
+export function createSnapshotBasemap(name, { retina = false } = {}) {
     return basemapTileLayer({
         name: name || getPref(PREF.BASEMAP, PREF_DEFAULTS[PREF.BASEMAP]),
         custom: getCustomBasemapConfig(),
-        retina: false,
+        retina,
         crossOrigin: 'anonymous'
     });
 }

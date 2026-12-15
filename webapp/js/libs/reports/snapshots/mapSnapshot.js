@@ -45,21 +45,19 @@ function planOf(block, { width, height }, rasters, withBasemap) {
 /**
  * One drawing of the plan, to an image.
  * @param {import('./olEngine').SnapshotPlan} plan
- * @param {any} block
- * @param {{ engine: { draw: Function }, signal?: AbortSignal }} options
+ * @param {DrawOptions} options
  * @returns {Promise<Blob>}
  */
-async function drawOnce(plan, block, { engine, signal }) {
-    const drawn = await engine.draw(plan, { signal });
+async function drawOnce(plan, { engine, signal, drawOptions, deadline, paint, encoding }) {
+    // With a deadline, each drawing has what is left of it
+    const timeout = deadline === undefined ? {} : { timeoutMs: Math.max(0, deadline - Date.now()) };
+    const drawn = await engine.draw(plan, { signal, ...drawOptions, ...timeout });
     try {
         if (plan.basemap && drawn.basemapFailed) throw new BasemapNotExportable('A tile of the basemap did not load');
         const ctx = drawn.canvas.getContext('2d');
-        if (ctx) {
-            if (plan.basemap) drawAttribution(ctx, drawn.attribution, plan.width, plan.height);
-            drawLegend(ctx, block.legend || [], plan.width);
-        }
+        if (ctx) paint(ctx, drawn, plan);
         try {
-            return await canvasToBlob(drawn.canvas);
+            return await canvasToBlob(drawn.canvas, encoding);
         } catch (e) {
             // A tile that was fetched without CORS taints the canvas: the browser refuses to read it back
             if (plan.basemap && isTaintedCanvasError(e)) throw new BasemapNotExportable('The canvas is tainted');
@@ -68,6 +66,35 @@ async function drawOnce(plan, block, { engine, signal }) {
     } finally {
         drawn.dispose();
     }
+}
+
+/**
+ * @typedef {object} DrawOptions
+ * @property {{ draw: Function }} engine  what draws a plan (OpenLayers; a test gives a fake one)
+ * @property {AbortSignal} [signal]
+ * @property {Record<string, any>} [drawOptions]  more options of the engine (the pixel ratio of an image)
+ * @property {number} [deadline]  when the drawing must be done (Date.now() time), for both drawings together: the one
+ *   without the basemap has the time the first left (else each drawing has the engine's own timeout)
+ * @property {(ctx: CanvasRenderingContext2D, drawn: any, plan: import('./olEngine').SnapshotPlan) => void} paint  what is drawn over the map
+ * @property {{ type?: string, quality?: number }} [encoding]  the image format (the snapshot's default when not given)
+ */
+
+/**
+ * Draws a plan with its basemap and, when the provider does not allow the basemap to be exported, again without it.
+ * Every renderer of an image of a map (the report's snapshot, the image the user saves) goes through this.
+ * @param {(withBasemap: boolean) => import('./olEngine').SnapshotPlan} planFor  the plan, with or without the basemap
+ * @param {DrawOptions} options
+ * @returns {Promise<{ image: Blob, note: string | null }>}
+ */
+export async function drawWithBasemapFallback(planFor, options) {
+    throwIfAborted(options.signal);
+    try {
+        return { image: await drawOnce(planFor(true), options), note: null };
+    } catch (e) {
+        if (!(e instanceof BasemapNotExportable)) throw e;
+    }
+    throwIfAborted(options.signal);
+    return { image: await drawOnce(planFor(false), options), note: BASEMAP_NOT_SHOWN };
 }
 
 /**
@@ -82,14 +109,10 @@ export async function renderMapSnapshot(block, { dataset, width = SNAPSHOT_SIZE.
     const size = { width, height };
     // A deleted cover view has no layers (the model gives none): the items are on the basemap only
     const rasters = await resolveCoverLayers(dataset, block.coverDeleted ? [] : block.layers || []);
-    throwIfAborted(signal);
-    try {
-        const image = await drawOnce(planOf(block, size, rasters, true), block, { engine, signal });
-        return { image, ...size, note: null };
-    } catch (e) {
-        if (!(e instanceof BasemapNotExportable)) throw e;
-    }
-    throwIfAborted(signal);
-    const image = await drawOnce(planOf(block, size, rasters, false), block, { engine, signal });
-    return { image, ...size, note: BASEMAP_NOT_SHOWN };
+    const paint = (/** @type {CanvasRenderingContext2D} */ ctx, /** @type {any} */ drawn, /** @type {import('./olEngine').SnapshotPlan} */ plan) => {
+        if (plan.basemap) drawAttribution(ctx, drawn.attribution, plan.width, plan.height);
+        drawLegend(ctx, block.legend || [], plan.width);
+    };
+    const { image, note } = await drawWithBasemapFallback(withBasemap => planOf(block, size, rasters, withBasemap), { engine, signal, paint });
+    return { image, ...size, note };
 }

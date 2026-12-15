@@ -42,6 +42,8 @@ export const CALLOUTS_ICON = drawn('callouts');
 // The reference (`ref`) each annotation shows on the map, and the report made from the annotations of a map
 export const REFERENCES_ICON = 'fa-solid fa-hashtag';
 export const REPORT_ICON = 'fa-solid fa-file-lines';
+// The picture of the map as it is on the screen, saved as a PNG
+export const MAP_IMAGE_ICON = 'fa-solid fa-camera';
 // The reports of a dataset as a group (the heading above them in the explorer): a clipboard with its list, so the
 // heading is not one more report under it, as the bookmark of the saved views is not the map of each view
 export const REPORTS_ICON = 'fa-solid fa-clipboard-list';

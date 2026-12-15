@@ -34,6 +34,14 @@ export const DWELL_MS = 2000;
 export const TILE_WAIT_MS = 5000;
 
 /**
+ * Whether a raster row is on show as far as the timeline goes: every row while it is off; while it is on, the current
+ * layer and a file that is no layer of the view. The layer a stop left, still drawn while the next one loads, is not.
+ * @param {{ current: string, layers: Set<string> } | null} shown  what the map shows of the timeline (`timelineShown`)
+ * @param {string} path  the path of the row
+ */
+export const timelineShowsRow = (shown, path) => !shown || !shown.layers.has(path) || path === shown.current;
+
+/**
  * @param {object} ctx
  * @param {() => ViewState|null} ctx.view  the parent's state, null on the dataset map (no timeline there)
  * @param {import('vue').Ref<any[]>} ctx.rows  the rows of the layer list, top first (name, path, olLayer, placeholder)

@@ -23,3 +23,19 @@ export async function renameDataset(orgSlug, dsSlug, name) {
 export function datasetName(ds) {
     return ds.properties.meta?.name?.data || ds.slug;
 }
+
+/**
+ * The name of a dataset as its page shows it, else its slug (when it has no name, or cannot be read).
+ * @param {any} dataset  the ddb Dataset
+ * @returns {Promise<string>}
+ */
+export async function readDatasetName(dataset) {
+    try {
+        const [root] = await dataset.info();
+        const name = root?.properties?.meta?.name?.data;
+        if (typeof name === 'string' && name.trim()) return name.trim();
+    } catch (e) {
+        console.warn('Cannot read the name of the dataset:', e);
+    }
+    return String(dataset?.ds ?? '');
+}
