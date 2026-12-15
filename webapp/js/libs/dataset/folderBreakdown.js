@@ -17,8 +17,7 @@
 import ddb from 'ddb';
 import { countOf, extensionOf, formatBytes, formatNumber } from '@/libs/format';
 import { getTypeDisplayName } from '@/libs/entryTypes';
-import { shareText } from '@/libs/reports/reportTotals';
-import { UNSET_COLOUR } from '@/libs/reports/reportStyling';
+import { shareText, UNSET_COLOUR } from '@/libs/reports/donutChart';
 
 /** The hues of the types, by scheme: blue, aqua, yellow, magenta, green */
 export const TYPE_COLOURS = Object.freeze({

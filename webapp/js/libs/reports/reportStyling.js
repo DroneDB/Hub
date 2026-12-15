@@ -12,9 +12,9 @@ import { choiceLabel } from '@/libs/map/annotationIds';
 import { formatNumber, formatPercent } from '@/libs/format';
 import { KIND_ORDER, KIND_SINGULAR, OWNER_TAGS } from '@/libs/reports/reportKinds';
 import { DARK_TEXT, readableTextOnChannels } from '@/libs/readableText';
+import { UNSET_COLOUR } from '@/libs/reports/donutChart';
 
-/** The colour of an item or a count that has no value for a field */
-export const UNSET_COLOUR = '#94a3b8';
+export { UNSET_COLOUR };
 /** A closed status, done */
 export const CLOSED_COLOUR = '#16a34a';
 /** Overdue: the red of what needs action (red is the colour of a critical state in a report, as on the map) */

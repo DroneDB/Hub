@@ -3,10 +3,13 @@
  * The donut of a group of counts of the report summary: a ring with a slice per count, clockwise from twelve o'clock in
  * the order of the counts, a gap of the page colour between slices, and the number of items in the middle. The live page
  * draws the slices as SVG elements and the PDF as an SVG string (pdfmake draws SVG), both from `donutGeometry`, so the
- * two draw the same ring.
+ * two draw the same ring. The share of a count and the grey of a count without a value are here too, beside the ring
+ * they label: the donut of the folder in the detail panel uses them as well, so this module must stay light (it imports
+ * only the formatting of numbers, not the report model and the map libraries the model reaches).
  *
  * Pure: no DOM.
  */
+import { formatPercent } from '@/libs/format';
 
 /** The side of the square a donut is drawn in, in SVG units */
 export const DONUT_SIZE = 120;
@@ -14,12 +17,28 @@ export const DONUT_SIZE = 120;
 const HOLE = 0.62;
 /** The width of the gap between two slices, in SVG units */
 export const DONUT_GAP = 2;
+/** The colour of an item or a count that has no value for a field */
+export const UNSET_COLOUR = '#94a3b8';
 
 /**
  * @typedef {{ key: string, label: string, count: number, colour: string }} DonutCount
  * @typedef {{ key: string, d: string, colour: string, title: string }} DonutSlice
  * @typedef {{ size: number, slices: DonutSlice[], centre: { x: number, y: number } }} DonutGeometry
  */
+
+/**
+ * A count as a share of its group, as a percentage without decimals: "<1%" for a count above zero too small to round to
+ * 1%, and never "100%" for a share that is not the whole group ("99%"), so the share of a count never says more or less
+ * than there is. The percentage is the locale's: "24%" in en, "24 %" in de.
+ * @param {number} count @param {number} total
+ */
+export function shareText(count, total) {
+    if (!total) return formatPercent(0);
+    const percent = (count / total) * 100;
+    if (percent > 0 && percent < 0.5) return `<${formatPercent(1)}`;
+    const rounded = count < total ? Math.min(99, Math.round(percent)) : 100;
+    return formatPercent(rounded);
+}
 
 /** @param {number} value */
 const fixed = value => Number(value.toFixed(2));
