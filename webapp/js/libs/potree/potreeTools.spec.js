@@ -220,6 +220,112 @@ describe('placing a clip volume', () => {
     });
 });
 
+describe('the clip task while a clip box is placed', () => {
+    const ClipTask = { NONE: 0, HIGHLIGHT: 1, SHOW_INSIDE: 2, SHOW_OUTSIDE: 3 };
+    const keyOf = value => Object.keys(ClipTask).find(k => ClipTask[k] === value);
+    // The viewer as Potree has it: it tells a change of the task only, and an insertion ends the one before
+    const setup = (task, { menu = false } = {}) => {
+        const volumes = [];
+        const viewer = Object.assign(new Dispatcher(), {
+            scene: Object.assign(new Dispatcher(), { removeVolume: vi.fn() }),
+            inputHandler: { startDragging: vi.fn() },
+            clipTask: ClipTask[task],
+            setClipTask(value) {
+                if (this.clipTask === value) return;
+                this.clipTask = value;
+                this.dispatchEvent({ type: 'cliptask_changed' });
+            },
+            volumeTool: {
+                startInsertion: () => {
+                    viewer.dispatchEvent({ type: 'cancel_insertions' });
+                    volumes.push(new Dispatcher());
+                    return volumes.at(-1);
+                }
+            }
+        });
+        // What the toolbar and the menu show, each time the task changes
+        const shown = [];
+        viewer.addEventListener('cliptask_changed', () => shown.push(clipTaskKey(viewer, ClipTask)));
+        let root;
+        if (menu) {
+            root = document.body.appendChild(document.createElement('div'));
+            root.innerHTML = `<div id="cliptask_options">${Object.keys(ClipTask).map(k => `<input type="radio" name="cliptask_options" value="${k}">`).join('')}</div>`;
+            followClipTaskInMenu(viewer, root, ClipTask);
+        }
+        const place = () => placeClipVolume(viewer, { clipTask: ClipTask });
+        const checked = () => root.querySelector('input:checked')?.value;
+        const drawn = () => keyOf(viewer.clipTask);
+        return { viewer, place, shown, checked, drawn, volumes, done: () => root?.remove() };
+    };
+
+    it('Show inside, which draws no point outside the clip boxes for the box to be put on, is drawn as Highlight until the box is dropped; the toolbar and the menu show Show inside', () => {
+        const { viewer, place, shown, checked, drawn, volumes, done } = setup('SHOW_INSIDE', { menu: true });
+        place();
+        expect(drawn()).toBe('HIGHLIGHT');
+        expect(clipTaskKey(viewer, ClipTask)).toBe('SHOW_INSIDE');
+        expect(checked()).toBe('SHOW_INSIDE');
+        volumes[0].dispatchEvent({ type: 'drop' });
+        expect(drawn()).toBe('SHOW_INSIDE');
+        expect(checked()).toBe('SHOW_INSIDE');
+        expect(shown).toEqual(['SHOW_INSIDE', 'SHOW_INSIDE']);
+        expect(viewer.listeners.cliptask_changed).toHaveLength(2);
+        done();
+    });
+
+    it.each(['SHOW_OUTSIDE', 'HIGHLIGHT', 'NONE'])('%s, which draws every point, is drawn as it is', task => {
+        const { viewer, place, shown, drawn, volumes } = setup(task);
+        place();
+        expect(drawn()).toBe(task);
+        volumes[0].dispatchEvent({ type: 'drop' });
+        expect(drawn()).toBe(task);
+        expect(clipTaskKey(viewer, ClipTask)).toBe(task);
+        expect(shown).toEqual([]);
+    });
+
+    it('comes back when the placing is cancelled, ended by another insertion or stopped', () => {
+        const escape = setup('SHOW_INSIDE');
+        escape.place();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+        expect(escape.drawn()).toBe('SHOW_INSIDE');
+
+        const stopped = setup('SHOW_INSIDE');
+        stopped.place().stop();
+        expect(stopped.drawn()).toBe('SHOW_INSIDE');
+
+        // A second box while the first is placed: the first gives its task back before the second holds it
+        const twice = setup('SHOW_INSIDE');
+        twice.place();
+        twice.place();
+        expect(twice.drawn()).toBe('HIGHLIGHT');
+        expect(clipTaskKey(twice.viewer, ClipTask)).toBe('SHOW_INSIDE');
+        twice.volumes[1].dispatchEvent({ type: 'drop' });
+        expect(twice.drawn()).toBe('SHOW_INSIDE');
+    });
+
+    it('a task chosen in the toolbar or the menu while the box is placed is the one that comes back, and is drawn as the placing draws it', () => {
+        const { viewer, place, shown, checked, drawn, volumes, done } = setup('SHOW_OUTSIDE', { menu: true });
+        place();
+        // The toolbar
+        setClipTask(viewer, 'SHOW_INSIDE', ClipTask);
+        expect(drawn()).toBe('HIGHLIGHT');
+        expect(checked()).toBe('SHOW_INSIDE');
+        setClipTask(viewer, 'HIGHLIGHT', ClipTask);
+        expect(drawn()).toBe('HIGHLIGHT');
+        expect(clipTaskKey(viewer, ClipTask)).toBe('HIGHLIGHT');
+        expect(checked()).toBe('HIGHLIGHT');
+        // The menu sets the viewer's own task
+        viewer.setClipTask(ClipTask.SHOW_INSIDE);
+        expect(drawn()).toBe('HIGHLIGHT');
+        expect(clipTaskKey(viewer, ClipTask)).toBe('SHOW_INSIDE');
+        expect(checked()).toBe('SHOW_INSIDE');
+        volumes[0].dispatchEvent({ type: 'drop' });
+        expect(drawn()).toBe('SHOW_INSIDE');
+        expect(shown.at(-1)).toBe('SHOW_INSIDE');
+        expect(shown).not.toContain('SHOW_OUTSIDE');
+        done();
+    });
+});
+
 describe('colour by', () => {
     it('offers the colour, elevation, intensity, classification and return number of a cloud that has them, with their labels', () => {
         expect(colorOptions(cloud())).toEqual([

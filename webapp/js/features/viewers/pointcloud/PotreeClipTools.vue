@@ -38,7 +38,8 @@
  * menu keeps the advanced settings and follows what is done here (libs/potree/potreeTools). Once there is a clip
  * volume, a choice says what the volumes do to the points (show inside, show outside, highlight): the clip task of the
  * Clipping section of the menu, which the choice follows too. While a clip box follows
- * the pointer a hint says how to place it, and Escape or Cancel drops it. Below sm (useStackedLayout) the tool is an
+ * the pointer a hint says how to place it, and Escape or Cancel drops it; the choice stays the one chosen while the
+ * placing draws Show inside as Highlight (placeClipVolume). Below sm (useStackedLayout) the tool is an
  * icon; removing the clips is one at any width (the eraser beside the tool it undoes).
  *
  * With an `exporter` (composables/useClipExport) the group also has Export, which opens the dialog that exports the points

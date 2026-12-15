@@ -117,26 +117,61 @@ export const CLIP_TASK_NONE = Object.freeze({ key: 'NONE', label: 'None', title:
 export const OPENING_CLIP_TASK = 'SHOW_INSIDE';
 
 /**
- * The key of the viewer's clip task ('' when Potree has no name for it).
+ * The clip task a clip box is placed under, for the task chosen. Potree places a new box on the point under the
+ * pointer, and finds it among the nodes it draws; with Show inside it draws no node outside the clip boxes, and the
+ * new box starts as a unit box at the origin, far from the data: no point is found, the box never follows the pointer
+ * and the click drops it at the origin. The box is placed with the points highlighted instead.
+ * @param {string} key  a key of Potree.ClipTask
+ * @returns {string}
+ */
+const placingTaskOf = key => (key === 'SHOW_INSIDE' ? 'HIGHLIGHT' : key);
+
+/**
+ * The viewers in which a clip box is placed: the task chosen and the one shown meanwhile (placingTaskOf).
+ * @type {WeakMap<object, { chosen: string, shown: string }>}
+ */
+const placingClipTasks = new WeakMap();
+
+/**
+ * @param {any} viewer
+ * @param {Record<string, number> | undefined} clipTask
+ */
+const shownClipTaskKey = (viewer, clipTask) => Object.keys(clipTask ?? {}).find(key => clipTask?.[key] === viewer?.clipTask) ?? '';
+
+/**
+ * The key of the clip task chosen for the viewer ('' when Potree has no name for it). While a clip box is placed it is
+ * the task chosen, not the one the placing shows (placingTaskOf), so the toolbar and the menu show the choice.
  * @param {any} viewer  the Potree viewer
  * @param {Record<string, number>} [clipTask]  Potree.ClipTask
  * @returns {string}
  */
 export function clipTaskKey(viewer, clipTask = globalThis.Potree?.ClipTask) {
-    return Object.keys(clipTask ?? {}).find(key => clipTask[key] === viewer?.clipTask) ?? '';
+    const key = shownClipTaskKey(viewer, clipTask);
+    const placing = placingClipTasks.get(viewer);
+    return placing && key === placing.shown ? placing.chosen : key;
 }
 
 /**
  * Sets what the clip volumes do, as the Clipping section of the menu does (Potree tells it with `cliptask_changed`).
+ * While a clip box is placed the task is the choice, and the viewer shows the task of the placing until the box is
+ * dropped; when that one does not change, the followers of the task are told the choice did.
  * @param {any} viewer  the Potree viewer
  * @param {string} key  a key of Potree.ClipTask
  * @param {Record<string, number>} [clipTask]  Potree.ClipTask
  * @returns {boolean} whether the key is one of Potree's
  */
 export function setClipTask(viewer, key, clipTask = globalThis.Potree?.ClipTask) {
-    const value = clipTask?.[key];
-    if (value === undefined) return false;
-    viewer.setClipTask(value);
+    if (clipTask?.[key] === undefined) return false;
+    const placing = placingClipTasks.get(viewer);
+    if (!placing) {
+        viewer.setClipTask(clipTask[key]);
+        return true;
+    }
+    const changed = placing.chosen !== key;
+    placing.chosen = key;
+    placing.shown = placingTaskOf(key);
+    if (viewer.clipTask !== clipTask[placing.shown]) viewer.setClipTask(clipTask[placing.shown]);
+    else if (changed) viewer.dispatchEvent({ type: 'cliptask_changed', viewer });
     return true;
 }
 
@@ -235,16 +270,29 @@ export const CLIP_HINT = 'Click to place the clip box. Esc cancels.';
 /**
  * Starts a clip volume and follows its placing: Escape cancels it (the box is removed and the pointer lets go of
  * it, as measureGestures lets go of a cancelled measure). The placing ends when the box is dropped, when another
- * insertion cancels it, when the box is removed, or with `stop` (the toolbar leaves).
+ * insertion cancels it, when the box is removed, or with `stop` (the toolbar leaves). Meanwhile the viewer shows the
+ * clip task of the placing (placingTaskOf) and the task chosen, in the toolbar or the menu, comes back at the end.
  * @param {any} viewer  the Potree viewer
- * @param {{ onEnd?: () => void, doc?: Document }} [options]  `onEnd`: called once, when the placing ends
+ * @param {{ onEnd?: () => void, doc?: Document, clipTask?: Record<string, number> }} [options]  `onEnd`: called once,
+ *   when the placing ends; `clipTask`: Potree.ClipTask
  * @returns {{ volume: any, cancel: () => void, stop: () => void } | null}  null when no volume was started
  */
-export function placeClipVolume(viewer, { onEnd = () => {}, doc = document } = {}) {
+export function placeClipVolume(viewer, { onEnd = () => {}, doc = document, clipTask = globalThis.Potree?.ClipTask } = {}) {
+    // Before the task is held: the insertion ends the placing of a box before, which gives its task back
     const volume = startClipVolume(viewer);
     if (!volume) return null;
     const scene = viewer.scene;
     let placing = true;
+
+    const chosen = clipTaskKey(viewer, clipTask);
+    const held = { chosen, shown: chosen };
+    placingClipTasks.set(viewer, held);
+    setClipTask(viewer, held.chosen, clipTask);
+    // A task set by the menu, which sets the viewer's own, is the choice too
+    const onTaskChanged = () => {
+        const key = shownClipTaskKey(viewer, clipTask);
+        if (key && key !== held.shown) setClipTask(viewer, key, clipTask);
+    };
 
     const stop = () => {
         if (!placing) return;
@@ -252,7 +300,12 @@ export function placeClipVolume(viewer, { onEnd = () => {}, doc = document } = {
         doc.removeEventListener('keydown', onKey);
         volume.removeEventListener?.('drop', stop);
         viewer.removeEventListener?.('cancel_insertions', stop);
+        viewer.removeEventListener?.('cliptask_changed', onTaskChanged);
         scene?.removeEventListener?.('volume_removed', onRemoved);
+        if (placingClipTasks.get(viewer) === held) {
+            placingClipTasks.delete(viewer);
+            setClipTask(viewer, held.chosen, clipTask);
+        }
         onEnd();
     };
     const cancel = () => {
@@ -276,6 +329,7 @@ export function placeClipVolume(viewer, { onEnd = () => {}, doc = document } = {
     doc.addEventListener('keydown', onKey);
     volume.addEventListener?.('drop', stop);
     viewer.addEventListener?.('cancel_insertions', stop);
+    viewer.addEventListener?.('cliptask_changed', onTaskChanged);
     scene?.addEventListener?.('volume_removed', onRemoved);
     return { volume, cancel, stop };
 }

@@ -263,6 +263,20 @@ describe('PotreeClipTools clip box placing', () => {
         expect(byId('clip-hint').exists()).toBe(false);
     });
 
+    it('the choice stays Show inside while the box is drawn with the points highlighted to be placed, and the task comes back when it is dropped', async () => {
+        make();
+        await addClipBox();
+        await byId('clip-volume').trigger('click');
+        await addClipBox();
+        expect(viewer.clipTask).toBe(1);
+        expect(byId('clip-task').element.value).toBe('SHOW_INSIDE');
+        volume.dispatchEvent({ type: 'drop' });
+        await wrapper.vm.$nextTick();
+        expect(viewer.clipTask).toBe(2);
+        expect(byId('clip-task').element.value).toBe('SHOW_INSIDE');
+        expect(viewer.setClipTask.mock.calls).toEqual([[1], [2]]);
+    });
+
     it('a dropped box stays, the hint goes and Escape is no longer its', async () => {
         make();
         await byId('clip-volume').trigger('click');
