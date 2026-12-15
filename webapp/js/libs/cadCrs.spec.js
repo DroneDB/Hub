@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import ddb from 'ddb';
-import { isCadDrawing, crsRequest, crsProblem } from './cadCrs';
+import { isCadDrawing, isDwgDrawing, crsRequest, crsProblem } from './cadCrs';
 import { permissionsOfLevel } from './datasetPermissions';
 
 vi.mock('@/libs/build/buildManager', () => ({ default: {}, BUILD_STATES: {} }));
@@ -20,6 +20,16 @@ describe('isCadDrawing', () => {
         expect(isCadDrawing({ type: T.VECTOR, path: 'roads.geojson' })).toBe(false);
         expect(isCadDrawing({ type: T.GENERIC, path: 'plan.dwg' })).toBe(false);
         expect(isCadDrawing(null)).toBe(false);
+    });
+});
+
+describe('isDwgDrawing', () => {
+    it('is true for DWG vectors only, not for DXF', () => {
+        expect(isDwgDrawing({ type: T.VECTOR, path: 'site/plan.DWG' })).toBe(true);
+        expect(isDwgDrawing({ type: T.VECTOR, path: 'plan.dxf' })).toBe(false);
+        expect(isDwgDrawing({ type: T.VECTOR, path: 'plan.dwg.geojson' })).toBe(false);
+        expect(isDwgDrawing({ type: T.GENERIC, path: 'plan.dwg' })).toBe(false);
+        expect(isDwgDrawing(null)).toBe(false);
     });
 });
 

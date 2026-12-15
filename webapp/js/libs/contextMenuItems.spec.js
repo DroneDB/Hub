@@ -258,7 +258,7 @@ describe('the Open items of the context menu (the viewer table)', () => {
         const local = [{ path: 'ddb://h/org/ds/site.dxf', entry: { path: 'site.dxf', type: ddb.entry.type.VECTOR, properties: { georeferenced: false } } }];
         const items = buildStandardContextMenu({ getSelectedEntries: () => local, permissions: permissionsOfLevel(2), dataset: null, emit: vi.fn() });
         expect(items.filter(visible).map(i => i.label)).not.toContain('Open Map');
-        expect(items.filter(visible).map(i => i.label)).toContain('Open');
+        expect(items.filter(visible).map(i => i.label)).toContain('Open Drawing');
     });
 
     it('a photo keeps its Open (the lightbox) next to Open Map', () => {

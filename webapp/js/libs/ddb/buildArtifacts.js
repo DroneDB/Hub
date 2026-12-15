@@ -23,6 +23,8 @@ export const ArtifactRole = Object.freeze({
     VECTOR_MVT: 'vector.mvt',
     /** Drawing-coordinate metadata of a CAD vector without a CRS (no MVT pyramid). */
     VECTOR_LOCAL: 'vector.local',
+    /** The DXF a DWG was converted to (the drawing viewer reads DXF); a DXF entry has none, its original file is the drawing. */
+    VECTOR_DXF: 'vector.dxf',
     POINTCLOUD_COPC: 'pointcloud.copc',
     /** The bm3d multiresolution model (.bm3d). */
     MODEL_BM3D: 'model.bm3d',

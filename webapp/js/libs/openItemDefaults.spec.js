@@ -12,6 +12,7 @@ vi.mock('@/libs/tasks/taskMonitor', () => ({ default: {} }));
 
 const T = ddb.entry.type;
 const localDrawing = { type: T.VECTOR, path: 'site.dwg', properties: { georeferenced: false } };
+const drawing = (path, vector, georeferenced = false) => ({ type: T.VECTOR, path, properties: { georeferenced, ...(vector && { vector }) } });
 const georefDrawing = { type: T.VECTOR, path: 'site.dwg', properties: { georeferenced: true } };
 const geojson = { type: T.VECTOR, path: 'roads.geojson', properties: {} };
 
@@ -26,8 +27,20 @@ describe('isLocalVector', () => {
 });
 
 describe('defaultViewFor', () => {
-    it('opens local drawings in the unified (no globe) viewer', () => {
-        expect(defaultViewFor(localDrawing)).toBe('unified');
+    // The table decides: a local drawing opens in the drawing viewer, or in 3D when it has Z. A drawing indexed by an older
+    // libddb has no is3d and is 2D; a georeferenced one stays on the map
+    it.each([
+        ['a local 2D DXF', drawing('plan.dxf', { is3d: false }), 'drawing'],
+        ['a local DWG', drawing('plan.dwg', { is3d: false }), 'drawing'],
+        ['a local drawing without is3d (older libddb)', drawing('plan.dxf', { units: 'm' }), 'drawing'],
+        ['a local drawing without vector properties', localDrawing, 'drawing'],
+        ['a local 3D DXF', drawing('cube.dxf', { is3d: true }), 'unified'],
+        ['a local 3D DWG', drawing('cube.dwg', { is3d: true }), 'unified'],
+        ['a drawing with is3d as text', drawing('cube.dxf', { is3d: 'true' }), 'drawing'],
+        ['a georeferenced drawing', drawing('site.dxf', { is3d: false }, true), 'map'],
+        ['a georeferenced 3D drawing', drawing('site.dxf', { is3d: true }, true), 'map']
+    ])('opens %s in the %s view', (_, entry, view) => {
+        expect(defaultViewFor(entry)).toBe(view);
     });
 
     it('keeps the type default otherwise', () => {
@@ -71,7 +84,17 @@ describe('the viewer table', () => {
         expect(viewersOf({ type: T.GEOIMAGE, path: 'a.jpg' })).toEqual(['open-map']);
         expect(defaultViewerFor({ type: T.GEOIMAGE, path: 'a.jpg' })).toBeNull();
         expect(defaultViewerFor({ type: T.GENERIC, path: 'r.PDF' })).toMatchObject({ id: 'open-pdf', label: 'Open', icon: 'fa-regular fa-file-pdf' });
-        expect(viewersOf(localDrawing)).toEqual([]);
+    });
+
+    it.each([
+        ['a local 2D DXF', drawing('plan.dxf', { is3d: false }), ['open-drawing', 'open-drawing-3d'], 'open-drawing'],
+        ['a local 3D DWG', drawing('cube.dwg', { is3d: true }), ['open-drawing', 'open-drawing-3d'], 'open-drawing-3d'],
+        ['a local drawing of an older libddb', localDrawing, ['open-drawing', 'open-drawing-3d'], 'open-drawing'],
+        ['a georeferenced DXF', drawing('site.dxf', { is3d: false }, true), ['open-map', 'open-drawing'], 'open-map'],
+        ['a GeoJSON', geojson, ['open-map'], 'open-map']
+    ])('lists the viewers of %s, and its default one', (_, entry, ids, defaultId) => {
+        expect(viewersOf(entry)).toEqual(ids);
+        expect(defaultViewerFor(entry).id).toBe(defaultId);
     });
 
     it('opens a .3tz indexed as a generic file in the 3D viewer', () => {

@@ -6,6 +6,7 @@
  */
 import ddb from 'ddb';
 import { canOpenInMap, isLocalVector } from '@/libs/entryTypes';
+import { isCadDrawing } from '@/libs/cadCrs';
 import { isPdfFile } from '@/libs/textFileUtils';
 
 const T = ddb.entry.type;
@@ -15,6 +16,12 @@ const is3tz = entry => /\.3tz$/i.test(entry?.path || '');
 
 /** An entry of one of `types`. */
 const ofTypes = (...types) => (/** @type {any} */ entry) => !!entry && types.includes(entry.type);
+
+/** A CAD drawing without geolocation: it has no place on a map, the drawing viewer or the 3D scene shows it. */
+const isLocalDrawing = (/** @type {any} */ entry) => isCadDrawing(entry) && isLocalVector(entry);
+
+/** A local drawing with Z in it (libddb's `vector.is3d`); one indexed before that flag existed has none and is 2D. */
+const isLocalDrawing3d = (/** @type {any} */ entry) => isLocalDrawing(entry) && entry.properties?.vector?.is3d === true;
 
 /**
  * @typedef {object} ViewerRow
@@ -29,6 +36,8 @@ const ofTypes = (...types) => (/** @type {any} */ entry) => !!entry && types.inc
 /** @type {ReadonlyArray<ViewerRow>} */
 const VIEWERS = Object.freeze([
     { id: 'open-map', view: 'map', label: 'Open Map', icon: 'fa-solid fa-map', accepts: canOpenInMap, isDefault: e => canOpenInMap(e) && ofTypes(T.GEORASTER, T.VECTOR)(e) },
+    { id: 'open-drawing', view: 'drawing', label: 'Open Drawing', icon: 'fa-solid fa-compass-drafting', accepts: isCadDrawing, isDefault: e => isLocalDrawing(e) && !isLocalDrawing3d(e) },
+    { id: 'open-drawing-3d', view: 'unified', label: 'Open in 3D', icon: 'fa-solid fa-cube', accepts: isLocalDrawing, isDefault: isLocalDrawing3d },
     { id: 'open-pointcloud', view: 'pointcloud', label: 'Open Point Cloud', icon: 'fa-solid fa-cube', accepts: ofTypes(T.POINTCLOUD), isDefault: ofTypes(T.POINTCLOUD) },
     { id: 'open-3dmodel', view: 'model', label: 'Open 3D Model', icon: 'fa-solid fa-cube', accepts: ofTypes(T.MODEL), isDefault: ofTypes(T.MODEL) },
     { id: 'open-3dtiles', view: 'unified', label: 'Open 3D Tiles', icon: 'fa-solid fa-cubes', accepts: e => ofTypes(T.TILES3D)(e) || (ofTypes(T.GENERIC)(e) && is3tz(e)), isDefault: e => ofTypes(T.TILES3D)(e) || (ofTypes(T.GENERIC)(e) && is3tz(e)) },
@@ -61,7 +70,6 @@ function defaultViewerFor(entry) {
 /** The view an entry opens with by default (double-click, share links, after a build). */
 function defaultViewFor(entry) {
     if (!entry) return undefined;
-    if (isLocalVector(entry)) return 'unified';
     return defaultViewerFor(entry)?.view || undefined;
 }
 

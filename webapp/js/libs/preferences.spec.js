@@ -198,6 +198,12 @@ describe('catalog', () => {
         expect(PREF_CHOICES[PREF.MODEL_DETAIL]).toEqual(['high', 'balanced', 'saver']);
     });
 
+    it('the background of the drawing viewer is an account preference in the viewers section, dark by default', () => {
+        expect(ACCOUNT_SECTIONS[PREF.DRAWING_BACKGROUND]).toEqual(['viewers', 'drawingBackground']);
+        expect(PREF_DEFAULTS[PREF.DRAWING_BACKGROUND]).toBe('dark');
+        expect(PREF_CHOICES[PREF.DRAWING_BACKGROUND]).toEqual(['dark', 'light']);
+    });
+
     it('the dataset names of the locations map are an account preference in the map section, off by default', () => {
         expect(ACCOUNT_SECTIONS[PREF.LOCATIONS_MAP_NAMES]).toEqual(['map', 'showDatasetNames']);
         expect(PREF_DEFAULTS[PREF.LOCATIONS_MAP_NAMES]).toBe(false);
@@ -322,6 +328,16 @@ describe('prefChoice', () => {
         setPref(PREF.MODEL_DETAIL, 'saver');
         expect(prefChoice(PREF.MODEL_DETAIL, getPref(PREF.MODEL_DETAIL, PREF_DEFAULTS[PREF.MODEL_DETAIL]))).toBe('saver');
         removePref(PREF.MODEL_DETAIL);
+    });
+
+    it('reads the background of the drawing viewer: a choice as it is, anything else as dark', () => {
+        for (const background of PREF_CHOICES[PREF.DRAWING_BACKGROUND]) expect(prefChoice(PREF.DRAWING_BACKGROUND, background)).toBe(background);
+        for (const bad of ['black', 'DARK', '', null, undefined, 0, ['light']]) expect(prefChoice(PREF.DRAWING_BACKGROUND, bad)).toBe('dark');
+        applyAccountValue(PREF.DRAWING_BACKGROUND, 'light');
+        expect(prefChoice(PREF.DRAWING_BACKGROUND, getPref(PREF.DRAWING_BACKGROUND, PREF_DEFAULTS[PREF.DRAWING_BACKGROUND]))).toBe('light');
+        applyAccountValue(PREF.DRAWING_BACKGROUND, 'sepia');
+        expect(prefChoice(PREF.DRAWING_BACKGROUND, getPref(PREF.DRAWING_BACKGROUND, PREF_DEFAULTS[PREF.DRAWING_BACKGROUND]))).toBe('dark');
+        removePref(PREF.DRAWING_BACKGROUND);
     });
 
     it('reads what the account or the device stored', () => {

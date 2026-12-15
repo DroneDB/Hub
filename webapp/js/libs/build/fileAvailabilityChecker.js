@@ -16,6 +16,7 @@ import { ArtifactRole, findArtifactIn } from '@/libs/ddb/buildArtifacts';
 import { activeBuildState, BUILD_WORDS, currentEntry, isBuilt } from '@/libs/build/entryBuild';
 import { isActiveState, isWaitingBackgroundTask, latestTaskByPath } from '@/libs/tasks/taskStates';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
+import { isDwgDrawing } from '@/libs/cadCrs';
 
 // The build tasks of a dataset looked through for the one of a file, when the task list of the page does not hold it
 const SKIPPED_TASKS_TAKE = 100;
@@ -41,6 +42,9 @@ const VIEW_ARTIFACT_ROLES = {
     'unified-tiles3d': ArtifactRole.MODEL_3DTILES,
     // Splats prefer the LOD artifact but accept the plain .spz of older builds.
     'splat': [ArtifactRole.GSPLAT_LOD, ArtifactRole.GSPLAT_SPZ],
+    // The drawing viewer reads DXF: a DXF as it is (check does not look at its build), a DWG through the DXF the build made of it
+    'drawing': null,
+    'drawing-dwg': ArtifactRole.VECTOR_DXF,
     'panorama': null, // Panoramas use the original file
     'markdown': null  // Markdown files use the original file
 };
@@ -81,8 +85,9 @@ class FileAvailabilityChecker {
         // Normalize: .3tz files indexed by older ddb versions may appear as Generic.
         if (entry.type === ddb.entry.type.GENERIC && /\.3tz$/i.test(entry.path || '')) entry = { ...entry, type: ddb.entry.type.TILES3D };
 
-        // For non-buildable files, only check if they exist
-        if (!isBuildableType(entry.type)) {
+        // For non-buildable files, and for a DXF in the drawing viewer (it reads the original file: its build, a running
+        // one or a failed one, does not matter), only check if they exist
+        if (!isBuildableType(entry.type) || (viewType === 'drawing' && !isDwgDrawing(entry))) {
             return this.checkNonBuildableFile(dataset, entry, viewType);
         }
 
@@ -399,7 +404,9 @@ class FileAvailabilityChecker {
         // Determine the key for VIEW_ARTIFACT_ROLES
         let key = viewType;
 
-        if (viewType === 'map') {
+        if (viewType === 'drawing') {
+            key = isDwgDrawing(entry) ? 'drawing-dwg' : 'drawing';
+        } else if (viewType === 'map') {
             if (entryType === ddb.entry.type.POINTCLOUD) {
                 key = 'map-pointcloud';
             } else if (entryType === ddb.entry.type.GEORASTER) {

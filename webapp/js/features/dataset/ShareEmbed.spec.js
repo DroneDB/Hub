@@ -223,11 +223,12 @@ describe('ShareEmbed', () => {
             ['panorama', ddb.entry.type.PANORAMA, undefined, 'panorama'],
             ['geo panorama', ddb.entry.type.GEOPANORAMA, undefined, 'panorama'],
             ['vector', ddb.entry.type.VECTOR, undefined, 'map'],
-            ['local vector', ddb.entry.type.VECTOR, { georeferenced: false }, 'unified'],
+            ['local drawing', ddb.entry.type.VECTOR, { georeferenced: false }, 'drawing', 'site/plan.dxf'],
+            ['local 3D drawing', ddb.entry.type.VECTOR, { georeferenced: false, vector: { is3d: true } }, 'unified', 'site/cube.dxf'],
             ['gaussian splat', ddb.entry.type.GAUSSIAN_SPLAT, undefined, 'splat'],
             ['3D tiles', ddb.entry.type.TILES3D, undefined, 'unified']
-        ])('gives the same link as ever for a %s, with and without Viewer only', async (_, type, properties, view) => {
-            const path = 'sub dir/ünï.file';
+        ])('gives the same link as ever for a %s, with and without Viewer only', async (_, type, properties, view, drawingPath) => {
+            const path = drawingPath ?? 'sub dir/ünï.file';
             await open({ path: `ddb://h/org/ds/${path}`, entry: { path, type, properties } });
             const plain = `${origin()}/r/org/ds/view/${encodeURIComponent(Buffer.from(path).toString('base64'))}/${view}`;
             expect(linkInput().value).toBe(plain);

@@ -38,6 +38,7 @@ export const PREF = Object.freeze({
     UNIFIED_VIEWER: 'unified-viewer-settings',
     UNIFIED_NAV_HINT: 'ddb.unified.navHint', // true once the 3D viewer told the user how to move (keys, Controls help); device only
     MODEL_LIGHTING: 'model-lighting-settings',
+    DRAWING_BACKGROUND: 'ddb.drawing.background', // 'dark' | 'light': the background of the drawing viewer (the white and black of a drawing follow it)
     MODEL_DETAIL: 'ddb.model.detail', // 'high' | 'balanced' | 'saver': how fine the bm3d 3D model viewer draws (the error a node may have on the screen, in pixels)
     BUILD_NOTIFICATIONS: 'buildNotifications', // 'none' | 'all' | 'failed': which ended builds the server e-mails
     TASK_NOTIFICATIONS: 'taskNotifications', // 'none' | 'all' | 'failed': which ended tasks (photogrammetry, imports, exports) the server e-mails
@@ -181,6 +182,7 @@ export const ACCOUNT_SECTIONS = Object.freeze({
     [PREF.SPLAT_QUALITY]: ['viewers', 'splatQuality'],
     [PREF.MODEL_LIGHTING]: ['viewers', 'modelLighting'],
     [PREF.MODEL_DETAIL]: ['viewers', 'modelDetail'],
+    [PREF.DRAWING_BACKGROUND]: ['viewers', 'drawingBackground'],
     [PREF.UNIFIED_VIEWER]: ['viewers', 'unifiedLighting'],
     [PREF.BUILD_NOTIFICATIONS]: ['notifications', 'builds'],
     [PREF.TASK_NOTIFICATIONS]: ['notifications', 'tasks'],
@@ -225,6 +227,7 @@ export const PREF_DEFAULTS = frozen({
     [PREF.SPLAT_NAV_MODE]: 'earth',
     [PREF.SPLAT_QUALITY]: 'auto',
     [PREF.MODEL_DETAIL]: 'high',
+    [PREF.DRAWING_BACKGROUND]: 'dark',
     [PREF.MODEL_LIGHTING]: frozen({ ambientIntensity: 0.4, directionalIntensity: 0.7, shininess: 25 }),
     [PREF.UNIFIED_VIEWER]: frozen({ ambientIntensity: 3, directionalIntensity: 1.8, hemisphereIntensity: 3 }),
     // Opt-in: the server sends nothing for a missing or unknown value either
@@ -258,6 +261,7 @@ export const PREF_CHOICES = frozen({
     [PREF.SPLAT_NAV_MODE]: frozen(['fly', 'earth']),
     [PREF.SPLAT_QUALITY]: frozen(['auto', 'low', 'medium', 'high']),
     [PREF.MODEL_DETAIL]: frozen(['high', 'balanced', 'saver']),
+    [PREF.DRAWING_BACKGROUND]: frozen(['dark', 'light']),
     [PREF.APPEARANCE]: frozen(['system', 'light', 'dark'])
 });
 

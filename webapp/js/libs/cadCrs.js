@@ -8,6 +8,11 @@ export function isCadDrawing(entry) {
     return !!entry && entry.type === ddb.entry.type.VECTOR && /\.(dxf|dwg)$/i.test(entry.path || '');
 }
 
+/** A DWG drawing: a binary format no browser library reads, which the server converts to DXF when it builds the entry. */
+export function isDwgDrawing(entry) {
+    return isCadDrawing(entry) && /\.dwg$/i.test(entry.path);
+}
+
 /** What the server receives: "local", or the input with a bare number read as an EPSG code. */
 export function crsRequest(mode, input) {
     if (mode === 'local') return 'local';

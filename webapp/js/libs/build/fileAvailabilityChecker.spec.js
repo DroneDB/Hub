@@ -517,3 +517,59 @@ describe('a vector that the server cannot read', () => {
         expect(result.actions).toContain('retry-build');
     });
 });
+
+// The drawing viewer reads a DXF as it is, and a DWG through the DXF its build made of it
+describe('drawing viewer gate', () => {
+    const DXF = { role: 'vector.dxf', url: '/orgs/o/ds/d/build/d/vec/drawing.dxf', mediaType: 'image/vnd.dxf' };
+    const dxf = (extra = {}) => ({ path: 'plan.dxf', hash: 'x', type: T.VECTOR, properties: { georeferenced: false }, ...extra });
+    const dwg = (extra = {}) => ({ path: 'plan.dwg', hash: 'w', type: T.VECTOR, properties: { georeferenced: false }, ...extra });
+    const job = currentState => ({ path: 'plan.dxf', currentState });
+
+    it.each([
+        ['with no build at all', dxf({ buildStatus: 'notBuilt' }), null],
+        ['whose build job runs', dxf(), job('Processing')],
+        ['whose build waits for its turn', dxf(), job('Enqueued')],
+        ['whose build failed', dxf({ buildStatus: 'failed' }), job('Failed')],
+        ['whose build waits for files', dxf({ buildStatus: 'pending' }), null],
+        ['indexed by an older libddb (no is3d, no artifacts)', dxf({ properties: {} }), null],
+        ['of a georeferenced drawing', dxf({ properties: { georeferenced: true } }), null],
+        ['of an uppercase name', dxf({ path: 'PLAN.DXF' }), job('Processing')]
+    ])('a DXF %s opens: it is read as it is, with no listing', async (_, entry, running) => {
+        buildManager.getBuildState.mockReturnValue(running);
+        const dataset = datasetListing(null);
+        expect(await checker.check(dataset, entry, 'drawing')).toMatchObject({ available: true, status: 'ready' });
+        expect(dataset.listOne).not.toHaveBeenCalled();
+    });
+
+    it('a DXF that has no file in the dataset is not found', async () => {
+        expect(await checker.check(datasetListing(null), dxf({ hash: undefined }), 'drawing')).toMatchObject({ available: false, status: 'not-found' });
+    });
+
+    it('a DWG needs the DXF artifact, and is ready with it whatever its older jobs say', async () => {
+        buildManager.getBuildState.mockReturnValue({ path: 'plan.dwg', currentState: 'Failed' });
+        const entry = dwg({ artifacts: [DXF] });
+        expect(await checker.check(datasetListing(entry), entry, 'drawing', { current: true })).toMatchObject({ available: true, status: 'ready' });
+    });
+
+    it.each([
+        ['built before the DXF was made (no artifact: a rebuild makes it)', dwg({ artifacts: [{ role: 'vector.local', url: '/l' }] }), null, { status: 'rebuild', title: 'Rebuild Needed', actions: ['cancel', 'retry-build'] }],
+        ['not built', dwg({ buildStatus: 'notBuilt' }), null, { status: 'notBuilt', actions: expect.arrayContaining(['start-build']) }],
+        ['whose build runs', dwg(), { path: 'plan.dwg', currentState: 'Processing' }, { status: 'building' }],
+        ['whose build waits for its turn', dwg(), { path: 'plan.dwg', currentState: 'Enqueued' }, { status: 'queued' }],
+        ['whose build failed', dwg({ buildStatus: 'failed' }), { path: 'plan.dwg', currentState: 'Failed' }, { status: 'failed', actions: expect.arrayContaining(['retry-build']) }],
+        ['on a server without the converter', dwg({ properties: { georeferenced: false, warningCode: 'dwg-converter-missing', warning: 'DWG support needs dwg2dxf' } }), null,
+            { status: 'unsupported', title: 'DWG Not Supported', actions: ['close', 'details'] }],
+        ['indexed by an older libddb (no is3d, no artifacts)', dwg({ properties: {}, artifacts: [{ role: 'vector.gpkg', url: '/g' }] }), null, { status: 'rebuild' }]
+    ])('a DWG %s does not open', async (_, entry, running, expected) => {
+        buildManager.getBuildState.mockReturnValue(running);
+        const result = await checker.check(datasetListing(entry), entry, 'drawing', { current: true });
+        expect(result).toMatchObject({ available: false, ...expected });
+    });
+
+    it('asks the DXF artifact of a DWG only: a DXF, and a view of another kind, ask what they asked before', () => {
+        expect(checker.getRequiredArtifact(T.VECTOR, 'drawing', dwg())).toBe('vector.dxf');
+        expect(checker.getRequiredArtifact(T.VECTOR, 'drawing', dxf())).toBeNull();
+        expect(checker.getRequiredArtifact(T.VECTOR, 'drawing')).toBeNull();
+        expect(checker.getRequiredArtifact(T.VECTOR, 'unified', dwg())).toBe('vector.local');
+    });
+});
