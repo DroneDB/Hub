@@ -1,6 +1,6 @@
 /**
  * The detail panel with several items selected: the summary of the selection, not the
- * properties of the last-clicked file, and the shared actions of the registry (Download, Delete).
+ * properties of the last-clicked file, and the shared actions of the registry (Download, Clear selection, Delete).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
@@ -42,7 +42,7 @@ describe('DetailPanel with several items selected', () => {
         const w = mountPanel({ file: four[3], selection: four });
         await flushPromises();
         expect(w.find('[aria-label="Selection"]').exists()).toBe(true);
-        expect(w.find('.detail-header').text()).toBe('4 items selected — 9.3 MB');
+        expect(w.find('.detail-header').text()).toBe('4 items selected (9.3 MB)');
         expect(w.text()).toContain('Image (2), GeoRaster (1), Markdown (1)');
         expect(w.findAll('.selection-names li').map(li => li.text())).toEqual(['a.jpg', 'b.jpg', 'c.tif', 'notes.md']);
         // Not the properties of the last clicked file
@@ -54,7 +54,7 @@ describe('DetailPanel with several items selected', () => {
         const many = Array.from({ length: 8 }, (_, i) => file(`f${i}.jpg`, T.IMAGE, MB));
         const w = mountPanel({ file: many[0], selection: many });
         expect(w.findAll('.selection-names li').map(li => li.text())).toEqual(['f0.jpg', 'f1.jpg', 'f2.jpg', 'f3.jpg', 'f4.jpg', 'and 3 more']);
-        expect(w.find('.detail-header').text()).toBe('8 items selected — 8 MB');
+        expect(w.find('.detail-header').text()).toBe('8 items selected (8 MB)');
     });
 
     it('says that the size does not count the content of folders', async () => {
@@ -64,13 +64,21 @@ describe('DetailPanel with several items selected', () => {
         expect(mountPanel({ file: four[0], selection: four }).find('.selection-note').exists()).toBe(false);
     });
 
-    it('has the registry\'s Download and Delete, which ask the page', async () => {
+    it('has the registry\'s Download, Clear selection and Delete, which ask the page; one file has Clear selection too', async () => {
         const w = mountPanel({ file: four[0], selection: four });
-        expect(button(w, 'Download')).toBeDefined();
+        expect(w.findAll('.selection-summary .action-buttons button').map(b => b.text())).toEqual(['Download', 'Clear selection', 'Delete']);
         await button(w, 'Download').trigger('click');
         expect(w.emitted('downloadItems')[0][0]).toEqual(four);
+        await button(w, 'Clear selection').trigger('click');
+        expect(w.emitted('selectAll')).toEqual([[false]]);
         await button(w, 'Delete').trigger('click');
         expect(w.emitted('deleteSelecteditems')).toHaveLength(1);
+
+        const one = mountPanel({ file: four[0], selection: [four[0]] });
+        await button(one, 'Clear selection').trigger('click');
+        expect(one.emitted('selectAll')).toEqual([[false]]);
+        // a file shown with nothing selected (the tree opened it): nothing to clear
+        expect(button(mountPanel({ file: four[0], selection: [] }), 'Clear selection')).toBeUndefined();
     });
 
     it.each([[0, 'Read Only'], [1, 'Read/Write'], [2, 'Read/Write/Delete'], [3, 'Admin']])('has Delete at level %s (%s) exactly when the user may delete', async level => {

@@ -2,7 +2,7 @@
 /**
  * The summary of a selection of explorer items: how many, how big, of what types, and
  * the first names. The one place that counts a selection, so the detail panel ("4 items selected
- * — 9.3 MB"), the properties window, the delete confirmation and the download
+ * (9.3 MB)"), the properties window, the delete confirmation and the download
  * confirmation say the same numbers the same way.
  *
  * An item is an explorer item ({ path, label, entry }). A folder's entry has size 0, so `size`
@@ -31,7 +31,7 @@ export const SEARCH_CONCURRENCY = 4;
  * @property {number} size          bytes of the files (a folder counts 0: see folderContentSize)
  * @property {string} sizeText      `size` as every size is written
  * @property {string} countText     "4 items" ("1 item")
- * @property {string} summary       "4 items selected — 9.3 MB" ("1 item selected", "0 items selected" when none)
+ * @property {string} summary       "4 items selected (9.3 MB)" ("0 items selected" when none)
  * @property {Array<{ name: string, count: number }>} types   the type names, in order of appearance
  * @property {string} typesText     "Image (3), Folder (1)"
  * @property {string} typesSummary  "All of type Image" or "Multiple types" ('' when none)
@@ -72,7 +72,7 @@ export function describeSelection(items = []) {
         size,
         sizeText,
         countText,
-        summary: list.length ? `${countText} selected — ${sizeText}` : '0 items selected',
+        summary: list.length ? `${countText} selected (${sizeText})` : '0 items selected',
         types,
         typesText: types.map(t => `${t.name} (${t.count})`).join(', '),
         typesSummary: !types.length ? '' : types.length > 1 ? 'Multiple types' : `All of type ${types[0].name}`,

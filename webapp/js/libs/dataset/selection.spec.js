@@ -15,7 +15,7 @@ describe('describeSelection', () => {
     it('counts the items, adds the sizes of the files and names the types', () => {
         const s = describeSelection([item('a.jpg', T.GEOIMAGE, 3 * MB), item('b.jpg', T.GEOIMAGE, 3 * MB), item('c.tif', T.GEORASTER, 3 * MB)]);
         expect(s).toMatchObject({ count: 3, files: 3, folders: 0, hasFolder: false, size: 9 * MB, sizeText: '9 MB', countText: '3 items' });
-        expect(s.summary).toBe('3 items selected — 9 MB');
+        expect(s.summary).toBe('3 items selected (9 MB)');
         expect(s.types).toEqual([{ name: 'GeoImage', count: 2 }, { name: 'GeoRaster', count: 1 }]);
         expect(s.typesText).toBe('GeoImage (2), GeoRaster (1)');
         expect(s.typesSummary).toBe('Multiple types');
@@ -24,7 +24,7 @@ describe('describeSelection', () => {
     it('says "All of type" when there is one type, and writes one item in the singular', () => {
         const s = describeSelection([item('a.jpg', T.IMAGE, 1536)]);
         expect(s.typesSummary).toBe('All of type Image');
-        expect(s.summary).toBe('1 item selected — 1.5 KB');
+        expect(s.summary).toBe('1 item selected (1.5 KB)');
     });
 
     it('does not count the size of a folder (its entry says 0) and says there is one', () => {

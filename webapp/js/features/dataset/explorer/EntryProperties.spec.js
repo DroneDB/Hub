@@ -89,7 +89,7 @@ describe('EntryProperties of several items', () => {
 
     it('lists the first names and how many more, with the count and the total size of the selection summary', async () => {
         await mountWith(files);
-        expect(wrapper.find('.multi-count').text()).toBe('7 items selected — 7 MB');
+        expect(wrapper.find('.multi-count').text()).toBe('7 items selected (7 MB)');
         expect(wrapper.findAll('.multi-names li').map(li => li.text())).toEqual(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'and 2 more']);
     });
 });

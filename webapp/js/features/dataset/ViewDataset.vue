@@ -510,7 +510,12 @@ function downloadSplat(file, downloadId) {
 
 // ---- Selection and the detail panel ----------------------------------------------------
 
-const selectAll = on => listing.files.value.forEach(f => { f.selected = on; });
+// Select all, or none (Clear selection of the toolbar, of the panel, Ctrl+A): the panel follows as for a click, so with
+// nothing selected it shows the folder again
+function selectAll(on) {
+    listing.files.value.forEach(f => { f.selected = on; });
+    onSelectionChanged();
+}
 
 
 // The detail panel follows the clicked file. A drawer opens after a moment, so it does not come over the list under
@@ -823,7 +828,7 @@ const detailEvents = {
     close: closeDetail, open: file => onOpenItem(file), share: actions.share,
     // The summary of a selection of several items: the registry's Download and Delete
     downloadItems, deleteSelecteditems: () => actions.remove(listing.selected.value),
-    buildStarted: handleBuildStarted, buildError: handleBuildError,
+    buildStarted: handleBuildStarted, buildError: handleBuildError, selectAll,
     // A bar of the folder's breakdown: its files are the selection of the list (which tells the page, as for a click), the
     // first in view
     selectType: key => explorer.value?.selectWhere?.(f => !!f.entry && !ddb.entry.isDirectory(f.entry) && breakdownKeyOf(f.entry) === key)

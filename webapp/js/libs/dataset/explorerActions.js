@@ -312,7 +312,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         group: 'folder',
         label: 'Clear selection',
         icon: 'fa-regular fa-square',
-        surfaces: ['toolbar'],
+        surfaces: ['toolbar', 'panel'],
         priority: 3,
         applies: c => sel(c).length > 0,
         reason: () => 'Nothing is selected',

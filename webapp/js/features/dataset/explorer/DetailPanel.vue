@@ -71,6 +71,8 @@
                             icon="fa-solid fa-gear" label="Build" @click="handleBuild" />
                     <Button v-if="isGeoraster" severity="secondary" :icon="COMPARE_ICON" label="Compare to"
                             title="Compare this georaster with others of the dataset" @click="handleCompareTo" />
+                    <Button v-if="clearAction.visible && clearAction.enabled" severity="secondary" :icon="clearAction.icon" :label="clearAction.label"
+                            @click="clearAction.run()" />
                 </div>
             </div>
 
@@ -177,7 +179,7 @@ export default {
         }
     },
     // selectType: a bar of the folder's breakdown, with its key (libs/dataset/folderBreakdown breakdownKeyOf)
-    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems', 'selectType'],
+    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems', 'selectType', 'selectAll'],
     setup(props) {
         // Lengths, speeds and areas follow the measurement units preference as it changes; the bands of a raster are named
         // as Plant Health names them
@@ -204,14 +206,22 @@ export default {
         summary() {
             return describeSelection(this.selection);
         },
-        // The registry's Download and Delete, as the panel shows them for the selection
-        selectionActions() {
-            const ctx = {
+        // The context of the registry's actions in the panel: the selection, and the page's handlers
+        actionContext() {
+            return /** @type {import('@/libs/dataset/explorerActions').ActionContext} */ ({
                 getSelectedEntries: () => this.selection,
                 permissions: this.permissions,
+                selectAll: on => this.$emit('selectAll', on),
                 emit: (event, ...args) => this.$emit(event, ...args)
-            };
-            return ['download', 'delete'].map(id => resolveAction(id, ctx, 'panel')).filter(a => a.visible);
+            });
+        },
+        // The registry's Download, Clear selection and Delete, as the panel shows them for the selection
+        selectionActions() {
+            return ['download', 'clear-selection', 'delete'].map(id => resolveAction(id, this.actionContext, 'panel')).filter(a => a.visible);
+        },
+        // Clear selection under the file: the panel goes back to the folder
+        clearAction() {
+            return resolveAction('clear-selection', this.actionContext, 'panel');
         },
         // Open says where the file opens, as the toolbar's Open does (the viewer table)
         openAction() {

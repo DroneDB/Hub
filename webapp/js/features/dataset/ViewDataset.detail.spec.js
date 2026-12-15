@@ -141,6 +141,15 @@ describe('ViewDataset detail panel follows the list', () => {
 
         expect(h_.panelProps.file).toBeNull();
         expect(h_.panelProps.folder).toEqual({ name: 'Brighton Beach', items: h_.listing.files.value });
+        // Clear selection of the panel: the same, from a selection of two
+        h_.listing.files.value.forEach(f => { f.selected = true; });
+        h_.explorerAttrs.onSelectionChanged(h_.listing.files.value[1]);
+        await flushPromises();
+        expect(h_.panelProps.file).not.toBeNull();
+        h_.panelProps.onSelectAll(false);
+        await flushPromises();
+        expect(h_.listing.selected.value).toEqual([]);
+        expect(h_.panelProps.file).toBeNull();
         h_.listing.currentPath.value = 'flights/day 1';
         h_.listing.isLoading.value = true;
         await flushPromises();
