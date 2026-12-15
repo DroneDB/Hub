@@ -162,6 +162,8 @@ export default {
 .hub-toolbar :deep(.p-toolbar-end) {
     flex-wrap: nowrap;
     min-width: 0;
+    /* PrimeVue puts no room between the buttons of a group: two filled ones (the size and the view in force) ran into one */
+    gap: 0.25rem;
 }
 
 /* The weight of a button's label: S, M and L next to Grid and List looked disabled in the regular weight
