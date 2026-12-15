@@ -3,7 +3,7 @@
  * layout (the tree in a Browser tab, the detail in a Properties tab, the splitter's first pane hidden), and a phone
  * that rotates or a window resized across `sm` keeps the tabs, the Map and the opened tabs: the second pane is never
  * rendered again. Below `lg` (991.98 px) the detail panel is a drawer: Escape closes it, and a selection
- * does not open it again once the user closed it (its Details button does); from `lg` it follows the selection.
+ * does not open it again once the user closed it (Details of the toolbar does); from `lg` it is a column Details opens and closes.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
@@ -112,7 +112,11 @@ const FileBrowser = defineComponent({
         return () => h('div', { class: 'browser' });
     }
 });
-const Explorer = defineComponent({ inheritAttrs: false, setup(_, { attrs }) { h_.explorerAttrs = attrs; return () => h('div', { class: 'explorer-stub' }); } });
+// The list draws its toolbar: Details is a button of it
+const Explorer = defineComponent({
+    inheritAttrs: false,
+    setup(_, { attrs }) { h_.explorerAttrs = attrs; return () => h('div', { class: 'explorer-stub' }, [h('button', { 'data-tool': 'details' }, 'Details')]); }
+});
 const DetailPanel = defineComponent({
     inheritAttrs: false,
     setup(_, { attrs }) { h_.panelProps = attrs; return () => h('div', { class: 'panel-stub' }, [h('button', { class: 'in-panel' }, 'Open')]); }
@@ -242,19 +246,24 @@ describe('ViewDataset follows the window across sm', () => {
 });
 
 describe('ViewDataset detail drawer below lg', () => {
-    it('at 820 px: Escape closes the drawer, the next selection does not open it again, Details does', async () => {
+    const details = () => h_.explorerAttrs.tools.find(t => t.id === 'details');
+
+    it('at 820 px: Escape closes the drawer, the next selection does not open it again, Details of the toolbar does', async () => {
         await open(820);
         const [a, b] = [file('a.tif'), file('b.tif')];
+        // nothing selected: no drawer, Details is there to open it
+        expect(wrapper.find('.detail-side').exists()).toBe(false);
+        expect(details().pressed).toBe(false);
         await select(a);
         expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
-        expect(wrapper.find('.detail-reopen').exists()).toBe(false);
-        // the drawer has its own button: no Details in the toolbar
-        expect(h_.explorerAttrs.tools.some(t => t.id === 'details')).toBe(false);
+        expect(details().pressed).toBe(true);
 
+        // the focus in the drawer goes to Details
+        wrapper.find('.detail-side .in-panel').element.focus();
         await escape();
         expect(wrapper.find('.detail-side').exists()).toBe(false);
-        const details = wrapper.find('.detail-reopen');
-        expect(details.text()).toBe('Details');
+        expect(details().pressed).toBe(false);
+        expect(document.activeElement?.getAttribute('data-tool')).toBe('details');
 
         // another selection: the drawer stays closed and follows it
         h_.selected.value = [b];
@@ -263,9 +272,29 @@ describe('ViewDataset detail drawer below lg', () => {
         await flushPromises();
         expect(wrapper.find('.detail-side').exists()).toBe(false);
 
-        await details.trigger('click');
+        details().onClick();
+        await flushPromises();
         expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
         expect(toRaw(h_.panelProps.file)).toBe(b);
+        details().onClick();
+        await flushPromises();
+        expect(wrapper.find('.detail-side').exists()).toBe(false);
+        // the preference of the column is not the drawer's
+        expect(getPref(PREF.DETAIL_PANEL_OPEN, true)).toBe(true);
+    });
+
+    it('at 820 px: Details with nothing selected opens it on the folder, and a click away leaves it open', async () => {
+        await open(820);
+        details().onClick();
+        await flushPromises();
+        expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
+        expect(h_.panelProps.file).toBeNull();
+        await select(file('a.tif'));
+        h_.selected.value = [];
+        h_.explorerAttrs.onSelectionChanged();
+        await flushPromises();
+        expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
+        expect(h_.panelProps.file).toBeNull();
     });
 
     it('at 820 px: its close button closes it the same way', async () => {
@@ -280,13 +309,12 @@ describe('ViewDataset detail drawer below lg', () => {
         await new Promise(resolve => setTimeout(resolve, 300));
         await flushPromises();
         expect(wrapper.find('.detail-side').exists()).toBe(false);
-        expect(wrapper.find('.detail-reopen').exists()).toBe(true);
+        expect(details().pressed).toBe(false);
     });
 
     it('at 1280 px: a column that the selection does not open or close; Escape leaves it, its Close and Details close and open it, on the device', async () => {
         await open(1280);
         const [a, b] = [file('a.tif'), file('b.tif')];
-        const details = () => h_.explorerAttrs.tools.find(t => t.id === 'details');
         // nothing selected: the column is there, with the folder
         expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
         expect(h_.panelProps.file).toBeNull();
@@ -303,7 +331,6 @@ describe('ViewDataset detail drawer below lg', () => {
         h_.explorerAttrs.onSelectionChanged(b);
         await flushPromises();
         expect(wrapper.find('.detail-side').exists()).toBe(false);
-        expect(wrapper.find('.detail-reopen').exists()).toBe(false);
 
         details().onClick();
         await flushPromises();

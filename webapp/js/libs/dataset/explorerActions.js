@@ -48,8 +48,8 @@ import { can } from '@/libs/datasetPermissions';
  * @property {'grid'|'table'} [viewMode]       toolbar only
  * @property {boolean} [expandedGrid]          toolbar only
  * @property {'s'|'m'|'l'} [tileSize]          the thumbnail size of the grid view in force, toolbar only
- * @property {boolean} [detailsOpen]           the detail panel beside the list is open; toolbar only, and only where the
- *   panel is a column the user opens and closes (no Details button where it is a drawer or a tab)
+ * @property {boolean} [detailsOpen]           the detail panel beside or over the list is open; toolbar only, and only
+ *   where the panel is a column or a drawer the user opens and closes (no Details button where it is a tab)
  * @property {boolean} [signedIn]              the user is signed in (reg.isLoggedIn() by default)
  * @property {boolean} [unavailable]           the dataset did not load: no action on it (the header)
  * @property {() => boolean} [downloadInProgress]  a download is under way (the session's archive by default)
@@ -376,8 +376,9 @@ export const EXPLORER_ACTIONS = Object.freeze([
     // The size of the thumbnails of the grid view: S, M, L
     ...tileSizeActions(),
     {
-        // The detail panel beside the list opens and closes here only: a selection changes what it shows, never
-        // whether it is there, so the list keeps its width and its tiles their places
+        // The detail panel opens and closes here: beside the list a selection changes what it shows, never whether
+        // it is there, so the list keeps its width and its tiles their places; over the list (a drawer) it brings
+        // back the drawer the user closed, with the folder when nothing is selected
         id: 'details',
         group: 'view',
         label: 'Details',

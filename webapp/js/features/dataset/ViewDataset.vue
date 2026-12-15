@@ -40,9 +40,6 @@
                                 <div v-if="showDetail" id="dataset-detail-side" ref="detailSide" class="detail-side">
                                     <DetailPanel :file="shownFile" :folder="shownFolder" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
                                 </div>
-                                <!-- Below lg, the drawer the user closed comes back from here, not with the next selection -->
-                                <Button v-if="detailReopenable" ref="detailReopen" class="detail-reopen" icon="fa-solid fa-circle-info" label="Details"
-                                        severity="secondary" aria-controls="dataset-detail-side" aria-expanded="false" @click="openDrawer" />
                             </div>
                             <!-- The README of the dataset under the files of its root -->
                             <DatasetReadme v-if="readmePath && readmeEntry" :dataset="dataset" :path="readmePath" :entry="readmeEntry" :version="readmeVersion" @open="openReadme" />
@@ -125,7 +122,6 @@ import { tileSizeChoice } from './explorer/tileGeometry';
 import { listViews } from '@/libs/views/viewStore';
 import { listReports } from '@/libs/reports/reportStore';
 import { useReportActions } from '@/features/reports/useReportActions';
-import Button from 'primevue/button';
 import Message from '@/components/HubMessage.vue';
 import ResourceState from '@/components/ResourceState.vue';
 import Panel from '@/features/dataset/HubPanel.vue';
@@ -206,15 +202,17 @@ const detailFile = ref(null);
 // From lg the detail panel is a column beside the list that the user opens and closes (the toolbar's Details, its
 // Close), kept on the device: a selection changes what it shows, never whether it is there, so the list keeps its
 // width and its tiles their rows. With nothing selected it shows the folder on show.
-// Below lg (and from sm) it is a drawer over the list that a selection opens. Once the user closes it, a selection
-// does not open it again: its Details button does.
+// Below lg (and from sm) it is a drawer over the list that a selection opens and a click away closes ('auto'). The
+// toolbar's Details opens it ('open': with nothing selected it shows the folder) and closes it, as its Close and
+// Escape do ('closed': a selection does not open it again).
 const belowLg = useMediaMatch(TABLET_MEDIA_QUERY);
 const drawerMode = computed(() => belowLg.value && !phoneLayout.value);
 const columnMode = computed(() => !belowLg.value && !phoneLayout.value);
 const detailColumnOpen = usePreference(PREF.DETAIL_PANEL_OPEN, DEVICE_PREF_DEFAULTS[PREF.DETAIL_PANEL_OPEN]);
-const drawerClosed = ref(false);
-const showDetail = computed(() => (columnMode.value ? !!detailColumnOpen.value : drawerMode.value && !!shownFile.value && !drawerClosed.value));
-const detailReopenable = computed(() => drawerMode.value && drawerClosed.value && !!shownFile.value);
+/** @type {import('vue').Ref<'auto' | 'open' | 'closed'>} */
+const drawer = ref('auto');
+const drawerShown = computed(() => drawer.value === 'open' || (drawer.value === 'auto' && !!shownFile.value));
+const showDetail = computed(() => (columnMode.value ? !!detailColumnOpen.value : drawerMode.value && drawerShown.value));
 
 // Permissions are on the dataset's root entry
 const rootEntry = ref(null);
@@ -239,7 +237,6 @@ const mobileFileBrowser = ref(null);
 const mapViewer = ref(null);
 const lightbox = ref(null);
 const detailSide = ref(null);
-const detailReopen = ref(null);
 
 // The folder on show that leaves the dataset (deleted, renamed, moved by the user) is replaced in the address, not added to it
 const listing = useDatasetListing(dataset, { onFolderLeft: folder => address.folderLeft(folder) });
@@ -537,20 +534,17 @@ function closeDetail() {
     else tabs.value?.activateTab('explorer');
 }
 
-// The drawer keeps following the selection while it is closed, for its Details button
+// The drawer keeps following the selection while it is closed, for the toolbar's Details
 function closeDrawer() {
     const hadFocus = !!detailSide.value && detailSide.value.contains(document.activeElement);
-    drawerClosed.value = true;
-    // The focus was in the drawer and had nowhere to go back to (the overlay stack gave it to the page): the button
+    drawer.value = 'closed';
+    // The focus was in the drawer and had nowhere to go back to (the overlay stack gave it to the page): Details, or
+    // More when the toolbar has no room for it
     nextTick(() => {
         const active = document.activeElement;
         const lost = !active || active === document.body || active.matches('h1, main');
-        if (hadFocus && lost) detailReopen.value?.$el?.focus?.();
+        if (hadFocus && lost) explorer.value?.$el?.querySelector?.('[data-tool="details"], [data-tool="more"]')?.focus();
     });
-}
-
-function openDrawer() {
-    drawerClosed.value = false;
 }
 
 // The drawer is a non-modal overlay (composables/useOverlay): Escape closes it, the page keeps its shortcuts. Only
@@ -841,7 +835,11 @@ const toolbarEvents = {
     ...fileEvents,
     toggleExpandedGrid: () => { expandedGrid.value = !expandedGrid.value; },
     setTileSize: size => { tileSizePref.value = size; },
-    toggleDetails: () => { detailColumnOpen.value = !detailColumnOpen.value; },
+    toggleDetails: () => {
+        if (columnMode.value) detailColumnOpen.value = !detailColumnOpen.value;
+        else if (drawerShown.value) closeDrawer();
+        else drawer.value = 'open';
+    },
     setViewMode: mode => {
         // Close any open context menu first
         window.dispatchEvent(new MouseEvent('click'));
@@ -856,8 +854,8 @@ const toolbarContext = {
     get viewMode() { return viewMode.value; },
     get expandedGrid() { return expandedGrid.value; },
     get tileSize() { return tileSize.value; },
-    // The toolbar's Details where the panel is a column (the drawer has its own button, the phone a tab)
-    get detailsOpen() { return columnMode.value ? !!detailColumnOpen.value : undefined; },
+    // The toolbar's Details where the panel is a column or a drawer (the phone has its tab)
+    get detailsOpen() { return phoneLayout.value ? undefined : showDetail.value; },
     selectAll,
     emit: (event, ...args) => toolbarEvents[event]?.(...args)
 };
@@ -1009,15 +1007,6 @@ onBeforeUnmount(() => {
         width: min(26rem, 100%);
         max-width: 100%;
         background: var(--ddb-bg-surface);
-        box-shadow: var(--ddb-shadow-md);
-    }
-
-    /* The drawer the user closed: its button, in the corner the drawer opens from */
-    .detail-reopen {
-        position: absolute;
-        inset-block-end: var(--ddb-spacing-md);
-        inset-inline-end: var(--ddb-spacing-md);
-        z-index: 2;
         box-shadow: var(--ddb-shadow-md);
     }
 }
