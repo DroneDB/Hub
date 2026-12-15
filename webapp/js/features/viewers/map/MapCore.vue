@@ -42,7 +42,10 @@
             <PlantHealthPanel :visible="plantHealthVisible" :dataset="dataset" :file-path="plantHealthFilePath"
                               :initial-params="plantHealthInitialParams" :visible-bbox="visibleBbox"
                               :formula-error="plantHealthFormulaError" @close="closePlantHealth"
-                              @viz-params-changed="handleVizParamsChanged" />
+                              @viz-params-changed="handleVizParamsChanged" @busy="text => mapBusy = text" />
+            <!-- A panel reads what the map needs before it draws (the formula chosen): say so on the map, which has not
+                 changed yet -->
+            <MapStatusChip v-if="mapBusy" :text="mapBusy" />
             <RasterAnalysisControls :visible="rasterPanelVisible" :dataset="dataset" :file-path="rasterFilePath"
                                     :target-candidates="analysisCandidates" :target-path="analysisTargetPath"
                                     :initial-params="rasterInitialParams" :visible-bbox="visibleBbox" :spot-info="rasterSpotInfo" :area-stats="rasterAreaStats"
@@ -186,6 +189,7 @@ import RasterLayerOpacityPanel from './RasterLayerOpacityPanel.vue';
 import RasterSplitOverlay from './RasterSplitOverlay.vue';
 import RasterLegend from './RasterLegend.vue';
 import PlantHealthPanel from './PlantHealthPanel.vue';
+import MapStatusChip from './MapStatusChip.vue';
 import RasterAnalysisControls from './RasterAnalysisControls.vue';
 import ContourOptionsDialog from './ContourOptionsDialog.vue';
 import StockpileVolumePanel from './StockpileVolumePanel.vue';
@@ -221,7 +225,7 @@ const MAP_CONTROLS = '.ol-map-display-buttons, .ol-map-buttons, .ol-measure-cont
 export default {
     name: 'MapCore',
     components: {
-        DialogHost, MapToolbar, MapFilePopup, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, RasterLegend, PlantHealthPanel,
+        DialogHost, MapToolbar, MapFilePopup, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, RasterLegend, PlantHealthPanel, MapStatusChip,
         RasterAnalysisControls, ContourOptionsDialog, StockpileVolumePanel, MapDialogs, ChangeUnitsDialog, MapSettingsDialog,
         MeasurementListDialog, MeasurementGroupDialog, MapLinkPanel
     },
@@ -404,7 +408,9 @@ export default {
             mapSettingsDialogOpen: false,
             linkPanelOpen: false,
             // The visible extent in WGS 84, for 'Export visible extent' of the raster panels
-            visibleBbox: null
+            visibleBbox: null,
+            // What the map waits for before it draws, as a panel says it ("Computing NDVI…"), '' for nothing
+            mapBusy: ''
         };
     },
     computed: {

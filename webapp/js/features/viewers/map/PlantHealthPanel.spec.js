@@ -890,6 +890,43 @@ describe('PlantHealthPanel formulas and statistics', () => {
         expect(wrapper.get('[data-testid="plant-health-stats"]').text()).toContain('Min 7');
     });
 
+    it('says what the map waits for while a formula is read, and draws only the last formula chosen', async () => {
+        const reads = {};
+        const getRasterMetadata = vi.fn((path, formula) => {
+            if (!formula) return Promise.resolve({ statistics: CLEAN_STATS });
+            reads[formula] = deferred();
+            return reads[formula].promise;
+        });
+        mountWith(getRasterMetadata);
+        await flushPromises();
+        const drawn = () => (wrapper.emitted('vizParamsChanged') || []).map(([p]) => p.formula);
+
+        await select().setValue('NDVI');
+        await flushPromises();
+        expect(wrapper.emitted('busy').at(-1)).toEqual(['Computing NDVI…']);
+        expect(wrapper.get('[data-testid="plant-health-histogram"]').classes()).toContain('is-pending');
+        expect(drawn()).toEqual([]);
+
+        // Chosen while NDVI is read: the statistics of NDVI, when they come, are no reason to draw it
+        await select().setValue('EXG');
+        await flushPromises();
+        reads.NDVI.resolve({ statistics: CLEAN_STATS });
+        await flushPromises();
+        expect(wrapper.emitted('busy').at(-1)).toEqual(['Computing EXG…']);
+        expect(drawn()).toEqual([]);
+
+        reads.EXG.resolve({ statistics: CLEAN_STATS });
+        await flushPromises();
+        expect(wrapper.emitted('busy').at(-1)).toEqual(['']);
+        expect(wrapper.get('[data-testid="plant-health-histogram"]').classes()).not.toContain('is-pending');
+        expect(drawn()).toEqual(['EXG']);
+
+        // The bands need no statistics to be drawn: at once, with nothing to wait for
+        await select().setValue('');
+        expect(drawn()).toEqual(['EXG', undefined]);
+        expect(wrapper.emitted('busy').at(-1)).toEqual(['']);
+    });
+
     it('says why the raster could not be read instead of loading for ever', async () => {
         mountWith(vi.fn(async () => ({ statistics: STATS })));
         dataset.getRasterInfo.mockRejectedValueOnce(new Error('Not Found'));

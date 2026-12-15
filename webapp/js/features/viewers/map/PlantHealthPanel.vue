@@ -95,7 +95,9 @@
             </div>
 
             <!-- Histogram: right under the range it sets, no heading of its own -->
-            <div v-if="histogramData" class="plant-health-histogram" role="group" aria-label="Histogram">
+            <!-- Dimmed and not draggable while another formula is read: it is still the histogram of the one before -->
+            <div v-if="histogramData" class="plant-health-histogram" :class="{ 'is-pending': pendingFormula }" role="group" aria-label="Histogram"
+                 :aria-busy="pendingFormula ? 'true' : undefined" data-testid="plant-health-histogram">
                 <HistogramChart
                     :data="histogramData"
                     :min="histogramMin"
@@ -204,10 +206,12 @@ export default {
         formulaError: { type: Boolean, default: false }
     },
 
-    emits: ['close', 'vizParamsChanged'],
+    // busy: what the map waits for, as a short text ("Computing NDVI…"), '' when it waits for nothing
+    emits: ['close', 'vizParamsChanged', 'busy'],
 
     setup() {
-        return { applyLater: useTimerGroup() };
+        // The number of the last formula change: one that reads when a later one starts does not draw (not reactive)
+        return { applyLater: useTimerGroup(), formulaChanges: { last: 0 } };
     },
     data() {
         return {
@@ -232,13 +236,20 @@ export default {
             // Ids, or { id, name } from the raster metadata
             availableColormaps: INDEX_COLORMAPS,
             originalView: false,
-            showFormulasInfo: false
+            showFormulasInfo: false,
+            // The formula chosen whose statistics and stretch are being read: the map draws it once they are read,
+            // which takes seconds on a large raster. '' when none is
+            pendingFormula: ''
         };
     },
 
     computed: {
         // The bands the map draws the raster with while no bands are chosen (what the band selector shows), '' for the
         // first three
+        // What the map waits for, for the indicator over it
+        busyText() {
+            return this.pendingFormula ? `Computing ${this.pendingFormula}…` : '';
+        },
         defaultBands() {
             return defaultBandsParam(this.rasterInfo && this.rasterInfo.bands);
         },
@@ -391,6 +402,9 @@ export default {
                 if (val) this.loadRasterInfo();
             },
             immediate: true
+        },
+        busyText(text) {
+            this.$emit('busy', text);
         }
     },
 
@@ -425,9 +439,11 @@ export default {
                 if (initial.rescale) this.rescale = initial.rescale;
                 if (initial.stretch) this.selectedStretch = initial.stretch;
             }
-            // The statistics of the formula of the link (a bounded read), else of the bands
+            // The statistics of the formula of the link (a bounded read), else of the bands. The user's own choice made
+            // meanwhile draws itself
+            const change = this.formulaChanges.last;
             await this.loadFormulaData();
-            if (initial) {
+            if (initial && change === this.formulaChanges.last) {
                 // The range of the link or the layer is the user's: only a style without one takes the default
                 if (!initial.rescale) this.computeRescaleFromStretch();
                 this.apply();
@@ -476,20 +492,36 @@ export default {
                 return;
             }
             if (this.selectedPreset) {
+                this.cancelFormulaChange();
                 this.selectedFormula = '';
                 this.customBands = '';
             }
             this.apply();
         },
 
+        // A formula is drawn once its statistics and stretch are read (its range comes from them); the bands without a
+        // formula need neither, so the map shows them at once. Only the last change draws: one that a later change,
+        // a Reset or another raster overtook while it read leaves the map to that one
         async onFormulaChange() {
             this.selectedPreset = '';
-            if (!this.selectedFormula) {
+            const formula = this.selectedFormula;
+            const change = this.nextFormulaChange();
+            this.pendingFormula = formula;
+            if (!formula) {
                 this.rescale = '';
+                this.apply();
             }
             await this.loadFormulaData();
+            if (change !== this.formulaChanges.last) return;
+            this.pendingFormula = '';
+            if (!formula) return;
             this.computeRescaleFromStretch();
             this.apply();
+        },
+
+        // A new formula change: the ones still reading do not draw when they end
+        nextFormulaChange() {
+            return ++this.formulaChanges.last;
         },
 
         // The statistics and histogram of the selected index (or of the raster without one), and its default stretch
@@ -556,6 +588,13 @@ export default {
             this.selectedStretch = 'percentile';
             this.rescale = '';
             this.originalView = false;
+            this.cancelFormulaChange();
+        },
+
+        // A formula still read is not drawn when its read ends: the style it was chosen in has changed
+        cancelFormulaChange() {
+            this.nextFormulaChange();
+            this.pendingFormula = '';
         },
 
         async reset() {
@@ -646,6 +685,11 @@ export default {
 
 .plant-health-histogram {
     margin: 0.25rem 0 0.5rem;
+}
+
+.plant-health-histogram.is-pending {
+    opacity: 0.4;
+    pointer-events: none;
 }
 
 .stats-line {

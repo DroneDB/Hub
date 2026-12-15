@@ -1,5 +1,5 @@
 <template>
-    <div class="geo-subfolder-chip" role="status" data-testid="geo-subfolder-chip">
+    <div class="map-chip geo-subfolder-chip" role="status" data-testid="geo-subfolder-chip">
         <i class="fa-solid fa-images" aria-hidden="true" />
         <span class="chip-text">{{ text }}</span>
         <button type="button" class="chip-action" data-testid="geo-subfolder-show" :aria-label="`Show ${folder}/ on the map`" @click="emit('show')">
@@ -33,18 +33,8 @@ const emit = defineEmits(['show']);
     bottom: var(--map-bottom-reserve);
     transform: translateX(-50%);
     z-index: var(--map-layer-bottom-panel);
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    box-sizing: border-box;
     max-width: calc(100% - 2 * var(--map-rail-reserve));
     padding: 0.35rem 0.5rem 0.35rem 0.85rem;
-    border: var(--ddb-border-width) solid var(--ddb-border);
-    border-radius: 999px;
-    background: var(--ddb-bg-surface);
-    color: var(--ddb-text);
-    box-shadow: var(--ddb-shadow-sm);
-    font-size: 0.9rem;
 }
 
 .chip-text {

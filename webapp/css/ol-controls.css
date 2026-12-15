@@ -368,6 +368,21 @@
     filter: drop-shadow(0 0 1px rgba(var(--ddb-shade-rgb), 0.9));
 }
 
+/* The look of a chip over the map, a short line of text with its icon or action (GeoSubfolderChip, MapStatusChip):
+   each places itself */
+.map-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    box-sizing: border-box;
+    border: var(--ddb-border-width) solid var(--ddb-border);
+    border-radius: 999px;
+    background: var(--ddb-bg-surface);
+    color: var(--ddb-text);
+    box-shadow: var(--ddb-shadow-sm);
+    font-size: 0.9rem;
+}
+
 /* Panels over the bottom centre of the map (layer opacity): as wide as their content but never
    wider than the map, and above the bottom controls at any size: centred, a wide panel on a compact
    or narrow map reaches over the bottom left, where the scale bar stands up to about 3rem high */
