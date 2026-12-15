@@ -116,8 +116,8 @@ const definition = {
          * the raster when they choose none (withDefaultBands).
          * Only a layer whose params changed is restyled: the others keep their loaded
          * tiles (another layer's plant health, a closed panel, a rebuilt file list). The source is
-         * restyled in place, so the layer keeps drawing its tiles until those of the new style have
-         * loaded: a new source would blank it meanwhile.
+         * restyled in place, so the tiles of the styles it showed before stay cached and a return to one is drawn at
+         * once; no tile of a former style is drawn while those of the new one load (createRasterTileLayer).
          * A layer built held (with no source: the map's FileLayers holds the rasters whose default bands are read) gets its
          * source here, once what its tiles are drawn with is known: its default bands were read (or the read failed), or
          * its style chooses its own bands (awaitsDefaultBands). Its first tiles are then those it keeps, asked once.

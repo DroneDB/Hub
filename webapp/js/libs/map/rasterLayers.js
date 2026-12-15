@@ -34,6 +34,22 @@ export const POINT_DISC_REACH_PX = 3;
  */
 export const POINT_CLOUD_EXTENT_PAD = POINT_DISC_REACH_PX * INITIAL_RESOLUTION / 2 ** SOURCE_MIN_ZOOM;
 
+/**
+ * The tile layer of a raster. While the tiles of a new style load, OpenLayers draws the tiles of the styles before it in
+ * their place ("stale" tiles): after a zoom or a pan the tiles of several former formulas show and are swapped one by
+ * one, which looks like a flicker of the old styles. This layer keeps no stale style: a place stays empty until its tile
+ * of the new style has loaded. The tiles of the former styles stay in the cache (until it is full) under their own key,
+ * so a return to one is still drawn at once. Every renderer the layer makes (OpenLayers makes a new one after
+ * clearRenderer) keeps none.
+ */
+class RasterTileLayer extends TileLayer {
+    createRenderer() {
+        const renderer = super.createRenderer();
+        renderer.maxStaleKeys = 0;
+        return renderer;
+    }
+}
+
 /** Visualisation parameters (plant health, raster analysis) that draw anything: null for the plain tiles. */
 const effectiveViz = vizParams => (vizParams && Object.keys(vizParams).length ? vizParams : null);
 
@@ -100,7 +116,7 @@ export function createRasterTileLayer(file, footprint, { retina = useRetinaTiles
     const native = computeNativeZoom(file.entry);
     const pointCloud = file.entry.type === ddb.entry.type.POINTCLOUD;
     const tiles = { url: file.path, hash: file.entry.hash, native, retina, tileExtent: pointCloud ? footprint : null };
-    const layer = new TileLayer({
+    const layer = new RasterTileLayer({
         extent: pointCloud ? bufferExtent(footprint, POINT_CLOUD_EXTENT_PAD) : footprint,
         source: held ? undefined : createRasterSource({ ...tiles, vizParams })
     });

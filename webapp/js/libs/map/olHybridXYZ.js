@@ -65,9 +65,9 @@ class HybridXYZ extends XYZ {
     }
 
     /**
-     * Draws the tiles with another style, in place: the tiles get a new key, so the layer keeps drawing the
-     * tiles it has (OpenLayers' stale tiles of the same source) until those of the new style have loaded, instead of
-     * blanking as a new source does.
+     * Draws the tiles with another style, in place: the tiles get a new key, one per style, so the tiles of a style
+     * the layer showed before stay in its cache and a return to that style is drawn at once. A raster layer
+     * (createRasterTileLayer) draws no tile of a former style while those of the new one load.
      * @param {object|null} vizParams
      */
     setVizParams(vizParams) {

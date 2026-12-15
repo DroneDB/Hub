@@ -127,4 +127,16 @@ describe('createRasterTileLayer', () => {
         // A raster keeps the standard grid of the source
         expect(raster.getSource().getTileGrid().getExtent()).toEqual(webMercator.getExtent());
     });
+
+    it('draws no tile of a former style while the new style loads, with every renderer it makes', () => {
+        const layer = layerOf(ddb.entry.type.GEORASTER, square);
+        const source = layer.getSource();
+        for (const renderer of [layer.getRenderer(), (layer.clearRenderer(), layer.getRenderer())]) {
+            source.setVizParams({ formula: 'NDVI', colormap: 'rdylgn' });
+            // What OpenLayers does when the key of the source changes: the former key is a stale key
+            renderer.prependStaleKey(source.getKey());
+            source.setVizParams({ formula: 'VARI', colormap: 'rdylgn' });
+            expect(renderer.getStaleKeys()).toEqual([]);
+        }
+    });
 });
