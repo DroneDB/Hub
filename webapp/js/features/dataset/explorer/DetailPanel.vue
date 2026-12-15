@@ -94,7 +94,6 @@
 
         <!-- Nothing selected: the folder on show. The panel stays where it is, so the list keeps its width -->
         <div v-else class="detail-content selection-summary">
-            <p v-if="folder.contents" class="selection-types">{{ folder.contents }}</p>
             <p class="selection-note">Select an item to see its details.</p>
         </div>
     </div>
@@ -158,8 +157,7 @@ export default {
             type: Array,
             default: () => []
         },
-        // The folder on show, for when nothing is selected: { name, contents } (contents: what it holds, '' while it
-        // is read). Without it the panel says that nothing is selected
+        // The folder on show, for when nothing is selected: { name }. Without it the panel says that nothing is selected
         folder: {
             type: Object,
             default: null

@@ -27,7 +27,7 @@
 import { computed } from 'vue';
 import PathBreadcrumb from '@/components/PathBreadcrumb.vue';
 import ActionButton from '@/components/ActionButton.vue';
-import { folderContentsText } from '@/libs/dataset/selection';
+import { itemKindsText } from '@/libs/dataset/selection';
 
 const props = defineProps({
     /** Current folder, '' or null at the root */
@@ -43,7 +43,8 @@ const props = defineProps({
 
 defineEmits(['navigate']);
 
-const summary = computed(() => folderContentsText(props.files, { loading: props.loading }));
+// Nothing while the folder is read, nor for an empty list: the empty state below says it
+const summary = computed(() => (props.loading || !props.files.length ? '' : itemKindsText(props.files, { size: true })));
 </script>
 
 <style scoped lang="scss">

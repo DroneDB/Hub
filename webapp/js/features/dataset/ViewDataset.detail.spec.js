@@ -129,7 +129,7 @@ describe('ViewDataset detail panel follows the list', () => {
         expect(h_.panelProps.file).toBeNull();
     });
 
-    it('shows the folder, by name and contents, when the list clears its selection and says so with no file (Clear selection of the table)', async () => {
+    it('shows the folder, by name, when the list clears its selection and says so with no file (Clear selection of the table)', async () => {
         const file = item('DJI_0022.JPG');
         await open({ files: [file, item('DJI_0023.JPG', false)] });
         h_.explorerAttrs.onSelectionChanged(file);
@@ -140,11 +140,10 @@ describe('ViewDataset detail panel follows the list', () => {
         await flushPromises();
 
         expect(h_.panelProps.file).toBeNull();
-        expect(h_.panelProps.folder).toEqual({ name: 'Brighton Beach', contents: expect.stringMatching(/^2 files \(/) });
+        expect(h_.panelProps.folder).toEqual({ name: 'Brighton Beach' });
         h_.listing.currentPath.value = 'flights/day 1';
-        h_.listing.isLoading.value = true;
         await flushPromises();
-        expect(h_.panelProps.folder).toEqual({ name: 'day 1', contents: '' });
+        expect(h_.panelProps.folder).toEqual({ name: 'day 1' });
     });
 
     it('shows the next selected item when the shown one is removed but others stay selected', async () => {

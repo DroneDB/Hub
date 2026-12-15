@@ -94,7 +94,7 @@ import { useDatasetBusy } from '@/composables/useDatasetBusy';
 import emitter from '@/libs/eventBus';
 import { deletedPathsOf } from '@/libs/dataset/deletedEntries';
 import { downloadFromDataset, downloadBuildArtifact, notifyDownloadError, needsConfirm, confirmMessage } from '@/libs/datasetDownloads';
-import { describeSelection, selectionSize, folderContentsText } from '@/libs/dataset/selection';
+import { describeSelection, selectionSize } from '@/libs/dataset/selection';
 import { useSplatDownloads } from '@/features/viewers/splat/useSplatDownloads';
 import { splatDownloadsOf, splatExportOffered } from '@/features/viewers/splat/splatDownloads';
 import { explorerTools, locationTools } from '@/libs/dataset/explorerTools';
@@ -255,10 +255,10 @@ const shownFile = computed(() => {
 });
 // A panel that closed because its file is gone does not open again for a file that comes back at that path
 watch(shownFile, file => { if (!file) detailFile.value = null; });
-// What the panel shows with nothing selected: the folder on show (the dataset at its root), and what it holds
+// What the panel shows with nothing selected: the name of the folder on show (the dataset at its root). What the folder
+// holds is in the location bar above the list, not here again
 const shownFolder = computed(() => ({
-    name: listing.currentPath.value ? ddb.pathutils.basename(listing.currentPath.value) : (rootEntry.value ? ddb.utils.entryLabel(rootEntry.value) : ''),
-    contents: listing.unreadable.value ? '' : folderContentsText(listing.files.value, { loading: listing.isLoading.value })
+    name: listing.currentPath.value ? ddb.pathutils.basename(listing.currentPath.value) : (rootEntry.value ? ddb.utils.entryLabel(rootEntry.value) : '')
 }));
 // An upload that ends while this dataset is open shows in its listing, also one that the user started on another page
 // and that went on in the background
