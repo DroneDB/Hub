@@ -34,6 +34,21 @@
                     </small>
                 </div>
 
+                <!-- Where the point is in the survey CRS and the elevation the elevation model gives there (the map's dialog) -->
+                <div v-if="surveyRows" class="form-field survey-block" data-testid="mp-survey" role="group" aria-labelledby="mp-survey-title">
+                    <span id="mp-survey-title" class="d-block mb-1 fw-semibold">Survey coordinates</span>
+                    <small v-if="surveyCrsText" class="d-block survey-crs" data-testid="mp-survey-crs">{{ surveyCrsText }}</small>
+                    <div v-for="row in surveyRows" :key="row.key" class="survey-row" :data-testid="`mp-${row.key}`">
+                        <span :id="`mp-${row.key}-label`" class="survey-label">{{ row.label }}</span>
+                        <code class="survey-value" :aria-labelledby="`mp-${row.key}-label`">{{ row.text }}</code>
+                        <Button type="button" severity="secondary" text size="small" :icon="isCopied(row.key) ? 'fa-solid fa-check' : 'fa-regular fa-copy'"
+                                :title="isCopied(row.key) ? 'Copied!' : `Copy ${row.label.toLowerCase()}`" :aria-label="isCopied(row.key) ? 'Copied!' : `Copy ${row.label.toLowerCase()}`"
+                                :disabled="!row.copy" @click="copyField(row.key, row.copy)" />
+                    </div>
+                    <MessageBox v-if="surveyNotice" severity="warn" class="mt-2" data-testid="mp-survey-notice">{{ surveyNotice }}</MessageBox>
+                    <small class="d-block mt-1 survey-help">The elevation is as the raster states it, with no change of vertical datum.</small>
+                </div>
+
                 <div v-if="groups.length > 0 || canCreateGroup" class="form-field">
                     <label id="mp-group-label" for="mp-group" class="d-block mb-1 fw-semibold">Group</label>
                     <div class="group-field">
@@ -124,6 +139,7 @@ import { useFoldedSections } from '@/composables/useFoldedSections';
 import AnnotationTabs from '@/components/measurements/AnnotationTabs.vue';
 import MeasurementGroupDialog from '@/components/measurements/MeasurementGroupDialog.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import MessageBox from '@/components/MessageBox.vue';
 import { useDeleteQuestion } from '@/composables/useDeleteQuestion';
 import { measurementDeleteQuestion } from '@/libs/map/measurementTypes';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportSettings';
@@ -131,12 +147,20 @@ import { FIELD_KEYS, FIELD_LIMITS, inspectionSummary, storedFields } from '@/lib
 import { storedPhotos } from '@/libs/reports/annotationPhotos';
 import { useDialogCapture } from '@/libs/reports/snapshots/useCaptureAction';
 import { toLonLat } from 'ol/proj';
-import { latLonText, latLonDmsText, parseLatLon } from '@/libs/format';
+import { latLonText, latLonDmsText, parseLatLon, formatNumber } from '@/libs/format';
 import { useCopyText } from '@/composables/useCopyText';
+import { surveyCrsOf, notUsedText } from '@/libs/map/surveyCrs';
+import pathutils from '@/libs/ddb/pathutils';
 import { MEASURE_COLOR } from '@/libs/map/mapUtils';
 
 /** The value of the group made in the dialog in the Group list: no group id, which a file can make up, can be it */
 const NEW_GROUP = Symbol('new group');
+
+/** The values of the survey block that have a copy action */
+const SURVEY_KEYS = ['easting', 'northing', 'elevation'];
+
+/** @param {number} value @returns {string} the number as it is copied: plain, to the millimetre */
+const plainNumber = value => String(Math.round(value * 1000) / 1000);
 
 /** The annotation fields a feature has (a field with no value is absent) */
 const fieldsOf = feature => Object.fromEntries(FIELD_KEYS.filter(key => feature.get(key) !== undefined && feature.get(key) !== null).map(key => [key, feature.get(key)]));
@@ -144,7 +168,7 @@ const fieldsOf = feature => Object.fromEntries(FIELD_KEYS.filter(key => feature.
 export default {
     components: {
         Window, Button, InputText, Textarea, Select, Accordion,
-        ColorSwatchPicker, FieldError, AnnotationFields, AnnotationRefField, AnnotationTabs, FormSection, MeasurementGroupDialog, ConfirmDialog
+        ColorSwatchPicker, FieldError, AnnotationFields, AnnotationRefField, AnnotationTabs, FormSection, MeasurementGroupDialog, ConfirmDialog, MessageBox
     },
     props: {
         feature: {
@@ -196,17 +220,26 @@ export default {
         capture: {
             type: Object,
             default: null
+        },
+        // What a point needs to show its E and N and its elevation (the map gives it; the 3D viewer does not, and the dialog
+        // shows none): { referenceWkt, readElevation(lonLat) }, referenceWkt the coordinate system of the reference raster
+        // (null for none), readElevation the elevation at [longitude, latitude] as { elevation (m), raster }, or null
+        survey: {
+            type: Object,
+            default: null
         }
     },
     emits: ['close', 'save', 'delete', 'discard'],
     setup(props) {
         const { copy: copyCoords, copied: coordsCopied } = useCopyText({ resetMs: 1500 });
+        // One copy action for each value of the survey block, each with its own "copied" mark
+        const surveyCopiers = Object.fromEntries(SURVEY_KEYS.map(key => [key, useCopyText({ resetMs: 1500 })]));
         // Appearance and Inspection fold away and stay as the user left them; Inspection opens by itself when the
         // measurement has inspection values
         const sections = useFoldedSections('annotation-properties', {
             opened: () => (inspectionSummary(fieldsOf(props.feature), props.schema) ? ['inspection'] : [])
         });
-        return { copyCoords, coordsCopied, FIELD_LIMITS, sections, ...useDialogCapture(props), ...useDeleteQuestion() };
+        return { copyCoords, coordsCopied, surveyCopiers, FIELD_LIMITS, sections, ...useDialogCapture(props), ...useDeleteQuestion() };
     },
     data() {
         return {
@@ -221,6 +254,8 @@ export default {
             fields: {},
             fieldsValid: true,
             refValid: true,
+            // The elevation read for the place the point is at (or typed): { key: the place, status: 'reading' | 'done', value }
+            elevationRead: null,
             // The photos the annotation has (the Photos tab changes them), and what they were
             photos: [],
             savedPhotos: [],
@@ -268,6 +303,76 @@ export default {
         located() {
             return this.isPoint ? parseLatLon(this.coordsInput) : { lat: 0, lon: 0 };
         },
+        // The place the coordinates typed give, [longitude, latitude]; null for text that is no place
+        typedPlace() {
+            const located = /** @type {{ lat: number, lon: number, error?: string }} */ (this.located);
+            return located.error ? null : [located.lon, located.lat];
+        },
+        // Whether the coordinates typed are not where the point is (text that is no place is not)
+        coordsChanged() {
+            if (!this.isPoint) return false;
+            const typed = this.typedPlace;
+            return !typed || latLonText(typed[1], typed[0]) !== this.pointText;
+        },
+        // The place the elevation is for, [longitude, latitude]: where the point is, or the coordinates typed; null for text that is no place
+        place() {
+            if (!this.isPoint || !this.survey) return null;
+            if (this.coordsChanged) return this.typedPlace;
+            const geometry = this.feature?.getGeometry?.();
+            return geometry ? toLonLat(geometry.getCoordinates()) : null;
+        },
+        placeKey() {
+            return this.place ? this.place.join(',') : '';
+        },
+        // The elevation the point has (the point is where it was), with the raster it came from
+        storedElevation() {
+            const elevation = this.feature?.get?.('elevation');
+            const raster = this.feature?.get?.('elevationRaster');
+            return typeof elevation === 'number' && Number.isFinite(elevation) && typeof raster === 'string'
+                ? { elevation, raster } : null;
+        },
+        // The survey CRS at the place, with the E and N of the point in it; the CRS says why the one of the raster was not used
+        surveyCrs() {
+            return this.place ? surveyCrsOf(this.survey.referenceWkt, this.place) : null;
+        },
+        surveyCrsText() {
+            const crs = this.surveyCrs;
+            if (!crs || crs.kind === 'none') return '';
+            return [crs.epsg !== null ? `EPSG:${crs.epsg}` : '', crs.name].filter(Boolean).join(' ');
+        },
+        // Why the CRS of the raster was not used, with the CRS that was; or that the place has no coordinates
+        surveyNotice() {
+            const crs = this.surveyCrs;
+            if (crs?.notUsed) return notUsedText(crs.notUsed, crs);
+            return crs?.kind === 'none' ? 'There is no UTM zone here, so there are no E and N.' : '';
+        },
+        // The elevation to show: the stored one while the point is where it was, else the one read for the place
+        elevationShown() {
+            if (!this.coordsChanged && this.storedElevation) return { status: 'done', value: this.storedElevation };
+            if (!this.placeKey) return { status: 'done', value: null };
+            return this.elevationRead?.key === this.placeKey ? this.elevationRead : { status: 'reading', value: null };
+        },
+        // The rows of the survey block (E, N, elevation: what each shows and what its copy action copies); null for a dialog
+        // that is not given a survey
+        surveyRows() {
+            if (!this.isPoint || !this.survey) return null;
+            const crs = this.surveyCrs;
+            const rows = [];
+            if (crs?.project && this.place) {
+                const [easting, northing] = crs.project(this.place[0], this.place[1]);
+                const unit = crs.unit.symbol;
+                rows.push(
+                    { key: 'easting', label: 'Easting', text: `${formatNumber(easting, 3)} ${unit}`, copy: plainNumber(easting) },
+                    { key: 'northing', label: 'Northing', text: `${formatNumber(northing, 3)} ${unit}`, copy: plainNumber(northing) }
+                );
+            }
+            const { status, value } = this.elevationShown;
+            let text = 'Not available';
+            if (status === 'reading') text = 'Reading…';
+            else if (value) text = `${formatNumber(value.elevation, 2)} m (${pathutils.basename(value.raster)})`;
+            rows.push({ key: 'elevation', label: 'Elevation', text, copy: status === 'done' && value ? plainNumber(value.elevation) : '' });
+            return rows;
+        },
         canSave() {
             return !this.located.error && this.fieldsValid && this.refValid;
         },
@@ -286,6 +391,10 @@ export default {
         }
     },
     watch: {
+        // The point is somewhere else (typed): the elevation of the new place is read
+        placeKey() {
+            this.readElevation();
+        },
         // A field of Inspection that cannot be saved is shown, even when the section was closed
         fieldsValid(valid) {
             if (!valid) this.sections.reveal('inspection');
@@ -310,6 +419,27 @@ export default {
     methods: {
         latLonText,
         latLonDmsText,
+        isCopied(key) {
+            return this.surveyCopiers[key].copied.value;
+        },
+        copyField(key, text) {
+            return this.surveyCopiers[key].copy(text);
+        },
+        // Reads the elevation for the place of the point when the point has none stored for it. It is shown at once and kept
+        // only when the dialog is saved: closing it leaves the point as it was. A read that fails is no elevation.
+        async readElevation() {
+            const key = this.placeKey;
+            if (!key || (!this.coordsChanged && this.storedElevation)) return;
+            this.elevationRead = { key, status: 'reading', value: null };
+            let value = null;
+            try {
+                value = await this.survey.readElevation(this.place);
+            } catch (e) {
+                console.warn('[MeasurementProperties] the elevation could not be read:', e);
+            }
+            // The place changed while the elevation was read: the answer of the newer read is the one that counts
+            if (this.placeKey === key) this.elevationRead = { key, status: 'done', value };
+        },
         // The group made with New group is the one chosen; another New group replaces it
         chooseNewGroup(group) {
             this.newGroup = group;
@@ -331,8 +461,14 @@ export default {
             }
             // A point moves only when its coordinates were changed: the text it was shown with is where it is, to
             // the 6 decimals shown, and saving it unchanged must not round the point to them
-            const { lat, lon } = this.located;
-            if (this.isPoint && latLonText(lat, lon) !== this.pointText) properties.coordinates = [lon, lat];
+            if (this.coordsChanged) properties.coordinates = this.typedPlace;
+            // The elevation the dialog read for the place of the point is kept with the rest: a point that moves has its elevation
+            // read by the host from its new place
+            const read = this.elevationRead;
+            if (this.survey && !this.coordsChanged && !this.storedElevation && read?.status === 'done' && read.key === this.placeKey && read.value) {
+                properties.elevation = read.value.elevation;
+                properties.elevationRaster = read.value.raster;
+            }
             // An empty reference leaves the one it has (a measurement is never left without)
             const { ref, ...fields } = storedFields(this.fields);
             Object.assign(properties, fields);
@@ -447,5 +583,29 @@ export default {
 
 .coords-help {
     color: var(--ddb-text-muted);
+}
+
+.survey-crs,
+.survey-help {
+    color: var(--ddb-text-muted);
+}
+
+.survey-row {
+    display: flex;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
+    margin-top: var(--ddb-spacing-xs);
+}
+
+.survey-label {
+    flex: 0 0 5.5rem;
+}
+
+.survey-value {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--ddb-font-size-sm);
+    color: var(--ddb-text);
+    word-break: break-all;
 }
 </style>

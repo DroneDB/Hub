@@ -604,7 +604,10 @@ export default {
                 // The stockpile panel resets when its chosen pile is erased
                 onFeatureRemoved: feature => this.onStockpileFeatureRemoved(feature),
                 // A pile whose outline was edited gets its volume again
-                onFeatureModified: feature => this.remeasureStockpileFeature(feature)
+                onFeatureModified: feature => this.remeasureStockpileFeature(feature),
+                // The georasters a point's elevation is read from, and the one whose coordinate system its E and N are in
+                getElevationSources: () => this.elevationSources(),
+                getReferenceRaster: () => this.referenceRaster()
             });
 
             this.map = new Map({

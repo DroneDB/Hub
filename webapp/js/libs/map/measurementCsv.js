@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * The map's measurements as a CSV table, one row per measurement: its group, name, type, value
- * and unit (in the units the map shows), longitude and latitude (points), the geometry as WKT in
- * WGS84 (every measurement), the description, the identity and the inspection fields of the annotation (id, ref,
+ * and unit (in the units the map shows), longitude and latitude (points), the elevation of a point in metres
+ * and its E and N in the survey CRS of the export (points), the geometry as WKT in WGS84 (every measurement), the description, the identity and the inspection fields of the annotation (id, ref,
  * category, severity, status, assignee, due date and how many photos it has), then every other property the
  * measurements carry.
  *
@@ -12,12 +12,13 @@
 import { bulkUnits } from '@/libs/format';
 import { toCsv } from '@/libs/csv';
 
-const COLUMNS = ['group', 'name', 'type', 'value', 'unit', 'longitude', 'latitude', 'wkt', 'description',
+const COLUMNS = ['group', 'name', 'type', 'value', 'unit', 'longitude', 'latitude', 'elevation_m', 'easting', 'northing', 'crs', 'wkt', 'description',
     'id', 'ref', 'category', 'severity', 'status', 'assignee', 'dueDate', 'photoCount'];
 
 // Properties that a column above already shows, or that only style the measurement on the map
 const SHOWN = new Set([
     'measurementType', 'name', 'description', 'groupId', 'latitude', 'longitude',
+    'elevation', 'elevationRaster',
     'id', 'ref', 'category', 'severity', 'status', 'assignee', 'dueDate', 'photos', 'snapshot',
     'areaValue', 'lengthValue', 'unit', 'displayValue', 'unitPreference', 'tooltipText',
     'stroke', 'stroke-width', 'stroke-opacity', 'fill', 'fill-opacity'
@@ -31,6 +32,19 @@ const PROPERTY_HEADERS = Object.freeze({
 });
 
 const round2 = (/** @type {number} */ v) => Math.round(v * 100) / 100;
+
+/**
+ * The E and N of a point in the survey CRS, to the millimetre in the unit of the CRS; none without a CRS or where the
+ * CRS has no coordinates (kind none).
+ * @param {import('@/libs/map/surveyCrs').SurveyCrs | null | undefined} crs
+ * @param {number[]} coordinates  [longitude, latitude]
+ * @returns {[number | null, number | null]}
+ */
+function eastingNorthing(crs, [lon, lat]) {
+    if (!crs?.project) return [null, null];
+    const [x, y] = crs.project(lon, lat);
+    return Number.isFinite(x) && Number.isFinite(y) ? [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000] : [null, null];
+}
 
 /** @param {number[]} p */
 const wktPoint = p => `${p[0]} ${p[1]}`;
@@ -76,9 +90,11 @@ function valueOf(p, units) {
  * @param {{ features?: any[] }} geojson  the map's GeoJSON export
  * @param {{ id: string, name: string }[]} [groups]  the measurement groups, for their names
  * @param {string} [units]  the units the values are shown in ('metric' or 'imperial')
+ * @param {import('@/libs/map/surveyCrs').SurveyCrs | null} [crs]  the survey CRS of the export, the one of every point's
+ *   E and N: the CRS is one for the whole table, chosen at the centre of the exported measurements
  * @returns {string}
  */
-export function measurementsToCsv(geojson, groups = [], units = 'metric') {
+export function measurementsToCsv(geojson, groups = [], units = 'metric', crs = null) {
     const features = (geojson && geojson.features) || [];
     const groupNames = new Map(groups.map(g => [g.id, g.name]));
 
@@ -93,6 +109,9 @@ export function measurementsToCsv(geojson, groups = [], units = 'metric') {
         const p = f.properties || {};
         const [value, unit] = valueOf(p, units);
         const isPoint = f.geometry && f.geometry.type === 'Point';
+        // E and N come from the geometry, not from the longitude and latitude properties: those are rounded to
+        // 1e-6 degree (about 10 cm), and the properties dialog projects the geometry as it is
+        const [easting, northing] = isPoint ? eastingNorthing(crs, f.geometry.coordinates) : [null, null];
         return [
             groupNames.get(p.groupId) ?? '',
             p.name ?? '',
@@ -101,6 +120,10 @@ export function measurementsToCsv(geojson, groups = [], units = 'metric') {
             unit,
             isPoint ? p.longitude ?? f.geometry.coordinates[0] : null,
             isPoint ? p.latitude ?? f.geometry.coordinates[1] : null,
+            isPoint ? p.elevation ?? null : null,
+            easting,
+            northing,
+            isPoint && easting !== null ? crs?.label ?? '' : '',
             geometryToWkt(f.geometry),
             p.description ?? '',
             p.id ?? '',

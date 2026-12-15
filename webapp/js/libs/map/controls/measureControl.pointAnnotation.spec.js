@@ -9,12 +9,16 @@ import OlMap from 'ol/Map';
 import View from 'ol/View';
 import Point from 'ol/geom/Point';
 import Feature from 'ol/Feature';
+import Collection from 'ol/Collection';
 import { fromLonLat } from 'ol/proj';
+import { ModifyEvent } from 'ol/interaction/Modify';
+import { TranslateEvent } from 'ol/interaction/Translate';
 import MeasureControls from './measureControl';
 import MeasurementPropertiesDialog from '@/components/measurements/MeasurementPropertiesDialog.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { PREF, getPref, setPref, _resetPrefListenersForTests } from '@/libs/preferences';
 import { readSource, ruleOf } from '@/specs/cssSource';
+import { EPSG_32632_WKT } from '../surveyCrs.fixtures';
 
 let control;
 let map;
@@ -532,5 +536,209 @@ describe('the popup of a point for a user who cannot write the dataset', () => {
         importSaved(SAVED_POINT);
         popups()[0].querySelectorAll('button').forEach(b => b.click());
         expect(dialogs).toHaveLength(0);
+    });
+});
+
+// The elevation of a point is read from the georasters the host offers, where the point is placed or moved, and it is
+// kept on the point only while the answer is still the one the point asks for
+describe('the elevation of a point annotation', () => {
+    // A degree square around the saved point; the model answers with the longitude of the question, so a value says where it was read
+    const footprint = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[31, -24], [32, -24], [32, -23], [31, -23], [31, -24]]] } };
+    const DSM = { path: 'dsm.tif', entry: { polygon_geom: footprint, properties: { projection: EPSG_32632_WKT } } };
+    let dataset;
+    /** The answers the model has not given yet, oldest first */
+    let waiting;
+
+    function withElevation({ sources = [DSM], fail = false, hold = false } = {}) {
+        control.setMap(null);
+        dialogs = [];
+        waiting = [];
+        dataset = {
+            getRasterValueInfo: vi.fn(async () => ({ bandCount: 1, dataType: 'Float32' })),
+            getRasterPointValueAt: vi.fn(async (path, lon) => {
+                if (hold) await new Promise(resolve => waiting.push(resolve));
+                if (fail) throw new Error('500');
+                return { value: lon };
+            })
+        };
+        control = new MeasureControls({
+            openDialog: (component, props) => {
+                let answer;
+                const handle = new Promise(resolve => { answer = resolve; });
+                dialogs.push({ ...props, component, answer });
+                return Object.assign(handle, { close: vi.fn() });
+            },
+            getDataset: () => dataset,
+            getElevationSources: () => sources,
+            getReferenceRaster: () => DSM
+        });
+        control.setMap(map);
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    }
+    const withStoredElevation = () => importSaved({ ...SAVED_POINT, properties: { ...SAVED_POINT.properties, elevation: 999, elevationRaster: 'old.tif' } })[0];
+    const moveTo = (point, lon, lat) => point.getGeometry().setCoordinates(fromLonLat([lon, lat]));
+    const dialogProps = { name: '', description: '', stroke: '#ffc107', groupId: '' };
+
+    // However a point gets to its new place, its old elevation goes at once and the one of the new place is read
+    const sites = {
+        'the move handle of its popup': point => {
+            const from = point.getGeometry().getCoordinates();
+            moveTo(point, 31.5, -23.5);
+            control.pointMoved(point, from);
+        },
+        'the end of a drag in edit mode': point => {
+            moveTo(point, 31.5, -23.5);
+            control.enableEditMode(map);
+            control.modifyInteraction.dispatchEvent(new ModifyEvent('modifyend', new Collection([point]), /** @type {any} */ ({})));
+        },
+        'the end of a move of the whole feature': point => {
+            moveTo(point, 31.5, -23.5);
+            control.enableEditMode(map);
+            control.translateInteraction.dispatchEvent(new TranslateEvent('translateend', new Collection([point]), [0, 0], [0, 0], undefined));
+        },
+        'coordinates typed in its dialog': point => {
+            control.openPropertiesDialog(point);
+            dialogs.at(-1).onSave({ ...dialogProps, coordinates: [31.5, -23.5] });
+        }
+    };
+
+    it.each(Object.keys(sites))('is read again from %s: the old one goes at once, the new one comes with its raster', async name => {
+        withElevation();
+        const point = withStoredElevation();
+        sites[name](point);
+        expect(point.get('elevation')).toBeUndefined();
+        expect(point.get('elevationRaster')).toBeUndefined();
+        await vi.waitFor(() => expect(point.get('elevation')).toBe(31.5));
+        expect(point.get('elevationRaster')).toBe('dsm.tif');
+        if (control.isEditMode) control.disableEditMode();
+    });
+
+    it('is read again from the place an undo puts the point back at', async () => {
+        withElevation();
+        const point = withStoredElevation();
+        control.enableEditMode(map);
+        control.saveToUndoStack(point);
+        moveTo(point, 31.5, -23.5);
+        control.undo();
+        expect(point.get('elevation')).toBeUndefined();
+        await vi.waitFor(() => expect(point.get('elevation')).toBeCloseTo(31.136198, 6));
+        control.disableEditMode();
+    });
+
+    describe('of a point just placed', () => {
+        const place = async (lon = 31.5, lat = -23.5) => {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+            control.btnPoint.click();
+            const feature = new Feature(new Point(fromLonLat([lon, lat])));
+            control.source.addFeature(feature);
+            control.draw.dispatchEvent({ type: 'drawend', feature });
+            vi.advanceTimersByTime(20);
+            vi.useRealTimers();
+            return feature;
+        };
+
+        it('is the value of the model at the point, and the dialog is open before the answer comes', async () => {
+            withElevation({ hold: true });
+            const point = await place();
+            expect(dialogs.at(-1)).toMatchObject({ isNew: true, feature: point });
+            expect(point.get('elevation')).toBeUndefined();
+            await vi.waitFor(() => expect(waiting).toHaveLength(1));
+            waiting.shift()();
+            await vi.waitFor(() => expect(point.get('elevation')).toBe(31.5));
+            expect(point.get('elevationRaster')).toBe('dsm.tif');
+        });
+
+        it.each([
+            ['no elevation model that holds it', { sources: [] }],
+            ['a request that fails', { fail: true }]
+        ])('leaves the point placed, with its dialog open and no elevation, for %s', async (_, options) => {
+            withElevation(options);
+            const point = await place();
+            await new Promise(resolve => setTimeout(resolve, 5));
+            expect(control.source.hasFeature(point)).toBe(true);
+            expect(dialogs.at(-1)).toMatchObject({ isNew: true, feature: point });
+            expect(point.get('elevation')).toBeUndefined();
+        });
+
+        it('is dropped when the point was discarded before the answer came', async () => {
+            withElevation({ hold: true });
+            const point = await place();
+            await vi.waitFor(() => expect(waiting).toHaveLength(1));
+            dialogs.at(-1).onDiscard();
+            waiting.shift()();
+            await new Promise(resolve => setTimeout(resolve, 5));
+            expect(point.get('elevation')).toBeUndefined();
+        });
+    });
+
+    it('is stored, and the measurements are unsaved again, when the answer comes after Save', async () => {
+        withElevation({ hold: true });
+        const [point] = importSaved(SAVED_POINT);
+        const from = point.getGeometry().getCoordinates();
+        moveTo(point, 31.5, -23.5);
+        control.pointMoved(point, from);
+        // The user saves the map as it is: the point has no elevation yet
+        control.markSaved();
+        expect(control.isDirty()).toBe(false);
+        await vi.waitFor(() => expect(waiting).toHaveLength(1));
+        waiting.shift()();
+        await vi.waitFor(() => expect(point.get('elevation')).toBe(31.5));
+        expect(control.isDirty()).toBe(true);
+    });
+
+    it('is dropped when the answer comes after the map was left', async () => {
+        withElevation({ hold: true });
+        const [point] = importSaved(SAVED_POINT);
+        const from = point.getGeometry().getCoordinates();
+        moveTo(point, 31.5, -23.5);
+        control.pointMoved(point, from);
+        await vi.waitFor(() => expect(waiting).toHaveLength(1));
+        control.setMap(null);
+        waiting.shift()();
+        await new Promise(resolve => setTimeout(resolve, 5));
+        expect(point.get('elevation')).toBeUndefined();
+    });
+
+    describe('in the dialog of a saved point', () => {
+        it('is given the CRS of the reference raster and a way to read the elevation, and opening and cancelling it changes nothing', async () => {
+            withElevation();
+            const [point] = importSaved(SAVED_POINT);
+            control.markSaved();
+            control.openPropertiesDialog(point);
+            const { survey } = dialogs.at(-1);
+            expect(survey.referenceWkt).toBe(EPSG_32632_WKT);
+            expect(await survey.readElevation([31.5, -23.5])).toEqual({ elevation: 31.5, raster: 'dsm.tif' });
+            expect(point.get('elevation')).toBeUndefined();
+            expect(control.isDirty()).toBe(false);
+        });
+
+        it('is stored by Save, with the raster, and marks the measurements as changed', () => {
+            withElevation();
+            const [point] = importSaved(SAVED_POINT);
+            control.markSaved();
+            control.openPropertiesDialog(point);
+            dialogs.at(-1).onSave({ ...dialogProps, elevation: 12.5, elevationRaster: 'dsm.tif' });
+            expect(point.get('elevation')).toBe(12.5);
+            expect(point.get('elevationRaster')).toBe('dsm.tif');
+            expect(control.isDirty()).toBe(true);
+        });
+
+        it('has no reference raster for a map that has none, and is not given to a line', () => {
+            withElevation();
+            control.getReferenceRaster = () => null;
+            const [point, line] = importSaved(SAVED_POINT, LINE);
+            control.openPropertiesDialog(point);
+            expect(dialogs.at(-1).survey.referenceWkt).toBeNull();
+            control.openPropertiesDialog(line);
+            expect(dialogs.at(-1).survey).toBeNull();
+        });
+    });
+
+    it('is not kept, and asks nothing, when a file names a raster outside the dataset', () => {
+        withElevation();
+        const [point] = importSaved({ ...SAVED_POINT, properties: { ...SAVED_POINT.properties, elevation: 3, elevationRaster: '../other/dsm.tif' } });
+        expect(point.get('elevationRaster')).toBeUndefined();
+        expect(dataset.getRasterValueInfo).not.toHaveBeenCalled();
+        expect(dataset.getRasterPointValueAt).not.toHaveBeenCalled();
     });
 });

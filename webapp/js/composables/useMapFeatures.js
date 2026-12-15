@@ -13,7 +13,7 @@ import { fitPile } from '@/libs/map/stockpilePreview';
 import { toLonLat } from 'ol/proj';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { usePreference } from '@/composables/usePreference';
-import { isRasterAnalysisCapable } from '@/libs/entryTypes';
+import { isGeoraster, isRasterAnalysisCapable } from '@/libs/entryTypes';
 import { useDialogs } from '@/composables/useDialogs';
 import { useChoice } from '@/composables/useConfirm';
 import { useMapAlerts } from '@/composables/useMapAlerts';
@@ -138,6 +138,28 @@ export function useMapFeatures(props, fileEvents = {}) {
         }
     });
 
+    // The georasters a point's elevation and coordinates come from, in priority order: the raster of the analysis tools when one
+    // was chosen, then the georasters on show top-down (an eye that is closed hides a layer; while the timeline is on only its
+    // current layer shows). The first is also the reference raster, whose coordinate system the E and N of a point are in.
+    // While the timeline is on, the raster of the analysis tools does not count: it outlives its tool and may be a layer the
+    // timeline hides, and the current layer is the one the user sees
+    const georastersByPriority = () => {
+        const sources = [];
+        const add = (path, entry) => {
+            if (isGeoraster(entry) && !sources.some(s => s.path === path)) {
+                sources.push({ path, entry, vizParams: plantHealth.vizParamsByPath.value?.[path] });
+            }
+        };
+        const shown = timeline.timelineShown.value;
+        if (!shown && analysisTarget.targetPath.value) add(analysisTarget.targetPath.value, analysisTarget.targetEntry.value);
+        rasters.rasterLayerList.value.forEach(row => {
+            if (!row.olLayer || row.placeholder || row.visible === false) return;
+            if (shown && shown.layers.has(row.path) && row.path !== shown.current) return;
+            add(row.path, row.olLayer.file?.entry);
+        });
+        return sources;
+    };
+
     return {
         map, measureControls, rasterLayer, vectorLayers, currentUnitPref, dialogs,
         ...alerts,
@@ -152,6 +174,12 @@ export function useMapFeatures(props, fileEvents = {}) {
             if (plantHealth.plantHealthVisible.value && plantHealth.plantHealthFilePath.value === path) return panels.close('plantHealth');
             leaveRasterComparison();
             return panels.open('plantHealth', path);
+        },
+        // What the measurements read a point's elevation from, and the raster whose coordinate system its E and N are in
+        elevationSources: georastersByPriority,
+        referenceRaster: () => {
+            const [first] = georastersByPriority();
+            return first ? { path: first.path, entry: first.entry } : null;
         },
         // The raster the Raster Analysis and Stockpile Volume tools work on (null until the first
         // is opened), the rasters to choose from, and what the toolbar and the selector call

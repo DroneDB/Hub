@@ -165,7 +165,7 @@ export function linearUnitOf(crs) {
  * @param {any} crs
  * @returns {any}
  */
-function horizontalProjectionOf(crs) {
+export function horizontalProjectionOf(crs) {
     if (typeof crs !== 'string' || !crs.trim()) return null;
     try {
         const definition = horizontalDefinition(crs);

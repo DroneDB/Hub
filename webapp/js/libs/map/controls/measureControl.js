@@ -30,6 +30,7 @@ import { showPointPopup, removeMeasureTooltip, setPointPopupShown, pickPointPopu
 import { MEASURE_COLOR, FILE_FIT_OPTIONS, POINT_FIT_MIN_RESOLUTION } from '@/libs/map/mapUtils';
 import { mapFeatureGeometry } from '@/libs/reports/annotationPhotos';
 import { latLonText, stockpileLabel } from '@/libs/format';
+import { createPointElevation } from '@/libs/map/pointElevation';
 import { colorToken, tokenRgba } from '@/libs/colorScheme';
 import { getPref, setPref, onPrefChange, PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import {
@@ -247,6 +248,17 @@ class MeasureControls extends Control {
         // What the Photos tab of the properties dialog needs of the host: { dataset, measurementPath, readOnly }, or null
         // for a host that has no photos to offer
         this.getPhotoHost = options.getPhotoHost || (() => null);
+        // The georasters, in priority order, that a point's elevation is read from ({ path, entry, vizParams }: the raster of
+        // the analysis tools first, then the visible layers top-down), and the raster whose coordinate system the E and N of a
+        // point are in ({ path, entry } or null); the Dataset the reads go to
+        this.getElevationSources = options.getElevationSources || (() => []);
+        this.getReferenceRaster = options.getReferenceRaster || (() => null);
+        this.getDataset = options.getDataset || (() => null);
+        this._pointElevation = createPointElevation({
+            getDataset: () => this.getDataset(),
+            getSources: () => this.getElevationSources(),
+            isLive: feature => this.source.hasFeature(feature)
+        });
         this._ownRefs = new RefSequence();
 
         this.unitPref = unitPref;
@@ -314,6 +326,8 @@ class MeasureControls extends Control {
         if (!map) {
             this.deselectCurrent();
             if (this.isEditMode) this.disableEditMode();
+            // An elevation that is still being read is not for a map that is gone
+            this._pointElevation.release();
         }
         // The map the control leaves shows its point popups as it did before the control
         const previous = this.getMap();
@@ -1018,6 +1032,7 @@ class MeasureControls extends Control {
                 // Rebuild point popup to reflect new coordinates
                 if (feature.get('measurementType') === 'point') {
                     this.showPointPopup(feature);
+                    this.readPointElevation(feature);
                 }
                 this.onFeatureModified(feature);
             });
@@ -1030,6 +1045,7 @@ class MeasureControls extends Control {
                 // Rebuild point popup to reflect new coordinates
                 if (feature.get('measurementType') === 'point') {
                     this.showPointPopup(feature);
+                    this.readPointElevation(feature);
                 }
                 this.onFeatureModified(feature);
             });
@@ -1182,6 +1198,7 @@ class MeasureControls extends Control {
         // Rebuild point popup to reflect restored coordinates
         if (feature.get('measurementType') === 'point') {
             this.showPointPopup(feature);
+            this.readPointElevation(feature);
         }
         this.onFeatureModified(feature);
     }
@@ -1272,6 +1289,16 @@ class MeasureControls extends Control {
     pointMoved(feature, from) {
         this._recordPointMove(feature, from);
         this.showPointPopup(feature);
+        this.readPointElevation(feature);
+    }
+
+    /**
+     * A point was placed or has a new place, however it got there: its elevation is read again (see pointElevation).
+     * The one place that tells it, so that no way of moving a point is left without.
+     * @param {ol.Feature} feature - The point feature, at its new place
+     */
+    readPointElevation(feature) {
+        this._pointElevation.refresh(feature);
     }
 
     /**
@@ -1294,6 +1321,7 @@ class MeasureControls extends Control {
         const from = point.getCoordinates();
         point.setCoordinates(to);
         this._recordPointMove(feature, from);
+        this.readPointElevation(feature);
         const map = this.getMap();
         const size = map && map.getSize();
         if (!size) return;
@@ -1520,6 +1548,16 @@ class MeasureControls extends Control {
     }
 
     /**
+     * What the dialog of a point needs to give its E and N and its elevation: the coordinate system of the reference
+     * raster of the map (its WKT, null for none) and the reading of the elevation at a place.
+     * @returns {{ referenceWkt: string | null, readElevation: (lonLat: number[]) => Promise<import('@/libs/map/pointElevation').PointElevation | null> }}
+     */
+    _surveyContext() {
+        const wkt = this.getReferenceRaster()?.entry?.properties?.projection;
+        return { referenceWkt: typeof wkt === 'string' && wkt ? wkt : null, readElevation: lonLat => this._pointElevation.read(lonLat) };
+    }
+
+    /**
      * The properties dialog of a measurement or a point annotation: the one dialog of a measurement, however it is
      * opened (a double click, the edit button of a point's callout, the measurement list, a point just placed). A
      * measurement that exists has a Delete button; a point just placed has Discard, which removes it, as any other
@@ -1544,6 +1582,7 @@ class MeasureControls extends Control {
             schema: this.annotationSchema,
             isRefTaken: ref => this.isRefTaken(ref, feature),
             photoContext: this._photoContext(feature),
+            survey: isPoint ? this._surveyContext() : null,
             onSave: ({ groupId, newGroup, coordinates, ...properties }) => {
                 settle();
                 Object.keys(properties).forEach(key => feature.set(key, properties[key]));
@@ -1779,6 +1818,7 @@ class MeasureControls extends Control {
                         // that this one is numbered without it
                         self.closePropertiesDialog();
                         self.identify(feat);
+                        self.readPointElevation(feat);
 
                         self.openPropertiesDialog(feat, { isNew: true });
                     }, 10);

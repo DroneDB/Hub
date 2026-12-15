@@ -17,6 +17,7 @@ import * as csv from '@/libs/csv';
 import { notify } from '@/libs/notify';
 import { PREF, removePref } from '@/libs/preferences';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportSettings';
+import { EPSG_32632_WKT, EPSG_3003_WKT } from '@/libs/map/surveyCrs.fixtures';
 import { useMapMeasurements } from './useMapMeasurements';
 
 const T = ddb.entry.type;
@@ -1094,6 +1095,77 @@ describe('useMapMeasurements', () => {
                 saved.mockRestore();
             }
         });
+    });
+});
+
+describe('useMapMeasurements: the coordinates of the points in a CSV', () => {
+    const pointAt = (name, lon, lat, properties = {}) => ({
+        type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties: { name, measurementType: 'point', ...properties }
+    });
+    /** Exports the points as CSV with the given reference raster; the columns of the elevation and the survey CRS of each row */
+    async function exportWith(wkt, points) {
+        stored['a/ortho_measurements.geojson'] = JSON.stringify({ type: 'FeatureCollection', features: points });
+        const saved = vi.spyOn(csv, 'downloadCsv').mockImplementation(() => {});
+        try {
+            const m = start();
+            controls.getReferenceRaster = () => (wkt ? { path: 'a/ortho.tif', entry: { properties: { projection: wkt } } } : null);
+            await m.loadSavedMeasurements();
+            m.exportMeasurementsToCsv();
+            const [header, ...rows] = saved.mock.calls[0][0].trim().split('\r\n');
+            const columns = header.split(',');
+            return rows.map(r => r.split(',').slice(columns.indexOf('elevation_m'), columns.indexOf('crs') + 1));
+        } finally {
+            saved.mockRestore();
+        }
+    }
+    const notices = () => flashes.filter(f => f.color === 'warning').map(f => f.message);
+
+    it('are asked of the host: its georasters and its reference raster reach the control, with the dataset', () => {
+        const scope = effectScope();
+        const holder = shallowRef(null);
+        const sources = [{ path: 'dsm.tif', entry: {}, vizParams: null }];
+        const reference = { path: 'dsm.tif', entry: {} };
+        try {
+            const m = scope.run(() => useMapMeasurements({
+                measureControls: holder, files: () => files.value, dataset: () => dataset, canWrite: () => true, canDelete: () => true,
+                currentUnitPref: ref('metric'), showAlert: () => () => {}, showFlash: () => () => {}, choose: () => async () => 'confirm'
+            }));
+            m.createMeasureControls({ openDialog: () => {} });
+            // A host that says nothing has no georaster and no reference raster
+            expect(holder.value.getElevationSources()).toEqual([]);
+            expect(holder.value.getReferenceRaster()).toBeNull();
+            expect(holder.value.getDataset()).toBe(dataset);
+            m.createMeasureControls({ openDialog: () => {}, getElevationSources: () => sources, getReferenceRaster: () => reference });
+            expect(holder.value.getElevationSources()).toBe(sources);
+            expect(holder.value.getReferenceRaster()).toBe(reference);
+        } finally {
+            scope.stop();
+        }
+    });
+
+    it('are in the CRS of the reference raster, with no notice', async () => {
+        const [row] = await exportWith(EPSG_32632_WKT, [pointAt('p', 11.25, 43.5, { elevation: 12.5, elevationRaster: 'dsm.tif' })]);
+        expect(row).toEqual(['12.5', '681902.261', '4818800.59', 'EPSG:32632']);
+        expect(notices()).toEqual([]);
+    });
+
+    it('are in UTM, with a notice that names the CRS of the raster that was not used', async () => {
+        const [row] = await exportWith(EPSG_3003_WKT, [pointAt('p', 11.25, 43.5)]);
+        expect(row).toEqual(['', '681902.261', '4818800.59', 'EPSG:32632']);
+        expect(notices()).toHaveLength(1);
+        expect(notices()[0]).toContain('Monte Mario');
+    });
+
+    it('are in UTM, with no notice, when the map has no reference raster', async () => {
+        const [row] = await exportWith(null, [pointAt('p', 11.25, 43.5)]);
+        expect(row.slice(1)).toEqual(['681902.261', '4818800.59', 'EPSG:32632']);
+        expect(notices()).toEqual([]);
+    });
+
+    it('are all in one CRS, the one at the centre of the exported measurements', async () => {
+        // Zone 32 is east of 6 E up to 12 E and zone 33 up to 18 E: the centre of the two points (12.6 E) is in zone 33
+        const rows = await exportWith(null, [pointAt('west', 11.25, 43.5), pointAt('east', 14, 43.5)]);
+        expect(rows.map(r => r[3])).toEqual(['EPSG:32633', 'EPSG:32633']);
     });
 });
 

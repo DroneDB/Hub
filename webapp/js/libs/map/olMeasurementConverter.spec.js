@@ -278,6 +278,54 @@ describe('the identity, the fields and the properties of a measurement that the 
     });
 });
 
+describe('the elevation of a point in a file', () => {
+    const POINT = { measurementType: 'point', elevation: 123.456, elevationRaster: 'dsm/dsm.tif' };
+    const load = properties => {
+        const source = new VectorSource();
+        const { features } = importMeasurements({ type: 'FeatureCollection', features: [featureOf('Point', [9, 0], properties)] }, source, 'metric', null);
+        return { source, feature: features[0] };
+    };
+    const saved = source => exportMeasurements(source, 'ortho.tif', 'metric').features[0].properties;
+
+    it('is read onto the point and written back with its raster', () => {
+        const { source, feature } = load(POINT);
+        expect(feature.get('elevation')).toBe(123.456);
+        expect(feature.get('elevationRaster')).toBe('dsm/dsm.tif');
+        expect(saved(source)).toMatchObject({ elevation: 123.456, elevationRaster: 'dsm/dsm.tif' });
+    });
+
+    it('is not in the file once it was taken off the point', () => {
+        const { source, feature } = load(POINT);
+        feature.unset('elevation');
+        feature.unset('elevationRaster');
+        expect(saved(source)).not.toHaveProperty('elevation');
+        expect(saved(source)).not.toHaveProperty('elevationRaster');
+    });
+
+    // A file is written by other users: a raster path that leads out of the dataset is never kept to be used, and a value
+    // without its raster is not an elevation
+    it.each([
+        ['a path out of the dataset', { elevation: 5, elevationRaster: '../other/dsm.tif' }],
+        ['an absolute path', { elevation: 5, elevationRaster: '/etc/passwd' }],
+        ['an address', { elevation: 5, elevationRaster: 'https://example.com/dsm.tif' }],
+        ['a value with no raster', { elevation: 5 }],
+        ['a raster with no value', { elevationRaster: 'dsm.tif' }],
+        ['a value that is no number', { elevation: '5', elevationRaster: 'dsm.tif' }]
+    ])('is dropped for %s', (_, properties) => {
+        const { source, feature } = load({ measurementType: 'point', ...properties });
+        expect(feature.get('elevation')).toBeUndefined();
+        expect(feature.get('elevationRaster')).toBeUndefined();
+        expect(saved(source)).not.toHaveProperty('elevation');
+        expect(saved(source)).not.toHaveProperty('elevationRaster');
+    });
+
+    it('is a property of a point only: another measurement keeps what its file says as it was', () => {
+        const source = new VectorSource();
+        importMeasurements({ type: 'FeatureCollection', features: [featureOf('LineString', LINE, { measurementType: 'length', elevation: 7 })] }, source, 'metric', null);
+        expect(saved(source).elevation).toBe(7);
+    });
+});
+
 describe('what a save of the map writes back of the file', () => {
     const MULTI = [[[[9, 0], [9.0001, 0], [9.0001, 0.0001], [9, 0]]], [[[9.1, 0], [9.1001, 0], [9.1001, 0.0001], [9.1, 0]]]];
     function save(features, unitPref = 'metric') {

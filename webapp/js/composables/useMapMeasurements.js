@@ -27,6 +27,8 @@ import { createFeatureScope } from '@/composables/featureScope';
 import { escapeHtml } from '@/libs/sanitize';
 import { measurementsToCsv } from '@/libs/map/measurementCsv';
 import { downloadCsv } from '@/libs/csv';
+import { surveyCrsOf, notUsedText } from '@/libs/map/surveyCrs';
+import bbox from '@turf/bbox';
 
 const definition = {
     // The map is gone: the storage is let go, so an answer or a Reload notice that comes later finds it is not the map's
@@ -93,9 +95,16 @@ const definition = {
         /**
          * Creates the measure control (into the `measureControls` external), wired to this
          * feature's save/clear/export/delete/list actions.
-         * @param {{ openDialog: Function, onToolSelected?: Function, onFeatureRemoved?: Function, onFeatureModified?: Function }} host
+         * @param {{ openDialog: Function, onToolSelected?: Function, onFeatureRemoved?: Function, onFeatureModified?: Function,
+         *   getElevationSources?: () => { path: string, entry: any, vizParams?: any }[],
+         *   getReferenceRaster?: () => { path: string, entry: any } | null }} host
+         *   getElevationSources: the georasters a point's elevation is read from, in priority order (the raster of the analysis
+         *   tools first, then the visible layers top-down; only the current layer while the timeline is on);
+         *   getReferenceRaster: the raster whose coordinate system the E and N of a point are in (the one of the analysis
+         *   tools, else the topmost visible georaster), null for none
          */
-        createMeasureControls({ openDialog, onToolSelected = () => {}, onFeatureRemoved = () => {}, onFeatureModified = () => {} }) {
+        createMeasureControls({ openDialog, onToolSelected = () => {}, onFeatureRemoved = () => {}, onFeatureModified = () => {},
+            getElevationSources = () => [], getReferenceRaster = () => null }) {
             this.measureControls = new MeasureControls({
                 openDialog,
                 onToolSelected: () => { this.measuring = true; onToolSelected(); },
@@ -125,6 +134,9 @@ const definition = {
                     onFeatureRemoved(feature);
                 },
                 onFeatureModified,
+                getElevationSources,
+                getReferenceRaster,
+                getDataset: () => toRaw(this.dataset),
                 canSave: this.canWrite,
                 // The popups of the points: move, edit and delete for whoever may write the dataset (can('entry.edit'))
                 canEdit: () => !!this.canWrite,
@@ -437,8 +449,29 @@ const definition = {
         exportMeasurementsToCsv(only = null) {
             const geojson = this._exportableMeasurements(only);
             if (!geojson) return;
-            downloadCsv(measurementsToCsv(geojson, this.measurementGroups, this.measureControls.unitPref),
+            const crs = this._exportSurveyCrs(geojson);
+            downloadCsv(measurementsToCsv(geojson, this.measurementGroups, this.measureControls.unitPref, crs),
                 `measurements_${Date.now()}.csv`);
+            this._tellSurveyCrsNotUsed(crs);
+        },
+
+        /**
+         * The survey CRS of an export: one for the whole file, taken at the centre of the bounding box of the exported
+         * measurements, from the CRS of the reference raster when it can be used, else UTM. Null when the export has no point,
+         * which is the only measurement that has coordinates in it.
+         * @param {{ features: any[] }} geojson
+         * @returns {import('@/libs/map/surveyCrs').SurveyCrs | null}
+         */
+        _exportSurveyCrs(geojson) {
+            if (!geojson.features.some(f => f.geometry?.type === 'Point')) return null;
+            const [west, south, east, north] = bbox({ type: 'FeatureCollection', features: geojson.features });
+            const wkt = this.measureControls.getReferenceRaster()?.entry?.properties?.projection;
+            return surveyCrsOf(typeof wkt === 'string' ? wkt : null, [(west + east) / 2, (south + north) / 2]);
+        },
+
+        /** Says that the CRS of the reference raster was not used for the coordinates of an export, and which one is. @param {import('@/libs/map/surveyCrs').SurveyCrs | null} crs */
+        _tellSurveyCrsNotUsed(crs) {
+            if (crs?.notUsed) this.showFlash(notUsedText(crs.notUsed, crs), 'warning');
         },
 
         /**

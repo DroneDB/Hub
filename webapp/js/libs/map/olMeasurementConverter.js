@@ -18,6 +18,8 @@ import { write, sectionOf, VIEW } from './measurementFormat';
 import { ANALYSIS_MEASUREMENT_TYPES, currentAnalysisColour } from './analysisStyles';
 import { ANNOTATION_KEYS, annotationProperties, isAnnotationType, unknownProperties } from './annotationIds';
 import { safeColour } from './measurementColour';
+import { ELEVATION_PROPERTIES } from './pointElevation';
+import { isSafeLayerPath } from '@/libs/views/viewState';
 
 /**
  * The property of a feature that holds what its file says that the map does not know: it is written back as it
@@ -38,12 +40,25 @@ const KNOWN_PROPERTIES = new Set([
 const KNOWN_STOCKPILE_PROPERTIES = new Set([...KNOWN_PROPERTIES, ...STOCKPILE_PROPERTIES, 'notes']);
 // A contour has its level and the unit of it, and the flag of one not saved yet, which a file never holds
 const KNOWN_CONTOUR_PROPERTIES = new Set([...KNOWN_PROPERTIES, ...CONTOUR_PROPERTIES, UNSAVED_FLAG]);
+// A point has its elevation, in metres, and the path of the raster it was read from
+const KNOWN_POINT_PROPERTIES = new Set([...KNOWN_PROPERTIES, ...ELEVATION_PROPERTIES]);
 
 /** @param {any} measurementType @returns {ReadonlySet<string>} the properties the map knows of a measurement of that type */
 const knownProperties = measurementType => {
     if (measurementType === 'stockpile') return KNOWN_STOCKPILE_PROPERTIES;
+    if (measurementType === 'point') return KNOWN_POINT_PROPERTIES;
     return measurementType === 'contour' ? KNOWN_CONTOUR_PROPERTIES : KNOWN_PROPERTIES;
 };
+
+/**
+ * The elevation of a point and the raster it was read from, as a file may hold them: both or none. A file is written by
+ * other users, so the path must be one inside the dataset (it is shown as text, and never reaches a request otherwise).
+ * @param {Record<string, any>} properties
+ * @returns {{ elevation: number, elevationRaster: string } | null}
+ */
+function pointElevationOf({ elevation, elevationRaster }) {
+    return typeof elevation === 'number' && Number.isFinite(elevation) && isSafeLayerPath(elevationRaster) ? { elevation, elevationRaster } : null;
+}
 
 /**
  * Convert an OpenLayers feature to a GeoJSON Feature
@@ -121,6 +136,9 @@ function featureToGeoJSON(feature, unitPref = 'metric') {
             latitude: Math.round(lat * 1000000) / 1000000,
             longitude: Math.round(lon * 1000000) / 1000000
         };
+        // The elevation is with the raster it came from, or it is not written
+        const elevation = pointElevationOf(feature.getProperties());
+        if (elevation) Object.assign(calculatedValues, elevation);
     } else {
         measurementType = measurementType || 'unknown';
     }
@@ -226,6 +244,14 @@ function geoJSONToFeature(geoJsonFeature, unitPref) {
     Object.entries(annotationProperties(props)).forEach(([key, value]) => feature.set(key, value));
     const extra = unknownProperties(props, knownProperties(props.measurementType));
     if (Object.keys(extra).length) feature.set(EXTRA_PROPERTIES, extra);
+
+    // Restore the elevation of a point; the reader of the file copied what it holds onto the feature, so a value that
+    // cannot be used (no raster, an unsafe path) is taken off it
+    if (props.measurementType === 'point') {
+        const elevation = pointElevationOf(props);
+        ELEVATION_PROPERTIES.forEach(key => feature.unset(key));
+        if (elevation) Object.entries(elevation).forEach(([key, value]) => feature.set(key, value));
+    }
 
     // Restore name and description
     if (props.name) feature.set('name', props.name);

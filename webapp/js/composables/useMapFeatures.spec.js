@@ -420,3 +420,32 @@ describe('a pile chosen in the measurement list', () => {
         expect(features.stockpilePanelVisible.value).toBe(false);
     });
 });
+
+describe('the georasters a point reads its elevation and coordinates from', () => {
+    const dated = Array.from({ length: 3 }, (_, i) => datedRaster(i));
+
+    // Rows are top first, the last file on top; the first source is also the reference raster
+    it.each([
+        ['the layers on show top-down', async () => start([DSM, DTM, ORTHO]), [ORTHO.path, DTM.path, DSM.path]],
+        ['the raster of the analysis tools first', async () => { start([DSM, DTM, ORTHO]); await stockpileButton(); }, [DTM.path, ORTHO.path, DSM.path]],
+        ['no layer whose eye is closed', async () => { start([DSM, DTM, ORTHO]); features.toggleRasterLayerVisible(ORTHO.path); }, [DTM.path, DSM.path]],
+        ['only the current layer while the timeline is on', async () => start(dated, { view: viewOf(dated, { timeline: { current: dated[1].path } }) }), [dated[1].path]],
+        ['not the raster of the analysis tools once the timeline is on', async () => {
+            start(dated, { view: viewOf(dated) });
+            await stockpileButton();
+            expect(features.analysisTargetPath.value).toBe(dated[2].path);
+            props.view = viewOf(dated, { timeline: { current: dated[1].path } });
+            await nextTick();
+        }, [dated[1].path]]
+    ])('are %s', async (_, setup, expected) => {
+        await setup();
+        expect(features.elevationSources().map(s => s.path)).toEqual(expected);
+        expect(features.referenceRaster()).toMatchObject({ path: expected[0] });
+    });
+
+    it('are none with no georaster, and no reference raster', () => {
+        start([THERMAL]);
+        expect(features.elevationSources()).toEqual([]);
+        expect(features.referenceRaster()).toBeNull();
+    });
+});

@@ -3,7 +3,7 @@
  * fields that apply to the geometry (a point has a colour and its coordinates, no width or fill), Delete for a
  * measurement that exists, Discard for a point just placed, and a save of the properties of the geometry only.
  */
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import Feature from 'ol/Feature';
@@ -13,6 +13,10 @@ import LineString from 'ol/geom/LineString';
 import { fromLonLat } from 'ol/proj';
 import MeasurementPropertiesDialog from './MeasurementPropertiesDialog.vue';
 import { _resetFoldedSectionsForTests } from '@/composables/useFoldedSections';
+import { EPSG_32632_WKT, EPSG_3003_WKT } from '@/libs/map/surveyCrs.fixtures';
+
+const clipboard = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('clipboard-copy', () => ({ default: clipboard }));
 
 let wrapper;
 async function show(feature, props = {}) {
@@ -539,5 +543,128 @@ describe('the Delete button of the properties dialog', () => {
         expect(wrapper.emitted('delete')).toBeUndefined();
         expect(wrapper.emitted('close')).toBeUndefined();
         expect(dialog()).not.toBeNull();
+    });
+});
+
+// A point on the map says where it is in the survey CRS and what the elevation model gives there; the 3D viewer gives the
+// dialog no survey, and it shows none
+describe('the survey coordinates and the elevation of a point', () => {
+    const READ = { elevation: 123.456, raster: 'models/dsm.tif' };
+    // Where the point is: in zone 32 of UTM, E 681902.261 and N 4818800.59
+    const placed = (properties = {}, [lon, lat] = [11.25, 43.5]) =>
+        new Feature({ geometry: new Point(fromLonLat([lon, lat])), measurementType: 'point', ...properties });
+    const survey = (readElevation = vi.fn(async () => READ), referenceWkt = EPSG_32632_WKT) => ({ referenceWkt, readElevation });
+    const row = key => /** @type {HTMLElement} */ (dialog().querySelector(`[data-testid="mp-${key}"]`));
+    const copyOf = key => /** @type {HTMLButtonElement} */ (row(key).querySelector('button'));
+    beforeEach(() => clipboard.mockClear());
+
+    it('gives E, N and the CRS of the raster by name and code, and the elevation with its raster, each with its own copy action', async () => {
+        await show(placed(), { survey: survey() });
+        expect(dialog().querySelector('[data-testid="mp-survey-crs"]').textContent).toBe('EPSG:32632 WGS 84 / UTM zone 32N');
+        expect(row('easting').textContent).toContain('681,902.261 m');
+        expect(row('northing').textContent).toContain('4,818,800.590 m');
+        expect(row('elevation').textContent).toContain('123.46 m (dsm.tif)');
+        expect(dialog().querySelector('[data-testid="mp-survey-notice"]')).toBeNull();
+
+        const names = ['easting', 'northing', 'elevation'].map(key => copyOf(key).getAttribute('aria-label'));
+        expect(new Set(names).size).toBe(3);
+        copyOf('easting').click();
+        copyOf('elevation').click();
+        await flushPromises();
+        expect(clipboard.mock.calls.map(([text]) => text)).toEqual(['681902.261', '123.456']);
+    });
+
+    it('names the raster CRS that was not used and gives the point in UTM', async () => {
+        await show(placed(), { survey: survey(undefined, EPSG_3003_WKT) });
+        expect(dialog().querySelector('[data-testid="mp-survey-crs"]').textContent).toBe('EPSG:32632 WGS 84 / UTM zone 32N');
+        expect(dialog().querySelector('[data-testid="mp-survey-notice"]').textContent).toContain('Monte Mario');
+        expect(row('easting').textContent).toContain('681,902.261');
+    });
+
+    it('gives the point in UTM, with no notice, when the map has no reference raster', async () => {
+        await show(placed(), { survey: survey(undefined, null) });
+        expect(dialog().querySelector('[data-testid="mp-survey-crs"]').textContent).toBe('EPSG:32632 WGS 84 / UTM zone 32N');
+        expect(dialog().querySelector('[data-testid="mp-survey-notice"]')).toBeNull();
+    });
+
+    it('gives no E and N where UTM has no zone, and still gives the elevation', async () => {
+        await show(placed({}, [11.25, 85]), { survey: survey(undefined, null) });
+        expect(row('easting')).toBeNull();
+        expect(row('northing')).toBeNull();
+        expect(dialog().querySelector('[data-testid="mp-survey-notice"]')).not.toBeNull();
+        expect(row('elevation').textContent).toContain('123.46 m');
+    });
+
+    it('is not shown without a survey (the 3D viewer)', async () => {
+        await show(placed());
+        expect(dialog().querySelector('[data-testid="mp-survey"]')).toBeNull();
+    });
+
+    it('is not a part of a measurement that is no point', async () => {
+        await show(line(), { survey: survey() });
+        expect(dialog().querySelector('[data-testid="mp-survey"]')).toBeNull();
+    });
+
+    it('shows that the elevation is being read, then that there is none for no elevation or a failed read', async () => {
+        let answer;
+        const reading = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+        await show(placed(), { survey: survey(reading) });
+        expect(row('elevation').textContent).toContain('Reading');
+        expect(copyOf('elevation').disabled).toBe(true);
+        answer(null);
+        await flushPromises();
+        expect(row('elevation').textContent).toContain('Not available');
+        wrapper.unmount();
+
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await show(placed(), { survey: survey(vi.fn(async () => { throw new Error('500'); })) });
+        expect(row('elevation').textContent).toContain('Not available');
+        expect(copyOf('elevation').disabled).toBe(true);
+    });
+
+    describe('of a point with no stored elevation', () => {
+        it('reads it and stores it only when the dialog is saved', async () => {
+            await show(placed(), { survey: survey() });
+            expect(row('elevation').textContent).toContain('123.46 m');
+            buttonNamed('Save').click();
+            expect(wrapper.emitted('save')[0][0]).toMatchObject({ elevation: 123.456, elevationRaster: 'models/dsm.tif' });
+        });
+
+        it('stores nothing when the dialog is cancelled', async () => {
+            await show(placed(), { survey: survey() });
+            buttonNamed('Cancel').click();
+            expect(wrapper.emitted('save')).toBeUndefined();
+        });
+
+        it('saves no elevation when there is none to give', async () => {
+            await show(placed(), { survey: survey(vi.fn(async () => null)) });
+            buttonNamed('Save').click();
+            expect(wrapper.emitted('save')[0][0]).not.toHaveProperty('elevation');
+            expect(wrapper.emitted('save')[0][0]).not.toHaveProperty('elevationRaster');
+        });
+    });
+
+    it('shows the elevation a point has, reads none and saves none again', async () => {
+        const read = vi.fn(async () => READ);
+        await show(placed({ elevation: 50.5, elevationRaster: 'old/dsm.tif' }), { survey: survey(read) });
+        expect(row('elevation').textContent).toContain('50.50 m (dsm.tif)');
+        buttonNamed('Save').click();
+        expect(read).not.toHaveBeenCalled();
+        expect(wrapper.emitted('save')[0][0]).not.toHaveProperty('elevation');
+    });
+
+    it('reads the elevation of the coordinates typed, and leaves it to the host to store when the point moves', async () => {
+        const read = vi.fn(async () => READ);
+        await show(placed({ elevation: 50.5, elevationRaster: 'old/dsm.tif' }), { survey: survey(read) });
+        const coords = /** @type {HTMLInputElement} */ (document.getElementById('mp-coords'));
+        coords.value = '43.6, 11.3';
+        coords.dispatchEvent(new Event('input'));
+        await flushPromises();
+        expect(read).toHaveBeenCalledWith([11.3, 43.6]);
+        expect(row('elevation').textContent).toContain('123.46 m');
+        buttonNamed('Save').click();
+        const saved = wrapper.emitted('save')[0][0];
+        expect(saved.coordinates).toEqual([11.3, 43.6]);
+        expect(saved).not.toHaveProperty('elevation');
     });
 });
