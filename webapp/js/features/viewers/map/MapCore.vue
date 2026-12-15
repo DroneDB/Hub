@@ -282,7 +282,7 @@ export default {
         // The view on show in the map viewer: the uid of its saved view ('' for a new view of a file), its name and whether it
         // has unsaved changes. A report from this map uses the saved view as it is, or saves the state on show as a new view
         viewInfo: {
-            type: Object,
+            type: /** @type {import('vue').PropType<import('@/composables/useMapReport').MapViewInfo | null>} */ (Object),
             default: null
         },
         // Paths of the layers of the saved view the map shows, as it was saved: the style the view records for them

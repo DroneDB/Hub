@@ -19,7 +19,9 @@ export const BUILD_FAILED_WORDS = 'Build failed';
 /**
  * @typedef {object} LayerPlaceholder
  * @property {string} path  the dataset path of the file
+ * @property {'missing' | 'building' | 'unavailable'} [kind]  why it is not drawn: no such file, its file is being built, or it cannot be read
  * @property {string} [name]  the name of the file (a layer whose file is built)
+ * @property {object | null} [footprint]  where a layer whose file is built lies (its polygon), which the map can zoom to
  * @property {string} text  why it is not drawn, with its path, as it was resolved
  * @property {string} [shortText]  the same with the name of the file
  * @property {() => string | null} [phase]  the state of the build of a layer whose file is built, read now

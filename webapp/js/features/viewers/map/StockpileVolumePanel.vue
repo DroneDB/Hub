@@ -450,7 +450,7 @@ export default {
         // rasters to choose among ({ path, label }), whether the pile can be compared now, whether the rows wait for the
         // server and why the comparison could not be had
         comparison: { type: Object, default: null },
-        compareCandidates: { type: Array, default: () => [] },
+        compareCandidates: { type: /** @type {import('vue').PropType<{ path: string, label: string }[]>} */ (Array), default: () => [] },
         canCompare: { type: Boolean, default: false },
         comparisonLoading: { type: Boolean, default: false },
         comparisonError: { type: String, default: null }

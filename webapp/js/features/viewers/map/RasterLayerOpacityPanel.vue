@@ -108,11 +108,17 @@ const LABEL_MAX = 22;
 const CHANGED_TEXT = 'Changed since this view was saved';
 const NO_DATE = 'No date';
 
+/**
+ * @typedef {{ path: string, name: string, opacity?: number, visible?: boolean, removable?: boolean, plantHealthCapable?: boolean,
+ *             placeholder?: import('@/libs/map/layerPlaceholders').LayerPlaceholder | null }} OpacityRow  a row of the panel; one with a
+ *             `placeholder` is a layer that is not on the map
+ */
+
 export default {
     components: { AddLayerButton },
     props: {
         layers: {
-            type: Array,
+            type: /** @type {import('vue').PropType<OpacityRow[]>} */ (Array),
             default: () => []
         },
         activePlantHealthPath: {
