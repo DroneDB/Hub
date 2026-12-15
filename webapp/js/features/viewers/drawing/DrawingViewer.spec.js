@@ -38,6 +38,7 @@ vi.mock('dxf-viewer', () => ({
             container.appendChild(this.canvas);
             this.destroyed = false;
             this.load = null;
+            this.fits = 0;
             viewers.push(this);
         }
         HasRenderer() { return webgl && !this.destroyed; }
@@ -53,6 +54,8 @@ vi.mock('dxf-viewer', () => ({
         }
         GetBounds() { return { minX: 0, maxX: 10, minY: 0, maxY: 8 }; }
         GetOrigin() { return { x: 0, y: 0 }; }
+        FitView() { this.fits++; }
+        Render() { }
         GetLayers() { return [{ name: 'WALLS', displayName: 'WALLS', color: 0xffffff, visible: true }]; }
         Destroy() { this.destroyed = true; }
     }
@@ -95,6 +98,26 @@ describe('DrawingViewer', () => {
         expect(typeof viewers[0].load.workerFactory).toBe('function');
         expect(wrapper.find('.drawing-layers').text()).toContain('WALLS');
         expect(wrapper.find('.shell-error').text()).toBe('');
+        wrapper.unmount();
+    });
+
+    it('keeps the parsed drawing for the snapping, and has the measuring tools once the drawing is there', async () => {
+        const wrapper = mountViewer();
+        expect(wrapper.find('[data-testid="measure-toolbar"]').exists()).toBe(false);
+        await flushPromises();
+
+        expect(viewers[0].options.retainParsedDxf).toBe(true);
+        expect(wrapper.find('[data-testid="measure-distance"]').attributes('aria-label')).toBeTruthy();
+        expect(wrapper.find('[data-testid="measure-area"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="drawing-snap"]').attributes('aria-pressed')).toBe('true');
+        wrapper.unmount();
+    });
+
+    it('fits the drawing again once the page has laid out around the canvas, so the first view is the fitted one', async () => {
+        const wrapper = mountViewer();
+        await flushPromises();
+        // The library fits as it loads (not counted here); the loading row goes after it and the canvas changes size
+        await vi.waitFor(() => expect(viewers[0].fits).toBe(1));
         wrapper.unmount();
     });
 

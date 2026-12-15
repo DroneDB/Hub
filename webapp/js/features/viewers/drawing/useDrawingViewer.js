@@ -15,7 +15,7 @@
  * drawing is rendered into it by dxf-viewer on every change, and `viewer.value.Render()` draws it once more before a
  * capture of the canvas.
  */
-import { onScopeDispose, ref, shallowRef, watch } from 'vue';
+import { nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue';
 import { DxfViewer } from 'dxf-viewer';
 import { watchContextLoss } from '@/libs/webglContext';
 import { tokenHex } from '@/libs/colorScheme';
@@ -134,6 +134,20 @@ export function useDrawingViewer({ container, background, retainParsedDxf = fals
     }
 
     /**
+     * Fits the whole drawing once the page has laid out around the canvas. The loading row that stood over the view goes when
+     * the load ends and the canvas grows; the viewer learns its new size from a ResizeObserver, in the frame that lays the
+     * page out, and keeps the part of the drawing in view, not the fit. A fit after the second frame is the first view of
+     * the drawing, framed to the canvas as it stays.
+     */
+    async function fitWhenSettled() {
+        const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await nextTick();
+        await nextFrame();
+        await nextFrame();
+        if (!disposed) fit();
+    }
+
+    /**
      * Moves the view for a key of the keyboard (+ - and the arrows).
      * @param {string} key  `KeyboardEvent.key`
      * @returns {boolean} whether the key moved the view
@@ -209,5 +223,5 @@ export function useDrawingViewer({ container, background, retainParsedDxf = fals
 
     onScopeDispose(dispose);
 
-    return { viewer, ready, phase, layers, cursor, create, load, fit, moveByKey, showLayer, setPhase, dispose };
+    return { viewer, ready, phase, layers, cursor, create, load, fit, fitWhenSettled, moveByKey, showLayer, setPhase, dispose };
 }

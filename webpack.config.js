@@ -37,7 +37,7 @@ async function minifyPotreeScript(content) {
 const isProduction = process.env.NODE_ENV === 'production';
 
 // Text assets worth a precompressed twin
-const COMPRESSIBLE = /\.(js|css|html|svg|wasm|json|txt|xml)$/i;
+const COMPRESSIBLE = /\.(js|css|html|svg|wasm|json|txt|xml|ttf)$/i;
 
 module.exports = {
     mode: isProduction ? 'production' : 'development',

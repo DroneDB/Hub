@@ -135,7 +135,7 @@ describe('createAppRouter: embedded pages', () => {
 
     it('serves the viewers and the saved views, also when the path segment holds %2F, %2B and %3D', () => {
         const router = createAppRouter(true);
-        const viewers = ['map', 'pointcloud', 'markdown', 'model', 'unified', 'splat', 'panorama'];
+        const viewers = ['map', 'pointcloud', 'markdown', 'model', 'unified', 'splat', 'panorama', 'drawing'];
         for (const viewer of viewers) {
             const route = router.resolve(`/r/acme/site/view/6ZW%2F5Z%2BOLnRpZg%3D%3D/${viewer}?embed=1`);
             expect(route.name).not.toBe('NotFound');
@@ -148,7 +148,7 @@ describe('createAppRouter: embedded pages', () => {
     it('lists as embeddable exactly the routes that Share and Embed give links for', () => {
         const router = createAppRouter(true);
         const names = router.getRoutes().filter(r => r.meta.embeddable).map(r => r.name).sort();
-        expect(names).toEqual(['MapViewer', 'Markdown', 'Model', 'NotFound', 'Panorama', 'PointCloud', 'SavedView', 'Splat', 'UnifiedViewer']);
+        expect(names).toEqual(['DrawingViewer', 'MapViewer', 'Markdown', 'Model', 'NotFound', 'Panorama', 'PointCloud', 'SavedView', 'Splat', 'UnifiedViewer']);
     });
 });
 

@@ -4,7 +4,25 @@
                  settings-button="bottom-right" settings-title="Drawing settings" settings-id="drawing-settings"
                  nav-toolbar :gestures="GESTURES" @home="drawing.fit" @build="buildWait.build">
         <div ref="container" class="drawing-canvas" :class="{ light: background === 'light' }" />
+        <!-- The measurements, over the view: the pointer goes through it to the view -->
+        <canvas ref="overlay" class="drawing-overlay" aria-hidden="true" />
         <DrawingLayerPanel v-if="drawing.ready.value" :layers="drawing.layers.value" @toggle="drawing.showLayer" />
+        <!-- The tools, top left: the one measure toolbar of the viewers, with the snap toggle after its tools. They wait for the drawing -->
+        <div v-if="drawing.ready.value" class="drawing-tools">
+            <MeasureToolbar :active-kind="measure.kind.value" :kinds="MEASURE_KINDS" :count="measure.count.value" :metric="unitsKnown"
+                            labelled @measure="measure.start" @finish="measure.finish" @cancel="measure.cancel" @clear="measure.clear">
+                <template #extra>
+                    <button type="button" :class="{ active: measure.snapEnabled.value }" :aria-pressed="measure.snapEnabled.value"
+                            title="Snap to the end points, vertices and centres of the drawing" aria-label="Snap to points"
+                            data-testid="drawing-snap" @click="measure.toggleSnap">
+                        <i class="fa-solid fa-magnet" />
+                        <span v-if="!compact" class="tool-label">Snap</span>
+                    </button>
+                </template>
+            </MeasureToolbar>
+        </div>
+        <!-- What the last measurement says, for a screen reader (the numbers are painted on the canvas) -->
+        <p class="drawing-measure-result" role="status" aria-live="polite" data-testid="drawing-measure-result">{{ measure.result.value }}</p>
         <div v-if="readout" class="drawing-readout" data-testid="drawing-cursor">
             <span>X {{ readout.x }}</span>
             <span>Y {{ readout.y }}</span>
@@ -16,6 +34,15 @@
                 <span :id="backgroundLabelId">Background</span>
                 <SelectButton v-model="background" :options="BACKGROUNDS" option-label="label" option-value="value"
                               :allow-empty="false" size="small" :aria-labelledby="backgroundLabelId" />
+            </div>
+            <div class="drawing-setting">
+                <span>Export the view</span>
+                <div class="drawing-export">
+                    <Button label="Export PNG" icon="fa-solid fa-image" severity="secondary" size="small" :disabled="!drawing.ready.value || exporter.busy.value"
+                            data-testid="drawing-export-png" @click="exporter.exportPng" />
+                    <Button label="Export PDF" icon="fa-solid fa-file-pdf" severity="secondary" size="small" :disabled="!drawing.ready.value || exporter.busy.value"
+                            data-testid="drawing-export-pdf" @click="exporter.exportPdf" />
+                </div>
             </div>
         </template>
     </ViewerShell>
@@ -30,19 +57,25 @@
  *
  * A drawing that is too large, or that cannot be shown, says so and offers the other viewers of the file. The view has
  * the layer panel (top right), the cursor position (bottom right), and Home, fullscreen and help (bottom left, the
- * shell's toolbar); the settings hold the background. Tools that work on the drawing (measuring, export) add their
- * buttons to the shell's `nav` slot and their entries to its `settings` slot, and read the viewer from `drawing.viewer`.
+ * shell's toolbar); the settings hold the background and the exports. The measuring tools (top left, snapping to the
+ * points of the drawing) paint over the view (useDrawingMeasure); Export PNG and Export PDF save the view as it is, with the
+ * measurements (useDrawingExport). Enter finishes and Esc cancels a measurement; they never leave the page.
  */
 import { computed, inject, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 import ddb from 'ddb';
+import Button from 'primevue/button';
 import SelectButton from 'primevue/selectbutton';
 import ViewerShell from '@/components/ViewerShell.vue';
+import MeasureToolbar from '@/components/MeasureToolbar.vue';
 import DrawingLayerPanel from './DrawingLayerPanel.vue';
 import DrawingAlternatives from './DrawingAlternatives.vue';
 import { useDrawingViewer } from './useDrawingViewer';
+import { useDrawingMeasure } from './useDrawingMeasure';
+import { useDrawingExport } from './useDrawingExport';
 import { useViewerEntry } from '@/composables/useViewerEntry';
 import { useViewerBuild, isBuildWait } from '@/composables/useViewerBuild';
 import { useChoicePreference } from '@/composables/usePreference';
+import { useStackedLayout } from '@/composables/useStackedLayout';
 import { PREF, prefOptions } from '@/libs/preferences';
 import { isCadDrawing } from '@/libs/cadCrs';
 import { formatNumber } from '@/libs/format';
@@ -54,7 +87,8 @@ import { drawingSourceOf } from '@/libs/drawing/drawingSource';
 import { downloadDrawing, drawingByteLength } from '@/libs/drawing/drawingDownload';
 import { otherViewers } from '@/libs/drawing/drawingAlternatives';
 import { failureMessage, phaseText, TOO_LARGE_TEXT } from '@/libs/drawing/drawingMessages';
-import { unitsOf } from '@/libs/drawing/drawingView';
+import { UNNAMED_UNITS, unitsOf } from '@/libs/drawing/drawingView';
+import { KIND } from '@/libs/drawing/drawingMeasure';
 
 defineOptions({ name: 'DrawingViewer' });
 
@@ -67,6 +101,8 @@ const GESTURES = [
 ];
 // SelectButton takes a mutable list
 const BACKGROUNDS = [...prefOptions(PREF.DRAWING_BACKGROUND, { dark: 'Dark', light: 'Light' })];
+// The tools of the measure toolbar
+const MEASURE_KINDS = [KIND.DISTANCE, KIND.AREA];
 // A drawing is a vector entry (the type lists of ViewerEntry are typed as text, the entry types are numbers)
 const DRAWING_TYPES = /** @type {any[]} */ ([ddb.entry.type.VECTOR]);
 
@@ -76,15 +112,21 @@ const { entry, dataset, permissions, loading, error, loadError, entryLoaded } = 
 const embed = inject('embed', false);
 const background = useChoicePreference(PREF.DRAWING_BACKGROUND);
 const container = ref(null);
+const overlay = ref(null);
+const compact = useStackedLayout();
 const settingsOpen = ref(false);
 const backgroundLabelId = useId();
 
 const drawing = useDrawingViewer({
     container,
     background: () => background.value,
+    // The snapping reads the points of the parsed drawing
+    retainParsedDxf: true,
     onContextLost: message => { error.value = message; },
     onContextRestored: () => { error.value = ''; }
 });
+const measure = useDrawingMeasure({ drawing, overlay, units: () => unitsOf(entry.value) });
+const exporter = useDrawingExport({ drawing, measure, path: () => entry.value?.path ?? '', onError: message => { error.value = message; } });
 const buildWait = useViewerBuild({ dataset, path: () => entry.value?.path, permissions, reload: reloadAfterBuild });
 
 // The drawing is being checked, downloaded and read
@@ -96,6 +138,9 @@ const abort = new AbortController();
 
 const loadingText = computed(() => phaseText(drawing.phase.value?.phase ?? null, drawing.phase.value?.done, drawing.phase.value?.total));
 const alternatives = computed(() => (dataset.value && entry.value ? otherViewers(dataset.value, entry.value, { viewerOnly: !!embed }) : []));
+
+// A drawing whose units have no name measures in "units": the toolbar says so
+const unitsKnown = computed(() => unitsOf(entry.value) !== UNNAMED_UNITS);
 
 const readout = computed(() => {
     const at = drawing.cursor.value;
@@ -113,6 +158,8 @@ async function load() {
     tooLarge.value = false;
     failed.value = false;
     error.value = '';
+    // Measurements are of the drawing that was shown: a drawing loaded again (after its build) starts without them
+    measure.clear();
     try {
         const { default: FileAvailabilityChecker } = await import(/* webpackChunkName: "buildcheck" */ '@/libs/build/fileAvailabilityChecker');
         const availability = await FileAvailabilityChecker.check(dataset.value, entry.value, 'drawing', { current: true });
@@ -147,6 +194,8 @@ async function load() {
     } finally {
         working.value = false;
     }
+    // The loading row has gone and the canvas has its final size: the first view fits to it
+    if (drawing.ready.value) await drawing.fitWhenSettled();
 }
 
 // The build ended: the file as listed now, and the drawing opens
@@ -159,10 +208,11 @@ async function reloadAfterBuild() {
     }
 }
 
-// + and - zoom and the arrows pan, unless a field or a dialog has the keys
+// + and - zoom, the arrows pan, Esc and Enter end a measurement, unless a field or a dialog has the keys
 function onKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || isTypingTarget(e.target) || inModalDialog(e.target)) return;
-    if (drawing.moveByKey(e.key)) e.preventDefault();
+    // Esc and Enter belong to the measurement under way, also when a button of the toolbar has the focus
+    if (measure.onKey(e) || drawing.moveByKey(e.key)) e.preventDefault();
 }
 
 onMounted(async () => {
@@ -192,6 +242,35 @@ onBeforeUnmount(() => {
     background: var(--ddb-paper);
 }
 
+/* Over the view, under the tools and panels; it never takes the pointer */
+.drawing-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 50;
+    pointer-events: none;
+}
+
+/* Top left, as far as the layers button of the top right allows */
+.drawing-tools {
+    position: absolute;
+    top: var(--ddb-spacing-md);
+    left: var(--ddb-spacing-md);
+    z-index: 100;
+    max-width: calc(100% - 2 * var(--ddb-spacing-md) - 5rem);
+}
+
+.drawing-measure-result {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
 /* Left of the settings button, which has the corner */
 .drawing-readout {
     position: absolute;
@@ -213,5 +292,11 @@ onBeforeUnmount(() => {
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
+}
+
+.drawing-export {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
 }
 </style>
