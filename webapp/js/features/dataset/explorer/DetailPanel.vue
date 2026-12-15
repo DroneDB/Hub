@@ -94,6 +94,7 @@
 
         <!-- Nothing selected: the folder on show. The panel stays where it is, so the list keeps its width -->
         <div v-else class="detail-content selection-summary">
+            <FolderBreakdown :items="folder.items" />
             <p class="selection-note">Select an item to see its details.</p>
         </div>
     </div>
@@ -119,6 +120,7 @@ import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
 import { shownBuildStatus, activeBuildState, canAskForThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
+import FolderBreakdown from '@/features/dataset/explorer/FolderBreakdown.vue';
 import { useBandNames } from '@/composables/useBandNames';
 import TruncatedName from '@/components/TruncatedName.vue';
 import Button from 'primevue/button';
@@ -139,7 +141,7 @@ const PREVIEW_FALLBACK_CSS_PX = 400;
 const PREVIEW_MAX_HEIGHT_CSS_PX = 300;
 
 export default {
-    components: { PropsTable, TruncatedName, Button, MessageBox },
+    components: { PropsTable, FolderBreakdown, TruncatedName, Button, MessageBox },
     // The page asks before rebuilding (useDatasetActions.confirmBuild)
     inject: { showBuildConfirm: { default: null } },
     props: {
@@ -157,7 +159,8 @@ export default {
             type: Array,
             default: () => []
         },
-        // The folder on show, for when nothing is selected: { name }. Without it the panel says that nothing is selected
+        // The folder on show, for when nothing is selected: { name, items } (items: what it holds, the types of its files
+        // as charts; none while it is read). Without it the panel says that nothing is selected
         folder: {
             type: Object,
             default: null

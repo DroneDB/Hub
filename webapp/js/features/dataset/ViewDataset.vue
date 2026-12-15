@@ -255,10 +255,12 @@ const shownFile = computed(() => {
 });
 // A panel that closed because its file is gone does not open again for a file that comes back at that path
 watch(shownFile, file => { if (!file) detailFile.value = null; });
-// What the panel shows with nothing selected: the name of the folder on show (the dataset at its root). What the folder
-// holds is in the location bar above the list, not here again
+// What the panel shows with nothing selected: the name of the folder on show (the dataset at its root) and its items, for
+// the types of its files (none while it is read: the list can still be the folder left). The count and the size of the
+// folder are in the location bar above the list, not there again
 const shownFolder = computed(() => ({
-    name: listing.currentPath.value ? ddb.pathutils.basename(listing.currentPath.value) : (rootEntry.value ? ddb.utils.entryLabel(rootEntry.value) : '')
+    name: listing.currentPath.value ? ddb.pathutils.basename(listing.currentPath.value) : (rootEntry.value ? ddb.utils.entryLabel(rootEntry.value) : ''),
+    items: listing.isLoading.value || listing.unreadable.value ? [] : listing.files.value
 }));
 // An upload that ends while this dataset is open shows in its listing, also one that the user started on another page
 // and that went on in the background

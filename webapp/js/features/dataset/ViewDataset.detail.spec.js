@@ -140,10 +140,11 @@ describe('ViewDataset detail panel follows the list', () => {
         await flushPromises();
 
         expect(h_.panelProps.file).toBeNull();
-        expect(h_.panelProps.folder).toEqual({ name: 'Brighton Beach' });
+        expect(h_.panelProps.folder).toEqual({ name: 'Brighton Beach', items: h_.listing.files.value });
         h_.listing.currentPath.value = 'flights/day 1';
+        h_.listing.isLoading.value = true;
         await flushPromises();
-        expect(h_.panelProps.folder).toEqual({ name: 'day 1' });
+        expect(h_.panelProps.folder).toEqual({ name: 'day 1', items: [] });
     });
 
     it('shows the next selected item when the shown one is removed but others stay selected', async () => {
