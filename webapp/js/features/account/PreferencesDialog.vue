@@ -99,6 +99,7 @@ import { currencyChoices, normalizeCurrency } from '@/libs/format';
 import { Basemaps } from '@/libs/map/basemaps';
 import { ORG_SORT_OPTIONS } from '@/libs/organizationList';
 import { PREF, PREF_DEFAULTS, removePref } from '@/libs/preferences';
+import { APPEARANCES } from '@/libs/colorScheme';
 import { followDatasetTablePreferences, followOrgPageSettings, getDatasetTablePreferences, getOrgPageSettings, orgPageChoice, saveDatasetTablePreferences,
     saveOrgPageSettings } from '@/libs/storageUtils';
 import { isPageSize } from '@/libs/pageSize';
@@ -189,7 +190,6 @@ const modelDetail = useChoicePreference(PREF.MODEL_DETAIL);
 // The theme (libs/colorScheme.js applies it): a stored value that is not a choice shows as System,
 // which is what the page follows then
 const appearance = useChoicePreference(PREF.APPEARANCE);
-const APPEARANCE_OPTIONS = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }];
 
 // A stored sort that is not one the list knows shows as the default, which is what the list uses
 const orgSortColumn = computed({
@@ -375,7 +375,7 @@ const TABS = [
         value: 'appearance', label: 'Appearance', icon: 'fa-solid fa-circle-half-stroke', sections: [], devicePrefs: [PREF.APPEARANCE],
         groups: [{
             controls: [
-                select('appearance', 'Theme', appearance, APPEARANCE_OPTIONS,
+                select('appearance', 'Theme', appearance, APPEARANCES,
                     { hint: ref('System follows the light or dark setting of your device. The choice is kept on this device only.') })
             ]
         }]

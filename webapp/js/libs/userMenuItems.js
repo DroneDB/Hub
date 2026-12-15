@@ -6,6 +6,7 @@
  * The same pattern as libs/dataset/explorerTools.js and libs/contextMenuItems.js.
  */
 import { storageUsage } from '@/libs/storageUsage';
+import { APPEARANCES } from '@/libs/colorScheme';
 
 /**
  * @typedef {object} StorageInfo
@@ -27,6 +28,7 @@ import { storageUsage } from '@/libs/storageUsage';
  * @property {string} [rel]
  * @property {() => void} [command]
  * @property {MenuItem[]} [items]  the items of a group; the label of an item with items is the group's title
+ * @property {boolean} [themeSwitch]  the row is the theme switch (components/ThemeSwitch.vue), not a command
  */
 
 /**
@@ -39,6 +41,7 @@ import { storageUsage } from '@/libs/storageUsage';
  * @property {boolean} [fileUploads]  the user may create datasets: the menu has Upload
  * @property {StorageInfo|null} storage  null: not read, or hidden
  * @property {Versions|null} [versions]  the running versions (an administrator sees them, with System health)
+ * @property {string} [appearance]  the Appearance choice in force (System, Light, Dark), which the Theme row names
  * @property {Record<'myDatasets'|'upload'|'storage'|'account'|'preferences'|'users'|'tasks'|'config'|'logout', () => void>} run
  *   what each entry does
  */
@@ -92,8 +95,18 @@ function externalEntry(label, icon, url) {
 }
 
 /**
+ * The Theme row of the user menu: the theme switch, named with the choice in force for assistive technology.
+ * @param {string|undefined} appearance
+ * @returns {MenuItem}
+ */
+export function themeEntry(appearance) {
+    const current = APPEARANCES.find(option => option.value === appearance) ?? APPEARANCES[0];
+    return { label: 'Theme', ariaLabel: `Theme: ${current.label}`, icon: 'fa-solid fa-circle-half-stroke', class: 'user-menu-theme', themeSwitch: true };
+}
+
+/**
  * The user menu, in groups. The first entry names the user (disabled). The Account group has the user's datasets,
- * Upload (unless creating datasets is off), their storage, My Account (a local user), Preferences and Logout; the
+ * Upload (unless creating datasets is off), their storage, My Account (a local user), Theme, Preferences and Logout; the
  * Administration group, for an administrator, has Users (local authentication), Tasks, Configuration, and the
  * Hangfire, API documentation and System health pages, which open in a new tab (their names say so), and the
  * running versions on a line of their own.
@@ -101,7 +114,7 @@ function externalEntry(label, icon, url) {
  * @returns {MenuItem[]}  empty when nobody is signed in
  */
 export function userMenuItems(state) {
-    const { loggedIn, username, isAdmin, accountManagement, usersManagement, fileUploads, storage, versions, run } = state;
+    const { loggedIn, username, isAdmin, accountManagement, usersManagement, fileUploads, storage, versions, appearance, run } = state;
     if (!loggedIn) return [];
 
     /** @type {MenuItem[]} */
@@ -110,6 +123,7 @@ export function userMenuItems(state) {
     const storageRow = storageEntry(storage, run.storage);
     if (storageRow) account.push(storageRow);
     if (accountManagement) account.push({ label: 'My Account', icon: 'fa-solid fa-user', command: run.account });
+    account.push(themeEntry(appearance));
     account.push({ label: 'Preferences', icon: 'fa-solid fa-sliders', command: run.preferences });
     account.push({ separator: true });
     account.push({ label: 'Logout', icon: 'fa-solid fa-right-from-bracket', command: run.logout });

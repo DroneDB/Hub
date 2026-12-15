@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { userMenuItems, primaryNavItems, storageEntry, versionsLine } from './userMenuItems';
+import { userMenuItems, primaryNavItems, storageEntry, themeEntry, versionsLine } from './userMenuItems';
 
 const run = () => ({
     myDatasets: vi.fn(), upload: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), tasks: vi.fn(), config: vi.fn(), logout: vi.fn()
@@ -19,7 +19,7 @@ describe('userMenuItems', () => {
         const items = userMenuItems(state());
         expect(items[0]).toMatchObject({ label: 'maria', disabled: true, class: 'user-menu-header' });
         expect(items.map(i => i.label)).toEqual(['maria', 'Account']);
-        expect(labels(group(items, 'Account').items)).toEqual(['My Datasets', 'Upload', 'My Account', 'Preferences', 'Logout']);
+        expect(labels(group(items, 'Account').items)).toEqual(['My Datasets', 'Upload', 'My Account', 'Theme', 'Preferences', 'Logout']);
     });
 
     it('has no Upload when the creation of datasets is off', () => {
@@ -72,6 +72,18 @@ describe('userMenuItems', () => {
         expect(labels(account).slice(0, 3)).toEqual(['My Datasets', 'Upload', 'Storage: 100 B of 1,000 B · 10%']);
         account[2].command();
         expect(s.run.storage).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('themeEntry', () => {
+    it.each([
+        // the choice in force, the accessible name of the row: a value that is not a choice is System
+        ['dark', 'Theme: Dark'],
+        ['light', 'Theme: Light'],
+        [undefined, 'Theme: System']
+    ])('%s: %s, a switch and no command', (appearance, name) => {
+        expect(themeEntry(appearance)).toMatchObject({ label: 'Theme', ariaLabel: name, themeSwitch: true });
+        expect(themeEntry(appearance)).not.toHaveProperty('command');
     });
 });
 

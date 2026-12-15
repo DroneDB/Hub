@@ -104,6 +104,16 @@
                 </div>
             </Alert>
 
+            <!-- A visitor who is not signed in has no user menu: the theme switch opens from its own button -->
+            <template v-if="!loggedIn">
+                <Button class="theme-button" severity="secondary" size="small" text :title="themeName" :aria-label="themeName"
+                        aria-haspopup="dialog" :aria-expanded="themeOpen" @click="toggleThemePanel">
+                    <i :class="themeIcon" aria-hidden="true" />
+                </Button>
+                <Popover ref="themePanel" aria-label="Theme" @show="themeOpen = true" @hide="themeOpen = false">
+                    <ThemeSwitch />
+                </Popover>
+            </template>
             <!-- Not on Login itself: there it would start again without the page to come back to -->
             <Button v-if="!loggedIn && !onLoginRoute" size="small" title="Sign In" aria-label="Sign In" @click="login">
                 <i class="fa-solid fa-lock" /><span class="d-none d-sm-inline ms-1">Sign In</span>
@@ -116,7 +126,20 @@
                 <span class="user-name d-none d-md-inline">{{ username }}</span>
                 <span v-if="isAdmin" class="user-role d-none d-md-inline">Admin</span>
             </Button>
-            <Menu id="user_menu" ref="userMenu" :model="userMenuItems" :popup="true" :pt="userMenuPt" @show="menuOpen = true" @hide="onMenuHide" />
+            <Menu id="user_menu" ref="userMenu" :model="userMenuItems" :popup="true" :pt="userMenuPt" @show="menuOpen = true" @hide="onMenuHide">
+                <template #item="{ item, props, label }">
+                    <!-- The Theme row: a press on the switch changes the theme and leaves the menu open (ThemeSwitch in-menu) -->
+                    <div v-if="item.themeSwitch" v-bind="props.action" class="user-menu-theme-row">
+                        <span v-bind="props.icon" />
+                        <span v-bind="props.label">{{ label }}</span>
+                        <ThemeSwitch in-menu class="user-menu-theme-switch" />
+                    </div>
+                    <a v-else v-bind="props.action" :href="item.url" :target="item.target" :rel="item.rel">
+                        <span v-if="item.icon" v-bind="props.icon" />
+                        <span v-bind="props.label">{{ label }}</span>
+                    </a>
+                </template>
+            </Menu>
         </nav>
 
         <ShareEmbed v-if="shareFile" :file="shareFile" @close="handleCloseShareEmbed" />
@@ -141,6 +164,8 @@ import { storageUsage } from '@/libs/storageUsage';
 import emitter from '@/libs/eventBus';
 import Button from 'primevue/button';
 import Menu from 'primevue/menu';
+import Popover from 'primevue/popover';
+import ThemeSwitch from '@/components/ThemeSwitch.vue';
 import ProgressBar from 'primevue/progressbar';
 import MessageBox from '@/components/MessageBox.vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';
@@ -156,6 +181,9 @@ import { describeSelection, selectionSize } from '@/libs/dataset/selection';
 import { resolveAction } from '@/libs/dataset/explorerActions';
 import { permissionsOf } from '@/libs/datasetPermissions';
 import { userMenuItems, primaryNavItems } from '@/libs/userMenuItems';
+import { useChoicePreference } from '@/composables/usePreference';
+import { PREF } from '@/libs/preferences';
+import { APPEARANCES, stepAppearance } from '@/libs/colorScheme';
 import { headerLogos } from '@/libs/hubBranding';
 
 // The dataset actions of the header, in the registry (libs/dataset/explorerActions.js)
@@ -163,6 +191,8 @@ const HEADER_ACTIONS = Object.freeze(['download', 'share-embed', 'settings']);
 // What each shows beside its icon from md up; the accessible name stays the registry's label
 // ('Download entire dataset' contains 'Download')
 const SHORT_LABELS = Object.freeze({ download: 'Download', 'share-embed': 'Share', settings: 'Settings' });
+// The keys that move the theme on the Theme row of the user menu, and by how many choices
+const THEME_KEYS = Object.freeze({ ArrowLeft: -1, ArrowRight: 1, Enter: 1, NumpadEnter: 1, Space: 1 });
 
 // Opened from the user menu only: its code loads the first time it is shown
 // Lazy: the release notes need the markdown renderer, which only admins who open them should load
@@ -183,6 +213,8 @@ export default {
         PreferencesDialog,
         Button,
         Menu,
+        Popover,
+        ThemeSwitch,
         ProgressBar,
         MessageBox
     },
@@ -191,7 +223,9 @@ export default {
     setup() {
         const { runHeavyTask } = useHeavyTask();
         const { updateInfo, updateAvailable, enabled: updateCheckActive, load: loadUpdateInfo } = useUpdateCheck();
-        return { runHeavyTask, updateInfo, updateAvailable, updateCheckActive, loadUpdateInfo, SHORT_LABELS };
+        // The theme of this device (libs/colorScheme.js applies it): the Theme row of the menu names it, its keys change it
+        const appearance = useChoicePreference(PREF.APPEARANCE);
+        return { runHeavyTask, updateInfo, updateAvailable, updateCheckActive, loadUpdateInfo, SHORT_LABELS, appearance };
     },
     data: function () {
 
@@ -211,6 +245,8 @@ export default {
             storageInfoDialogOpen: false,
             // The user menu is open (aria-expanded of its button)
             menuOpen: false,
+            // The theme switch of a visitor who is not signed in is open
+            themeOpen: false,
             usersManagement: false,
             accountManagement: false,
             shareFile: null,
@@ -231,6 +267,8 @@ export default {
         // The popup menu is rendered in <body>: styled through pass-through, not global CSS
         userMenuPt: function () {
             return {
+                // Before the menu's own keys (capture): the arrow keys, Enter and Space on the Theme row change the theme
+                root: { onKeydownCapture: this.onUserMenuKey },
                 // An item's ariaLabel replaces the label as its accessible name
                 item: ({ context }) => (context.item?.ariaLabel ? { 'aria-label': context.item.ariaLabel } : {}),
                 itemIcon: { style: { width: '1.25rem', display: 'inline-flex', justifyContent: 'center' } },
@@ -354,6 +392,7 @@ export default {
                 fileUploads: this.fileUploads,
                 storage: this.storageInfo,
                 versions: this.versions,
+                appearance: this.appearance,
                 run: {
                     myDatasets: () => this.myDatasets(),
                     upload: () => this.$router.push({ name: 'Upload' }),
@@ -366,6 +405,16 @@ export default {
                     logout: () => this.logout()
                 }
             });
+        },
+        // The theme button of a visitor who is not signed in: the icon and the name of the choice in force
+        themeChoice: function () {
+            return APPEARANCES.find(option => option.value === this.appearance) ?? APPEARANCES[0];
+        },
+        themeIcon: function () {
+            return this.themeChoice.icon;
+        },
+        themeName: function () {
+            return `Theme: ${this.themeChoice.label}`;
         },
         // Organizations, as a link of the header (Upload is in the user menu); not on the page it leads to
         primaryNav: function () {
@@ -606,6 +655,24 @@ export default {
         toggleUserMenu: function (event) {
             this.$refs.userMenu.toggle(event);
         },
+        /** @param {Event} event */
+        toggleThemePanel: function (event) {
+            /** @type {import('primevue/popover').default} */ (this.$refs.themePanel).toggle(event);
+        },
+
+        // A key on the open user menu, before the menu reads it. On the Theme row (the item the list points to)
+        // Left and Right move the theme along System, Light, Dark, and Enter and Space to the next one; the menu
+        // stays open. Any other key, and any key on another row, is the menu's.
+        onUserMenuKey: function (event) {
+            const step = THEME_KEYS[event.code];
+            if (!step) return;
+            const id = event.target?.getAttribute?.('aria-activedescendant');
+            const row = id ? document.getElementById(id) : null;
+            if (!row?.classList.contains('user-menu-theme')) return;
+            event.preventDefault();
+            event.stopPropagation();
+            this.appearance = stepAppearance(this.appearance, step);
+        },
 
         // The menu closed. When it closed while its list had the focus (Tab, or Escape) the list is gone with
         // the menu, and the focus would be lost: it goes back to the button, from where Tab moves on
@@ -774,5 +841,14 @@ export default {
         font-weight: bold;
         margin-bottom: var(--ddb-spacing-xs);
     }
+}
+
+/* The Theme row of the user menu, rendered in <body> (outside #header) from this template: the switch at the end */
+.user-menu-theme-row {
+    gap: var(--ddb-spacing-sm);
+}
+
+.user-menu-theme-switch {
+    margin-inline-start: auto;
 }
 </style>

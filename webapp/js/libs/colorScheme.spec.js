@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
     DARK_CLASS, SYSTEM_DARK_QUERY, resolveScheme, isEmbedded, currentScheme, applyScheme, startColorScheme,
-    onColorSchemeChange, colorToken
+    onColorSchemeChange, colorToken, stepAppearance
 } from './colorScheme';
 import { PREF, setPref, removePref, _resetPrefListenersForTests } from './preferences';
 
@@ -65,6 +65,20 @@ describe('resolveScheme', () => {
         ['light', true, true, 'dark']
     ])('%s with a dark system %s, embedded %s: %s', (appearance, systemDark, embedded, scheme) => {
         expect(resolveScheme(appearance, systemDark, embedded)).toBe(scheme);
+    });
+});
+
+describe('stepAppearance', () => {
+    it.each([
+        // appearance, step, result: round the list System, Light, Dark
+        ['system', 1, 'light'],
+        ['dark', 1, 'system'],
+        ['system', -1, 'dark'],
+        ['light', -1, 'system'],
+        // A value that is not a choice counts as System
+        ['sepia', 1, 'light']
+    ])('%s by %i: %s', (appearance, step, result) => {
+        expect(stepAppearance(appearance, step)).toBe(result);
     });
 });
 

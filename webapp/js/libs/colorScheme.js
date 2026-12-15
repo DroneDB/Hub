@@ -15,7 +15,7 @@
  * when it draws, and draws again on `onColorSchemeChange`.
  */
 import { hexRgba } from '@/libs/palette';
-import { PREF, getPref, onPrefChange, prefChoice } from '@/libs/preferences';
+import { PREF, PREF_CHOICES, getPref, onPrefChange, prefChoice, prefOptions } from '@/libs/preferences';
 
 /** The class on <html> under which every colour takes its dark value. */
 export const DARK_CLASS = 'app-dark';
@@ -25,6 +25,30 @@ export const SYSTEM_DARK_QUERY = '(prefers-color-scheme: dark)';
 
 /** @typedef {'light'|'dark'} ColorScheme */
 /** @typedef {'system'|'light'|'dark'} Appearance */
+
+/** The icon of each Appearance choice: the screen of the device for System. */
+const APPEARANCE_ICONS = Object.freeze({ system: 'fa-solid fa-desktop', light: 'fa-solid fa-sun', dark: 'fa-solid fa-moon' });
+
+/**
+ * The Appearance choices in their order, with a label and an icon: the Preferences select and the
+ * theme switch of the header (components/ThemeSwitch.vue) show the same ones.
+ * @type {ReadonlyArray<{ value: Appearance, label: string, icon: string }>}
+ */
+export const APPEARANCES = Object.freeze(prefOptions(PREF.APPEARANCE, { system: 'System', light: 'Light', dark: 'Dark' })
+    .map(option => Object.freeze({ ...option, value: /** @type {Appearance} */ (option.value), icon: APPEARANCE_ICONS[option.value] })));
+
+/**
+ * The Appearance choice `step` places after `appearance` (before it when negative), round the list:
+ * what the arrow keys of the theme switch do. A value that is not a choice counts as System.
+ * @param {unknown} appearance
+ * @param {number} step
+ * @returns {Appearance}
+ */
+export function stepAppearance(appearance, step) {
+    const choices = PREF_CHOICES[PREF.APPEARANCE];
+    const at = choices.indexOf(prefChoice(PREF.APPEARANCE, appearance));
+    return /** @type {Appearance} */ (choices[(((at + step) % choices.length) + choices.length) % choices.length]);
+}
 
 /**
  * The scheme to show.

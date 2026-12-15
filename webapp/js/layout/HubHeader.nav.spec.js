@@ -146,7 +146,7 @@ describe('the main navigation', () => {
         const groups = wrapper.vm.userMenuItems.filter(i => i.items).map(i => [i.label, i.items.filter(e => !e.separator).map(e => e.label)]);
         expect(groups).toEqual([
             ['Administration', ['Manage Users', 'Tasks', 'Configuration', 'Hangfire', 'API Docs', 'System health']],
-            ['Account', ['My Datasets', 'Upload', 'My Account', 'Preferences', 'Logout']]
+            ['Account', ['My Datasets', 'Upload', 'My Account', 'Theme', 'Preferences', 'Logout']]
         ]);
         // The destination of the primary navigation is not repeated in the menu
         const all = wrapper.vm.userMenuItems.flatMap(i => i.items ?? [i]).map(i => i.label);

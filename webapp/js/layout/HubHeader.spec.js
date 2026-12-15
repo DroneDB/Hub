@@ -60,6 +60,7 @@ const { xAuthAvailable, clearXAuthSignedOut } = await import('@/libs/api/xauth')
 const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 const { explorerTools } = await import('@/libs/dataset/explorerTools');
 const { actionMenuItem } = await import('@/libs/dataset/explorerActions');
+const { PREF, getPref, removePref } = await import('@/libs/preferences');
 
 const AVAILABLE = { currentVersion: '2.0.0', latestVersion: '2.1.0', isUpdateAvailable: true, isSecurityUpdate: false, releaseNotes: 'Notes' };
 
@@ -200,11 +201,12 @@ describe('HubHeader user menu: Preferences', () => {
     }
     const labels = items => items.filter(i => !i.separator).map(i => i.label);
 
-    it('is there for a local user, right after My Account', async () => {
+    it('is there for a local user, after My Account and the Theme row', async () => {
         const items = await menuItems({ accountManagement: true });
         const names = labels(items);
         expect(names).toContain('My Account');
-        expect(names.indexOf('Preferences')).toBe(names.indexOf('My Account') + 1);
+        expect(names.indexOf('Preferences')).toBe(names.indexOf('My Account') + 2);
+        expect(names.indexOf('Theme')).toBe(names.indexOf('My Account') + 1);
         expect(items.find(i => i.label === 'Preferences').icon).toBe('fa-solid fa-sliders');
     });
 
@@ -497,6 +499,50 @@ describe('HubHeader accessible names', () => {
         expect(bar.getAttribute('aria-label')).toBe('Storage used');
         expect(document.body.querySelector('.storage-percentage').textContent.trim()).toBe('130%');
         expect(document.body.textContent).toContain('Storage quota reached');
+    });
+
+    // The theme: the Theme row of the user menu takes the arrow keys, Enter and Space before the menu; a visitor
+    // who is not signed in has a button of their own
+    describe('theme', () => {
+        beforeEach(() => removePref(PREF.APPEARANCE));
+        afterEach(() => { removePref(PREF.APPEARANCE); document.body.innerHTML = ''; });
+
+        /** A key on the menu's list while it points to a row of class `rowClass` */
+        function keyOnRow(code, rowClass) {
+            const row = document.createElement('li');
+            row.id = 'user_menu_0_3';
+            row.className = rowClass;
+            document.body.appendChild(row);
+            const list = document.createElement('ul');
+            list.setAttribute('aria-activedescendant', row.id);
+            const event = { code, target: list, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+            wrapper.vm.onUserMenuKey(event);
+            return event;
+        }
+
+        it.each([
+            // key, the row the list points to, the theme after it (from System), whether the menu still reads the key
+            ['ArrowRight', 'p-menu-item user-menu-theme', 'light', false],
+            ['ArrowLeft', 'p-menu-item user-menu-theme', 'dark', false],
+            ['Enter', 'p-menu-item user-menu-theme', 'light', false],
+            ['Space', 'p-menu-item user-menu-theme', 'light', false],
+            ['ArrowDown', 'p-menu-item user-menu-theme', 'system', true],
+            ['Enter', 'p-menu-item', 'system', true]
+        ])('%s on the row "%s": %s, the menu reads it %s', async (code, rowClass, theme, menuReads) => {
+            await render();
+            const event = keyOnRow(code, rowClass);
+            expect(getPref(PREF.APPEARANCE, 'system')).toBe(theme);
+            expect(event.stopPropagation).toHaveBeenCalledTimes(menuReads ? 0 : 1);
+        });
+
+        it('gives a visitor who is not signed in a button named with the theme, and a signed-in user none', async () => {
+            h.auth.isLoggedIn = false;
+            await render();
+            expect(wrapper.find('.theme-button').attributes('aria-label')).toBe('Theme: System');
+            h.auth.isLoggedIn = true;
+            await flushPromises();
+            expect(wrapper.find('.theme-button').exists()).toBe(false);
+        });
     });
 
     // The avatar button says what it opens and whether it is open

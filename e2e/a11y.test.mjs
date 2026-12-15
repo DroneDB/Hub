@@ -91,9 +91,19 @@ test('1. Preferences opened with the keyboard from the user menu takes the focus
     await page.focus('button[aria-controls="user_menu"]');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#user_menu', { state: 'visible' });
+    const appearance = () => page.evaluate(() => localStorage.getItem('ddb.appearance'));
+    const before = await appearance();
     for (let i = 0; i < 12; i++) {
         const focused = await page.evaluate(() => document.querySelector('#user_menu [data-p-focused="true"]')?.textContent || '');
         if (/Preferences/.test(focused)) break;
+        // On the way, the Theme row: Right moves the theme on, Left back, and the menu stays open with the focus
+        if (/Theme/.test(focused)) {
+            await page.keyboard.press('ArrowRight');
+            assert.notEqual(await appearance(), before, 'Right on the Theme row changes the theme');
+            await page.keyboard.press('ArrowLeft');
+            assert.equal(await appearance(), before ?? 'system', 'Left on the Theme row moves it back');
+            assert.ok(await page.isVisible('#user_menu'), 'the menu stays open');
+        }
         await page.keyboard.press('ArrowDown');
     }
     await page.keyboard.press('Enter');
