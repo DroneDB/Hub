@@ -24,6 +24,7 @@ const Model = () => import(/* webpackChunkName: "model" */ '@/features/viewers/m
 const UnifiedViewer = () => import(/* webpackChunkName: "unified" */ '@/features/viewers/unified/UnifiedViewer.vue');
 const Splat = () => import(/* webpackChunkName: "splat" */ '@/features/viewers/splat/SplatViewer.vue');
 const Panorama = () => import(/* webpackChunkName: "panorama" */ '@/features/viewers/panorama/PanoramaViewer.vue');
+const Drawing = () => import(/* webpackChunkName: "drawing" */ '@/features/viewers/drawing/DrawingViewer.vue');
 const Report = () => import(/* webpackChunkName: "report" */ '@/features/reports/ReportPage.vue');
 const Markdown = () => import(/* webpackChunkName: "markdown" */ '@/features/viewers/markdown/MarkdownViewer.vue');
 
@@ -140,6 +141,7 @@ export function createAppRouter(embed = false) {
         { path: '/r/:org/:ds/view/:encodedPath/unified', name: 'UnifiedViewer', components: viewsFor(UnifiedViewer), meta: { title: '3D Viewer', viewer: true, embeddable: true } },
         { path: '/r/:org/:ds/view/:encodedPath/splat', name: 'Splat', components: viewsFor(Splat), meta: { title: 'Gaussian Splat', viewer: true, embeddable: true } },
         { path: '/r/:org/:ds/view/:encodedPath/panorama', name: 'Panorama', components: viewsFor(Panorama), meta: { title: 'Panorama', viewer: true, embeddable: true } },
+        { path: '/r/:org/:ds/view/:encodedPath/drawing', name: 'DrawingViewer', components: viewsFor(Drawing), meta: { title: 'Drawing', viewer: true, embeddable: true } },
         { path: '/login', name: 'Login', components: viewsFor(Login), meta: { title: 'Login' } },
         { path: '/r/:org', name: 'Datasets', components: viewsFor(Datasets), meta: { title: 'Datasets' } },
         { path: '/r', name: 'Organizations', components: viewsFor(Organizations), meta: { title: 'Organizations' } },

@@ -27,9 +27,13 @@ if (!statsPath || !outDir) { console.error('usage: check_bundle_budget.mjs <stat
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? Number(process.argv[i + 1]) : def; };
 const BUDGET_INITIAL_KB = arg('--budget-initial-kb', 2600);
 const BUDGET_INITIAL_GZIP_KB = arg('--budget-initial-gzip-kb', 1000);
-const LAZY_ONLY_PACKAGES = ['three', '@sparkjsdev/spark', '@giro3d/giro3d', 'ol', 'proj4', '@codemirror/view', 'chart.js', 'markdown-it', 'laz-perf', 'copc', 'bm3d-viewer', 'pdfmake', 'pdfkit', 'fontkit', 'qrcode-generator'];
+const LAZY_ONLY_PACKAGES = ['three', '@sparkjsdev/spark', '@giro3d/giro3d', 'ol', 'proj4', '@codemirror/view', 'chart.js', 'markdown-it', 'laz-perf', 'copc', 'bm3d-viewer', 'dxf-viewer', 'pdfmake', 'pdfkit', 'fontkit', 'qrcode-generator'];
 // The dataset page loads the map, the text editor and the upload panel on first use
-const EAGER_VENDORS_FORBIDDEN_IN = { dataset: ['vendor-openlayers', 'vendor-codemirror', 'dataset-map', 'dataset-upload', 'dataset-editor'] };
+const EAGER_VENDORS_FORBIDDEN_IN = {
+    dataset: ['vendor-openlayers', 'vendor-codemirror', 'dataset-map', 'dataset-upload', 'dataset-editor'],
+    // The drawing viewer has its own three.js (the one dxf-viewer needs): not the Hub's, which Giro3D and the model viewers share
+    drawing: ['vendor-three', 'vendor-giro3d', 'vendor-spark']
+};
 // What the Potree viewer ships (7.9 MB with its scripts minified at copy time)
 const POTREE_BUDGET_MB = 9;
 
@@ -78,6 +82,9 @@ for (const [name, cg] of Object.entries(st.namedChunkGroups)) {
     for (const forbidden of EAGER_VENDORS_FORBIDDEN_IN[name] || [])
         if (assets.some(a => a.startsWith(forbidden))) fail(`route '${name}' eagerly loads ${forbidden}`);
 }
+// A route group named in the rules above must exist: a renamed chunk would make its check pass on nothing
+for (const name of Object.keys(EAGER_VENDORS_FORBIDDEN_IN))
+    if (!st.namedChunkGroups[name]) fail(`route group '${name}' is not in the build (its chunk name changed?)`);
 
 // 4. data URIs in CSS
 console.log('== data: URIs embedded in CSS ==');

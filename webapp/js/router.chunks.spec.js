@@ -54,3 +54,14 @@ describe('createAppRouter: a route chunk that fails', () => {
         expect(notify.error).toHaveBeenCalledOnce();
     });
 });
+
+describe('the drawing route', () => {
+    it('is a viewer page of its own that an embedded page may open, and its code loads on demand', () => {
+        setActivePinia(createPinia());
+        const route = createAppRouter(true).getRoutes().find(r => r.name === 'DrawingViewer');
+        expect(route?.path).toBe('/r/:org/:ds/view/:encodedPath/drawing');
+        expect(route?.meta).toMatchObject({ title: 'Drawing', viewer: true, embeddable: true });
+        // The chunk is the lazy import's: a function, so the page does not carry the viewer
+        expect(typeof route?.components?.content).toBe('function');
+    });
+});

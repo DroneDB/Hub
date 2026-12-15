@@ -166,10 +166,20 @@ module.exports = {
                 // three.js and Spark (~4.8 MB), the unified viewer three.js and Giro3D with the
                 // point cloud decoders, the model viewers three.js alone
                 three: {
-                    test: /[\\/]node_modules[\\/]three[\\/]/,
+                    // Not the copy nested under dxf-viewer (the drawing group below): it is another version (0.186, the
+                    // Hub's own is 0.180), and one chunk of both would load two three.js for the viewers of either
+                    test: /^(?!.*[\\/]node_modules[\\/]dxf-viewer[\\/]).*[\\/]node_modules[\\/]three[\\/]/,
                     name: 'vendor-three',
                     chunks: 'async',
                     priority: 25
+                },
+                // The drawing viewer: dxf-viewer, its own three.js (nested in its node_modules) and the libraries only it
+                // uses. Only the drawing route loads this chunk, never Giro3D's three.js nor the viewers of the Hub's
+                drawing: {
+                    test: /[\\/]node_modules[\\/](dxf-viewer|opentype\.js|loglevel|tiny-inflate|string\.prototype\.codepointat)[\\/]/,
+                    name: 'vendor-drawing',
+                    chunks: 'async',
+                    priority: 30
                 },
                 spark: {
                     test: /[\\/]node_modules[\\/]@sparkjsdev[\\/]/,

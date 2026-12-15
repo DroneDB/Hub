@@ -22,6 +22,12 @@ The licence covers only the work of Digipa S.R.L. Each component below keeps its
 | DOMPurify | MPL-2.0 or Apache-2.0 |
 | Font Awesome Free | CC-BY-4.0, OFL-1.1 and MIT |
 | Inter font | OFL-1.1 |
+| Noto Sans Regular font (text of the drawing viewer, served from the Hub) | OFL-1.1 |
+| dxf-viewer 1.0.51 (drawing viewer; used unmodified, source at github.com/vagran/dxf-viewer) | MPL-2.0 |
+| three.js 0.186 (the copy dxf-viewer needs; the Hub's own three.js is another version) | MIT |
+| opentype.js (reads the font in dxf-viewer), with tiny-inflate and string.prototype.codepointat | MIT |
+| earcut (fills the polygons of a drawing) | ISC |
+| loglevel (dxf-viewer) | MIT |
 | Roboto font (embedded in the PDF of a report, from pdfmake) | Apache-2.0 |
 | Other npm packages | MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0, Zlib, Python-2.0, CC0-1.0 |
 

@@ -54,6 +54,7 @@
     "chart.js": "^4.5.1",
     "clipboard-copy": "^4.0.1",
     "dompurify": "^3.5.0",
+    "dxf-viewer": "1.0.51",
     "geographiclib-geodesic": "^2.2.0",
     "markdown-it": "^14.1.0",
     "mitt": "^3.0.1",
