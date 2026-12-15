@@ -39,6 +39,7 @@ vi.mock('dxf-viewer', () => ({
             this.destroyed = false;
             this.load = null;
             this.fits = 0;
+            this.views = [];
             viewers.push(this);
         }
         HasRenderer() { return webgl && !this.destroyed; }
@@ -55,6 +56,8 @@ vi.mock('dxf-viewer', () => ({
         GetBounds() { return { minX: 0, maxX: 10, minY: 0, maxY: 8 }; }
         GetOrigin() { return { x: 0, y: 0 }; }
         FitView() { this.fits++; }
+        GetCamera() { return { left: -50, right: 50, top: 40, bottom: -40, zoom: 1, position: { x: 0, y: 0 } }; }
+        SetView(center, width) { this.views.push({ x: center.x, width }); }
         Render() { }
         GetLayers() { return [{ name: 'WALLS', displayName: 'WALLS', color: 0xffffff, visible: true }]; }
         Destroy() { this.destroyed = true; }
@@ -68,7 +71,13 @@ const ShellStub = {
     template: '<div class="shell"><p class="shell-error">{{ error }}</p><slot /></div>'
 };
 const ButtonStub = { props: ['to', 'label'], template: '<a class="alternative" :href="to">{{ label }}</a>' };
-const mountViewer = () => mount(DrawingViewer, { global: { stubs: { ViewerShell: ShellStub, Button: ButtonStub, SelectButton: true } } });
+// Attached to the page: the focus and the keys of the page need it
+const mountViewer = () => mount(DrawingViewer, { attachTo: document.body, global: { stubs: { ViewerShell: ShellStub, Button: ButtonStub, SelectButton: true } } });
+const press = (target, key) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+};
 const dxfResponse = () => new Response('  0\nSECTION\n  0\nEOF\n', { headers: { 'Content-Length': '22' } });
 
 beforeEach(() => {
@@ -131,6 +140,44 @@ describe('DrawingViewer', () => {
         expect(renderer.forceContextLoss).toHaveBeenCalledOnce();
         expect(viewer.canvas.isConnected).toBe(false);
         expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:drawing');
+    });
+
+    describe('keys of the view', () => {
+        it('belong to the drawing after a press on it that follows a click on a layer checkbox, which had the focus', async () => {
+            const wrapper = mountViewer();
+            await flushPromises();
+            const checkbox = wrapper.find('.drawing-layers input').element;
+            checkbox.focus();
+            expect(document.activeElement).toBe(checkbox);
+            // A checkbox is a control of a panel: the arrow is its, not the view's
+            expect(press(checkbox, 'ArrowLeft').defaultPrevented).toBe(false);
+            expect(viewers[0].views).toHaveLength(0);
+
+            viewers[0].canvas.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            expect(document.activeElement).toBe(wrapper.find('.drawing-canvas').element);
+            expect(press(document.activeElement, 'ArrowLeft').defaultPrevented).toBe(true);
+            expect(viewers[0].views).toHaveLength(1);
+            wrapper.unmount();
+        });
+
+        it.each([
+            ['a button of the layers panel', '.drawing-layers-toggle'],
+            ['a button of the measure toolbar', '[data-testid="drawing-snap"]'],
+            ['a layer checkbox', '.drawing-layers input']
+        ])('do not pan the view when %s has the focus, and do when the page body has it', async (_, selector) => {
+            const wrapper = mountViewer();
+            await flushPromises();
+            const control = wrapper.find(selector).element;
+            control.focus();
+            expect(document.activeElement).toBe(control);
+            press(control, 'ArrowLeft');
+            expect(viewers[0].views).toHaveLength(0);
+
+            control.blur();
+            press(document.body, 'ArrowLeft');
+            expect(viewers[0].views).toHaveLength(1);
+            wrapper.unmount();
+        });
     });
 
     it('does not download a drawing over the size limit, and offers the other viewers', async () => {

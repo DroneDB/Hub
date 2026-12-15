@@ -3,7 +3,9 @@
                  :load-error="loadError" :loading-text="loadingText" :ready="drawing.ready.value" :build="buildWait.notice.value"
                  settings-button="bottom-right" settings-title="Drawing settings" settings-id="drawing-settings"
                  nav-toolbar :gestures="GESTURES" @home="drawing.fit" @build="buildWait.build">
-        <div ref="container" class="drawing-canvas" :class="{ light: background === 'light' }" />
+        <!-- The drawing surface takes the keyboard focus (Tab, or a press on it), so + - and the arrows belong to the drawing -->
+        <div ref="container" class="drawing-canvas" :class="{ light: background === 'light' }" tabindex="0" role="application"
+             aria-label="Drawing. Plus and minus zoom, the arrow keys pan." @pointerdown.capture="focusSurface" />
         <!-- The measurements, over the view: the pointer goes through it to the view -->
         <canvas ref="overlay" class="drawing-overlay" aria-hidden="true" />
         <DrawingLayerPanel v-if="drawing.ready.value" :layers="drawing.layers.value" @toggle="drawing.showLayer" />
@@ -213,11 +215,26 @@ async function reloadAfterBuild() {
     }
 }
 
+/**
+ * A press on the drawing takes the focus from the panel control that had it (a layer checkbox clicked before): the canvas
+ * is not focusable, so the browser would leave the focus on that control and the keys would stay with it.
+ */
+function focusSurface() {
+    container.value?.focus({ preventScroll: true });
+}
+
+/** The keys of the view (+ - and the arrows) are the drawing's when the focus is on it or on no control (the page body) */
+function viewKeysFree(target) {
+    return target === document.body || target === document.documentElement
+        || (target instanceof Node && !!container.value?.contains(target));
+}
+
 // + and - zoom, the arrows pan, Esc and Enter end a measurement, unless a field or a dialog has the keys
 function onKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || isTypingTarget(e.target) || inModalDialog(e.target)) return;
-    // Esc and Enter belong to the measurement under way, also when a button of the toolbar has the focus
-    if (measure.onKey(e) || drawing.moveByKey(e.key)) e.preventDefault();
+    // Esc and Enter belong to the measurement under way, also when a button of the toolbar has the focus; the keys of the
+    // view only when a control of a panel (the settings, the toolbar, the layers) does not have the focus
+    if (measure.onKey(e) || (viewKeysFree(e.target) && drawing.moveByKey(e.key))) e.preventDefault();
 }
 
 onMounted(async () => {
@@ -241,6 +258,12 @@ onBeforeUnmount(() => {
     height: 100%;
     overflow: hidden;
     background: var(--ddb-viewer-canvas-bg);
+}
+
+/* The Hub's ring, inside the view (the shell clips it outside) */
+.drawing-canvas:focus-visible {
+    outline: var(--ddb-focus-ring-width) solid var(--ddb-focus-ring-color);
+    outline-offset: calc(-1 * var(--ddb-focus-ring-width));
 }
 
 .drawing-canvas.light {
