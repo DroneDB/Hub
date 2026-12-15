@@ -197,6 +197,33 @@ test('Export downloads only the selected rows', async () => {
     assert.match(text[1] + text[2], /Road 1/);
 });
 
+test('the export menus offer GeoJSON, CSV, KML and DXF: the selection bar for the selected rows, the measure toolbar for all', async () => {
+    const FORMATS = ['geojson', 'csv', 'kml', 'dxf'];
+    // The selection of the previous test (Fence, Road 1) is still there: its Export menu has the four formats
+    await page.click('[data-testid="measurement-export"]');
+    for (const key of FORMATS) assert.equal(await page.locator(`[data-testid="measurement-export-${key}"]`).count(), 1, `selection bar: ${key}`);
+    const [dxf] = await Promise.all([page.waitForEvent('download'), page.click('[data-testid="measurement-export-dxf"]')]);
+    assert.match(dxf.suggestedFilename(), /^measurements_.+\.dxf$/);
+    const dxfText = fs.readFileSync(await dxf.path(), 'latin1');
+    assert.match(dxfText, /AC1009/);
+    // Two lines selected: two polylines, not the 4 + 20 measurements of the file
+    assert.equal((dxfText.match(/^POLYLINE$/gm) || []).length, 2);
+
+    // The toolbar: one button, one menu, every measurement
+    await clearSelection();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-testid="measurement-tree"]', { state: 'detached', timeout: 5000 });
+    await page.click('button[title^="Export Measurements"]');
+    assert.deepEqual(await page.locator('.ol-control-menu-item:visible').allTextContents(), ['GeoJSON', 'CSV', 'KML', 'DXF']);
+    if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, 'measurement-export-menu.png') }); }
+    const [kml] = await Promise.all([page.waitForEvent('download'), page.click('.ol-control-menu-item[data-key="kml"]')]);
+    assert.match(kml.suggestedFilename(), /\.kml$/);
+    const placemarks = fs.readFileSync(await kml.path(), 'utf8').match(/<Placemark[ >]/g) || [];
+    // Rows that were deleted by the search test are gone: the same count the list shows after them
+    assert.equal(placemarks.length, 4 + MARKERS - 11);
+    await openList();
+});
+
 test('Show on map closes the list and shows the selection', async () => {
     await clearSelection();
     await row('South pad').click();

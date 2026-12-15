@@ -20,6 +20,9 @@ const DS = `map-viewer-${Date.now().toString(36)}`;
 const PHOTOS = ['DJI_0018.JPG', 'DJI_0019.JPG'].map(n => path.join(DATA, 'images', n));
 const RASTER = path.join(DATA, 'ortho', 'brighton-beach-cog.tif');
 const b64 = s => Buffer.from(s, 'utf8').toString('base64');
+const b64u = s => b64(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const DEM = path.join(DATA, 'dem', 'test_dem.tiff');
+const upload = (name, file) => api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: name, file: new Blob([fs.readFileSync(file)]) }));
 
 // Playwright ships no browser build for some distributions: fall back to one already downloaded
 function chromeExecutable() {
@@ -65,7 +68,7 @@ async function signIn(page) {
  * that fails, such as a 404, is a console error in Chromium).
  */
 async function newPage(viewport = { width: 1400, height: 900 }) {
-    const context = await browser.newContext({ viewport });
+    const context = await browser.newContext({ viewport, acceptDownloads: true });
     contexts.push(context);
     const page = await context.newPage();
     const errors = [];
@@ -139,5 +142,118 @@ test('the Stockpile button is a heap, not the stack of layers', async () => {
     const stockpile = page.locator('[data-testid="stockpile-toolbar-btn"]');
     if (await stockpile.count()) assert.ok(await stockpile.locator('i.ddb-icon-stockpile').count());
     assert.equal(await page.locator('[data-testid="stockpile-toolbar-btn"] i.fa-layer-group').count(), 0);
+    assert.deepEqual(errors, []);
+});
+
+test('a stockpile comparison with another elevation model is kept by Save and shown after a reload with no volume request', async () => {
+    // The same model twice: two surveys of one site (the change is zero, what is checked is that it is kept)
+    await upload('dem_a.tif', DEM);
+    await upload('dem_b.tif', DEM);
+    const { page, errors } = await newPage();
+    await page.goto(`${URL_}/r/${USER}/${DS}/view/${b64('dem_a.tif')}/map?add=${b64u('dem_b.tif')}`);
+    await appReady(page);
+    await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
+    await page.waitForTimeout(3000);
+    await page.click('[data-testid="stockpile-toolbar-btn"]');
+    await page.click('[data-testid="stockpile-draw-btn"]');
+    for (const [x, y] of [[500, 450], [560, 450], [560, 510]]) { await page.mouse.click(x, y); await page.waitForTimeout(250); }
+    await page.mouse.dblclick(500, 510);
+    await page.waitForSelector('[data-testid="stockpile-result"]', { timeout: 60000 });
+    // The double click that ends the outline may open the properties of the new pile: it is saved as it is
+    const properties = page.locator('.p-dialog:has(#mp-name)');
+    try { await properties.waitFor({ timeout: 2000 }); await properties.locator('button:has-text("Save")').click(); await properties.waitFor({ state: 'detached' }); } catch { /* not opened */ }
+
+    await page.selectOption('[data-testid="stockpile-compare-select"]', { label: 'dem_b.tif' });
+    await page.waitForSelector('[data-testid="stockpile-comparison-rows"]', { timeout: 90000 });
+    assert.match(await page.locator('[data-testid="stockpile-comparison"]').innerText(), /dem_b\.tif/);
+
+    // Close the panel so the rail shows the buttons of the measurements, then Save
+    await page.locator('[data-testid="stockpile-panel"] button[aria-label*="lose"]').first().click();
+    await page.click('button[title^="Save Measurements"]');
+    await page.waitForSelector('.p-toast-message', { timeout: 15000 });
+
+    const volumeRequests = [];
+    page.on('request', r => { if (/\/stockpile\//.test(r.url())) volumeRequests.push(r.url()); });
+    await page.reload();
+    await appReady(page);
+    await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
+    await page.waitForTimeout(3000);
+    // The panel comes back open on a pile that was saved; when it does not, the pile is selected from the map
+    if (!await page.locator('[data-testid="stockpile-panel"]').count()) await page.click('[data-testid="stockpile-toolbar-btn"]');
+    if (!await page.locator('[data-testid="stockpile-result"]').count()) {
+        await page.mouse.click(530, 480);
+        await page.waitForSelector('[data-testid="stockpile-result"]', { timeout: 15000 });
+    }
+    await page.waitForSelector('[data-testid="stockpile-comparison-rows"]', { timeout: 15000 });
+    assert.match(await page.locator('[data-testid="stockpile-comparison"]').innerText(), /dem_b\.tif/);
+    assert.deepEqual(volumeRequests, []);
+    assert.deepEqual(errors, []);
+});
+
+test('the timeline shows one raster at a time and moving its slider is not a change of the saved view', async () => {
+    await upload('2026-01-10_a.tif', RASTER);
+    await upload('2026-02-10_b.tif', RASTER);
+    const { page, context, errors } = await newPage();
+    const tilePaths = new Set();
+    context.on('request', r => { if (/\/tiles/.test(r.url())) tilePaths.add(decodeURIComponent((r.url().match(/path=([^&]+)/) || [])[1] || '')); });
+    await page.goto(`${URL_}/r/${USER}/${DS}/view/${b64('2026-01-10_a.tif')}/map?add=${b64u('2026-02-10_b.tif')}`);
+    await appReady(page);
+    await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
+    const dirty = page.locator('.view-dirty:has-text("Unsaved changes")');
+    const saveView = async () => {
+        await page.getByRole('button', { name: 'Save view', exact: true }).click();
+        const dialog = page.locator('[role="dialog"]');
+        if (await dialog.count() || await dialog.waitFor({ timeout: 3000 }).then(() => true, () => false)) {
+            await dialog.locator('input[type=text]').first().fill('timeline view');
+            await dialog.getByRole('button', { name: /^Save/ }).last().click();
+            await dialog.waitFor({ state: 'detached', timeout: 15000 });
+        }
+        await page.waitForTimeout(1500);
+    };
+    await saveView();
+    assert.equal(await dirty.count(), 0);
+    // Turning the timeline on is a change; the first stop is the first date
+    await page.click('[data-testid="timeline-toolbar-btn"]');
+    await page.waitForSelector('[data-testid="timeline-bar"]');
+    assert.equal(await dirty.count(), 1);
+    await saveView();
+    assert.equal(await dirty.count(), 0);
+    assert.match(await page.locator('[data-testid="timeline-title"]').innerText(), /2026-01-10/);
+
+    // Moving the slider changes the stop, not the view
+    await page.locator('[data-testid="timeline-slider"]').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => /2026-02-10/.test(document.querySelector('[data-testid="timeline-title"]')?.innerText || ''));
+    await page.waitForTimeout(1000);
+    assert.equal(await dirty.count(), 0);
+
+    // The saved view opens again on that stop and draws that raster only
+    tilePaths.clear();
+    await page.reload();
+    await appReady(page);
+    await page.waitForSelector('[data-testid="timeline-bar"]', { timeout: 30000 });
+    await page.waitForTimeout(5000);
+    assert.match(await page.locator('[data-testid="timeline-title"]').innerText(), /2026-02-10/);
+    assert.deepEqual([...tilePaths], ['2026-02-10_b.tif']);
+    assert.deepEqual(errors, []);
+});
+
+test('Save map image downloads a PNG of twice the size of the map and leaves the map where it is', async () => {
+    const { page, errors } = await newPage();
+    await page.goto(`${URL_}/r/${USER}/${DS}/view/${b64(path.basename(RASTER))}/map`);
+    await appReady(page);
+    await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
+    await page.waitForTimeout(4000);
+    const size = await page.evaluate(() => { const r = document.querySelector('.ol-viewport').getBoundingClientRect(); return { width: r.width, height: r.height }; });
+    const navigations = [];
+    page.on('framenavigated', f => { if (f === page.mainFrame()) navigations.push(f.url()); });
+    const [download] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.locator('[data-testid="save-map-image-toolbar-btn"]').click()]);
+    assert.match(download.suggestedFilename(), /_\d{4}-\d{2}-\d{2}\.png$/);
+    const png = fs.readFileSync(await download.path());
+    assert.equal(png.subarray(1, 4).toString(), 'PNG');
+    // The IHDR chunk: width and height, big-endian
+    assert.ok(Math.abs(png.readUInt32BE(16) - 2 * size.width) <= 1, `width ${png.readUInt32BE(16)}`);
+    assert.ok(Math.abs(png.readUInt32BE(20) - 2 * size.height) <= 1, `height ${png.readUInt32BE(20)}`);
+    assert.deepEqual(navigations, []);
     assert.deepEqual(errors, []);
 });
