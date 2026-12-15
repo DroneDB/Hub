@@ -95,6 +95,7 @@ import emitter from '@/libs/eventBus';
 import { deletedPathsOf } from '@/libs/dataset/deletedEntries';
 import { downloadFromDataset, downloadBuildArtifact, notifyDownloadError, needsConfirm, confirmMessage } from '@/libs/datasetDownloads';
 import { describeSelection, selectionSize } from '@/libs/dataset/selection';
+import { breakdownKeyOf } from '@/libs/dataset/folderBreakdown';
 import { useSplatDownloads } from '@/features/viewers/splat/useSplatDownloads';
 import { splatDownloadsOf, splatExportOffered } from '@/features/viewers/splat/splatDownloads';
 import { explorerTools, locationTools } from '@/libs/dataset/explorerTools';
@@ -511,6 +512,7 @@ function downloadSplat(file, downloadId) {
 
 const selectAll = on => listing.files.value.forEach(f => { f.selected = on; });
 
+
 // The detail panel follows the clicked file. A drawer opens after a moment, so it does not come over the list under
 // the pointer of a double click; the column is there or not whatever is selected, so it follows at once
 function onSelectionChanged(file) {
@@ -821,7 +823,10 @@ const detailEvents = {
     close: closeDetail, open: file => onOpenItem(file), share: actions.share,
     // The summary of a selection of several items: the registry's Download and Delete
     downloadItems, deleteSelecteditems: () => actions.remove(listing.selected.value),
-    buildStarted: handleBuildStarted, buildError: handleBuildError
+    buildStarted: handleBuildStarted, buildError: handleBuildError,
+    // A bar of the folder's breakdown: its files are the selection of the list (which tells the page, as for a click), the
+    // first in view
+    selectType: key => explorer.value?.selectWhere?.(f => !!f.entry && !ddb.entry.isDirectory(f.entry) && breakdownKeyOf(f.entry) === key)
 };
 
 const treeProps = computed(() => ({ rootNodes, walkTarget: address.walkTarget, permissions: permissions.value, dataset, views: views.value, reports: reports.value, unreadableReports: unreadableReports.value }));

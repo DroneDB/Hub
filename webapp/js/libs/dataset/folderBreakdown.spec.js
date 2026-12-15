@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import ddb from 'ddb';
-import { folderBreakdown, TYPE_COLOURS, OTHER_COLOUR } from './folderBreakdown';
+import { folderBreakdown, breakdownKeyOf, TYPE_COLOURS, OTHER_COLOUR } from './folderBreakdown';
 
 const T = ddb.entry.type;
 const MB = 1048576;
@@ -18,9 +18,9 @@ describe('folderBreakdown', () => {
             item('c.laz', T.POINTCLOUD, 300 * MB), item('d.jpg', T.GEOIMAGE, MB), item('e.jpg', T.GEOIMAGE, MB), item('f.jpg', T.GEOIMAGE, MB)
         ]);
         expect(b.bars.map(({ label, count, sizeText, colour, width, title }) => ({ label, count, sizeText, colour, width, title }))).toEqual([
-            { label: 'Point Cloud', count: 1, sizeText: '300 MB', colour: YELLOW, width: '100%', title: 'Point Cloud: 1 file, 300 MB' },
-            { label: 'GeoRaster', count: 2, sizeText: '200 MB', colour: AQUA, width: `${(200 / 300) * 100}%`, title: 'GeoRaster: 2 files, 200 MB' },
-            { label: 'GeoImage', count: 3, sizeText: '3 MB', colour: BLUE, width: '1%', title: 'GeoImage: 3 files, 3 MB' }
+            { label: 'Point Cloud', count: 1, sizeText: '300 MB', colour: YELLOW, width: '100%', title: 'Point Cloud: 1 file, 300 MB. Click to select them' },
+            { label: 'GeoRaster', count: 2, sizeText: '200 MB', colour: AQUA, width: `${(200 / 300) * 100}%`, title: 'GeoRaster: 2 files, 200 MB. Click to select them' },
+            { label: 'GeoImage', count: 3, sizeText: '3 MB', colour: BLUE, width: '1%', title: 'GeoImage: 3 files, 3 MB. Click to select them' }
         ]);
         expect(b.donut.middle).toEqual({ number: '6', word: 'files' });
         expect(b.donut.counts).toEqual([
@@ -41,6 +41,19 @@ describe('folderBreakdown', () => {
         ]);
         expect(b.bars).toHaveLength(7);
         expect(b.bars.filter(bar => bar.colour === OTHER_COLOUR).map(bar => bar.label)).toEqual(['Vector', 'Markdown']);
+    });
+
+    it('tells the files of no known type apart by their extension, in any case; one without an extension is File', () => {
+        const b = folderBreakdown([
+            item('a.zip', T.GENERIC, 3 * MB), item('B.ZIP', T.GENERIC, MB), item('notes.txt', T.GENERIC, 10), item('LICENSE', T.GENERIC, 5),
+            item('cloud.laz', T.POINTCLOUD, 2 * MB)
+        ]);
+        expect(b.bars.map(bar => [bar.key, bar.label, bar.count])).toEqual([
+            ['.zip', '.zip', 2], [String(T.POINTCLOUD), 'Point Cloud', 1], ['.txt', '.txt', 1], [String(T.GENERIC), 'File', 1]
+        ]);
+        expect(breakdownKeyOf({ path: 'x/B.ZIP', type: T.GENERIC })).toBe('.zip');
+        // a known type keeps its name whatever its extension
+        expect(breakdownKeyOf({ path: 'x/ortho.tif', type: T.GEORASTER })).toBe(String(T.GEORASTER));
     });
 
     it('takes the hues of the dark scheme there, and is null for a folder without files', () => {

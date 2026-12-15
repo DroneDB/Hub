@@ -383,14 +383,20 @@ export default {
          * @param {string} path  the dataset path of the file
          */
         revealFile: function (path) {
-            const index = this.files.findIndex(f => f.entry?.path === path);
+            return this.selectWhere(f => f.entry?.path === path);
+        },
+        /**
+         * The files that `matches` are the selection (the files of a type of the detail panel), the first one active and
+         * in view, as revealFile does for one. Returns false, and changes nothing, when none matches.
+         * @param {(file: any) => boolean} matches
+         */
+        selectWhere: function (matches) {
+            const index = this.files.findIndex(matches);
             if (index < 0) return false;
-            const file = this.files[index];
-            this.selection.clear();
-            this.selection.toggle(index);
+            this.selection.load(this.files.filter(matches));
             this.applySelection();
             this.nav.setActive(index);
-            this.$emit('selectionChanged', file);
+            this.$emit('selectionChanged', this.files[index]);
             this.reveal(index);
             return true;
         },

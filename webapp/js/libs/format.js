@@ -855,6 +855,18 @@ const NAME_END_BEFORE_EXTENSION = 6;
 const NAME_EXTENSION_MAX = 10;
 
 /**
+ * The extension of a file name or path, lowercase, without the dot: 'tif' for 'flights/DJI_0001.TIF', '' for a name
+ * without one ('README', '.gitignore', 'notes.').
+ * @param {string} name
+ * @returns {string}
+ */
+export function extensionOf(name) {
+    const base = String(name ?? '').split('/').pop() ?? '';
+    const dot = base.lastIndexOf('.');
+    return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+}
+
+/**
  * A name in two parts for a one-line label that is as wide as its box: the start, which css cuts with an ellipsis
  * when the box is too narrow, and the end, which always shows. The end is the extension and the 6 characters
  * before it, or the last 8 characters of a name with no extension, so 'DJI_..._georeferenced_final.tif' shows

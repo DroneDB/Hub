@@ -94,7 +94,7 @@
 
         <!-- Nothing selected: the folder on show. The panel stays where it is, so the list keeps its width -->
         <div v-else class="detail-content selection-summary">
-            <FolderBreakdown :items="folder.items" />
+            <FolderBreakdown :items="folder.items" @select="key => $emit('selectType', key)" />
             <p class="selection-note">Select an item to see its details.</p>
         </div>
     </div>
@@ -176,7 +176,8 @@ export default {
             default: () => NO_PERMISSIONS
         }
     },
-    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems'],
+    // selectType: a bar of the folder's breakdown, with its key (libs/dataset/folderBreakdown breakdownKeyOf)
+    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems', 'selectType'],
     setup(props) {
         // Lengths, speeds and areas follow the measurement units preference as it changes; the bands of a raster are named
         // as Plant Health names them

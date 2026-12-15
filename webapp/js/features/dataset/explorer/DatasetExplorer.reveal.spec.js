@@ -65,6 +65,12 @@ describe('DatasetExplorer revealFile', () => {
 
         expect(selected(files)).toEqual(['folder/f7.bin']);
         expect(w.emitted('selectionChanged')).toEqual([[files[7]]]);
+
+        // several (the files of a type of the detail panel): all of them, the first one told and active
+        expect(w.vm.selectWhere(f => ['folder/f3.bin', 'folder/f9.bin'].includes(f.entry.path))).toBe(true);
+        expect(selected(files)).toEqual(['folder/f3.bin', 'folder/f9.bin']);
+        expect(w.emitted('selectionChanged')[1]).toEqual([files[3]]);
+        expect(w.vm.nav.active.value).toBe(3);
     });
 
     it('makes the file the active tile: the arrow keys go on from it', async () => {

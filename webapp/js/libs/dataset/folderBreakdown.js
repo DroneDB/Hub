@@ -1,8 +1,9 @@
 // @ts-check
 /**
  * What the files of a folder are, by type, for the detail panel when nothing is selected: the size of each type as bars
- * (largest first) and the count of each type as a donut (most first). The folders of the folder are not in it: what they
- * hold is not read.
+ * (largest first) and the count of each type as a donut (most first). The files of no known type (File) are told apart
+ * by their extension (.zip, .txt), which says more than "File"; one without an extension stays File. The folders of the
+ * folder are not in it: what they hold is not read. A bar selects the files of its type (breakdownKeyOf).
  *
  * A type has a colour by its place in the donut: the five types with the most files have the five hues of
  * TYPE_COLOURS, in that order, the rest fold into "Other" in grey. The bar of a type has the colour of its slice, so
@@ -14,7 +15,7 @@
  * Pure: no DOM.
  */
 import ddb from 'ddb';
-import { countOf, formatBytes, formatNumber } from '@/libs/format';
+import { countOf, extensionOf, formatBytes, formatNumber } from '@/libs/format';
 import { getTypeDisplayName } from '@/libs/entryTypes';
 import { shareText } from '@/libs/reports/reportTotals';
 import { UNSET_COLOUR } from '@/libs/reports/reportStyling';
@@ -37,21 +38,39 @@ export const OTHER_COLOUR = UNSET_COLOUR;
  */
 
 /**
+ * The type of a file in the breakdown: its entry type, or for a file of no known type its extension. The key of a bar,
+ * so the page selects the files of a bar with it.
+ * @param {any} entry
+ * @returns {string}
+ */
+export function breakdownKeyOf(entry) {
+    const extension = entry.type === ddb.entry.type.GENERIC ? extensionOf(entry.path) : '';
+    return extension ? `.${extension}` : String(entry.type);
+}
+
+/** @param {any} entry @returns {string} the name of the type of breakdownKeyOf */
+const labelOf = entry => {
+    const key = breakdownKeyOf(entry);
+    return key.startsWith('.') ? key : getTypeDisplayName(entry.type);
+};
+
+/**
  * The breakdown of the files among `items`, or null when there is no file.
  * @param {Array<any>} items  explorer items of the folder
  * @param {'light'|'dark'} [scheme]
  * @returns {FolderBreakdown | null}
  */
 export function folderBreakdown(items, scheme = 'light') {
-    /** @type {Map<number, { key: string, label: string, count: number, size: number }>} */
+    /** @type {Map<string, { key: string, label: string, count: number, size: number }>} */
     const byType = new Map();
     for (const item of items || []) {
         const entry = item?.entry;
         if (!entry || ddb.entry.isDirectory(entry)) continue;
-        const type = byType.get(entry.type) ?? { key: String(entry.type), label: getTypeDisplayName(entry.type), count: 0, size: 0 };
+        const key = breakdownKeyOf(entry);
+        const type = byType.get(key) ?? { key, label: labelOf(entry), count: 0, size: 0 };
         type.count++;
         if (typeof entry.size === 'number') type.size += entry.size;
-        byType.set(entry.type, type);
+        byType.set(key, type);
     }
     const types = [...byType.values()];
     if (!types.length) return null;
@@ -76,7 +95,7 @@ export function folderBreakdown(items, scheme = 'light') {
             colour: colour.get(t.key) ?? OTHER_COLOUR,
             // A type of a few bytes still shows a sliver next to one of gigabytes
             width: largest > 0 ? `${Math.max(1, (t.size / largest) * 100)}%` : '0',
-            title: `${t.label}: ${countOf(t.count, 'file')}, ${sizeText}`
+            title: `${t.label}: ${countOf(t.count, 'file')}, ${sizeText}. Click to select them`
         };
     });
 

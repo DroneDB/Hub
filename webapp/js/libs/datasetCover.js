@@ -9,6 +9,7 @@ import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
 import { fetchImageBlob } from '@/libs/imageBlob';
 import { can } from '@/libs/datasetPermissions';
+import { extensionOf } from '@/libs/format';
 
 /**
  * The server's default candidates, used only when the features did not load: the order is the server's (the first one
@@ -36,8 +37,6 @@ export const COVER_ACCEPT = Object.keys(EXTENSIONS_OF_TYPE).join(',');
 /** The long side, in pixels, of the thumbnail of a file that becomes the cover. */
 export const COVER_SOURCE_SIZE = 1024;
 
-/** @param {string} name @returns {string} the extension of a file name, lowercase, without the dot ('' when none) */
-const extensionOf = name => (name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '');
 
 /** @returns {string[]} the names a cover can have, in the server's order */
 export function coverCandidates() {

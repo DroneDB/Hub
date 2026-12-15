@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
-    bulkUnits, stockpileLabel, distinctLabels, middleEllipsis, splitNameEnd, countOf, currencyChoices, formatMoney, normalizeCurrency, pluralize,
+    bulkUnits, stockpileLabel, distinctLabels, middleEllipsis, splitNameEnd, extensionOf, countOf, currencyChoices, formatMoney, normalizeCurrency, pluralize,
     formatNumber, formatNumberList, formatPercent, formatInputNumber, joinNumberTexts, decimalSeparator, localiseNumberText, parseNumber, formatBytes, formatDateTime, formatTime, formatTimeAgo, utcClockToLocal,
     lengthParts, areaParts, fixedLengthParts, formatVolume, formatWeight, formatDensity, formatSpeed,
     PRECISION, UNKNOWN, EMPTY_CELL, displayLocale, latLonText, latLonDmsText, parseLatLon
@@ -450,6 +450,12 @@ describe('middleEllipsis', () => {
 
     it('takes the first characters of a very short limit', () => {
         expect(middleEllipsis('abcdef', 3)).toBe('abc');
+    });
+});
+
+describe('extensionOf', () => {
+    it.each([['flights/DJI_0001.TIF', 'tif'], ['a.tar.gz', 'gz'], ['README', ''], ['.gitignore', ''], ['notes.', ''], ['dir.d/file', '']])('%s -> "%s"', (name, ext) => {
+        expect(extensionOf(name)).toBe(ext);
     });
 });
 
