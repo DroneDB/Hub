@@ -143,7 +143,7 @@
                 </button>
 
                 <!-- The one export control: the styled image as a task, or the visible extent; with the bands the map draws -->
-                <RasterExportButton :dataset="dataset" :file-path="filePath" :viz-params="drawnVizParams()" :bbox="visibleBbox" />
+                <RasterExportButton :dataset="dataset" :file-path="filePath" :viz-params="drawnVizParams()" :bbox="visibleBbox" :raster-info="rasterInfo" />
             </div>
         </template>
 

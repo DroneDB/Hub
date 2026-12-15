@@ -21,7 +21,7 @@ import { downloadBlob } from '@/libs/download';
 import { notify } from '@/libs/notify';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
-import { exportRefusal, exportFileName, exportTaskParams, exportSubmitMessage, EXPORT_CHECKING_SIZE } from '@/libs/map/rasterExport';
+import { exportRefusal, exportFileName, exportTaskParams, exportSubmitMessage, placesWindow, EXPORT_CHECKING_SIZE, EXPORT_NO_WINDOW } from '@/libs/map/rasterExport';
 
 /** How long the control rests before an estimate is read (a pan sends many moves; a panel that opens reads its own info first) */
 export const ESTIMATE_DELAY_MS = 400;
@@ -36,11 +36,13 @@ const bytesOf = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
  * @param {() => Record<string, any>} options.vizParams  the style of the layer (what the export draws)
  * @param {() => number[] | null | undefined} options.bbox  the visible extent in WGS 84, null when it is not known
  * @param {() => any} [options.info]  the value info the panel already has (its estimate and limit are used, not read again)
+ * @param {() => any} [options.rasterInfo]  the raster info the panel already has (raster-info): a raster that is not
+ *   georeferenced has no visible extent to export
  * @param {boolean} [options.readEstimate]  read the value info of the whole raster when `info` has no estimate (false: a panel
  *   whose info is the value info, which has the estimate when the server counts it)
  * @param {{ open: Function }} options.dialogs  from useDialogs(): where the question of Cancel is shown
  */
-export function useRasterExport({ dataset, path, vizParams, bbox, info = () => null, readEstimate = true, dialogs }) {
+export function useRasterExport({ dataset, path, vizParams, bbox, info = () => null, rasterInfo = () => null, readEstimate = true, dialogs }) {
     const { runHeavyTask, heavyTasks } = useHeavyTask();
     const { cancelHeavyTask, cancelling } = useHeavyTaskCancel(dataset, dialogs);
     const later = useTimerGroup();
@@ -75,17 +77,20 @@ export function useRasterExport({ dataset, path, vizParams, bbox, info = () => n
         return bytesOf(reg.features.value(Features.MAX_EXPORT_SIZE_BYTES));
     });
 
+    /** A window of the map can be cut from the raster (it is georeferenced) */
+    const windowPlaceable = computed(() => placesWindow(rasterInfo()));
     /** Why the whole raster cannot be exported (the sizes of the Registry), or '' */
     const wholeReason = computed(() => exportRefusal(wholeBytes.value, limit.value));
     /** The estimate of the visible extent is over the limit (the reason is a size, not a wait) */
     const extentOverLimit = computed(() => !!(bbox() && wholeReason.value && !extentPending.value
         && exportRefusal(extentEstimate.value, limit.value, { extent: true })));
     /**
-     * Why the visible extent cannot be exported: the map's extent unknown, the estimate of a new extent not read yet, or its
-     * estimate over the limit. A window is never larger than the raster: when the whole
+     * Why the visible extent cannot be exported: a raster that is not georeferenced, the map's extent unknown, the estimate
+     * of a new extent not read yet, or its estimate over the limit. A window is never larger than the raster: when the whole
      * raster fits, so does the window.
      */
     const extentReason = computed(() => {
+        if (!windowPlaceable.value) return EXPORT_NO_WINDOW;
         if (!bbox()) return 'The visible extent of the map is not known yet';
         if (!wholeReason.value) return '';
         if (extentPending.value) return EXPORT_CHECKING_SIZE;
@@ -111,7 +116,7 @@ export function useRasterExport({ dataset, path, vizParams, bbox, info = () => n
 
     let extentRequests = 0;
     /** Whether the estimate of the visible extent is needed: the window of a raster over the limit */
-    const needsExtentEstimate = () => !!(dataset() && path() && bbox() && wholeReason.value);
+    const needsExtentEstimate = () => !!(windowPlaceable.value && dataset() && path() && bbox() && wholeReason.value);
 
     async function loadExtentEstimate() {
         const current = extentRequests;
@@ -153,7 +158,7 @@ export function useRasterExport({ dataset, path, vizParams, bbox, info = () => n
     }
 
     watch([dataset, path, () => info()?.estimatedExportBytes, nodataOf], scheduleWholeEstimate, { immediate: true });
-    watch([bbox, wholeReason, dataset, path, nodataOf], scheduleExtentEstimate, { deep: true, immediate: true });
+    watch([bbox, wholeReason, windowPlaceable, dataset, path, nodataOf], scheduleExtentEstimate, { deep: true, immediate: true });
 
     /**
      * Submits the export, follows its task, downloads the file and says so.
@@ -192,7 +197,7 @@ export function useRasterExport({ dataset, path, vizParams, bbox, info = () => n
 
     return {
         task, running, error, refusedExtent, cancelling,
-        wholeBytes, limit, extentEstimate, extentPending, wholeReason, extentReason, extentOverLimit,
+        wholeBytes, limit, extentEstimate, extentPending, wholeReason, extentReason, extentOverLimit, windowPlaceable,
         exportWhole: () => run(false),
         exportExtent: () => run(true),
         cancel: (/** @type {any} */ entry) => cancelHeavyTask(entry, 'Export raster')

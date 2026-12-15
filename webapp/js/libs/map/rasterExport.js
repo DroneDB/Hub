@@ -65,6 +65,23 @@ export function exportNote(vizParams, options) {
 /** The second export: what the map shows now, at the resolution of the raster. */
 export const EXPORT_EXTENT_LABEL = 'Export visible extent';
 
+/**
+ * Why 'Export visible extent' is off for a raster that has no coordinates of its own: the map places a camera photo (a merged
+ * multispectral one too) by the footprint of its camera, and the server can cut no window of the map from such a file.
+ */
+export const EXPORT_NO_WINDOW = 'The raster has no map coordinates of its own (no geotransform): export the whole file';
+
+/**
+ * Whether a window of the map can be cut from a raster: its raster info (raster-info) names its coordinate system, which ddb
+ * gives as '' for a raster that is not georeferenced (no geotransform). Without the info, or from a server that does not
+ * send it, it can: the submit decides.
+ * @param {{ crs?: unknown } | null | undefined} rasterInfo
+ * @returns {boolean}
+ */
+export function placesWindow(rasterInfo) {
+    return rasterInfo?.crs !== '';
+}
+
 /** Why 'Export visible extent' waits while the estimate of the new extent is read. */
 export const EXPORT_CHECKING_SIZE = 'Checking size…';
 

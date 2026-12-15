@@ -305,6 +305,30 @@ describe('RasterExportButton the visible extent', () => {
         expect(dataset.getRasterValueInfo).not.toHaveBeenCalled();
     });
 
+    it('is off with its reason for a raster that is not georeferenced (a merged camera photo), which the whole file is not', async () => {
+        const dataset = makeDataset();
+        vi.useFakeTimers();
+        await mountOpen({ info: HUGE, rasterInfo: { crs: '', bandCount: 5 } }, dataset);
+        await vi.advanceTimersByTimeAsync(ESTIMATE_DELAY_MS + 50);
+        vi.useRealTimers();
+        await flushPromises();
+
+        const reason = wrapper.get('[data-testid="raster-export-extent-reason"]');
+        expect(extent().attributes('aria-disabled')).toBe('true');
+        expect(reason.text()).toBe('The raster has no map coordinates of its own (no geotransform): export the whole file');
+        expect(extent().attributes('title')).toBe(`Export visible extent: ${reason.text()}`);
+        expect(extent().attributes('aria-describedby').split(' ')).toContain(reason.attributes('id'));
+        // No window is asked for, and the whole raster over the limit does not send the user to the visible extent
+        expect(dataset.getRasterValueInfo).not.toHaveBeenCalled();
+        expect(wrapper.get('[data-testid="raster-export-whole-reason"]').text()).toBe('Too large to export: about 9.3 GB > 1 GB limit.');
+        await extent().trigger('click');
+        expect(runHeavyTask).not.toHaveBeenCalled();
+
+        // A georeferenced raster has it
+        await wrapper.setProps({ info: SMALL, rasterInfo: { crs: 'EPSG:32633', bandCount: 5 } });
+        expect(extent().attributes('aria-disabled')).toBeUndefined();
+    });
+
     it('waits, with its reason, until the map says what it shows', async () => {
         await mountOpen({ bbox: null });
         expect(extent().attributes('aria-disabled')).toBe('true');

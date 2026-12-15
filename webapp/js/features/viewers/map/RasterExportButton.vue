@@ -17,7 +17,7 @@
                              the item off says so here, a running export or a missing raster too, not only a refused size -->
                         <span v-if="wholeDisabled" :id="wholeReasonId" class="export-item-reason"
                               :data-testid="exporter.wholeReason.value ? 'raster-export-whole-reason' : 'raster-export-whole-unavailable'">
-                            {{ exporter.wholeReason.value ? `${exporter.wholeReason.value}. Use Visible extent to export it in parts.` : wholeNote }}
+                            {{ exporter.wholeReason.value ? `${exporter.wholeReason.value}.${exporter.windowPlaceable.value ? ' Use Visible extent to export it in parts.' : ''}` : wholeNote }}
                         </span>
                     </span>
                 </button>
@@ -63,7 +63,8 @@
  * native resolution of the raster, so a raster over the limit goes out in parts. An export that is refused for its size
  * stays a button that can be focused, with the reason as visible text ('Too large to export: about 9.3 GB >
  * 1 GB limit'); the size and the limit are those of the Registry (value info). 'Visible extent' is disabled the same way
- * while the estimate of a new extent is read ('Checking size…'). The label says what the file is and follows the style:
+ * while the estimate of a new extent is read ('Checking size…'), and for a raster that is not georeferenced (a merged
+ * camera photo: no window of the map can be cut from it). The label says what the file is and follows the style:
  * a styled RGBA picture when there is a formula, or a colormap on one band, the bands scaled to 8 bits
  * otherwise (the rule of ddb), never the values.
  *
@@ -94,6 +95,8 @@ const props = defineProps({
     singleBand: { type: Boolean, default: false },
     /** The value info the panel already has: its estimate and limit are used instead of reading them again */
     info: { type: Object, default: null },
+    /** The raster info the panel already has (raster-info): a raster that is not georeferenced has no visible extent */
+    rasterInfo: { type: Object, default: null },
     /** Read the value info of the raster when `info` has no estimate (false for a panel whose info is the value info) */
     readEstimate: { type: Boolean, default: true }
 });
@@ -101,7 +104,8 @@ const props = defineProps({
 const dialogs = useDialogs();
 const exporter = useRasterExport({
     dataset: () => props.dataset, path: () => props.filePath, vizParams: () => props.vizParams,
-    bbox: () => /** @type {number[] | null} */ (props.bbox), info: () => props.info, readEstimate: props.readEstimate, dialogs
+    bbox: () => /** @type {number[] | null} */ (props.bbox), info: () => props.info, rasterInfo: () => props.rasterInfo,
+    readEstimate: props.readEstimate, dialogs
 });
 
 const root = ref(null);
