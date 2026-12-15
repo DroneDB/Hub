@@ -114,11 +114,24 @@ ul {
     border-radius: 4px;
 }
 
+/* The panel has room the report summary does not: the ring grows with the width of the panel (its number and word
+   scale with it), not past the point where the legend beside it loses its line */
+.folder-breakdown :deep(.report-donut-ring) {
+    width: clamp(7rem, 40cqi, 12rem);
+    height: auto;
+    aspect-ratio: 1;
+}
+
 /* A narrow panel: the legend of the donut under its ring, so the names of the types keep their line */
 @container (max-width: 19rem) {
     .folder-breakdown :deep(.report-donut) {
         grid-template-columns: 1fr;
         row-gap: var(--ddb-spacing-sm);
+        justify-items: center;
+    }
+
+    .folder-breakdown :deep(.report-donut-legend) {
+        justify-self: stretch;
     }
 }
 
