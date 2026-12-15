@@ -54,10 +54,11 @@ describe('the tile layout', () => {
         expect(tileHeight({ rootFontPx: 16, fontPx: 16, size: TILE_SIZES.s })).toBe(4 + 4 + 4 + 4 + 128 + 4 + 48);
     });
 
-    it('sizes the grid columns from the cell width the virtual grid counts with', () => {
+    it('sizes the grid columns at the cell width the virtual grid counts with, not stretched (a tile keeps its place when the width changes)', () => {
         const explorerCss = styleOf('DatasetExplorer.vue');
-        expect(explorerCss).toMatch(/minmax\(var\(--grid-cell-width\), 1fr\)/);
-        expect(explorerCss).not.toMatch(/\d+px,\s*1fr/);
+        expect(explorerCss).toMatch(/repeat\(auto-fill, var\(--grid-cell-width\)\)/);
+        expect(explorerCss).toMatch(/repeat\(var\(--grid-columns\), var\(--grid-cell-width\)\)/);
+        expect(explorerCss).not.toMatch(/1fr/);
         expect(GRID_CELL_WIDTH).toBe(140);
     });
 

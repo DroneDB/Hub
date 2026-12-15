@@ -416,10 +416,11 @@ export default {
 </script>
 
 <style scoped>
-/* The cells share the width: as many as fit at the cell width (the virtual grid counts the same), stretched to fill it */
+/* As many cells as fit at the cell width (the virtual grid counts the same). The cells keep that width and the rest
+   of the row stays empty: stretched cells moved every tile by some pixels when the detail panel opened or closed */
 #explorer {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(var(--grid-cell-width), 1fr));
+    grid-template-columns: repeat(auto-fill, var(--grid-cell-width));
     align-items: start;
     align-content: start;
     width: 100%;
@@ -473,7 +474,7 @@ export default {
 
 .thumbnail-row {
     display: grid;
-    grid-template-columns: repeat(var(--grid-columns), minmax(0, 1fr));
+    grid-template-columns: repeat(var(--grid-columns), var(--grid-cell-width));
     align-items: start;
 }
 
