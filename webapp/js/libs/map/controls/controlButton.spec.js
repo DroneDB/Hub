@@ -52,7 +52,7 @@ describe('map controls', () => {
     });
 
     // The glyph of each button of the map controls, by the name of the button
-    const glyphs = el => Object.fromEntries([...el.querySelectorAll('button')].map(b => [b.getAttribute('aria-label'), b.innerHTML]));
+    const glyphs = el => Object.fromEntries([...el.querySelectorAll('button:not([role="menuitem"])')].map(b => [b.getAttribute('aria-label'), b.innerHTML]));
     const glyph = icon => `<i class="${icon}" aria-hidden="true"></i>`;
 
     it('give every measure button one glyph of the set: no image, no two alike', () => {
@@ -70,8 +70,7 @@ describe('map controls', () => {
             'Show References': glyph('fa-solid fa-hashtag'),
             'Save Measurements': glyph(icons.SAVE_ICON),
             'Clear All Measurements': glyph(icons.CLEAR_ALL_ICON),
-            'Export Measurements as GeoJSON': glyph(icons.EXPORT_GEOJSON_ICON),
-            'Export Measurements as CSV': glyph(icons.EXPORT_CSV_ICON),
+            'Export Measurements': glyph(icons.EXPORT_ICON),
             'Delete Saved Measurements': glyph(icons.DELETE_ICON)
         });
         expect(new Set(Object.values(shown)).size).toBe(Object.keys(shown).length);

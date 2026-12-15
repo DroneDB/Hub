@@ -1,6 +1,6 @@
 /**
  * The map's measurements: where they are saved (the sidecar of the one file on show, else the
- * measurements.geojson of the folder), load, save, export (GeoJSON, CSV), delete, clear, the
+ * measurements.geojson of the folder), load, save, export (GeoJSON, CSV, KML, DXF), delete, clear, the
  * measurement list, groups and the units change.
  *
  * The map is a working copy of its measurements in that file: Save makes the file match the
@@ -27,8 +27,31 @@ import { createFeatureScope } from '@/composables/featureScope';
 import { escapeHtml } from '@/libs/sanitize';
 import { measurementsToCsv } from '@/libs/map/measurementCsv';
 import { downloadCsv } from '@/libs/csv';
+import { downloadBlob, downloadText } from '@/libs/download';
+import { exportTimeStamp } from '@/libs/fileName';
 import { surveyCrsOf, notUsedText } from '@/libs/map/surveyCrs';
+import { countOf, pluralize } from '@/libs/format';
 import bbox from '@turf/bbox';
+
+// The method that exports each format of the export menu
+const EXPORT_METHODS = /** @type {Record<string, string>} */ ({
+    geojson: 'exportMeasurementsToFile',
+    csv: 'exportMeasurementsToCsv',
+    kml: 'exportMeasurementsToKml',
+    dxf: 'exportMeasurementsToDxf'
+});
+
+/**
+ * Why a DXF cannot be made: the measurements are where UTM has no zone, and the reference raster has no CRS to use instead.
+ * @param {import('@/libs/map/surveyCrs').SurveyCrs | null} crs
+ * @returns {string}
+ */
+function dxfRefusal(crs) {
+    return [
+        crs?.notUsed ? notUsedText(crs.notUsed) : '',
+        'There is no UTM zone here (UTM covers 80° S to 84° N), so the measurements have no coordinate system and no DXF file was saved.'
+    ].filter(Boolean).join(' ');
+}
 
 const definition = {
     // The map is gone: the storage is let go, so an answer or a Reload notice that comes later finds it is not the map's
@@ -111,8 +134,7 @@ const definition = {
                 onToolDeselected: () => { this.measuring = false; },
                 onSave: () => { this.saveMeasurements(); },
                 onClearAll: () => { this.onClearAllMeasurements(); },
-                onExport: () => { this.exportMeasurementsToFile(); },
-                onExportCsv: () => { this.exportMeasurementsToCsv(); },
+                onExport: format => { this.exportMeasurementsAs(format); },
                 onDeleteSaved: () => { this.deleteSavedMeasurements(); },
                 onRequestClearConfirm: () => { this.clearMeasurementsDialogOpen = true; },
                 onRequestDeleteConfirm: () => { this.deleteSavedMeasurementsDialogOpen = true; },
@@ -439,10 +461,28 @@ const definition = {
             return geojson;
         },
 
+        /**
+         * Downloads the measurements (all, or the features of `only`) in a format of the export menu. A failure (the
+         * writer of the format could not be loaded, say) is told to the user: no caller waits for the export.
+         * @param {'geojson'|'csv'|'kml'|'dxf'} format
+         * @param {Set<any>|null} [only]
+         * @returns {Promise<void>}
+         */
+        async exportMeasurementsAs(format, only = null) {
+            const method = EXPORT_METHODS[format];
+            if (!method) return;
+            try {
+                await this[method](only);
+            } catch (e) {
+                console.error('Error exporting measurements:', e);
+                this.showAlert('Error', `Could not export the measurements: ${e?.message ?? e}`);
+            }
+        },
+
         /** Downloads the measurements (all, or the features of `only`) as a GeoJSON file */
         exportMeasurementsToFile(only = null) {
             const geojson = this._exportableMeasurements(only);
-            if (geojson && this.measurementStorage) this.measurementStorage.exportToFile(geojson);
+            if (geojson && this.measurementStorage) this.measurementStorage.exportToFile(geojson, `measurements_${exportTimeStamp()}.geojson`);
         },
 
         /** Downloads the measurements (all, or the features of `only`) as a CSV table, with the values in the units the map shows */
@@ -451,19 +491,62 @@ const definition = {
             if (!geojson) return;
             const crs = this._exportSurveyCrs(geojson);
             downloadCsv(measurementsToCsv(geojson, this.measurementGroups, this.measureControls.unitPref, crs),
-                `measurements_${Date.now()}.csv`);
+                `measurements_${exportTimeStamp()}.csv`);
             this._tellSurveyCrsNotUsed(crs);
         },
 
         /**
+         * Downloads the measurements (all, or the features of `only`) as a KML file in WGS 84, which holds the same
+         * measurements as the GeoJSON. The writer is loaded when the export is asked for.
+         */
+        async exportMeasurementsToKml(only = null) {
+            const geojson = this._exportableMeasurements(only);
+            if (!geojson) return;
+            const { measurementsToKml } = await import('@/libs/map/measurementKml');
+            downloadText(measurementsToKml(geojson, { groups: this.measurementGroups }),
+                `measurements_${exportTimeStamp()}.kml`, 'application/vnd.google-earth.kml+xml');
+        },
+
+        /**
+         * Downloads the measurements (all, or the features of `only`) as a DXF file in the survey CRS of the export, which
+         * holds the same measurements as the GeoJSON. Where there is no survey CRS (no UTM zone, no raster CRS the browser
+         * can use) it says why and saves no file. The writer is loaded when the export is asked for.
+         */
+        async exportMeasurementsToDxf(only = null) {
+            const geojson = this._exportableMeasurements(only);
+            if (!geojson) return;
+            // Every geometry of a DXF is in the CRS, not the points only
+            const crs = this._exportSurveyCrs(geojson, { requirePoint: false });
+            const { measurementsToDxf, DxfCrsMissingError } = await import('@/libs/map/measurementDxf');
+            let dxf;
+            try {
+                // The file says that the raster's CRS was not used, as the notice does: it is shared with others
+                dxf = measurementsToDxf(geojson, { groups: this.measurementGroups, crs, notes: crs?.notUsed ? [notUsedText(crs.notUsed, crs)] : [] });
+            } catch (e) {
+                if (!(e instanceof DxfCrsMissingError)) throw e;
+                this.showAlert('Warning', dxfRefusal(crs));
+                return;
+            }
+            downloadBlob(new Blob([/** @type {BlobPart} */ (dxf.bytes)], { type: 'application/dxf' }), dxf.fileName);
+            this._tellSurveyCrsNotUsed(crs);
+            const told = [];
+            const flat = dxf.pointsWithoutElevation;
+            if (flat > 0) told.push(`${countOf(flat, 'point')} without an elevation ${pluralize(flat, 'was', 'were')} exported with Z = 0.`);
+            const left = dxf.withoutGeometry;
+            if (left > 0) told.push(`${countOf(left, 'measurement')} without a geometry ${pluralize(left, 'is', 'are')} not in the file: a DXF cannot hold ${pluralize(left, 'it', 'them')}.`);
+            if (told.length) this.showFlash(told.join(' '), 'info');
+        },
+
+        /**
          * The survey CRS of an export: one for the whole file, taken at the centre of the bounding box of the exported
-         * measurements, from the CRS of the reference raster when it can be used, else UTM. Null when the export has no point,
-         * which is the only measurement that has coordinates in it.
+         * measurements, from the CRS of the reference raster when it can be used, else UTM. Null when the export has no point
+         * (and `requirePoint`: only a point has coordinates in a CSV; a DXF has them in every geometry).
          * @param {{ features: any[] }} geojson
+         * @param {{ requirePoint?: boolean }} [options]
          * @returns {import('@/libs/map/surveyCrs').SurveyCrs | null}
          */
-        _exportSurveyCrs(geojson) {
-            if (!geojson.features.some(f => f.geometry?.type === 'Point')) return null;
+        _exportSurveyCrs(geojson, { requirePoint = true } = {}) {
+            if (requirePoint && !geojson.features.some(f => f.geometry?.type === 'Point')) return null;
             const [west, south, east, north] = bbox({ type: 'FeatureCollection', features: geojson.features });
             const wkt = this.measureControls.getReferenceRaster()?.entry?.properties?.projection;
             return surveyCrsOf(typeof wkt === 'string' ? wkt : null, [(west + east) / 2, (south + north) / 2]);
@@ -577,12 +660,10 @@ const definition = {
         /**
          * Downloads measurements of the list.
          * @param {{ feature: ol.Feature }[]} items
-         * @param {'geojson'|'csv'} format
+         * @param {'geojson'|'csv'|'kml'|'dxf'} format
          */
         exportMeasurementsOfList(items, format) {
-            const only = new Set(items.map(m => m.feature).filter(Boolean));
-            if (format === 'csv') this.exportMeasurementsToCsv(only);
-            else this.exportMeasurementsToFile(only);
+            return this.exportMeasurementsAs(format, new Set(items.map(m => m.feature).filter(Boolean)));
         },
 
         /**

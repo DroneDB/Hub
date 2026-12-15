@@ -4,6 +4,8 @@ import { newId } from '@/libs/ids';
 import { RefSequence, choiceLabel, isAnnotationType } from '@/libs/map/annotationIds';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportSettings';
 import { controlButton, controlGroup } from './controlButton';
+import { createControlMenu } from './controlMenu';
+import { MEASUREMENT_EXPORT_FORMATS } from '@/libs/map/measurementExportFormats';
 import { isTypingTarget } from '@/libs/typingTarget';
 import { Control } from 'ol/control';
 import Overlay from 'ol/Overlay';
@@ -34,7 +36,7 @@ import { createPointElevation } from '@/libs/map/pointElevation';
 import { colorToken, tokenRgba } from '@/libs/colorScheme';
 import { getPref, setPref, onPrefChange, PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import {
-    AREA_ICON, CALLOUTS_ICON, CLEAR_ALL_ICON, DELETE_ICON, EDIT_VERTICES_ICON, ERASE_ICON, EXPORT_CSV_ICON, EXPORT_GEOJSON_ICON, LENGTH_ICON,
+    AREA_ICON, CALLOUTS_ICON, CLEAR_ALL_ICON, DELETE_ICON, EDIT_VERTICES_ICON, ERASE_ICON, EXPORT_ICON, LENGTH_ICON,
     MEASUREMENT_LIST_ICON, MEASURE_ICON, POINT_ICON, REFERENCES_ICON, SAVE_ICON, STOP_ICON
 } from '@/libs/glyphs';
 
@@ -106,8 +108,14 @@ class MeasureControls extends Control {
         // Save/Load/Clear buttons (hidden until there is something to manage)
         const btnSave = controlButton('Save Measurements', null, SAVE_ICON);
         const btnClear = controlButton('Clear All Measurements', null, CLEAR_ALL_ICON);
-        const btnExport = controlButton('Export Measurements as GeoJSON', null, EXPORT_GEOJSON_ICON);
-        const btnExportCsv = controlButton('Export Measurements as CSV', null, EXPORT_CSV_ICON);
+        // One button for every format: it opens a menu of them, and the host is told the one chosen
+        const exportMenu = createControlMenu({
+            label: 'Export Measurements',
+            hint: 'Choose the format of the file.',
+            icon: EXPORT_ICON,
+            items: MEASUREMENT_EXPORT_FORMATS,
+            onSelect: format => this.onExport(format)
+        });
         const btnDelete = controlButton('Delete Saved Measurements', null, DELETE_ICON);
         const btnList = controlButton('Measurement List', null, MEASUREMENT_LIST_ICON);
         // Pressed: the callouts of the point annotations are always shown; released: each one shows while its point is
@@ -115,7 +123,7 @@ class MeasureControls extends Control {
         const btnCallouts = controlButton(CALLOUTS_LABEL, '', CALLOUTS_ICON);
         // Pressed: the reference of each annotation is drawn next to it (on by default)
         const btnReferences = controlButton(REFERENCES_LABEL, '', REFERENCES_ICON);
-        [btnSave, btnClear, btnExport, btnExportCsv, btnDelete, btnList, btnCallouts, btnReferences].forEach(btn => { btn.style.display = 'none'; });
+        [btnSave, btnClear, exportMenu.element, btnDelete, btnList, btnCallouts, btnReferences].forEach(el => { el.style.display = 'none'; });
 
         // The 'Measure' toggle: on a compact map (css/ol-controls.css: a phone, a small frame) it is the one button of the
         // measure tools in the rail, and the toolbars below open from it. Elsewhere it is not shown
@@ -141,8 +149,7 @@ class MeasureControls extends Control {
         toolbar2.appendChild(btnReferences);
         toolbar2.appendChild(btnSave);
         toolbar2.appendChild(btnClear);
-        toolbar2.appendChild(btnExport);
-        toolbar2.appendChild(btnExportCsv);
+        toolbar2.appendChild(exportMenu.element);
         toolbar2.appendChild(btnDelete);
 
         const element = document.createElement('div');
@@ -172,8 +179,6 @@ class MeasureControls extends Control {
         btnStop.addEventListener('click', this.handleStop.bind(this), false);
         btnSave.addEventListener('click', this.handleSave.bind(this), false);
         btnClear.addEventListener('click', this.handleClearAll.bind(this), false);
-        btnExport.addEventListener('click', this.handleExport.bind(this), false);
-        btnExportCsv.addEventListener('click', () => this.onExportCsv(), false);
         btnDelete.addEventListener('click', this.handleDeleteSaved.bind(this), false);
         btnList.addEventListener('click', this.handleListOpen.bind(this), false);
         btnCallouts.addEventListener('click', () => this.setPointCallouts(!this.showPointCallouts), false);
@@ -194,8 +199,8 @@ class MeasureControls extends Control {
         this.canDeleteSaved = options.canDeleteSaved !== undefined ? options.canDeleteSaved : true;
         this.onSave = options.onSave || (() => { });
         this.onClearAll = options.onClearAll || (() => { });
+        // Told the format ('geojson', 'csv', 'kml', 'dxf') the user chose in the export menu
         this.onExport = options.onExport || (() => { });
-        this.onExportCsv = options.onExportCsv || (() => { });
         this.onDeleteSaved = options.onDeleteSaved || (() => { });
         this.onRequestClearConfirm = options.onRequestClearConfirm || (() => { });
         this.onRequestDeleteConfirm = options.onRequestDeleteConfirm || (() => { });
@@ -271,8 +276,7 @@ class MeasureControls extends Control {
         this.btnEdit = btnEdit;
         this.btnSave = btnSave;
         this.btnClear = btnClear;
-        this.btnExport = btnExport;
-        this.btnExportCsv = btnExportCsv;
+        this.exportMenu = exportMenu;
         this.btnDelete = btnDelete;
         this.btnList = btnList;
         this.btnPoint = btnPoint;
@@ -324,6 +328,7 @@ class MeasureControls extends Control {
     setMap(map) {
         // The tool in use and edit mode end with the map, and both need it to take their interactions and keys away
         if (!map) {
+            this.exportMenu.close();
             this.deselectCurrent();
             if (this.isEditMode) this.disableEditMode();
             // An elevation that is still being read is not for a map that is gone
@@ -557,10 +562,6 @@ class MeasureControls extends Control {
         this.onRequestClearConfirm();
     }
 
-    handleExport() {
-        this.onExport();
-    }
-
     handleDeleteSaved() {
         this.onRequestDeleteConfirm();
     }
@@ -601,8 +602,8 @@ class MeasureControls extends Control {
         this.btnReferences.style.display = show(hasMeasurements);
         this.btnSave.style.display = show((hasMeasurements || this.hasSaved) && this.canSave);
         this.btnClear.style.display = show(hasMeasurements);
-        this.btnExport.style.display = show(hasMeasurements);
-        this.btnExportCsv.style.display = show(hasMeasurements);
+        this.exportMenu.element.style.display = show(hasMeasurements);
+        if (!hasMeasurements) this.exportMenu.close();
         this.btnDelete.style.display = show(this.hasSaved && this.canDeleteSaved);
     }
 

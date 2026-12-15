@@ -44,21 +44,39 @@ describe('MeasureControls buttons', () => {
         // every button of the group in one column past the end of the rail of a low map)
         expect(control.toolbar2.style.display).toBe('');
         expect(shown(control.btnList)).toBe(false);
-        expect(shown(control.btnExport)).toBe(false);
-        expect(shown(control.btnExportCsv)).toBe(false);
+        expect(control.exportMenu.element.style.display).toBe('none');
     });
 
-    it('offers the GeoJSON and the CSV export with measurements on the map, each with its own name', () => {
-        const onExportCsv = vi.fn();
-        const withCsv = new MeasureControls({ onExportCsv });
-        withCsv.source.addFeature(line());
-        withCsv.refreshButtons();
-        expect(shown(withCsv.btnExport)).toBe(true);
-        expect(shown(withCsv.btnExportCsv)).toBe(true);
-        expect(withCsv.btnExport.getAttribute('aria-label')).toBe('Export Measurements as GeoJSON');
-        expect(withCsv.btnExportCsv.getAttribute('aria-label')).toBe('Export Measurements as CSV');
-        withCsv.btnExportCsv.click();
-        expect(onExportCsv).toHaveBeenCalledTimes(1);
+    it('offers one export button with a menu of the four formats, with measurements on the map', () => {
+        const onExport = vi.fn();
+        const withMenu = new MeasureControls({ onExport });
+        const { element, button } = withMenu.exportMenu;
+        expect(element.style.display).toBe('none');
+        withMenu.source.addFeature(line());
+        withMenu.refreshButtons();
+        expect(element.style.display).toBe('block');
+        expect(button.getAttribute('aria-label')).toBe('Export Measurements');
+        expect([...element.querySelectorAll('[role="menuitem"]')].map(i => i.textContent)).toEqual(['GeoJSON', 'CSV', 'KML', 'DXF']);
+        for (const format of ['geojson', 'csv', 'kml', 'dxf']) {
+            button.click();
+            element.querySelector(`[data-key="${format}"]`).click();
+            expect(onExport).toHaveBeenLastCalledWith(format);
+        }
+        expect(onExport).toHaveBeenCalledTimes(4);
+    });
+
+    it('closes the export menu when the measurements are gone or the control leaves the map', () => {
+        control.source.addFeature(line());
+        control.refreshButtons();
+        control.exportMenu.button.click();
+        expect(control.exportMenu.isOpen()).toBe(true);
+        control.clearAllMeasurements();
+        expect(control.exportMenu.isOpen()).toBe(false);
+        control.source.addFeature(line());
+        control.refreshButtons();
+        control.exportMenu.button.click();
+        control.setMap(null);
+        expect(control.exportMenu.isOpen()).toBe(false);
     });
 
     it('keeps Save and Delete saved after Clear all', () => {

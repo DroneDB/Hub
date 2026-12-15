@@ -14,11 +14,15 @@ import OlMap from 'ol/Map';
 import View from 'ol/View';
 import MeasureControls from '@/libs/map/controls/measureControl';
 import * as csv from '@/libs/csv';
+import * as download from '@/libs/download';
 import { notify } from '@/libs/notify';
 import { PREF, removePref } from '@/libs/preferences';
 import { DEFAULT_SCHEMA } from '@/libs/reports/reportSettings';
 import { EPSG_32632_WKT, EPSG_3003_WKT } from '@/libs/map/surveyCrs.fixtures';
 import { useMapMeasurements } from './useMapMeasurements';
+
+// EPSG:2263, NAD83 / New York Long Island (ftUS), as gdalsrsinfo -o wkt1 writes it: a CRS in US survey feet
+const EPSG_2263_WKT = 'PROJCS["NAD83 / New York Long Island (ftUS)",GEOGCS["NAD83",DATUM["North_American_Datum_1983",SPHEROID["GRS 1980",6378137,298.257222101,AUTHORITY["EPSG","7019"]],AUTHORITY["EPSG","6269"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4269"]],PROJECTION["Lambert_Conformal_Conic_2SP"],PARAMETER["latitude_of_origin",40.1666666666667],PARAMETER["central_meridian",-74],PARAMETER["standard_parallel_1",41.0333333333333],PARAMETER["standard_parallel_2",40.6666666666667],PARAMETER["false_easting",984250],PARAMETER["false_northing",0],UNIT["US survey foot",0.304800609601219,AUTHORITY["EPSG","9003"]],AXIS["Easting",EAST],AXIS["Northing",NORTH],AUTHORITY["EPSG","2263"]]';
 
 const T = ddb.entry.type;
 const lengthFeature = id => ({
@@ -869,17 +873,18 @@ describe('useMapMeasurements', () => {
         }
     });
 
-    it('a CSV export with nothing on the map warns instead of saving an empty file', async () => {
-        const saved = vi.spyOn(csv, 'downloadCsv').mockImplementation(() => {});
+    it.each(['geojson', 'csv', 'kml', 'dxf'])('a %s export with nothing on the map warns instead of saving an empty file', async format => {
+        const files = [vi.spyOn(csv, 'downloadCsv'), vi.spyOn(download, 'downloadText'), vi.spyOn(download, 'downloadBlob')]
+            .map(spy => spy.mockImplementation(() => {}));
         try {
             delete stored['a/ortho_measurements.geojson'];
             const m = start();
             await m.loadSavedMeasurements();
-            m.exportMeasurementsToCsv();
-            expect(saved).not.toHaveBeenCalled();
+            await m.exportMeasurementsAs(format);
+            for (const saved of files) expect(saved).not.toHaveBeenCalled();
             expect(alerts).toEqual(['Warning']);
         } finally {
-            saved.mockRestore();
+            files.forEach(spy => spy.mockRestore());
         }
     });
 
@@ -1166,6 +1171,167 @@ describe('useMapMeasurements: the coordinates of the points in a CSV', () => {
         // Zone 32 is east of 6 E up to 12 E and zone 33 up to 18 E: the centre of the two points (12.6 E) is in zone 33
         const rows = await exportWith(null, [pointAt('west', 11.25, 43.5), pointAt('east', 14, 43.5)]);
         expect(rows.map(r => r[3])).toEqual(['EPSG:32633', 'EPSG:32633']);
+    });
+});
+
+describe('useMapMeasurements: the KML and the DXF export', () => {
+    const feature = (geometry, properties) => ({ type: 'Feature', geometry, properties });
+    const pointAt = (name, lon, lat, properties = {}) => feature({ type: 'Point', coordinates: [lon, lat] }, { name, measurementType: 'point', ...properties });
+    const RING = [[10, 45], [10.001, 45], [10.001, 45.001], [10, 45]];
+    // An elevation is kept with the raster it was read from
+    const elevated = elevation => ({ elevation, elevationRaster: 'a/dsm.tif' });
+    const mixed = () => [
+        pointAt('p1', 10, 45, elevated(12)), pointAt('p2', 10.0005, 45, elevated(13)),
+        pointAt('p3', 10.001, 45), pointAt('p4', 10.0015, 45), pointAt('p5', 10.002, 45),
+        feature({ type: 'LineString', coordinates: [[10, 45], [10.001, 45]] }, { name: 'l1', measurementType: 'length' }),
+        feature({ type: 'Polygon', coordinates: [RING] }, { name: 'a1', measurementType: 'area' }),
+        // Another tool's note: the map does not draw it, the GeoJSON keeps it
+        feature(null, { name: 'note' })
+    ];
+
+    /** What each export wrote: the GeoJSON document, the KML text, the DXF text and its file name, whichever the format made */
+    async function exportAs(format, { features = mixed(), wkt = null, items = null } = {}) {
+        stored['a/ortho_measurements.geojson'] = JSON.stringify({ type: 'FeatureCollection', features });
+        const text = vi.spyOn(download, 'downloadText').mockImplementation(() => {});
+        const blob = vi.spyOn(download, 'downloadBlob').mockImplementation(() => {});
+        const csvSaved = vi.spyOn(csv, 'downloadCsv').mockImplementation(() => {});
+        try {
+            const m = start();
+            controls.getReferenceRaster = () => (wkt ? { path: 'a/ortho.tif', entry: { properties: { projection: wkt } } } : null);
+            await m.loadSavedMeasurements();
+            await (items ? m.exportMeasurementsOfList(items(m), format) : m.exportMeasurementsAs(format));
+            return {
+                text: text.mock.calls[0]?.[0], textName: text.mock.calls[0]?.[1],
+                dxf: blob.mock.calls[0] ? await blob.mock.calls[0][0].text() : undefined, dxfName: blob.mock.calls[0]?.[1],
+                csv: csvSaved.mock.calls[0]?.[0]
+            };
+        } finally {
+            text.mockRestore(); blob.mockRestore(); csvSaved.mockRestore();
+        }
+    }
+    const countOf = {
+        geojson: out => JSON.parse(out.text).features.length,
+        csv: out => out.csv.trim().split('\r\n').length - 1,
+        kml: out => new DOMParser().parseFromString(out.text, 'text/xml').getElementsByTagName('Placemark').length,
+        // A point is a POINT, a line or a ring a POLYLINE (the texts are labels, not measurements)
+        dxf: out => out.dxf.split('\n').filter(line => line === 'POINT' || line === 'POLYLINE').length
+    };
+    const notices = color => flashes.filter(f => f.color === color).map(f => f.message);
+
+    it('has the same measurements in every format, the points without an elevation and the one without a geometry too', async () => {
+        const counts = {};
+        for (const format of Object.keys(countOf)) counts[format] = countOf[format](await exportAs(format));
+        // A DXF cannot hold the one without a geometry: its notice counts it
+        expect(counts).toEqual({ geojson: 8, csv: 8, kml: 8, dxf: 7 });
+        expect(notices('info')).toHaveLength(1);
+        expect(notices('info')[0]).toContain('1 measurement without a geometry');
+    });
+
+    it('has the selected measurements only, in every format', async () => {
+        for (const format of Object.keys(countOf)) {
+            const out = await exportAs(format, { items: m => { m.openMeasurementListDialog(); return m.measurementListItems.value.slice(0, 2); } });
+            expect(countOf[format](out)).toBe(2);
+        }
+    });
+
+    it('names the KML like the other files of the export, by the time of the export', async () => {
+        const out = await exportAs('kml');
+        expect(out.textName).toMatch(/^measurements_\d+\.kml$/);
+        expect((await exportAs('geojson')).textName).toMatch(/^measurements_\d+\.geojson$/);
+    });
+
+    it('writes the DXF in the UTM zone of the measurements, with the CRS in its name and in a comment', async () => {
+        const out = await exportAs('dxf');
+        expect(out.dxfName).toMatch(/^measurements_EPSG32632_\d+\.dxf$/);
+        expect(out.dxf.split('\n')[0]).toBe('999');
+        expect(out.dxf.split('\n')[1]).toContain('32632');
+        expect(notices('warning')).toEqual([]);
+    });
+
+    it('says how many points have no elevation, and writes them with Z = 0', async () => {
+        const out = await exportAs('dxf');
+        expect(notices('info')).toHaveLength(1);
+        expect(notices('info')[0]).toContain('3 points');
+        const lines = out.dxf.split('\n');
+        // POINT, 8 and its layer, 10 and x, 20 and y, 30 and z
+        const zOfPoints = lines.flatMap((line, i) => (line === 'POINT' ? [lines[i + 8]] : []));
+        expect(zOfPoints.map(Number).sort((a, b) => a - b)).toEqual([0, 0, 0, 12, 13]);
+    });
+
+    it('says nothing about elevations when every point has one', async () => {
+        await exportAs('dxf', { features: [pointAt('p', 10, 45, elevated(5))] });
+        expect(notices('info')).toEqual([]);
+    });
+
+    it('uses the CRS of the reference raster, and when it cannot, tells it in the notice and in the file', async () => {
+        const used = await exportAs('dxf', { wkt: EPSG_32632_WKT });
+        expect(used.dxfName).toContain('EPSG32632');
+        expect(notices('warning')).toEqual([]);
+
+        const unused = await exportAs('dxf', { wkt: EPSG_3003_WKT });
+        expect(notices('warning')).toHaveLength(1);
+        expect(notices('warning')[0]).toContain('Monte Mario');
+        const comments = unused.dxf.split('\n').flatMap((line, i, all) => (all[i - 1] === '999' ? [line] : []));
+        expect(comments.some(c => c.includes('Monte Mario'))).toBe(true);
+    });
+
+    it('writes the DXF in US survey feet in a feet CRS of the reference raster, as GDAL projects it', async () => {
+        // gdaltransform -s_srs "+proj=longlat +datum=WGS84" -t_srs EPSG:2263 -output_xy
+        const expected = [[-73.98, 40.75, 989791.457348593, 212522.519239254], [-73.9805, 40.7505, 989652.880365237, 212704.65411362]];
+        const out = await exportAs('dxf', { wkt: EPSG_2263_WKT, features: expected.map(([lon, lat], i) => pointAt(`p${i}`, lon, lat, elevated(10))) });
+        expect(out.dxfName).toMatch(/^measurements_EPSG2263_\d+\.dxf$/);
+        expect(notices('warning')).toEqual([]);
+        const lines = out.dxf.split('\n');
+        expect(lines.flatMap((line, i) => (lines[i - 1] === '999' ? [line] : []))).toContain('Unit: US survey foot (ftUS)');
+        // POINT, 8 and its layer, 10 and x, 20 and y, 30 and z
+        const points = lines.flatMap((line, i) => (line === 'POINT' ? [[lines[i + 4], lines[i + 6], lines[i + 8]].map(Number)] : []));
+        expect(points).toHaveLength(2);
+        points.forEach(([x, y, z], i) => {
+            expect(Math.abs(x - expected[i][2])).toBeLessThan(0.03);
+            expect(Math.abs(y - expected[i][3])).toBeLessThan(0.03);
+            // 10 m in US survey feet
+            expect(z).toBeCloseTo(10 * 3937 / 1200, 3);
+        });
+    });
+
+    it.each([['kml', '@/libs/map/measurementKml'], ['dxf', '@/libs/map/measurementDxf']])('says why a %s export failed when its writer cannot be loaded', async (format, writer) => {
+        vi.doMock(writer, () => { throw new Error('Failed to fetch dynamically imported module'); });
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const blob = vi.spyOn(download, 'downloadBlob').mockImplementation(() => {});
+        try {
+            const m = start();
+            await m.loadSavedMeasurements();
+            await m.exportMeasurementsAs(format);
+            expect(blob).not.toHaveBeenCalled();
+            expect(alerts).toEqual(['Error']);
+            // The alert gives the reason the console holds
+            expect(logged).toHaveBeenCalledTimes(1);
+            expect(alertTexts[0]).toContain(logged.mock.calls[0][1].message);
+        } finally {
+            vi.doUnmock(writer);
+            logged.mockRestore();
+            blob.mockRestore();
+        }
+    });
+
+    it('does not save a DXF where there is no coordinate system, and says why', async () => {
+        const text = vi.spyOn(download, 'downloadText').mockImplementation(() => {});
+        const blob = vi.spyOn(download, 'downloadBlob').mockImplementation(() => {});
+        try {
+            stored['a/ortho_measurements.geojson'] = JSON.stringify({ type: 'FeatureCollection', features: [pointAt('north', 10, 85)] });
+            const m = start();
+            await m.loadSavedMeasurements();
+            await m.exportMeasurementsToDxf();
+            expect(blob).not.toHaveBeenCalled();
+            expect(alerts).toEqual(['Warning']);
+            expect(alertTexts[0]).toContain('UTM');
+            // The KML is in WGS 84: the place does not matter
+            await m.exportMeasurementsToKml();
+            expect(text).toHaveBeenCalledTimes(1);
+        } finally {
+            text.mockRestore();
+            blob.mockRestore();
+        }
     });
 });
 

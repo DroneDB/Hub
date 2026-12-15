@@ -97,13 +97,13 @@ describe('the Measure toggle of the measure control', () => {
     });
 
     it('keeps the tools of the toolbar as they were: the same buttons, in the same groups', () => {
-        const names = group => [...control.element.querySelectorAll(`[aria-label="${group}"] button`)].map(b => b.getAttribute('aria-label'));
+        const names = group => [...control.element.querySelectorAll(`[aria-label="${group}"] button:not([role="menuitem"])`)].map(b => b.getAttribute('aria-label'));
         expect(names('Measure Tools')).toEqual([
             'Point Annotation', 'Measure Length', 'Measure Area', 'Erase Measurement', 'Edit/Move Measurements', 'Stop Measuring'
         ]);
         expect(names('Manage Measurements')).toEqual([
-            'Measurement List', 'Always Show Point Callouts', 'Show References', 'Save Measurements', 'Clear All Measurements', 'Export Measurements as GeoJSON',
-            'Export Measurements as CSV', 'Delete Saved Measurements'
+            'Measurement List', 'Always Show Point Callouts', 'Show References', 'Save Measurements', 'Clear All Measurements', 'Export Measurements',
+            'Delete Saved Measurements'
         ]);
     });
 });

@@ -67,9 +67,13 @@ export const CLEAR_ALL_ICON = 'fa-solid fa-broom';
 export const DELETE_ICON = 'fa-solid fa-trash';
 // Rescan: read the metadata again, of the whole dataset (its Settings) and of the entries selected in the explorer
 export const RESCAN_ICON = 'fa-solid fa-rotate';
-// The two exports are a pair: a file marked with its format (braces, a table)
+// The exports of the measurements: the button of the map opens the menu of the formats, and each format has its glyph. GeoJSON
+// and CSV are a pair, a file marked with its format (braces, a table); KML is the one of Google Earth, DXF the one of CAD
+export const EXPORT_ICON = 'fa-solid fa-file-export';
 export const EXPORT_GEOJSON_ICON = drawn('file-geojson');
 export const EXPORT_CSV_ICON = drawn('file-table');
+export const EXPORT_KML_ICON = 'fa-solid fa-earth-europe';
+export const EXPORT_DXF_ICON = 'fa-solid fa-pen-ruler';
 // Selecting the files of the dataset map: dashed, as a selection is drawn, so the polygon is not the one of an area
 export const SELECT_RECTANGLE_ICON = drawn('select-rectangle');
 export const SELECT_POLYGON_ICON = drawn('select-polygon');

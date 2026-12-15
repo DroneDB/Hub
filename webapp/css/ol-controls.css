@@ -57,6 +57,56 @@
     box-shadow: inset 0 0 0 0.25rem rgba(var(--ddb-glass-rgb), 0.5), 0 0 0 var(--ddb-focus-ring-offset) var(--ddb-focus-ring-halo);
 }
 
+/* A button of a control that opens a menu (libs/map/controls/controlMenu.js): the menu opens at the side of the button
+   towards the map (to its left in the rail), over what is there, and its items are rows of text, not square buttons: the
+   rules of .ol-control button (size, margin, centred glyph) are set aside for them. The menu is not an .ol-control, so it keeps
+   the rail's grid and its direction out of its rows. */
+.ol-control-menu {
+    position: relative;
+}
+
+.ol-control-menu-list {
+    position: absolute;
+    top: 0;
+    right: 100%;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 7rem;
+    margin-right: 0.25rem;
+    padding: 0.25rem;
+    direction: ltr;
+    border-radius: 0.25rem;
+    background-color: rgba(var(--ddb-glass-rgb), 0.9);
+    box-shadow: var(--ddb-shadow-md);
+}
+
+.ol-control-menu-list[hidden] {
+    display: none;
+}
+
+.ol-control .ol-control-menu-list .ol-control-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: auto !important;
+    height: 2rem !important;
+    margin: 0 !important;
+    padding: 0 0.75rem !important;
+    border-radius: 0.25rem;
+    font-size: 0.875rem !important;
+    font-weight: normal !important;
+    line-height: 1 !important;
+    text-align: left !important;
+    white-space: nowrap;
+}
+
+.ol-control .ol-control-menu-list .ol-control-menu-item i {
+    width: 1rem;
+    text-align: center;
+}
+
 /* ---------------------------------------------------------------------------
    Toolbar zones
    ---------------------------------------------------------------------------

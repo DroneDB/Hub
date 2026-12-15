@@ -31,7 +31,7 @@
 import Button from 'primevue/button';
 import MenuButton from '@/components/MenuButton.vue';
 import { countOf } from '@/libs/format';
-import { EXPORT_CSV_ICON, EXPORT_GEOJSON_ICON } from '@/libs/glyphs';
+import { MEASUREMENT_EXPORT_FORMATS } from '@/libs/map/measurementExportFormats';
 
 // The Move to item that takes the measurements out of their group (a group id is never empty)
 const UNGROUPED = '__ungrouped__';
@@ -61,10 +61,7 @@ export default {
             ];
         },
         exportItems() {
-            return [
-                { key: 'geojson', label: 'GeoJSON', icon: EXPORT_GEOJSON_ICON },
-                { key: 'csv', label: 'CSV', icon: EXPORT_CSV_ICON }
-            ];
+            return MEASUREMENT_EXPORT_FORMATS;
         }
     }
 };

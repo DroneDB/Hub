@@ -397,6 +397,21 @@ describe('MeasurementListDialog selection', () => {
         w.unmount();
     });
 
+    it('the selection bar exports the selected rows in each of the four formats', async () => {
+        const w = mountList();
+        await rowOf(w, 'B').trigger('click');
+        await w.find('[data-testid="measurement-export"]').trigger('click');
+        const keys = w.findAll('[role="menuitem"]').map(i => i.attributes('data-testid').replace('measurement-export-', ''));
+        expect(keys).toEqual(['geojson', 'csv', 'kml', 'dxf']);
+        for (const [i, key] of keys.entries()) {
+            await w.find(`[data-testid="measurement-export-${key}"]`).trigger('click');
+            expect(w.emitted('exportMeasurements')[i][0].map(m => m.name)).toEqual(['B']);
+            expect(w.emitted('exportMeasurements')[i][1]).toBe(key);
+            await w.find('[data-testid="measurement-export"]').trigger('click');
+        }
+        w.unmount();
+    });
+
     it('New group takes the selected rows, or makes an empty group with none', async () => {
         const w = mountList();
         const button = () => w.find('[data-testid="measurement-new-group"]');
