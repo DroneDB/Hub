@@ -36,6 +36,59 @@ describe('RasterProfileChart', () => {
     });
 });
 
+// An elevation model adds the slope to the chart and a slope column to the CSV file; any other raster stays as it is
+describe('RasterProfileChart slope', () => {
+    // 100 m at 5 %, 256 samples, with a gap of three samples in the middle
+    const dsm = (gap = false) => ({
+        totalLength: 100, unit: 'm',
+        samples: Array.from({ length: 256 }, (_, i) => ({
+            distance: (100 * i) / 255, value: gap && i >= 100 && i < 103 ? null : 100 + 0.05 * ((100 * i) / 255), lon: 11, lat: 43
+        }))
+    });
+    const labels = w => w.findAll('.profile-slope dt').map(d => d.text());
+    const values = w => Object.fromEntries(w.findAll('.profile-slope > div').map(d => [d.find('dt').text(), d.find('dd').text()]));
+    const exported = (props) => {
+        const saved = vi.spyOn(csv, 'downloadCsv').mockImplementation(() => {});
+        mount(RasterProfileChart, { props }).find('button[aria-label="Export CSV"]').trigger('click');
+        return saved.mock.calls[0][0].split('\r\n').filter(Boolean);
+    };
+
+    it('adds the slope rows for an elevation model, in the units of the user, and not for any other raster', async () => {
+        const w = mount(RasterProfileChart, { props: { profile: dsm(), unit: 'm', elevation: true } });
+        expect(labels(w)).toEqual(['Start elevation', 'End elevation', 'Average grade', 'Max slope (over 4.7 m)', 'Ascent', 'Descent', '3D length']);
+        expect(values(w)['Ascent']).toBe('5.00 m');
+        expect(values(w)['Average grade']).toBe('5.0% (2.9°)');
+        expect(values(w)['Max slope (over 4.7 m)']).toBe('5.0% (2.9°)');
+        expect(w.find('.profile-slope-note').exists()).toBe(false);
+        setPref(PREF.MEASURE_UNIT, 'imperial');
+        await w.vm.$nextTick();
+        expect(values(w)['Ascent']).toBe('16.40 ft');
+        // The rest of the chart is as it was
+        expect(summary(w)).toContain('Length: 328.08 ft');
+
+        for (const props of [{ elevation: false }, { isThermal: true }]) {
+            expect(mount(RasterProfileChart, { props: { profile: dsm(), unit: '°C', ...props } }).find('.profile-slope').exists()).toBe(false);
+        }
+    });
+
+    it('states the gap of no data, and shows no row when no sample has data', () => {
+        expect(mount(RasterProfileChart, { props: { profile: dsm(true), elevation: true } }).find('.profile-slope-note').exists()).toBe(true);
+        const none = { totalLength: 10, unit: 'm', samples: [{ distance: 0, value: null }, { distance: 10, value: null }] };
+        expect(mount(RasterProfileChart, { props: { profile: none, elevation: true } }).find('.profile-slope').exists()).toBe(false);
+    });
+
+    it('ends the CSV rows of an elevation model with slope_pct, empty where there is none, and leaves any other raster as it is', () => {
+        const rows = exported({ profile: dsm(true), elevation: true });
+        expect(rows[0]).toBe('index,distance_m,value,unit,lon,lat,slope_pct');
+        // Each run has its slope, also at its ends; the three samples of the gap have none
+        expect(rows[1].endsWith(',5')).toBe(true);
+        expect(rows.filter(r => r.endsWith(',5'))).toHaveLength(253);
+        expect(rows.filter(r => r.endsWith(','))).toHaveLength(3);
+        expect(rows).toHaveLength(257);
+        expect(exported({ profile: dsm(true), unit: '°C', isThermal: true })[0]).toBe('index,distance_m,value,unit,lon,lat');
+    });
+});
+
 // The labels of the y axis are the values with their unit, and the chart leaves room for them
 describe('RasterProfileChart y labels', () => {
     const thermal = {

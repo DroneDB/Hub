@@ -171,6 +171,8 @@ describe('formatPercent', () => {
         inLocale('en-US');
         expect(formatPercent(33.3333)).toBe('33%');
         expect(formatPercent(100)).toBe('100%');
+        expect(formatPercent(5, 1)).toBe('5%');
+        expect(formatPercent(5, 1, { trim: false })).toBe('5.0%');
         expect(formatPercent(NaN)).toBe(EMPTY_CELL);
         expect(formatPercent(undefined, 0, { placeholder: '-' })).toBe('-');
     });

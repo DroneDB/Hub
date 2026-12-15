@@ -229,11 +229,12 @@ export function formatNumberList(values, digits, options) {
  * "24 %" (a no-break space) in de and fr. No number (null, undefined, NaN, Infinity) is the placeholder.
  * @param {unknown} percent  0 to 100 for a whole
  * @param {number|Quantity} [digits]  at most this many decimals
- * @param {{ placeholder?: string }} [options]
+ * @param {{ placeholder?: string, trim?: boolean }} [options]  trim: false writes all the decimals ("5.0%", not "5%")
  */
-export function formatPercent(percent, digits = 0, { placeholder = EMPTY_CELL } = {}) {
+export function formatPercent(percent, digits = 0, { placeholder = EMPTY_CELL, trim = true } = {}) {
     if (typeof percent !== 'number' || !Number.isFinite(percent)) return placeholder;
-    return numberFormat({ style: 'percent', maximumFractionDigits: decimalsOf(digits) }).format(percent / 100);
+    const decimals = decimalsOf(digits);
+    return numberFormat({ style: 'percent', minimumFractionDigits: trim ? 0 : decimals, maximumFractionDigits: decimals }).format(percent / 100);
 }
 
 // Grouped digits, "," standing for the group separator: groups of three ("1,234", "12,345,678"), or

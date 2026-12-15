@@ -874,6 +874,16 @@ describe('RasterAnalysisControls results', () => {
         expect(titles()).toEqual(['Spot temperature', 'Thermal profile']);
     });
 
+    // The chart adds the slope for an elevation model only
+    it.each([
+        ['an elevation model', DSM_INFO, true],
+        ['an image', RAW_INFO, false],
+        ['a thermal raster', { isThermal: true, isDirectValue: true, bandCount: 1, dataType: 'Float32', unit: 'K', sensorId: '', valueMin: 280, valueMax: 308 }, false]
+    ])('tells the profile chart that %s is an elevation model: %s', async (_, info, elevation) => {
+        await render({ profile: { samples: [] } }, info);
+        expect(wrapper.findComponent({ name: 'RasterProfileChart' }).props('elevation')).toBe(elevation);
+    });
+
     it('shows the spot value large, with where it was read beside it', async () => {
         await render({ spotInfo: { value: 3, x: 4, y: 5, hasGeo: false } });
         const card = byId('raster-spot-value');

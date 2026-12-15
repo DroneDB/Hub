@@ -14,9 +14,11 @@
 import proj4 from 'proj4';
 import { EPSG } from '@/libs/constants';
 import { wktNode } from '@/libs/map/wktText';
+import { LINEAR_UNITS } from '@/libs/map/linearUnits';
 
 // Read as text, with no projection: kept importable from here for the code that projects as well
 export { wktIdentity } from '@/libs/map/wktText';
+export { LINEAR_UNITS };
 
 /**
  * The proj4 definition of a UTM zone of WGS84, from the code of its CRS, or null when the text is
@@ -136,18 +138,7 @@ export function wgs84ToCrs(crs) {
     }
 }
 
-/**
- * A unit of length of a CRS: `symbol` is what a label shows, `code` names it in a saved file.
- * @typedef {{ code: string, symbol: string, name: string, metresPerUnit: number }} LinearUnit
- */
-
-/** @type {Readonly<Record<'METRE' | 'FOOT' | 'US_FOOT', Readonly<LinearUnit>>>} */
-export const LINEAR_UNITS = Object.freeze({
-    METRE: Object.freeze({ code: 'm', symbol: 'm', name: 'metre', metresPerUnit: 1 }),
-    FOOT: Object.freeze({ code: 'ft', symbol: 'ft', name: 'foot', metresPerUnit: 0.3048 }),
-    // 1200/3937 m exactly: the foot of the US state plane systems
-    US_FOOT: Object.freeze({ code: 'ftUS', symbol: 'ft', name: 'US survey foot', metresPerUnit: 1200 / 3937 })
-});
+/** @typedef {import('@/libs/map/linearUnits').LinearUnit} LinearUnit */
 
 // Two factors closer than this are the same unit (a WKT writes 1200/3937 rounded to 15 digits)
 const UNIT_TOLERANCE = 1e-9;

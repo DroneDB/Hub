@@ -8,6 +8,17 @@
             <span>Length: {{ formatLength(profile.totalLength) }}</span>
         </div>
 
+        <!-- The slope of an elevation profile, read over a window so that the noise of the samples does not count -->
+        <dl v-if="slopeRows.length" class="profile-slope">
+            <div v-for="row in slopeRows" :key="row.label">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
+            </div>
+        </dl>
+        <p v-if="slope && slope.hasGaps && slopeRows.length" class="profile-slope-note">
+            The profile has samples without data: no slope, ascent or length crosses them, and the average grade runs from the first to the last sample with data.
+        </p>
+
         <!-- Inline SVG chart (no external dependencies) -->
         <!-- A scrubber over the samples: the pointer or the arrow keys pick one -->
         <svg :ref="observeWidth" class="profile-svg" :viewBox="viewBox" preserveAspectRatio="none"
@@ -75,7 +86,7 @@
         <Window v-if="expandedOpen" id="raster-profile-expanded" :title="title" modal size-class="dialog-wide" close-button
                 @close="expandedOpen = false">
             <div class="profile-expanded analysis-panel analysis-panel--raster">
-                <RasterProfileChart :profile="profile" :unit="unit" :is-thermal="isThermal" :expandable="false" expanded
+                <RasterProfileChart :profile="profile" :unit="unit" :is-thermal="isThermal" :elevation="elevation" :expandable="false" expanded
                                     @active-sample="sample => $emit('activeSample', sample)" />
             </div>
         </Window>
@@ -84,9 +95,10 @@
 
 <script>
 import { downloadCsv, toCsv } from '@/libs/csv';
-import { formatLength } from '@/libs/format';
+import { formatLength, formatNumber, formatPercent, fixedLengthParts, PRECISION } from '@/libs/format';
 import { rasterValueParts } from '@/libs/map/rasterUnit';
 import { profileSamples, profileRange } from '@/libs/map/profileSeries';
+import { profileSlope, gradeDegrees } from '@/libs/map/profileSlope';
 import { usePreference } from '@/composables/usePreference';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import Window from '@/components/HubWindow.vue';
@@ -96,6 +108,10 @@ import { EXPORT_CSV_ICON } from '@/libs/glyphs';
 const LABEL_CHAR_WIDTH = 6.5;
 const LABEL_GAP = 4;
 const MIN_PAD_LEFT = 32;
+// The decimals of an angle in degrees
+const DEGREE_DECIMALS = 1;
+// The decimals of the slope in the CSV file
+const SLOPE_CSV_DECIMALS = 3;
 
 /**
  * Elevation / value profile chart.
@@ -115,6 +131,8 @@ export default {
         profile: { type: Object, default: null },
         unit: { type: String, default: '' },
         isThermal: { type: Boolean, default: false },
+        /** The raster is an elevation model: the chart adds the slope, the CSV file a slope column */
+        elevation: { type: Boolean, default: false },
         /** Show the Expand button, which opens the chart in a larger window */
         expandable: { type: Boolean, default: true },
         /** The chart of the larger window: 40vh high instead of 160 px */
@@ -151,6 +169,26 @@ export default {
         chartHeight() { return this.height - this.padTop - this.padBottom; },
         samples() { return profileSamples(this.profile); },
         hasSamples() { return this.samples.length > 0; },
+        // The slope numbers of an elevation profile, none when its values are no length; the unit of the values is the one of the profile, else the one of the panel
+        slope() { return this.elevation ? profileSlope(this.profile, this.unit) : null; },
+        // The rows of the slope: none when no sample has data
+        slopeRows() {
+            const s = this.slope;
+            if (!s || !s.validCount) return [];
+            // Heights keep their unit at any size (an elevation of 1,500 m is no "1.5 km"); a window, a length and a grade have one decimal
+            const height = m => fixedLengthParts(m, this.measureUnit).text;
+            const length = m => fixedLengthParts(m, this.measureUnit, 1).text;
+            const grade = g => (g === null ? formatPercent(null) : `${formatPercent(g * 100, PRECISION.percent, { trim: false })} (${formatNumber(gradeDegrees(g), DEGREE_DECIMALS)}°)`);
+            return [
+                { label: 'Start elevation', value: height(s.startElevation) },
+                { label: 'End elevation', value: height(s.endElevation) },
+                { label: 'Average grade', value: grade(s.averageGrade) },
+                { label: `Max slope (over ${length(s.windowLength)})`, value: grade(s.maxSlope) },
+                { label: 'Ascent', value: height(s.ascent) },
+                { label: 'Descent', value: height(s.descent) },
+                { label: '3D length', value: length(s.length3d) }
+            ];
+        },
         yMin() { return profileRange(this.profile).min; },
         yMax() { return profileRange(this.profile).max; },
         yRange() {
@@ -293,8 +331,15 @@ export default {
         exportCsv() {
             if (!this.hasSamples) return;
             const unit = this.profile.unit || this.unit || '';
+            const header = ['index', 'distance_m', 'value', 'unit', 'lon', 'lat'];
             const rows = this.samples.map((s, i) => [i, s.distance, s.value, unit, s.lon, s.lat]);
-            downloadCsv(toCsv(['index', 'distance_m', 'value', 'unit', 'lon', 'lat'], rows), 'raster-profile.csv');
+            // An elevation model has the slope at each sample, in percent, empty where there is none
+            if (this.slope) {
+                header.push('slope_pct');
+                const f = 10 ** SLOPE_CSV_DECIMALS;
+                this.slope.slopes.forEach((g, i) => rows[i].push(g === null ? '' : Math.round(g * 100 * f) / f));
+            }
+            downloadCsv(toCsv(header, rows), 'raster-profile.csv');
         }
     }
 };
@@ -317,6 +362,36 @@ export default {
 
 .profile-summary.thermal {
     color: var(--panel-thermal-soft);
+}
+
+.profile-slope {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 2px 8px;
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--panel-text-soft);
+}
+
+.profile-slope > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.profile-slope dt {
+    font-weight: normal;
+}
+
+.profile-slope dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.profile-slope-note {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--panel-text-faint);
 }
 
 .profile-svg {

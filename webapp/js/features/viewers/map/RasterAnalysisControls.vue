@@ -112,6 +112,7 @@
                                     :profile="profile"
                                     :unit="valueUnit(profile.unit)"
                                     :is-thermal="isThermal"
+                                    :elevation="isElevation"
                                     @active-sample="onProfileHover" />
             </div>
 
