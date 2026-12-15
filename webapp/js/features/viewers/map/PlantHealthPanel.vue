@@ -409,8 +409,7 @@ export default {
         initialParams(params) {
             if (!params || !this.rasterInfo) return;
             this.clearStyle();
-            this._initialParamsApplied = false;
-            this.takeInitialStyle();
+            this.takeInitialStyle(params);
         },
         busyText(text) {
             this.$emit('busy', text);
@@ -436,14 +435,15 @@ export default {
                 return;
             }
             this.takeStyleChoices(this.rasterInfo);
-            await this.takeInitialStyle();
+            // The style of the link or the layer (from the URL hash), once per raster
+            const initial = this.initialParams && !this._initialParamsApplied ? this.initialParams : null;
+            if (initial) this._initialParamsApplied = true;
+            await this.takeInitialStyle(initial);
         },
 
-        // The style of the link or the layer (initialParams) once per raster, else the statistics of the bands
-        async takeInitialStyle() {
-            const initial = this.initialParams && !this._initialParamsApplied ? this.initialParams : null;
+        // The style of the link, the layer or the view (`initial`) and its statistics, else the statistics of the bands
+        async takeInitialStyle(initial) {
             if (initial) {
-                this._initialParamsApplied = true;
                 if (initial.preset) this.selectedPreset = initial.preset;
                 if (initial.formula) this.selectedFormula = initial.formula;
                 if (initial.bands) this.customBands = initial.bands;
