@@ -20,8 +20,22 @@ import { parse, sectionOf, VIEW } from '@/libs/map/measurementFormat';
 import { isNotFound } from '@/libs/ddb/apiError';
 import { isListed } from '@/libs/optionalFile';
 import { isBaseMethod } from '@/libs/stockpileBase';
+import { geodesicArea } from '@/libs/map/geodesic';
+import { DEFAULT_CURRENCY } from '@/libs/format';
+import { isValidDensity } from '@/libs/stockpileMaterials';
+import { isSafeLayerPath } from '@/libs/views/viewState';
 
 const SUFFIX = '_measurements.geojson';
+
+/**
+ * What a pile says of its comparison with the same pile on another elevation model (the reference): the reference's
+ * path, the net volume, the base elevation and the 2D area measured on it, and the change (the volume of the pile less
+ * the volume on the reference). All five are present or none; metres.
+ */
+export const COMPARISON_PROPERTIES = Object.freeze(['referenceRaster', 'referenceVolume', 'referenceBaseElevation', 'referenceArea2d', 'volumeChange']);
+
+// A survey that measures less than this share of the area of the outline does not cover it
+const MIN_COVERAGE = 0.95;
 
 /**
  * The properties of a stockpile feature beyond those of every measurement: what was measured, the
@@ -34,7 +48,8 @@ export const STOCKPILE_PROPERTIES = Object.freeze([
     'id', 'title', 'material', 'materialName', 'materialDensity', 'costPerTon', 'currency',
     'netVolume', 'cutVolume', 'fillVolume',
     'area2d', 'area3d', 'baseElevation', 'basePlaneMethod', 'sourceRaster', 'flatElevation', 'confidence',
-    'weightEstimate', 'costEstimate', 'unitSystem', 'savedAt', 'detectionKey'
+    'weightEstimate', 'costEstimate', 'unitSystem', 'savedAt', 'detectionKey',
+    ...COMPARISON_PROPERTIES
 ]);
 
 /** What a measured pile says of itself: the volumes, the base they are from and the model they were measured on */
@@ -66,6 +81,61 @@ export function propertiesOfResult(r) {
 export function resultOfProperties(p) {
     if (p.netVolume == null && p.cutVolume == null && p.area2d == null) return null;
     return Object.fromEntries(RESULT_PROPERTIES.map(k => [k, p[k]]));
+}
+
+const isNumber = v => typeof v === 'number' && Number.isFinite(v);
+
+/**
+ * The properties of the comparison of a pile with a reference, from the pile's own volume and the one measured on the
+ * reference with the same outline and base; `{}` (no comparison) when a figure is missing.
+ * @param {string} referenceRaster  the path of the reference
+ * @param {{ netVolume?: unknown }} pile  the volumes of the pile (its properties or a result)
+ * @param {{ netVolume?: unknown, baseElevation?: unknown, area2d?: unknown }} reference  the volume measured on the reference
+ * @returns {Record<string, string|number>}
+ */
+export function propertiesOfComparison(referenceRaster, pile, reference) {
+    if (!isSafeLayerPath(referenceRaster) || ![pile.netVolume, reference.netVolume, reference.baseElevation, reference.area2d].every(isNumber)) return {};
+    return {
+        referenceRaster,
+        referenceVolume: reference.netVolume,
+        referenceBaseElevation: reference.baseElevation,
+        referenceArea2d: reference.area2d,
+        volumeChange: pile.netVolume - reference.netVolume
+    };
+}
+
+/**
+ * The comparison a saved pile has, from its properties; null when it has none, or not all of it, or its reference is a
+ * path that does not stay in the dataset (the file is written by other users: it is shown as text and never requested).
+ * @param {Record<string, any>} p
+ * @returns {{ referenceRaster: string, referenceVolume: number, referenceBaseElevation: number, referenceArea2d: number, volumeChange: number }|null}
+ */
+export function comparisonOfProperties(p) {
+    if (!isSafeLayerPath(p.referenceRaster) || !COMPARISON_PROPERTIES.slice(1).every(k => isNumber(p[k]))) return null;
+    return /** @type {any} */ (Object.fromEntries(COMPARISON_PROPERTIES.map(k => [k, p[k]])));
+}
+
+/**
+ * What the card of a comparison shows beyond the stored figures: the change of weight and of value when the pile has a
+ * valid material (signed, the volume change times the density, then times the price per tonne), and the elevation
+ * models that leave part of the outline out (the one that measured less than MIN_COVERAGE of its area on the ellipsoid).
+ * @param {NonNullable<ReturnType<typeof comparisonOfProperties>>} comparison
+ * @param {{ outline: { coordinates: number[][][] }|null, pile: { path?: string|null, area2d?: unknown },
+ *           material: { densityTonPerM3: number, costPerTon?: number, currency?: string }|null }} context
+ *   `outline`: the pile's, WGS84; `pile`: the model it was measured on and its 2D area
+ */
+export function describeComparison(comparison, { outline, pile, material }) {
+    const outlineArea = outline ? geodesicArea(outline.coordinates) : 0;
+    const covers = (/** @type {unknown} */ area) => !(outlineArea > 0 && isNumber(area) && /** @type {number} */ (area) < MIN_COVERAGE * outlineArea);
+    const uncovered = [];
+    if (pile.path && !covers(pile.area2d)) uncovered.push(pile.path);
+    if (!covers(comparison.referenceArea2d)) uncovered.push(comparison.referenceRaster);
+    const valid = material && isValidDensity(material.densityTonPerM3);
+    const weightChange = valid ? comparison.volumeChange * material.densityTonPerM3 : null;
+    const cost = Number(material?.costPerTon);
+    const valueChange = weightChange === null ? null
+        : { amount: weightChange * (Number.isFinite(cost) ? cost : 0), currency: material.currency || DEFAULT_CURRENCY };
+    return { ...comparison, weightChange, valueChange, uncovered };
 }
 
 /**

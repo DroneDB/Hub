@@ -34,8 +34,10 @@ import { Feature } from 'ol';
 import { Polygon } from 'ol/geom';
 import { transform } from 'ol/proj';
 import {
-    buildStockpileFeature, loadStockpile, propertiesOfResult, resultOfProperties, stockpilePolygonOf, STOCKPILE_PROPERTIES
+    buildStockpileFeature, COMPARISON_PROPERTIES, comparisonOfProperties, describeComparison, loadStockpile, propertiesOfResult,
+    resultOfProperties, stockpilePolygonOf, STOCKPILE_PROPERTIES
 } from '@/libs/map/stockpileStorage';
+import { pickGeoraster } from '@/libs/map/georasterLayers';
 import { friendlyStockpileError } from '@/libs/stockpileErrors';
 import { pileListMethods, pileListState } from '@/composables/stockpilePileList';
 import { onMapMethods, onMapState } from '@/composables/stockpileOnMap';
@@ -67,10 +69,10 @@ function stockpileStyle() {
 // The material of a restored pile whose values are not those of any of the user's materials
 const SAVED_MATERIAL_SLUG = '__saved__';
 
-// What the pile on the map takes from the panel when it changes (its id, its save time and the key of the outline it
-// was found with stay)
+// What the pile on the map takes from the panel when it changes (its id, its save time, the key of the outline it
+// was found with and its comparison stay: they are not the panel's fields)
 const CHOSEN_PILE_PROPERTIES = ['name', 'description', 'tooltipText',
-    ...STOCKPILE_PROPERTIES.filter(k => k !== 'id' && k !== 'savedAt' && k !== 'detectionKey')];
+    ...STOCKPILE_PROPERTIES.filter(k => k !== 'id' && k !== 'savedAt' && k !== 'detectionKey' && !COMPARISON_PROPERTIES.includes(k))];
 
 const definition = {
     data() {
@@ -116,6 +118,8 @@ const definition = {
             _legacyStockpileRaster: null,
             // The panel is putting a pile into its fields: the watchers of the fields leave the pile alone
             _applyingPile: false,
+            // The comparison of the chosen pile with its reference (comparisonOfProperties), null when it has none
+            _stockpileComparison: null,
             // Counts the opens and closes of the panel and the piles measured in it: a saved pile
             // read for an earlier one is not shown (the panel may be open on another raster by
             // the time it is read, or show a pile the user measured meanwhile)
@@ -140,6 +144,33 @@ const definition = {
         stockpileMeasuredOn() {
             const raster = this.stockpileResult?.sourceRaster;
             return raster && raster !== this.rasterFilePath ? raster : null;
+        },
+        /** The comparison of the chosen pile with its reference, with the change of weight and value and the models that do not cover its outline; null without one */
+        stockpileComparison() {
+            if (!this._stockpileComparison) return null;
+            return describeComparison(this._stockpileComparison, {
+                outline: this.stockpileDetectedPolygon,
+                pile: { path: this._chosenStockpileModel(), area2d: this.stockpileResult?.area2d },
+                material: this._selectedStockpileMaterial()
+            });
+        },
+        /** Whether the rows of the comparison wait for the server: its reference is being measured, or the pile (which has one) */
+        stockpileComparisonLoading() {
+            const { measuring } = this._chosenComparisonState();
+            return measuring === 'comparison' || (measuring === 'pile' && !!this._stockpileComparison);
+        },
+        /** Why the comparison of the chosen pile could not be had, or null */
+        stockpileComparisonError() {
+            return this._chosenComparisonState().error;
+        },
+        /** Whether the chosen pile can be compared: it is a measurement of the map with a volume, and is not being measured itself */
+        stockpileCanCompare() {
+            return !!this._chosenStockpileFeatureId && !!this.stockpileResult && this._chosenComparisonState().measuring !== 'pile';
+        },
+        /** The rasters the pile can be compared with: those the analysis tools accept on the map, but the one it was measured on */
+        stockpileCompareCandidates() {
+            const own = this._chosenStockpileModel();
+            return (this.comparableRasters ?? []).filter(c => c.path !== own);
         },
         /** The name of the chosen pile: its title, or its row of the list; '' when the panel shows none */
         stockpileChosenName() {
@@ -241,6 +272,8 @@ const definition = {
             this.stockpileDetectedPolygon = polygon;
             this.stockpileError = null;
             this.stockpileResult = resultOfProperties(p);
+            // Shown as saved, with no request
+            this._stockpileComparison = featureId ? comparisonOfProperties(p) : null;
             this.stockpileFlatElevation = typeof p.flatElevation === 'number' ? p.flatElevation : 0;
             // The panel shows the base the pile was measured from (piles saved before the
             // base was saved with them leave the panel's as it is)
@@ -396,6 +429,7 @@ const definition = {
             this._endStockpileEdit();
             this._setChosenPileRow(null);
             this.stockpileResult = null;
+            this._stockpileComparison = null;
             this.stockpileDetectedPolygon = null;
             this.stockpileTitle = '';
             this.stockpileDescription = '';
@@ -458,6 +492,7 @@ const definition = {
             this.stockpileLoading = true;
             this.stockpileError = null;
             this._chosenStockpileFeatureId = null;
+            this._stockpileComparison = null;
             this._endStockpileEdit();
             this._setChosenPileRow(null);
             this._draftStockpileFeatureId = null;
@@ -630,6 +665,39 @@ const definition = {
             this.stockpileFlatElevation = typeof previous.flatElevation === 'number' ? previous.flatElevation : 0;
             this.stockpileError = friendlyStockpileError(outcome.error && outcome.error.message,
                 'Cannot calculate the volume of this pile from the selected base.');
+        },
+
+        /** The elevation model the pile the panel shows is measured on (_stockpileModelOf); null when it shows none */
+        _chosenStockpileModel() {
+            return this.stockpileResult ? this._stockpileModelOf(this.stockpileResult) : null;
+        },
+
+        /** What the chosen pile's comparison is waiting for (its volume or its reference) and why it could not be had. */
+        _chosenComparisonState() {
+            return this._comparisonStates[this._chosenStockpileFeatureId] ?? { measuring: null, error: null };
+        },
+
+        /** Compare the chosen pile with the same pile on the elevation model `path` (measured with its outline and base). @param {string} path */
+        async compareStockpileWith(path) {
+            const feature = this._stockpileFeatureById(this._chosenStockpileFeatureId);
+            if (feature && path && this.stockpileCanCompare) await this._compareStockpile(feature, path);
+        },
+
+        /** Choose the reference of the chosen pile among the georasters of the dataset, then compare with it. */
+        async pickStockpileComparison() {
+            const feature = this._stockpileFeatureById(this._chosenStockpileFeatureId);
+            if (!feature || !this.stockpileCanCompare || !this.dialogs) return;
+            const own = this._chosenStockpileModel() ?? '';
+            const picked = await pickGeoraster(this.dialogs, this.dataset, { title: 'Compare with', near: own, exclude: own ? [own] : [] });
+            // The pile may have gone, or be measured again, while the picker was open
+            const id = feature.get('id');
+            if (picked && this._stockpileFeatureById(id) && this._comparisonStates[id]?.measuring !== 'pile') await this._compareStockpile(feature, picked.path);
+        },
+
+        /** Take the comparison off the chosen pile (and off the file at the next Save). */
+        removeStockpileComparison() {
+            const feature = this._stockpileFeatureById(this._chosenStockpileFeatureId);
+            if (feature) this._removeComparison(feature);
         },
 
         /** Triggers auto-detect at the current map view center (if available). */

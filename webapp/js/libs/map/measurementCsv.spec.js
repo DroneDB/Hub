@@ -55,6 +55,16 @@ describe('measurementsToCsv', () => {
         expect(row).toBe(',Pile,stockpile,100,yd³,,,,,,,,,,,,0,76.4554857984,Gravel');
     });
 
+    it('names the unit of the figures of the comparison of a pile in their headers, in metric whatever the units shown', () => {
+        const geojson = { features: [{ type: 'Feature', geometry: null, properties: {
+            measurementType: 'stockpile', name: 'Pile', netVolume: 100, referenceRaster: 'old/dsm.tif', referenceVolume: 60,
+            referenceBaseElevation: 5, referenceArea2d: 48, volumeChange: 40
+        } }] };
+        const [header, row] = parse(measurementsToCsv(geojson, [], 'imperial'));
+        expect(header.split(',').slice(-6)).toEqual(['netVolume', 'referenceRaster', 'referenceVolume_m3', 'referenceBaseElevation_m', 'referenceArea2d_m2', 'volumeChange_m3']);
+        expect(row.split(',').slice(-5)).toEqual(['old/dsm.tif', '60', '5', '48', '40']);
+    });
+
     it('writes an object property as JSON in one field', () => {
         const geojson = { features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] },
             properties: { measurementType: 'point', longitude: 1, latitude: 2, extra: { a: 1 } } }] };

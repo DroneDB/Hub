@@ -203,6 +203,44 @@
                     Fill volume is not applicable for the selected base plane method.
                 </PanelNote>
 
+                <!-- The pile against the same pile on another elevation model (a survey of another date). The control is off while
+                     the pile itself is measured; the rows wait for the server with the pile's figures in view -->
+                <div v-if="canCompare || comparison || comparisonLoading" class="comparison" data-testid="stockpile-comparison">
+                    <div class="panel-row">
+                        <label for="stockpile-volume-panel-compare" class="section-label">Compare with</label>
+                        <select id="stockpile-volume-panel-compare" ref="compareSelect" class="panel-select" :value="comparison?.referenceRaster ?? ''" :disabled="!canCompare || loading"
+                                data-testid="stockpile-compare-select" @change="onCompareChange">
+                            <option value="" disabled>Choose a model</option>
+                            <option v-for="c in compareOptions" :key="c.path" :value="c.path" :title="c.path">{{ c.label }}</option>
+                            <option :value="pickValue">Choose another file…</option>
+                        </select>
+                    </div>
+                    <PanelNote v-if="comparisonError" severity="error" role="alert" class="comparison-note" data-testid="stockpile-comparison-error">
+                        {{ comparisonError }}
+                    </PanelNote>
+                    <div v-if="comparison || comparisonLoading" class="result-grid" data-testid="stockpile-comparison-rows">
+                        <div v-for="row in comparisonRows" :key="row.key" class="result-pair">
+                            <span class="result-label">{{ row.label }}</span>
+                            <span class="result-value" :data-testid="`stockpile-comparison-${row.key}`">
+                                <i v-if="comparisonLoading" class="fas fa-spinner fa-spin" role="status" aria-label="Measuring" />
+                                <template v-else>{{ row.value }}</template>
+                            </span>
+                        </div>
+                    </div>
+                    <template v-if="comparison && !comparisonLoading">
+                        <PanelNote v-if="baseMethod !== flatMethod" class="comparison-note" data-testid="stockpile-comparison-bases">
+                            Each survey is measured from its own base.
+                        </PanelNote>
+                        <PanelNote v-if="uncoveredText" severity="warn" role="status" class="comparison-note" data-testid="stockpile-comparison-coverage">
+                            {{ uncoveredText }}
+                        </PanelNote>
+                    </template>
+                    <button v-if="comparison" type="button" class="link-btn comparison-remove" data-testid="stockpile-comparison-remove"
+                            @click="$emit('removeComparison')">
+                        Remove comparison
+                    </button>
+                </div>
+
                 <!-- The fields keep their labels for assistive technology: the placeholders say what they are for the eye -->
                 <input id="stockpile-volume-panel-identification" v-model="localTitle" type="text" class="panel-input result-field"
                        aria-label="Title" placeholder="Title (e.g. North pile)" maxlength="120"
@@ -336,7 +374,7 @@ import { AREA_ICON, EDIT_VERTICES_ICON, STOCKPILE_ICON } from '@/libs/glyphs';
 import StockpileBaseMethodsDialog from './StockpileBaseMethodsDialog.vue';
 import AnalysisTargetSelect from './AnalysisTargetSelect.vue';
 import { pathutils } from 'ddb';
-import { areaScale, bulkUnits, DEFAULT_CURRENCY, EMPTY_CELL, formatDensity, formatMoney, formatNumber, formatVolume, formatWeight } from '@/libs/format';
+import { areaScale, bulkUnits, DEFAULT_CURRENCY, EMPTY_CELL, formatDensity, formatMoney, formatNumber, formatSigned, formatVolume, formatWeight } from '@/libs/format';
 import { CUSTOM_MATERIAL_SLUG, MAX_DENSITY_TON_PER_M3, isValidDensity, shownMaterialValue, storedMaterialValue } from '@/libs/stockpileMaterials';
 import { BASE_METHOD, BASE_METHODS, baseMethodName } from '@/libs/stockpileBase';
 import { drawingHint } from '@/libs/measureHints';
@@ -407,13 +445,21 @@ export default {
             validator: (v) => ['metric', 'imperial'].includes(v)
         },
         title: { type: String, default: '' },
-        description: { type: String, default: '' }
+        description: { type: String, default: '' },
+        // The comparison of the pile with a reference model (useStockpileVolume: stockpileComparison): null without one. The
+        // rasters to choose among ({ path, label }), whether the pile can be compared now, whether the rows wait for the
+        // server and why the comparison could not be had
+        comparison: { type: Object, default: null },
+        compareCandidates: { type: Array, default: () => [] },
+        canCompare: { type: Boolean, default: false },
+        comparisonLoading: { type: Boolean, default: false },
+        comparisonError: { type: String, default: null }
     },
     emits: ['close', 'clickOnMap', 'drawPolygon', 'clearOverlay',
         'cancelMode', 'exportGeoJson', 'selectTarget', 'findAll', 'pickPile', 'hoverPile', 'addPiles', 'editOutline',
         'update:baseMethod', 'update:flatElevation', 'update:sensitivity', 'update:radius', 'update:material',
         'update:customDensity', 'update:customCostPerTon',
-        'update:title', 'update:description'],
+        'update:title', 'update:description', 'compareWith', 'pickComparison', 'removeComparison'],
     setup() {
         return { auth: useAuthStore() };
     },
@@ -424,7 +470,9 @@ export default {
             // The Detection fold: closed until the user opens it, the summary says what it holds
             detectionOpen: false,
             // The ids of the rows ticked for Add selected
-            checked: []
+            checked: [],
+            // The option of the Compare with select that opens the picker of another file
+            pickValue: '__pick__'
         };
     },
     computed: {
@@ -503,6 +551,36 @@ export default {
         addablePiles() { return (this.piles ?? []).filter(pile => this.canAdd(pile)); },
         /** The addable piles that are ticked, in the order of the list */
         selectedPiles() { return this.addablePiles.filter(pile => this.checked.includes(pile.id)); },
+        /**
+         * The models to compare with: the candidates, and the reference when it is a file picked from the dataset
+         * @returns {{ path: string, label: string }[]}
+         */
+        compareOptions() {
+            const reference = this.comparison?.referenceRaster;
+            return !reference || this.compareCandidates.some(c => c.path === reference)
+                ? this.compareCandidates
+                : [...this.compareCandidates, { path: reference, label: pathutils.basename(reference) }];
+        },
+        /** The figures of the comparison, label and text; with no comparison yet (the first is being measured) only the labels */
+        comparisonRows() {
+            const c = this.comparison;
+            const rows = [
+                ['reference', 'Reference', c && pathutils.basename(c.referenceRaster)],
+                ['volume', 'Volume on it', c && this.formatVolume(c.referenceVolume)],
+                ['change', 'Change', c && formatSigned(c.volumeChange, v => this.formatVolume(v))],
+                ['base', 'Base (this model)', c && this.formatElevation(this.result?.baseElevation)],
+                ['reference-base', 'Base (reference)', c && this.formatElevation(c.referenceBaseElevation)]
+            ];
+            if (c?.weightChange != null) rows.push(['weight', 'Weight change', formatSigned(c.weightChange, t => this.formatTons(t))]);
+            if (c?.valueChange) rows.push(['value', 'Value change', formatSigned(c.valueChange.amount, a => formatMoney(a, c.valueChange.currency))]);
+            return rows.map(([key, label, value]) => ({ key, label, value }));
+        },
+        /** The warning for a model that leaves part of the outline out, naming it; '' when both cover it */
+        uncoveredText() {
+            const names = (this.comparison?.uncovered ?? []).map(path => pathutils.basename(path));
+            if (!names.length) return '';
+            return `${names.join(' and ')} ${names.length > 1 ? 'do' : 'does'} not cover the whole outline: the volume is that of the part it covers.`;
+        },
         measuredOnName() { return this.measuredOn ? pathutils.basename(this.measuredOn) : ''; },
         // The one hint of every drawing tool (libs/measureHints): how to place a point, finish and cancel
         clickHint() { return drawingHint('pick', { crosshair: true }); },
@@ -595,6 +673,17 @@ export default {
         async scrollToPile(id) {
             await this.$nextTick();
             this.$refs.pileRows?.querySelector(`[data-pile-id="${id}"]`)?.scrollIntoView?.({ block: 'nearest' });
+        },
+        /** A pick of the Compare with select is asked for, and the select goes back to the reference the pile has (the parent decides) */
+        async onCompareChange(event) {
+            const value = event.target.value;
+            if (value === this.pickValue) this.$emit('pickComparison');
+            else this.$emit('compareWith', value);
+            await this.$nextTick();
+            /** @type {HTMLSelectElement|undefined} */
+            const select = /** @type {any} */ (this.$refs.compareSelect);
+            const current = this.comparison?.referenceRaster ?? '';
+            if (select && select.value !== current) select.value = current;
         },
         isAdded(pile) { return pile.id in this.addedPiles; },
         isMeasuring(pile) { return pile.measureState === 'pending' || pile.measureState === 'measuring'; },
@@ -948,6 +1037,21 @@ export default {
 }
 
 .fill-hint {
+    margin-top: 0.35rem;
+}
+
+/* The comparison with another model: under the figures of the pile, set apart by a rule */
+.comparison {
+    margin-top: 0.5rem;
+    padding-top: 0.4rem;
+    border-top: 1px solid rgba(var(--ddb-glass-rgb), 0.15);
+}
+
+.comparison-note {
+    margin-top: 0.35rem;
+}
+
+.comparison-remove {
     margin-top: 0.35rem;
 }
 

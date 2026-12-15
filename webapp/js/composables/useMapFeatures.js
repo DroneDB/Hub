@@ -83,7 +83,10 @@ export function useMapFeatures(props, fileEvents = {}) {
         measurementsPath: () => measurements.measurementStorage.value?.measurementPath ?? null,
         showFlash,
         rasterFilePath: raster.rasterFilePath,
-        getMapCenterLatLon: () => getMapCenterLatLon
+        getMapCenterLatLon: () => getMapCenterLatLon,
+        // The rasters a pile can be compared with, and the dialogs that pick another file
+        comparableRasters: () => analysisCandidates().map(({ path, label }) => ({ path, label })),
+        dialogs: () => dialogs
     });
     const contours = useContourLines({
         dataset, measureControls, rasterFilePath: raster.rasterFilePath,

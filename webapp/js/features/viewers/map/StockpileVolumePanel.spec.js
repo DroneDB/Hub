@@ -16,7 +16,7 @@ vi.mock('@/stores/auth', async () => {
 const { default: StockpileVolumePanel } = await import('./StockpileVolumePanel.vue');
 const { normalizeStockpileSettings, resolveStockpileCatalog } = await import('@/libs/stockpileMaterials');
 const { replaceQueryKeys, replaceHash } = await import('@/libs/routeQuery');
-const { EMPTY_CELL } = await import('@/libs/format');
+const { EMPTY_CELL, formatMoney } = await import('@/libs/format');
 
 const catalog = settings => resolveStockpileCatalog(normalizeStockpileSettings(settings)).filter(m => !m.hidden);
 const RESULT = {
@@ -783,6 +783,105 @@ describe('StockpileVolumePanel result card', () => {
         render({ result: RESULT, baseMethod: 'lowest_perimeter' });
         expect(wrapper.findAll('.result-label').map(l => l.text())).not.toContain('Fill');
         expect(wrapper.find('[data-testid="stockpile-fill-hint"]').exists()).toBe(true);
+    });
+});
+
+describe('StockpileVolumePanel comparison with another model', () => {
+    const COMPARISON = {
+        referenceRaster: 'old/dsm.tif', referenceVolume: 60, referenceBaseElevation: 5, referenceArea2d: 48, volumeChange: 40,
+        weightChange: null, valueChange: null, uncovered: []
+    };
+    const CANDIDATES = [{ path: 'old/dsm.tif', label: 'dsm (old)' }, { path: 'older/dsm.tif', label: 'dsm (older)' }];
+    const compare = (props = {}) => render({
+        result: { ...RESULT, baseElevation: 12 }, baseMethod: 'lowest_perimeter', canCompare: true, compareCandidates: CANDIDATES, ...props
+    });
+    const select = () => wrapper.get('[data-testid="stockpile-compare-select"]');
+    // The values of the rows, by the key of each row
+    const rows = () => Object.fromEntries(wrapper.findAll('[data-testid="stockpile-comparison-rows"] .result-value')
+        .map(value => [value.attributes('data-testid').replace('stockpile-comparison-', ''), value.text()]));
+
+    it('offers the candidates then the file picker, and asks for the one picked', async () => {
+        compare();
+        const values = select().findAll('option').map(o => o.element.value);
+        expect(values.slice(0, -1)).toEqual(['', 'old/dsm.tif', 'older/dsm.tif']);
+        await select().setValue('older/dsm.tif');
+        expect(wrapper.emitted('compareWith')).toEqual([['older/dsm.tif']]);
+        await select().setValue(select().findAll('option').at(-1).element.value);
+        expect(wrapper.emitted('pickComparison')).toHaveLength(1);
+        expect(wrapper.emitted('compareWith')).toHaveLength(1);
+    });
+
+    it('is not there for a pile that cannot be compared, is off while the pile is measured, and has no rows without a comparison', () => {
+        compare({ canCompare: false });
+        expect(wrapper.find('[data-testid="stockpile-comparison"]').exists()).toBe(false);
+        wrapper.unmount();
+        compare();
+        expect(select().attributes('disabled')).toBeUndefined();
+        expect(wrapper.find('[data-testid="stockpile-comparison-rows"]').exists()).toBe(false);
+        wrapper.unmount();
+        compare({ canCompare: false, comparison: COMPARISON });
+        expect(select().attributes('disabled')).toBeDefined();
+        expect(select().element.value).toBe('old/dsm.tif');
+    });
+
+    it('shows the reference, its volume, the signed change and the base elevation of each survey', () => {
+        compare({ comparison: COMPARISON });
+        expect(rows()).toEqual({
+            reference: 'dsm.tif', volume: '60 m³', change: '+40 m³', base: '12 m', 'reference-base': '5 m'
+        });
+        // The reference of another day also shows when the picker gave it: it is not a candidate
+        wrapper.unmount();
+        compare({ comparison: { ...COMPARISON, referenceRaster: 'other/new.tif', volumeChange: -40 } });
+        expect(select().element.value).toBe('other/new.tif');
+        expect(rows().change).toBe('-40 m³');
+    });
+
+    it.each([
+        ['lowest_perimeter', true],
+        ['best_fit', true],
+        ['flat', false]
+    ])('says each survey is measured from its own base for the base %s: %s', (baseMethod, said) => {
+        compare({ comparison: COMPARISON, baseMethod });
+        expect(wrapper.find('[data-testid="stockpile-comparison-bases"]').exists()).toBe(said);
+    });
+
+    it('shows the change of weight and of value, signed, when it has them', () => {
+        compare({ comparison: { ...COMPARISON, volumeChange: -100, weightChange: -160, valueChange: { amount: -1600, currency: 'EUR' } } });
+        expect(rows().weight).toBe('-160 t');
+        expect(rows().value).toBe(formatMoney(-1600, 'EUR'));
+        wrapper.unmount();
+        compare({ comparison: COMPARISON });
+        expect(Object.keys(rows())).not.toContain('weight');
+        expect(Object.keys(rows())).not.toContain('value');
+    });
+
+    it('warns, naming the model, when one does not cover the outline, and not otherwise', () => {
+        compare({ comparison: { ...COMPARISON, uncovered: ['old/dsm.tif'] } });
+        const warning = wrapper.get('[data-testid="stockpile-comparison-coverage"]');
+        expect(warning.text()).toContain('dsm.tif');
+        expect(warning.classes()).toContain('panel-note--warn');
+        wrapper.unmount();
+        compare({ comparison: COMPARISON });
+        expect(wrapper.find('[data-testid="stockpile-comparison-coverage"]').exists()).toBe(false);
+    });
+
+    it('waits with a spinner in the rows while the server measures, with the figures of the pile in view', () => {
+        compare({ comparison: COMPARISON, comparisonLoading: true });
+        expect(wrapper.findAll('[data-testid="stockpile-comparison-rows"] .fa-spin')).toHaveLength(5);
+        expect(text('stockpile-net-volume')).toBe('100 m³');
+    });
+
+    it('says why the comparison could not be had', () => {
+        compare({ comparisonError: 'dsm.tif: The selected area contains no elevation data.' });
+        expect(text('stockpile-comparison-error')).toContain('no elevation data');
+    });
+
+    it('asks to remove the comparison, and shows the name of a file from another user as text', async () => {
+        compare({ comparison: { ...COMPARISON, referenceRaster: 'x/<img src=x onerror=alert(1)>.tif' } });
+        expect(wrapper.find('[data-testid="stockpile-comparison"] img').exists()).toBe(false);
+        expect(rows().reference).toBe('<img src=x onerror=alert(1)>.tif');
+        await wrapper.get('[data-testid="stockpile-comparison-remove"]').trigger('click');
+        expect(wrapper.emitted('removeComparison')).toHaveLength(1);
     });
 });
 

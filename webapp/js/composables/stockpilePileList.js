@@ -47,6 +47,7 @@ export const pileListMethods = {
         // The pile shown was the list's: with its row gone the panel has nothing of it to keep
         if (this.stockpileChosenPile !== null && !this._chosenStockpileFeatureId) {
             this.stockpileResult = null;
+            this._stockpileComparison = null;
             this.stockpileDetectedPolygon = null;
         }
         this.stockpilePiles = null;
@@ -174,9 +175,13 @@ export const pileListMethods = {
         if (fit && this._stockpilePreview && this.map) this._stockpilePreview.fit(toRaw(this.map), listed.id);
     },
 
-    /** The Result for a pile of the list that is not a measurement: its measured volume, with the material of the panel. */
+    /**
+     * The Result for a pile of the list that is not a measurement: its measured volume, with the material of the panel.
+     * It has no comparison: only a measurement of the map has one.
+     */
     _showListPile(pile) {
         this._chosenStockpileFeatureId = null;
+        this._stockpileComparison = null;
         this.stockpileDetectedPolygon = pile.polygon;
         this.stockpileTitle = '';
         this.stockpileDescription = '';
@@ -225,9 +230,13 @@ export const pileListMethods = {
         if (ids.length !== entries.length) return 0;
         entries.forEach(({ pile }, i) => { this.stockpileAddedPiles[pile.id] = ids[i]; });
         this._syncAddedPiles();
-        // The chosen pile is a measurement now: its title, its material and its base are written to it from here on
+        // The chosen pile is a measurement now: its title, its material and its base are written to it from here on,
+        // and the panel shows its own comparison (a new measurement has none)
         const chosen = entries.findIndex(({ pile }) => pile.id === this.stockpileChosenPile);
-        if (chosen >= 0 && !this._chosenStockpileFeatureId) this._chosenStockpileFeatureId = ids[chosen];
+        if (chosen >= 0 && !this._chosenStockpileFeatureId) {
+            this._chosenStockpileFeatureId = ids[chosen];
+            this._showComparisonOf(this._stockpileFeatureById(ids[chosen]));
+        }
         return ids.length;
     },
 

@@ -810,6 +810,16 @@ export const formatWeight = (tonnes, units, { placeholder } = {}) => bulkText('w
 export const formatDensity = (tonnesPerCubicMeter, units, { placeholder } = {}) => bulkText('density', tonnesPerCubicMeter, units, placeholder);
 
 /**
+ * A change with its sign: "+12.5 m³" for a gain, the formatter's own "-100 m³" for a loss, no sign for no change.
+ * @param {number} value  the signed quantity
+ * @param {(value: number) => string} format  writes the quantity without a sign for a gain
+ */
+export function formatSigned(value, format) {
+    const text = format(value);
+    return Number.isFinite(value) && value > 0 ? `+${text}` : text;
+}
+
+/**
  * The label of a stockpile (on the map, in the Measurement List, in the saved file's tooltip): its
  * volume, material and density, built at render time from the stored metric properties, in the
  * units the user has now (or the pile's own `unitSystem` when none is given), so Convert and a

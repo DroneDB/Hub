@@ -4,7 +4,10 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Vector as VectorSource } from 'ol/source';
-import { buildStockpileFeature, detectionKeyOf, legacySourceRaster, loadStockpile, sameOutline, stockpilePolygonOf, STOCKPILE_PROPERTIES } from './stockpileStorage';
+import {
+    buildStockpileFeature, comparisonOfProperties, detectionKeyOf, legacySourceRaster, loadStockpile, propertiesOfComparison, sameOutline,
+    stockpilePolygonOf, STOCKPILE_PROPERTIES
+} from './stockpileStorage';
 import { write, read, VIEW } from './measurementFormat';
 import { pointCloudFile10, legacyStockpileFile, orthophotoStockpileFile } from './measurementFormat.fixtures';
 import { exportMeasurements, importMeasurements } from './olMeasurementConverter';
@@ -42,6 +45,43 @@ describe('a stockpile in the measurements file', () => {
         importMeasurements({ type: 'FeatureCollection', features: [feature] }, source);
         const [saved] = exportMeasurements(source, 'site/dsm.tif').features;
         expect(saved.properties).toMatchObject({ basePlaneMethod: 'flat', flatElevation: 12.5, sourceRaster: 'site/dsm.tif' });
+    });
+});
+
+describe('the comparison of a pile with a reference model', () => {
+    const COMPARISON = { referenceRaster: 'old/dsm.tif', referenceVolume: 60, referenceBaseElevation: 5, referenceArea2d: 48, volumeChange: 40 };
+
+    it('is saved with the pile and read back with it, and a pile without one saves none', () => {
+        const source = new VectorSource();
+        importMeasurements({ type: 'FeatureCollection', features: [
+            buildStockpileFeature(POLYGON, { ...PROPERTIES, id: 'a', ...COMPARISON }),
+            buildStockpileFeature(POLYGON, { ...PROPERTIES, id: 'b' })
+        ] }, source);
+        const [withComparison, without] = exportMeasurements(source, 'dsm.tif').features;
+        expect(withComparison.properties).toMatchObject(COMPARISON);
+        expect(Object.keys(without.properties).filter(k => k.startsWith('reference') || k === 'volumeChange')).toEqual([]);
+        // A comparison that was taken off the pile is not in the file
+        source.getFeatures()[0].unset('referenceRaster');
+        expect(exportMeasurements(source, 'dsm.tif').features[0].properties.referenceRaster).toBeUndefined();
+    });
+
+    it.each([
+        ['all five', COMPARISON, COMPARISON],
+        ['a figure missing', { ...COMPARISON, referenceVolume: undefined }, null],
+        ['a figure that is not a number', { ...COMPARISON, volumeChange: '40' }, null],
+        ['a path outside the dataset', { ...COMPARISON, referenceRaster: '../other/dsm.tif' }, null],
+        ['an absolute path', { ...COMPARISON, referenceRaster: '/etc/passwd' }, null],
+        ['no comparison', {}, null]
+    ])('is read from %s of a saved pile', (_, saved, expected) => {
+        expect(comparisonOfProperties({ netVolume: 100, ...saved })).toEqual(expected);
+    });
+
+    it('is the change of the pile and the figures of the reference, or nothing when a figure is missing', () => {
+        expect(propertiesOfComparison('old/dsm.tif', { netVolume: 100 }, { netVolume: 60, baseElevation: 5, area2d: 48 })).toEqual({
+            referenceRaster: 'old/dsm.tif', referenceVolume: 60, referenceBaseElevation: 5, referenceArea2d: 48, volumeChange: 40
+        });
+        expect(propertiesOfComparison('old/dsm.tif', { netVolume: 100 }, { netVolume: 60, area2d: 48 })).toEqual({});
+        expect(propertiesOfComparison('../old/dsm.tif', { netVolume: 100 }, { netVolume: 60, baseElevation: 5, area2d: 48 })).toEqual({});
     });
 });
 

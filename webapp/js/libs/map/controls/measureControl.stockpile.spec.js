@@ -151,6 +151,26 @@ describe('a name or a material from a saved file is text on the map and in the l
     });
 });
 
+describe('the comparison of a pile with a reference model', () => {
+    const COMPARISON = { referenceRaster: 'old/dsm.tif', referenceVolume: 60, referenceBaseElevation: 5, referenceArea2d: 48, volumeChange: 40 };
+
+    it('is a change of the map that Save writes: taken on, then off, the map is unsaved, then saved again', () => {
+        const f = pile();
+        control.source.addFeature(f);
+        control.markSaved();
+        expect(control.isDirty()).toBe(false);
+
+        f.setProperties(COMPARISON);
+        expect(control.isDirty()).toBe(true);
+        expect(control.exportToGeoJSON('dsm.tif').features[0].properties).toMatchObject(COMPARISON);
+
+        control.markSaved();
+        Object.keys(COMPARISON).forEach(k => f.unset(k));
+        expect(control.isDirty()).toBe(true);
+        expect(control.exportToGeoJSON('dsm.tif').features[0].properties.referenceRaster).toBeUndefined();
+    });
+});
+
 describe('isSaved', () => {
     it('is true for a measurement in the saved snapshot, whatever else changed since', () => {
         control.source.addFeature(pile('p1'));

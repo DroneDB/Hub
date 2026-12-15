@@ -24,7 +24,11 @@ const SHOWN = new Set([
 ]);
 
 // Stored properties whose name does not say their unit (they are always metric)
-const PROPERTY_HEADERS = Object.freeze({ area: 'area_m2', length: 'length_m' });
+const PROPERTY_HEADERS = Object.freeze({
+    area: 'area_m2', length: 'length_m',
+    referenceVolume: 'referenceVolume_m3', referenceBaseElevation: 'referenceBaseElevation_m',
+    referenceArea2d: 'referenceArea2d_m2', volumeChange: 'volumeChange_m3'
+});
 
 const round2 = (/** @type {number} */ v) => Math.round(v * 100) / 100;
 

@@ -30,7 +30,10 @@ import { ModifyEvent } from 'ol/interaction/Modify';
 import MeasureControls from '@/libs/map/controls/measureControl';
 import { MeasurementStorage } from '@/libs/map/measurementStorage';
 import { ApiError } from '@/libs/ddb/apiError';
+import { geodesicArea } from '@/libs/map/geodesic';
+import { COMPARISON_PROPERTIES } from '@/libs/map/stockpileStorage';
 
+const ELEVATION_INFO = { bandCount: 1, dataType: 'Float32', isThermal: false };
 const POLYGON = { type: 'Polygon', coordinates: [[[9, 45], [9.001, 45], [9.001, 45.001], [9, 45]]] };
 const VOLUME = { cutVolume: 100, fillVolume: 0, netVolume: 100, area2d: 50 };
 
@@ -55,6 +58,14 @@ let measureCalls;
 // The measurements file the map shows, and the flash the composable says things with
 let measurementsFile;
 let flash;
+// What the server says of a path: the figures of a volume on it (or the error it gives), its value info, and the
+// rasters of the map the analysis tools accept; the value info asked for
+let answerOf;
+let infoOf;
+let comparable;
+let valueInfoCalls;
+// The dialog the composable opens to pick a file, and what it resolves with
+let pickedFile;
 
 /** @param {any} [controls]  the real measure control (default: one that does what the composable needs) */
 function start(controls) {
@@ -82,8 +93,14 @@ function start(controls) {
         calculateStockpileVolume: async (path, polygon, { baseMethod, flatElevation }) => {
             measuredBases.push(baseMethod);
             measureCalls.push({ path, polygon, baseMethod, flatElevation });
-            const net = netVolumeOf[baseMethod] ?? VOLUME.netVolume;
-            return { ...VOLUME, cutVolume: net, netVolume: net, basePlaneMethod: baseMethod };
+            const own = answerOf[path];
+            if (own instanceof Error) throw own;
+            const net = own?.netVolume ?? netVolumeOf[baseMethod] ?? VOLUME.netVolume;
+            return { ...VOLUME, ...own, cutVolume: net, netVolume: net, basePlaneMethod: baseMethod };
+        },
+        getRasterValueInfo: async path => {
+            valueInfoCalls.push(path);
+            return infoOf[path] ?? ELEVATION_INFO;
         },
         detectStockpile: async () => ({ polygon: POLYGON, confidence: 0.8, estimatedVolume: 8.7, basePlaneMethod: 'auto' }),
         getFileContents: async () => {
@@ -102,7 +119,9 @@ function start(controls) {
         measurementsPath: () => measurementsFile,
         showFlash: () => flash,
         rasterFilePath: ref(''),
-        getMapCenterLatLon: () => () => null
+        getMapCenterLatLon: () => () => null,
+        comparableRasters: () => comparable,
+        dialogs: () => ({ open: async () => pickedFile })
     }));
 }
 
@@ -134,6 +153,11 @@ beforeEach(() => {
     measurementsFile = 'dsm_measurements.geojson';
     flash = vi.fn();
     netVolumeOf = {};
+    answerOf = {};
+    infoOf = {};
+    comparable = [];
+    valueInfoCalls = [];
+    pickedFile = null;
     start();
 });
 afterEach(() => {
@@ -1015,6 +1039,23 @@ describe('Find all piles (detect-all)', () => {
             warn.mockRestore();
         });
 
+        it('shows no comparison of the pile of the map chosen before, and once added only its own', async () => {
+            await open();
+            await find();
+            const onMap = addPile({ referenceRaster: 'old/dsm.tif', referenceVolume: 60, referenceBaseElevation: 5, referenceArea2d: 50, volumeChange: 40 });
+            pile.selectStockpileFeature(onMap);
+            expect(pile.stockpileComparison.value).not.toBeNull();
+
+            pile.chooseStockpilePile(row(1));
+            expect(pile.stockpileComparison.value).toBeNull();
+            expect(pile.stockpileCanCompare.value).toBe(false);
+
+            expect(pile.addStockpilePiles([row(1)])).toBe(1);
+            expect(pile.stockpileComparison.value).toBeNull();
+            expect(pile.stockpileCanCompare.value).toBe(true);
+            expect(onMap.get('referenceRaster')).toBe('old/dsm.tif');
+        });
+
         it('takes the place of a pile found by a click: no pile of the map is chosen any more', async () => {
             await open();
             await find();
@@ -1737,6 +1778,261 @@ describe('the base of a pile on the map', () => {
     });
 });
 
+/** The pile of the map compared with the same pile on another elevation model */
+describe('the comparison of a pile with another elevation model', () => {
+    const REFERENCE = { referenceRaster: 'old/dsm.tif', referenceVolume: 60, referenceBaseElevation: 5, referenceArea2d: 50, volumeChange: 40 };
+    const OUTLINE_AREA = geodesicArea(POLYGON.coordinates);
+    const deferred = () => {
+        let resolve;
+        const promise = new Promise(r => { resolve = r; });
+        return { promise, resolve };
+    };
+    const comparisonOf = feature => Object.fromEntries(COMPARISON_PROPERTIES.map(k => [k, feature.get(k)]));
+    const chosen = async (properties = {}) => {
+        const feature = addPile({ netVolume: 100, area2d: 50, baseElevation: 12, ...properties });
+        pile.selectStockpileFeature(feature);
+        await flushPromises();
+        return feature;
+    };
+
+    beforeEach(async () => {
+        pile.openStockpileVolume('dsm.tif');
+        await flushPromises();
+    });
+
+    it.each([
+        ['a pile that gained volume', 100, 60, 40],
+        ['a pile that lost volume', 60, 100, -40]
+    ])('measures the reference once with the outline and the base of the pile, and stores the change of %s', async (_, own, other, change) => {
+        answerOf = { 'old/dsm.tif': { netVolume: other, baseElevation: 5, area2d: 48 } };
+        const feature = await chosen({ netVolume: own, basePlaneMethod: 'flat', flatElevation: 4 });
+
+        await pile.compareStockpileWith('old/dsm.tif');
+
+        expect(valueInfoCalls).toEqual(['old/dsm.tif']);
+        expect(measureCalls).toHaveLength(1);
+        expect(measureCalls[0]).toMatchObject({ path: 'old/dsm.tif', baseMethod: 'flat', flatElevation: 4 });
+        expect(measureCalls[0].polygon.coordinates[0][0][0]).toBeCloseTo(9, 6);
+        expect(comparisonOf(feature)).toEqual({
+            referenceRaster: 'old/dsm.tif', referenceVolume: other, referenceBaseElevation: 5, referenceArea2d: 48, volumeChange: change
+        });
+        expect(pile.stockpileComparison.value).toMatchObject({ referenceRaster: 'old/dsm.tif', volumeChange: change });
+        expect(pile.stockpileComparisonLoading.value).toBe(false);
+        expect(pile.stockpileComparisonError.value).toBeNull();
+        // The pile's own figures stay as they were
+        expect(feature.get('netVolume')).toBe(own);
+    });
+
+    it.each([
+        ['an orthophoto', { bandCount: 3, dataType: 'Byte' }],
+        ['a thermal raster', { bandCount: 1, dataType: 'Float32', isThermal: true }]
+    ])('refuses %s, names the file, and asks for no volume', async (_, info) => {
+        infoOf = { 'flight/ortho.tif': info };
+        const feature = await chosen();
+
+        await pile.compareStockpileWith('flight/ortho.tif');
+
+        expect(pile.stockpileComparisonError.value).toContain('ortho.tif');
+        expect(measureCalls).toEqual([]);
+        expect(comparisonOf(feature).referenceRaster).toBeUndefined();
+        expect(pile.stockpileComparison.value).toBeNull();
+    });
+
+    it.each([
+        ['a pile that records its model', {}],
+        ['a pile saved before the model was recorded', { sourceRaster: undefined }]
+    ])('offers the rasters of the map but the one %s was measured on, and only for a pile that is a measurement', async (_, properties) => {
+        comparable = [{ path: 'dsm.tif', label: 'dsm.tif' }, { path: 'old/dsm.tif', label: 'dsm.tif (old)' }];
+        expect(pile.stockpileCanCompare.value).toBe(false);
+        await chosen(properties);
+        expect(pile.stockpileCanCompare.value).toBe(true);
+        expect(pile.stockpileCompareCandidates.value.map(c => c.path)).toEqual(['old/dsm.tif']);
+    });
+
+    it('compares with the file the picker gives, and with nothing when it is closed', async () => {
+        answerOf = { 'other/dsm.tif': { netVolume: 60, baseElevation: 5, area2d: 50 } };
+        const feature = await chosen();
+
+        await pile.pickStockpileComparison();
+        expect(measureCalls).toEqual([]);
+
+        pickedFile = { path: 'other/dsm.tif', entry: {} };
+        await pile.pickStockpileComparison();
+        expect(feature.get('referenceRaster')).toBe('other/dsm.tif');
+    });
+
+    it('works the change of weight and of value from the density and the price, and shows none without a material', async () => {
+        await chosen({
+            netVolume: 60, material: 'gravel', materialName: 'Gravel', materialDensity: 1.6, costPerTon: 10, currency: 'EUR',
+            ...REFERENCE, referenceVolume: 160, volumeChange: -100
+        });
+        expect(pile.stockpileComparison.value.weightChange).toBeCloseTo(-160, 9);
+        expect(pile.stockpileComparison.value.valueChange.amount).toBeCloseTo(-1600, 9);
+        expect(pile.stockpileComparison.value.valueChange.currency).toBe('EUR');
+
+        pile.stockpileMaterial.value = null;
+        await nextTick();
+        expect(pile.stockpileComparison.value.weightChange).toBeNull();
+        expect(pile.stockpileComparison.value.valueChange).toBeNull();
+    });
+
+    it.each([
+        ['the reference covers 60 % of the outline', 1, 0.6, {}, ['old/dsm.tif']],
+        ['the model of the pile covers 60 % of it', 0.6, 1, {}, ['dsm.tif']],
+        ['the model of a pile saved before the model was recorded covers 60 % of it', 0.6, 1, { sourceRaster: undefined }, ['dsm.tif']],
+        ['both cover the outline', 1, 1, {}, []]
+    ])('warns about the model that does not cover the outline when %s', async (_, own, other, properties, uncovered) => {
+        await chosen({ area2d: own * OUTLINE_AREA, ...REFERENCE, referenceArea2d: other * OUTLINE_AREA, ...properties });
+        expect(pile.stockpileComparison.value.uncovered).toEqual(uncovered);
+    });
+
+    it('shows a comparison that was saved with no request, and keeps its figures when the panel shows the pile again', async () => {
+        const feature = await chosen(REFERENCE);
+        expect(pile.stockpileComparison.value).toMatchObject(REFERENCE);
+        pile.clearStockpileOverlay();
+        pile.selectStockpileFeature(feature);
+        expect(pile.stockpileComparison.value).toMatchObject(REFERENCE);
+        expect(valueInfoCalls).toEqual([]);
+        expect(measureCalls).toEqual([]);
+    });
+
+    it('keeps its comparison when the title or the material of the pile is edited in the panel', async () => {
+        const feature = await chosen(REFERENCE);
+        pile.stockpileTitle.value = 'North pile';
+        await nextTick();
+        expect(feature.get('title')).toBe('North pile');
+        expect(comparisonOf(feature)).toEqual(REFERENCE);
+    });
+
+    it('removes the comparison from the card and from the pile', async () => {
+        const feature = await chosen(REFERENCE);
+        pile.removeStockpileComparison();
+        expect(pile.stockpileComparison.value).toBeNull();
+        expect(Object.values(comparisonOf(feature)).every(v => v === undefined)).toBe(true);
+        expect(feature.get('netVolume')).toBe(100);
+    });
+
+    it('does not use a reference that is not a path in the dataset: nothing is shown, and the pile is measured on its own', async () => {
+        const feature = await chosen({ ...REFERENCE, referenceRaster: '../secret/dsm.tif' });
+        expect(pile.stockpileComparison.value).toBeNull();
+
+        await pile.chooseStockpileBaseMethod('average_perimeter');
+        await flushPromises();
+
+        expect(measureCalls.map(c => c.path)).toEqual(['dsm.tif']);
+        expect(comparisonOf(feature).referenceRaster).toBeUndefined();
+    });
+
+    it('measures the reference again from a new base, with the base of the pile', async () => {
+        answerOf = { 'old/dsm.tif': { netVolume: 50, baseElevation: 6, area2d: 50 } };
+        const feature = await chosen(REFERENCE);
+
+        await pile.chooseStockpileBaseMethod('flat');
+        await flushPromises();
+
+        expect(measureCalls.map(c => [c.path, c.baseMethod])).toEqual([['dsm.tif', 'flat'], ['old/dsm.tif', 'flat']]);
+        expect(comparisonOf(feature)).toMatchObject({ referenceVolume: 50, referenceBaseElevation: 6, volumeChange: 50 });
+    });
+
+    describe('an answer', () => {
+        it('goes to the pile it was asked for when the user chooses another pile meanwhile, and leaves the panel as it is', async () => {
+            const answer = deferred();
+            dataset.calculateStockpileVolume = vi.fn(() => answer.promise);
+            const first = await chosen({ netVolume: 100 });
+            const comparing = pile.compareStockpileWith('old/dsm.tif');
+            await flushPromises();
+            expect(pile.stockpileComparisonLoading.value).toBe(true);
+
+            const second = await chosen({ netVolume: 80, title: 'Second' });
+            expect(pile.stockpileComparisonLoading.value).toBe(false);
+            answer.resolve({ ...VOLUME, netVolume: 60, baseElevation: 5, area2d: 50 });
+            await comparing;
+
+            expect(comparisonOf(first)).toMatchObject({ referenceRaster: 'old/dsm.tif', volumeChange: 40 });
+            expect(comparisonOf(second).referenceRaster).toBeUndefined();
+            expect(pile.stockpileComparison.value).toBeNull();
+            expect(pile.stockpileResult.value.netVolume).toBe(80);
+            expect(pile.stockpileTitle.value).toBe('Second');
+        });
+
+        it('is dropped when the comparison is removed meanwhile', async () => {
+            const answer = deferred();
+            dataset.calculateStockpileVolume = vi.fn(() => answer.promise);
+            const feature = await chosen(REFERENCE);
+            const comparing = pile.compareStockpileWith('other/dsm.tif');
+            await flushPromises();
+
+            pile.removeStockpileComparison();
+            answer.resolve({ ...VOLUME, netVolume: 60, baseElevation: 5, area2d: 50 });
+            await comparing;
+
+            expect(comparisonOf(feature).referenceRaster).toBeUndefined();
+            expect(pile.stockpileComparison.value).toBeNull();
+            expect(pile.stockpileComparisonLoading.value).toBe(false);
+        });
+
+        it('is dropped, with no error, when the pile was removed meanwhile', async () => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const answer = deferred();
+            dataset.calculateStockpileVolume = vi.fn(() => answer.promise);
+            const feature = await chosen();
+            const comparing = pile.compareStockpileWith('old/dsm.tif');
+            await flushPromises();
+
+            source.removeFeature(feature);
+            pile.onStockpileFeatureRemoved(feature);
+            answer.resolve({ ...VOLUME, netVolume: 60, baseElevation: 5, area2d: 50 });
+            await comparing;
+
+            expect(comparisonOf(feature).referenceRaster).toBeUndefined();
+            expect(error).not.toHaveBeenCalled();
+            error.mockRestore();
+        });
+
+        it('is dropped, with no error, when the component that has the panel is gone', async () => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+            const answer = deferred();
+            dataset.calculateStockpileVolume = vi.fn(() => answer.promise);
+            let hosted;
+            const wrapper = mount(defineComponent({
+                setup() {
+                    hosted = useStockpileVolume({
+                        dataset: () => dataset, map: ref(null), measureControls: shallowRef(toolbar), currentUnitPref: ref('metric'),
+                        deletedMeasurementIds: ref([]), rasterFilePath: ref(''), getMapCenterLatLon: () => () => null
+                    });
+                    return () => h('div');
+                }
+            }));
+            const feature = addPile({ netVolume: 100 });
+            hosted.selectStockpileFeature(feature);
+            const comparing = hosted.compareStockpileWith('old/dsm.tif');
+            await flushPromises();
+
+            wrapper.unmount();
+            answer.resolve({ ...VOLUME, netVolume: 60, baseElevation: 5, area2d: 50 });
+            await comparing;
+
+            expect(comparisonOf(feature).referenceRaster).toBeUndefined();
+            expect(error).not.toHaveBeenCalled();
+            error.mockRestore();
+        });
+    });
+
+    it('says why, once on the console, when the reference cannot be measured, and keeps the comparison it had', async () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        answerOf = { 'new/dsm.tif': new Error('Cannot calculate volume') };
+        const feature = await chosen(REFERENCE);
+
+        await pile.compareStockpileWith('new/dsm.tif');
+
+        expect(pile.stockpileComparisonError.value).toContain('dsm.tif');
+        expect(comparisonOf(feature)).toEqual(REFERENCE);
+        expect(error).toHaveBeenCalledTimes(1);
+        expect(error.mock.calls[0][1].message).toBe('Cannot calculate volume');
+        error.mockRestore();
+    });
+});
+
 describe('the outline of a pile on the map changes', () => {
     const moveOutline = (feature, metres) => feature.getGeometry().translate(metres, 0);
     const settle = () => vi.advanceTimersByTimeAsync(0);
@@ -1929,6 +2225,163 @@ describe('the outline of a pile on the map changes', () => {
         await settle();
         expect(other.get('netVolume')).toBe(80);
         expect(flash).not.toHaveBeenCalled();
+    });
+
+    describe('of a pile that has a comparison', () => {
+        const REFERENCE = { referenceRaster: 'old/dsm.tif', referenceVolume: 60, referenceBaseElevation: 5, referenceArea2d: 50, volumeChange: 40 };
+        const comparisonOf = feature => Object.fromEntries(COMPARISON_PROPERTIES.map(k => [k, feature.get(k)]));
+        /** The server answers each path when the test says */
+        const holdAnswers = () => {
+            const held = {};
+            dataset.calculateStockpileVolume = (path, polygon, { baseMethod, flatElevation }) => new Promise((resolve, reject) => {
+                measureCalls.push({ path, polygon, baseMethod, flatElevation });
+                held[path] = {
+                    answer: (net, baseElevation = 7) => resolve({ ...VOLUME, cutVolume: net, netVolume: net, baseElevation, basePlaneMethod: baseMethod }),
+                    fail: reason => reject(reason)
+                };
+            });
+            return held;
+        };
+
+        it('measures the pile and its reference with the same outline and base, and writes the two together', async () => {
+            const held = holdAnswers();
+            const feature = addPile({ ...REFERENCE, netVolume: 100, basePlaneMethod: 'flat', flatElevation: 4 });
+            moveOutline(feature, 1000);
+
+            pile.remeasureStockpileFeature(feature);
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(measureCalls.map(c => [c.path, c.baseMethod, c.flatElevation])).toEqual([['dsm.tif', 'flat', 4], ['old/dsm.tif', 'flat', 4]]);
+            expect(measureCalls[1].polygon).toEqual(measureCalls[0].polygon);
+            // The pile answers first: nothing is written until the reference has answered too
+            held['dsm.tif'].answer(150);
+            await settle();
+            expect(feature.get('netVolume')).toBe(100);
+            expect(comparisonOf(feature)).toEqual(REFERENCE);
+
+            held['old/dsm.tif'].answer(90, 8);
+            await settle();
+            expect(feature.get('netVolume')).toBe(150);
+            expect(comparisonOf(feature)).toEqual({
+                referenceRaster: 'old/dsm.tif', referenceVolume: 90, referenceBaseElevation: 8, referenceArea2d: 50, volumeChange: 60
+            });
+        });
+
+        it('says its rows wait while it is measured, and that the pile cannot be compared meanwhile', async () => {
+            holdAnswers();
+            pile.openStockpileVolume('dsm.tif');
+            await settle();
+            const feature = addPile({ ...REFERENCE });
+            pile.selectStockpileFeature(feature);
+            await settle();
+
+            pile.remeasureStockpileFeature(feature);
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(pile.stockpileComparisonLoading.value).toBe(true);
+            expect(pile.stockpileCanCompare.value).toBe(false);
+        });
+
+        it('removes the comparison, keeps the new volume of the pile and says why when the reference cannot be measured', async () => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+            answerOf = { 'old/dsm.tif': new Error('Cannot calculate volume'), 'dsm.tif': { netVolume: 130 } };
+            pile.openStockpileVolume('dsm.tif');
+            await settle();
+            const feature = addPile({ ...REFERENCE, netVolume: 100 });
+            pile.selectStockpileFeature(feature);
+            await settle();
+
+            pile.remeasureStockpileFeature(feature);
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(feature.get('netVolume')).toBe(130);
+            expect(Object.values(comparisonOf(feature)).every(v => v === undefined)).toBe(true);
+            expect(pile.stockpileComparison.value).toBeNull();
+            expect(pile.stockpileComparisonError.value).toContain('dsm.tif');
+            expect(feature.get('tooltipText')).not.toMatch(/not recalculated/);
+            expect(error).toHaveBeenCalledTimes(1);
+            error.mockRestore();
+        });
+
+        it('keeps the volume of the pile and its comparison, both as they were, when the pile cannot be measured', async () => {
+            const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+            answerOf = { 'dsm.tif': new Error('Cannot calculate volume'), 'old/dsm.tif': { netVolume: 90, baseElevation: 8, area2d: 50 } };
+            const feature = addPile({ ...REFERENCE, netVolume: 100, tooltipText: '100 m³' });
+
+            pile.remeasureStockpileFeature(feature);
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(feature.get('netVolume')).toBe(100);
+            expect(comparisonOf(feature)).toEqual(REFERENCE);
+            expect(feature.get('tooltipText')).toBe('100 m³ (not recalculated)');
+            error.mockRestore();
+        });
+
+        it('drops the answer for an earlier outline: neither the pile nor the comparison is written from it', async () => {
+            const answers = [];
+            dataset.calculateStockpileVolume = (path, polygon, { baseMethod }) => new Promise(resolve => {
+                answers.push(net => resolve({ ...VOLUME, netVolume: net, baseElevation: 7, basePlaneMethod: baseMethod }));
+            });
+            const feature = addPile({ ...REFERENCE, netVolume: 100 });
+            pile.remeasureStockpileFeature(feature);
+            await vi.advanceTimersByTimeAsync(400);
+            moveOutline(feature, 500);
+            pile.remeasureStockpileFeature(feature);
+            await vi.advanceTimersByTimeAsync(400);
+            expect(answers).toHaveLength(4);
+
+            // The later outline: the pile, then its reference
+            answers[2](200);
+            answers[3](150);
+            await settle();
+            expect(feature.get('netVolume')).toBe(200);
+            expect(feature.get('volumeChange')).toBe(50);
+            // The earlier outline answers last
+            answers[0](111);
+            answers[1](110);
+            await settle();
+            expect(feature.get('netVolume')).toBe(200);
+            expect(feature.get('volumeChange')).toBe(50);
+        });
+
+        it('writes the pile measured from the base chosen in the panel, without a comparison, when the comparison is removed meanwhile', async () => {
+            const held = holdAnswers();
+            pile.openStockpileVolume('dsm.tif');
+            await settle();
+            const feature = addPile({ ...REFERENCE, netVolume: 100, basePlaneMethod: 'lowest_perimeter' });
+            pile.selectStockpileFeature(feature);
+            await settle();
+            const choosing = pile.chooseStockpileBaseMethod('flat');
+            await settle();
+
+            pile.removeStockpileComparison();
+            held['dsm.tif'].answer(150);
+            held['old/dsm.tif'].answer(90);
+            await choosing;
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(measureCalls.map(c => [c.path, c.baseMethod])).toEqual([['dsm.tif', 'flat'], ['old/dsm.tif', 'flat']]);
+            expect(feature.getProperties()).toMatchObject({ basePlaneMethod: 'flat', netVolume: 150 });
+            expect(Object.values(comparisonOf(feature)).every(v => v === undefined)).toBe(true);
+            expect(pile.stockpileBaseMethod.value).toBe('flat');
+            expect(pile.stockpileComparison.value).toBeNull();
+            expect(pile.stockpileComparisonError.value).toBeNull();
+        });
+
+        it('measures the pile alone when the comparison is removed while its new outline rests', async () => {
+            holdAnswers();
+            pile.openStockpileVolume('dsm.tif');
+            await settle();
+            const feature = addPile({ ...REFERENCE });
+            pile.selectStockpileFeature(feature);
+            await settle();
+            pile.remeasureStockpileFeature(feature);
+
+            pile.removeStockpileComparison();
+            await vi.advanceTimersByTimeAsync(400);
+
+            expect(measureCalls.map(c => c.path)).toEqual(['dsm.tif']);
+        });
     });
 
     it('does not measure again once the component that has the panel is gone', async () => {

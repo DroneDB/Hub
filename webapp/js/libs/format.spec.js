@@ -7,7 +7,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
     bulkUnits, stockpileLabel, distinctLabels, middleEllipsis, splitNameEnd, extensionOf, countOf, currencyChoices, formatMoney, normalizeCurrency, pluralize,
     formatNumber, formatNumberList, formatPercent, formatInputNumber, joinNumberTexts, decimalSeparator, localiseNumberText, parseNumber, formatBytes, formatDateTime, formatTime, formatTimeAgo, utcClockToLocal,
-    lengthParts, areaParts, fixedLengthParts, formatVolume, formatWeight, formatDensity, formatSpeed,
+    lengthParts, areaParts, fixedLengthParts, formatVolume, formatWeight, formatDensity, formatSigned, formatSpeed,
     PRECISION, UNKNOWN, EMPTY_CELL, displayLocale, latLonText, latLonDmsText, parseLatLon
 } from './format';
 import { bytesToSize, formatTimeAgo as utilsTimeAgo } from './utils';
@@ -334,6 +334,23 @@ describe('bulk quantities', () => {
         expect(formatVolume(undefined)).toBe(EMPTY_CELL);
         inLocale('it-IT');
         expect(formatVolume(59090002.25)).toBe('59.090.002,25 m³');
+    });
+});
+
+describe('formatSigned', () => {
+    it.each([
+        [40, '+40 m³'],
+        [-40, '-40 m³'],
+        [0, '0 m³'],
+        [-0.001, '0 m³']
+    ])('writes a change of %s with the sign of its direction, none for no change', (change, text) => {
+        inLocale('en-US');
+        expect(formatSigned(change, v => formatVolume(v))).toBe(text);
+    });
+
+    it('writes no sign for what is not a number', () => {
+        inLocale('en-US');
+        expect(formatSigned(NaN, v => formatVolume(v))).toBe(EMPTY_CELL);
     });
 });
 
