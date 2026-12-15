@@ -10,7 +10,7 @@ import {
     FALLBACK_INPUT_RULES, inputRule, isEmail, emailProblem, emailDescription, isEntryName, isReservedEntryName, nameClashMessage, namesClash,
     freeName, isCronDisableWord, isCronMacro, cronDisableWords, cronFieldCount, hasLatinLetterOrDigit, latinNameProblem,
     isName, nameDescription, userNameProblem, roleNameProblem, invalidNameMessage,
-    entryNameProblem, namesInFolder, displayNameLimits, descriptionMaxLength, displayNameLengthProblem, descriptionLengthProblem
+    entryNameProblem, folderPathProblem, namesInFolder, displayNameLimits, descriptionMaxLength, displayNameLengthProblem, descriptionLengthProblem
 } from './nameRules';
 
 const serve = features => { reg.features.values = features; };
@@ -282,6 +282,25 @@ describe('entryNameProblem', () => {
 });
 
 // The limits of the Registry (published, with the built-in copy for an older one)
+describe('folderPathProblem', () => {
+    it.each([
+        ['', null],
+        ['  ', null],
+        ['clips', null],
+        ['scans/2024/clips', null],
+        ['/clips', 'Path must be relative (cannot start with a slash).'],
+        ['\\clips', 'Path must be relative (cannot start with a slash).'],
+        ['scans\\clips', 'Use forward slashes (/) as the folder separator.'],
+        ['scans/../clips', 'Path cannot contain "." or ".." segments.'],
+        ['./clips', 'Path cannot contain "." or ".." segments.'],
+        ['scans//clips', 'Path cannot contain empty folder names.'],
+        ['clips/', 'Path cannot contain empty folder names.'],
+        ['scans/.ddb', '".ddb" is a reserved folder name: choose another destination.'],
+        ['.uploads/x', '".uploads" is a reserved folder name: choose another destination.'],
+        ['scans/.uploads', null]
+    ])('a folder path of "%s": %s', (path, problem) => expect(folderPathProblem(path)).toBe(problem));
+});
+
 describe('name and description limits', () => {
     it('are 1 to 256 characters for a name and 2000 for a description, as the Registry publishes them', () => {
         expect(displayNameLimits()).toEqual({ min: 1, max: 256 });

@@ -348,6 +348,28 @@ export function entryNameProblem(name, siblings = [], { selfPath = null, folder 
     return clash === undefined ? null : nameClashMessage(clash);
 }
 
+/**
+ * What is wrong with the folder path a dialog takes as a destination, or null: a path from the root of the dataset, with
+ * '/' as the separator, with no '.', '..' or empty folder name and no reserved name (the rules the server applies to a
+ * path it creates). A blank path is the root of the dataset, which is fine.
+ * @param {string|null|undefined} path
+ * @returns {string|null}
+ */
+export function folderPathProblem(path) {
+    const raw = (path || '').trim();
+    if (raw === '') return null;
+    if (raw.startsWith('/') || raw.startsWith('\\')) return 'Path must be relative (cannot start with a slash).';
+    if (raw.includes('\\')) return 'Use forward slashes (/) as the folder separator.';
+    const segments = raw.split('/');
+    if (segments.some(s => s === '.' || s === '..')) return 'Path cannot contain "." or ".." segments.';
+    if (segments.some(s => s.trim().length === 0)) return 'Path cannot contain empty folder names.';
+    // A folder name the Registry reserves (".ddb" in any folder, ".uploads" at the root: the published entry name rule) is
+    // refused here, so a dialog never offers to create it. The other spellings a file system opens as ".ddb" (".ddb.",
+    // "DDB~1") are refused by the server with the rule of libddb when the task is submitted
+    const reserved = segments.find((s, i) => isReservedEntryName(s, { atRoot: i === 0 }));
+    return reserved === undefined ? null : `"${reserved}" is a reserved folder name: choose another destination.`;
+}
+
 // ---- Cron -----------------------------------------------------------------------------------
 
 /** The cron rule as a form shows it. */

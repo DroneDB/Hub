@@ -1,5 +1,7 @@
 // Point-cloud viewer and the DOM Potree builds inside it (sidebar, menus, map): every rule
 // is under #potree, so nothing applies outside the viewer.
+@use '../../../../css/overlay-button' as *;
+
 #potree {
     #potree_quick_buttons {
         left: auto !important;
@@ -222,6 +224,31 @@
 
     .tools-top {
         top: var(--ddb-spacing-sm);
+    }
+
+    // The status of the export of the clipped points: a strip under the toolbar, an overlay of the dark view as the hints
+    // are. With nothing to say it draws nothing (the live region of the status stays in the page)
+    .clip-export-status {
+        max-width: 26rem;
+        margin-top: 0.35rem;
+
+        .heavy-task-status {
+            @include overlay-surface;
+
+            --heavy-task-text: var(--ddb-text-on-dark);
+            --heavy-task-text-soft: rgba(var(--ddb-glass-rgb), 0.8);
+            --heavy-task-ink-rgb: var(--ddb-glass-rgb);
+            --heavy-task-failed-bg: rgba(var(--ddb-danger-rgb), 0.35);
+            --heavy-task-bar: var(--ddb-primary-300);
+            --ddb-focus-ring-color: var(--ddb-focus-ring-on-dark);
+
+            margin: 0;
+
+            // The surface above is the one of every state: a failure takes the red of the theme over it
+            &.heavy-task-failed {
+                background: var(--heavy-task-failed-bg);
+            }
+        }
     }
 
     .tools-bottom {

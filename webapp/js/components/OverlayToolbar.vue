@@ -12,6 +12,7 @@
  *
  *   button                  a tool: a square icon button; one with a `.tool-label` (its name, beside its icon or alone) is as wide as it
  *   button.active           the tool in use; with `.danger`, a tool in use that deletes
+ *   button[aria-disabled]   a tool that is off and can still be focused, to read why in its title
  *   button.primary          the action of the bar that saves
  *   .tool-group             tools that belong together: a divider before them
  *   .tool-status            a state of the view, not a tool (an icon with a title): the size of a tool, never pressed
@@ -44,6 +45,17 @@ $tool: 'button:not([role="menuitem"], .hint-action)';
 
 .overlay-toolbar :deep(#{$tool}) {
     @include toolbar-button;
+}
+
+// A tool that is off but keeps its place in the tab order (aria-disabled), to be read why: dimmed as a disabled one is, and
+// not lit by the pointer
+.overlay-toolbar :deep(#{$tool}[aria-disabled='true']) {
+    opacity: 0.4;
+    cursor: not-allowed;
+
+    &:hover:not(:disabled):not(.active) {
+        background: transparent;
+    }
 }
 
 // A tool with its name: as wide as the name, the icon before it

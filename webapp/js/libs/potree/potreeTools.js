@@ -54,7 +54,52 @@ export function startClipVolume(viewer) {
  * @returns {number}
  */
 export function clipVolumeCount(scene) {
-    return (scene?.volumes || []).filter((/** @type {any} */ v) => v.clip === true).length + (scene?.polygonClipVolumes || []).length;
+    return (scene?.volumes || []).filter((/** @type {any} */ v) => v.clip === true).length + clipPolygonCount(scene);
+}
+
+/**
+ * The clip polygons of the menu's clipping tools, which the export does not take.
+ * @param {any} scene  the Potree scene
+ * @returns {number}
+ */
+export function clipPolygonCount(scene) {
+    return (scene?.polygonClipVolumes || []).length;
+}
+
+/**
+ * The clip boxes of a scene: the boxes with `clip` on, which are the ones the point shader clips by (a volume of another
+ * shape does not clip).
+ * @param {any} scene  the Potree scene
+ * @param {Function} [boxClass]  Potree.BoxVolume
+ * @returns {any[]}
+ */
+export function clipBoxesOf(scene, boxClass = globalThis.Potree?.BoxVolume) {
+    return (scene?.volumes || []).filter((/** @type {any} */ v) => v.clip === true && typeof boxClass === 'function' && v instanceof boxClass);
+}
+
+/**
+ * A clip box as the export takes it: its centre and its three edges as vectors with their full length, read from its
+ * world matrix with no rounding. The scene is in the coordinates of the COPC (the point cloud has no offset, no scale and
+ * no rotation: its geometry has the offset 0), so the numbers are the coordinates of the file. The unit cube of the box
+ * ends at 0.5 on each side, so its edges are the columns of the matrix.
+ * @param {any} box  a Potree BoxVolume
+ * @returns {{ center: number[], axes: number[][] }}
+ */
+export function clipBoxParams(box) {
+    box.updateMatrixWorld?.();
+    const e = box.matrixWorld.elements;
+    return { center: [e[12], e[13], e[14]], axes: [[e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]]] };
+}
+
+/**
+ * How the clip volumes combine on the screen: 'all' when the clip method of the viewer (the one the Clipping section of
+ * the menu sets) is Inside all, else 'any'.
+ * @param {any} viewer  the Potree viewer
+ * @param {Record<string, number>} [clipMethod]  Potree.ClipMethod
+ * @returns {'any' | 'all'}
+ */
+export function clipMatchOf(viewer, clipMethod = globalThis.Potree?.ClipMethod) {
+    return clipMethod && viewer?.clipMethod === clipMethod.INSIDE_ALL ? 'all' : 'any';
 }
 
 /**

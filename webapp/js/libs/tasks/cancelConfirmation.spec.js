@@ -31,6 +31,10 @@ describe('cancelConfirmation', () => {
             .toBe('The output written so far is deleted.');
         expect(cancelConfirmation({ toolId: 'mask-borders' }, 'Mask Borders').warningMessage)
             .toBe('The masked file written so far is deleted.');
+        expect(cancelConfirmation({ toolId: 'pointcloud-clip' }, 'Export clipped points').warningMessage)
+            .toBe('The clipped file written so far is deleted.');
+        // A download is a result that expires, nothing of the dataset: there is nothing to roll back
+        expect(cancelConfirmation({ toolId: 'pointcloud-clip-export' }, 'Export clipped points').warningMessage).toBeUndefined();
         const q = cancelConfirmation({ toolId: 'photogrammetry' }, 'Photogrammetry');
         expect(q.warningTitle).toBe('This cannot be undone.');
         expect(q.warningMessage).toBe('The output written so far is deleted, and so is the dataset, if this task created it.');

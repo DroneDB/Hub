@@ -10,7 +10,7 @@
             <div v-if="loaded" class="tools-top">
                 <MeasureToolbar :active-kind="measureKind" :show-clear="false" labelled @measure="startMeasure" @finish="finishMeasure" @cancel="cancelMeasure">
                     <template #extra>
-                        <PotreeClipTools v-if="toolsViewer" :viewer="toolsViewer" @before-clip="endMeasure" />
+                        <PotreeClipTools v-if="toolsViewer" :viewer="toolsViewer" :exporter="clipExport" @before-clip="endMeasure" />
                         <div v-if="hasMeasurements || hasSavedMeasurements" class="tool-group" role="group" aria-label="History" data-testid="measure-history">
                             <button type="button" :disabled="!canUndo" title="Undo (Ctrl+Z)" aria-label="Undo" data-testid="measure-undo" @click="undo">
                                 <i class="fa-solid fa-rotate-left" />
@@ -33,6 +33,12 @@
                         </div>
                     </template>
                 </MeasureToolbar>
+                <!-- The export of the clipped points, as a strip under the toolbar: not a part of it. Its live region is always there -->
+                <div class="clip-export-status" data-testid="clip-export-status">
+                    <HeavyTaskStatus :task="clipExport.task.value" :error="clipExport.error.value" label="Export" :phases="CLIP_PHASES" cancellable dismissable
+                                     :cancelling="clipExport.cancelling.value" :note="clipExport.keepOpenNote.value"
+                                     @cancel="clipExport.cancel" @dismiss="clipExport.dismiss" />
+                </div>
             </div>
 
             <!-- How the cloud is shown, bottom left: the views, the colour of the points and the unit -->
@@ -55,6 +61,7 @@ import ddb from 'ddb';
 import ViewerShell from '@/components/ViewerShell.vue';
 import DeleteSavedMeasurementsDialog from '@/components/measurements/DeleteSavedMeasurementsDialog.vue';
 import DialogHost from '@/components/DialogHost.vue';
+import HeavyTaskStatus from '@/components/HeavyTaskStatus.vue';
 import MeasureToolbar from '@/components/MeasureToolbar.vue';
 import OverlayMenu from '@/components/OverlayMenu.vue';
 import PotreeClipTools from './PotreeClipTools.vue';
@@ -63,6 +70,7 @@ import { useViewerEntry } from '@/composables/useViewerEntry';
 import { useDialogs } from '@/composables/useDialogs';
 import { usePreference } from '@/composables/usePreference';
 import { usePotreeMeasurements } from '@/composables/usePotreeMeasurements';
+import { useClipExport } from '@/composables/useClipExport';
 import { useTimerGroup } from '@/composables/useTimers';
 import { useStackedLayout } from '@/composables/useStackedLayout';
 import { loadResources } from '@/libs/lazy';
@@ -75,6 +83,7 @@ import { localiseMoveSpeed } from '@/libs/potree/moveSpeedLabel';
 import { attachPotreeScale } from '@/libs/potree/potreeScale';
 import { keepAreaLabelsClear } from '@/libs/potree/measureLabels';
 import { openingColorBy, OPENING_CLIP_TASK, setClipTask, followClipTaskInMenu } from '@/libs/potree/potreeTools';
+import { CLIP_PHASES } from '@/libs/potree/clipExport';
 import { PotreeMeasureGestures } from '@/libs/potree/measureGestures';
 import { HUB_VERSION } from '@/libs/hubUpdateChecker';
 import { cloudUnitsOf, LINEAR_UNITS } from '@/libs/map/crsProjection';
@@ -122,6 +131,13 @@ const loaded = ref(false);
 const sidebarOpen = ref(false);
 // The viewer once its point cloud is loaded: the clip volume and the display bar (views, colours, unit) need it
 const toolsViewer = shallowRef(null);
+// The WKT of the COPC the viewer reads, which the export names the coordinate system of its file from
+const copcSrs = ref(null);
+// The export of the clipped points belongs to the viewer: its task goes on after the dialog that asked for it has closed
+const clipExport = useClipExport({
+    dataset: () => dataset.value, entry: () => entry.value, permissions: () => permissions.value, viewer: () => toolsViewer.value,
+    srs: () => copcSrs.value, dialogs
+});
 // A read of the cloud that the server refused for good (a 401 or a 404) is not asked for again: the part of the cloud it held
 // does not come, and the user is told once what to do
 const onReadRefused = error => notify.error(
@@ -247,6 +263,7 @@ async function loadViewer() {
     session.dispose();
     session = new PotreeSession({ onReadRefused });
     toolsViewer.value = null;
+    copcSrs.value = null;
     cloudUnits = cloudUnitsOf(null);
     mixedUnits.value = false;
     viewer = session.create(() => new Potree.Viewer(container.value), [container.value, sidebar.value]);
@@ -304,6 +321,7 @@ async function loadViewer() {
     const coordinateSystem = await addPointCloud(dataset.value.Entry(entry.value));
     if (unmounted) return;
     cloudUnits = cloudUnitsOf(coordinateSystem?.srs);
+    copcSrs.value = coordinateSystem?.srs ?? null;
     mixedUnits.value = cloudUnits.mixed;
     applyUnits();
     if (cloudUnits.mixed) {

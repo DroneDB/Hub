@@ -140,4 +140,49 @@ describe('HeavyTaskStatus', () => {
             expect(cancelButton(w).element.disabled).toBe(true);
         });
     });
+    describe('Dismiss', () => {
+        const dismissButton = w => w.find('[data-testid="heavy-task-dismiss"]');
+
+        it('is not offered unless the owner asks for it', () => {
+            expect(dismissButton(show({ task: { state: 'Failed', error: 'x' } })).exists()).toBe(false);
+        });
+
+        it.each([
+            ['a failed task', { task: { state: 'Failed', error: 'x' } }],
+            ['a refusal of the submit', { task: null, error: 'Another task writes this output' }]
+        ])('is offered on %s, and emits dismiss', async (_name, props) => {
+            const w = show({ ...props, dismissable: true, label: 'Export' });
+            expect(dismissButton(w).attributes('aria-label')).toBe('Dismiss Export');
+            await dismissButton(w).trigger('click');
+            expect(w.emitted('dismiss')).toHaveLength(1);
+        });
+
+        it.each([
+            ['queued', { task: { state: 'Enqueued' } }],
+            ['running', { task: { state: 'Processing', percent: 5 } }],
+            ['done', { task: { state: 'Succeeded' } }],
+            ['nothing', { task: null }]
+        ])('is not offered for %s', (_name, props) => {
+            expect(dismissButton(show({ ...props, dismissable: true })).exists()).toBe(false);
+        });
+    });
+
+    describe('note', () => {
+        const noteOf = w => w.find('[data-testid="heavy-task-note"]');
+
+        it.each([
+            ['queued', { state: 'Enqueued' }],
+            ['running', { state: 'Processing', percent: 5 }]
+        ])('is said under a task that is %s', (_name, task) => {
+            expect(noteOf(show({ task, note: 'Keep this page open.' })).text()).toBe('Keep this page open.');
+        });
+
+        it.each([
+            ['done', { state: 'Succeeded' }],
+            ['failed', { state: 'Failed', error: 'x' }]
+        ])('is not said once the task is %s, nor without a task', (_name, task) => {
+            expect(noteOf(show({ task, note: 'Keep this page open.' })).exists()).toBe(false);
+            expect(noteOf(show({ task: null, note: 'Keep this page open.' })).exists()).toBe(false);
+        });
+    });
 });

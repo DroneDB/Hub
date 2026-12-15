@@ -257,6 +257,14 @@ describe('PotreeViewer bars: what is done to the cloud at the top, how it is sho
         expect(display().classes()).toContain('tools-bottom');
     });
 
+    it('has the status of the export of the clipped points under the toolbar, not in it, with its live region in the page from the start', async () => {
+        await mountViewer();
+        const strip = wrapper.find('[data-testid="clip-export-status"]');
+        expect(strip.element.parentElement.classList.contains('tools-top')).toBe(true);
+        expect(tools().element.contains(strip.element)).toBe(false);
+        expect(strip.find('[role="status"]').exists()).toBe(true);
+    });
+
     it('has the views, Colour by and the unit in the display bar, and none of them among the tools', async () => {
         await mountViewer();
         expect(['top', 'front', 'left', 'right'].map(v => display().find(`[data-testid="view-${v}"]`).text())).toEqual(['Top', 'Front', 'Left', 'Right']);

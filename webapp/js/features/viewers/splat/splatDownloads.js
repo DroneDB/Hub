@@ -20,6 +20,10 @@ import { ArtifactRole, findArtifactIn } from '@/libs/ddb/buildArtifacts';
 import { isBuilt } from '@/libs/build/entryBuild';
 import { notify } from '@/libs/notify';
 import { taskToolOffered } from '@/libs/tasks/taskTools';
+import { startFileDownload } from '@/libs/download';
+
+// The one download by link lives in libs/download; the splat dialogs and their tests import it from here
+export { startFileDownload };
 
 /** The background task that makes the .spz for other tools. */
 export const SPZ_EXPORT_TOOL = 'splat-spz-export';
@@ -88,24 +92,6 @@ export function splatDownloadsOf(entry, { building = false, canExport = false } 
         if (available) offered.push({ ...download, filename: `${ddb.pathutils.stem(entry.path)}${download.extension}` });
     }
     return offered;
-}
-
-/**
- * Saves a file the server sends, through a link the browser follows (it streams to disk and
- * shows its own progress; the session cookie rides along).
- * @param {string} url
- * @param {string} filename
- */
-export function startFileDownload(url, filename) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    try {
-        a.click();
-    } finally {
-        a.remove();
-    }
 }
 
 /**

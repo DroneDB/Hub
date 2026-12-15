@@ -22,6 +22,24 @@ export function downloadBlob(blob, filename) {
 }
 
 /**
+ * Saves a file the server sends, through a link the browser follows (it streams to disk and
+ * shows its own progress; the session cookie rides along).
+ * @param {string} url
+ * @param {string} filename
+ */
+export function startFileDownload(url, filename) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    try {
+        a.click();
+    } finally {
+        a.remove();
+    }
+}
+
+/**
  * Save text (JSON, CSV, GeoJSON) as a file.
  * @param {string} text
  * @param {string} filename

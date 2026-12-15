@@ -2,7 +2,7 @@
  * The point-cloud-only tools: each one calls what the icon of the Potree menu calls.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { VIEWS, COLOR_BY, CLIP_HINT, setView, startClipVolume, placeClipVolume, clipVolumeCount, clipTaskKey, setClipTask, followClipTaskInMenu, colorOptions, openingColorBy, rangeSignature, setColorBy } from './potreeTools';
+import { VIEWS, COLOR_BY, CLIP_HINT, setView, startClipVolume, placeClipVolume, clipVolumeCount, clipPolygonCount, clipBoxesOf, clipBoxParams, clipTaskKey, setClipTask, followClipTaskInMenu, colorOptions, openingColorBy, rangeSignature, setColorBy } from './potreeTools';
 
 const attribute = (min, max) => ({ range: [min, max] });
 // What Potree declares for a COPC cloud before a node is loaded (PointAttribute: range [Infinity, -Infinity])
@@ -64,6 +64,32 @@ describe('clip volume', () => {
         const scene = { volumes: [{ clip: true }, { clip: false }, { clip: true }], polygonClipVolumes: [{}] };
         expect(clipVolumeCount(scene)).toBe(3);
         expect(clipVolumeCount({ volumes: [], polygonClipVolumes: [] })).toBe(0);
+        expect(clipPolygonCount(scene)).toBe(1);
+        expect(clipPolygonCount({})).toBe(0);
+    });
+
+    describe('what the export takes of them', () => {
+        class BoxVolume {}
+        class SphereVolume {}
+        const box = (clip = true) => Object.assign(new BoxVolume(), { clip });
+
+        it('is the clip boxes only: a box that does not clip, a volume of another shape and a polygon are not taken', () => {
+            const clipBox = box();
+            const scene = { volumes: [clipBox, box(false), Object.assign(new SphereVolume(), { clip: true })], polygonClipVolumes: [{}] };
+            expect(clipBoxesOf(scene, BoxVolume)).toEqual([clipBox]);
+            expect(clipBoxesOf({}, BoxVolume)).toEqual([]);
+        });
+
+        it('sends the centre and the edges of a rotated box from its world matrix, unrounded, after the matrix is brought up to date', () => {
+            // A box of 44 x 38 x 16 turned a quarter around z, at a UTM position: the columns of the matrix are its edges
+            const elements = [0, 44, 0, 0, -38, 1e-13, 0, 0, 0, 0, 16, 0, 576710.5000001, 5188177.25, 162.07, 1];
+            const volume = { updateMatrixWorld: vi.fn(), matrixWorld: { elements } };
+            expect(clipBoxParams(volume)).toEqual({
+                center: [576710.5000001, 5188177.25, 162.07],
+                axes: [[0, 44, 0], [-38, 1e-13, 0], [0, 0, 16]]
+            });
+            expect(volume.updateMatrixWorld).toHaveBeenCalledTimes(1);
+        });
     });
 });
 

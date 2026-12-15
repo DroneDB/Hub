@@ -71,7 +71,7 @@ import { useHeavyTask } from '@/composables/useHeavyTask';
 import { useDialogs } from '@/composables/useDialogs';
 import { useHeavyTaskCancel } from '@/composables/useHeavyTaskCancel';
 import { extractSummary } from '@/libs/tasks/extractSummary';
-import { isReservedEntryName } from '@/libs/nameRules';
+import { folderPathProblem } from '@/libs/nameRules';
 import { can } from '@/libs/datasetPermissions';
 import ddb from 'ddb';
 
@@ -157,40 +157,10 @@ export default {
             this.scheduleDestCheck();
         },
 
-        // Client-side guard mirroring the server-side checks
-        // (CommonUtils.ValidateRelativePath + reserved .ddb folder).
+        // Client-side guard mirroring the server-side checks (libs/nameRules folderPathProblem)
         validateDestPath() {
-            this.destPathError = null;
-            const raw = (this.destPath || '').trim();
-            if (raw === '') return true; // empty = dataset root
-
-            if (raw.startsWith('/') || raw.startsWith('\\')) {
-                this.destPathError = 'Path must be relative (cannot start with a slash).';
-                return false;
-            }
-            if (raw.includes('\\')) {
-                this.destPathError = 'Use forward slashes (/) as the folder separator.';
-                return false;
-            }
-            const segments = raw.split('/');
-            if (segments.some(s => s === '.' || s === '..')) {
-                this.destPathError = 'Path cannot contain "." or ".." segments.';
-                return false;
-            }
-            if (segments.some(s => s.trim().length === 0)) {
-                this.destPathError = 'Path cannot contain empty folder names.';
-                return false;
-            }
-            // A folder name the Registry reserves (".ddb" in any folder, ".uploads" at the root: the
-            // published entry name rule) is refused here, so the dialog never offers to create it.
-            // The other spellings a file system opens as ".ddb" (".ddb.", "DDB~1") are refused by the
-            // server with the rule of libddb when the extraction is submitted
-            const reserved = segments.find((s, i) => isReservedEntryName(s, { atRoot: i === 0 }));
-            if (reserved !== undefined) {
-                this.destPathError = `"${reserved}" is a reserved folder name: choose another destination.`;
-                return false;
-            }
-            return true;
+            this.destPathError = folderPathProblem(this.destPath);
+            return this.destPathError === null;
         },
 
         openFolderPicker() {

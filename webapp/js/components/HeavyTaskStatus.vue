@@ -14,7 +14,11 @@
                 <Button v-if="canCancel" class="heavy-task-cancel" type="button" label="Cancel" size="small" severity="secondary" text
                         :aria-label="label ? `Cancel ${label}` : 'Cancel task'" :disabled="cancelling" data-testid="heavy-task-cancel"
                         @click="emit('cancel', task)" />
+                <Button v-if="canDismiss" class="heavy-task-dismiss" type="button" icon="fa-solid fa-xmark" size="small" severity="secondary" text
+                        :aria-label="label ? `Dismiss ${label}` : 'Dismiss'" title="Dismiss" data-testid="heavy-task-dismiss"
+                        @click="emit('dismiss')" />
             </div>
+            <p v-if="note && (view.kind === 'queued' || view.kind === 'running')" class="heavy-task-note" data-testid="heavy-task-note">{{ note }}</p>
             <ProgressBar v-if="view.kind === 'running'" class="heavy-task-bar" :value="view.value ?? 0" :show-value="false"
                          :aria-label="label ? `${label} progress` : 'Progress'" />
             <p v-if="view.error" class="heavy-task-error" role="alert" data-testid="heavy-task-error">{{ view.error }}</p>
@@ -41,6 +45,10 @@
  * an exit): the component only emits `cancel` with the task; the dialog asks and cancels through
  * useHeavyTaskCancel, the question every task cancel shares. `cancelling` disables the button meanwhile.
  *
+ * `dismissable` offers Dismiss on a failure (a status that stays on the page until the user is done with it): the component
+ * only emits `dismiss`, and the owner forgets the task and its reason. `note` is a sentence under a queued or running
+ * task (what the user must do while it runs).
+ *
  * Accessibility: the wrapper is a stable status region; the state (label and words) is read whole when it
  * changes, the percent is hidden from it (it changes at each poll; the bar carries the value); the reason of
  * a failure is its own alert.
@@ -64,9 +72,13 @@ const props = defineProps({
     /** Offer Cancel while the task is queued or running */
     cancellable: { type: Boolean, default: false },
     /** A cancel is being asked or sent: the button waits */
-    cancelling: { type: Boolean, default: false }
+    cancelling: { type: Boolean, default: false },
+    /** Offer Dismiss on a failure */
+    dismissable: { type: Boolean, default: false },
+    /** A sentence under the task while it is queued or running */
+    note: { type: String, default: '' }
 });
-const emit = defineEmits(['cancel']);
+const emit = defineEmits(['cancel', 'dismiss']);
 
 const view = computed(() => describeHeavyTask(props.task, { error: props.error || null, phases: props.phases }));
 // Only a task that exists and has not ended: a failure, a result or a refusal has nothing to cancel
@@ -74,6 +86,7 @@ const view = computed(() => describeHeavyTask(props.task, { error: props.error |
 const serverAllowsCancel = computed(() => !Array.isArray(props.task?.actions) || props.task.actions.includes('cancel'));
 const canCancel = computed(() => props.cancellable && !!props.task && serverAllowsCancel.value
     && (view.value?.kind === 'queued' || view.value?.kind === 'running'));
+const canDismiss = computed(() => props.dismissable && view.value?.kind === 'failed');
 </script>
 
 <style scoped>
@@ -115,6 +128,11 @@ const canCancel = computed(() => props.cancellable && !!props.task && serverAllo
 .heavy-task-text { flex: 1; color: var(--heavy-task-text-soft, var(--ddb-text-secondary)); }
 .heavy-task-percent { font-variant-numeric: tabular-nums; }
 .heavy-task-bar { height: 0.35rem; margin-top: 0.35rem; }
+.heavy-task-note {
+    margin: 0.35rem 0 0;
+    color: var(--heavy-task-text-soft, var(--ddb-text-secondary));
+    font-size: 0.8rem;
+}
 /* The reason of a failure is the text of the box: the tint and the icon say it failed */
 .heavy-task-error {
     margin: 0.35rem 0 0;
