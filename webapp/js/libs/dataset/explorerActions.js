@@ -48,6 +48,8 @@ import { can } from '@/libs/datasetPermissions';
  * @property {'grid'|'table'} [viewMode]       toolbar only
  * @property {boolean} [expandedGrid]          toolbar only
  * @property {'s'|'m'|'l'} [tileSize]          the thumbnail size of the grid view in force, toolbar only
+ * @property {boolean} [detailsOpen]           the detail panel beside the list is open; toolbar only, and only where the
+ *   panel is a column the user opens and closes (no Details button where it is a drawer or a tab)
  * @property {boolean} [signedIn]              the user is signed in (reg.isLoggedIn() by default)
  * @property {boolean} [unavailable]           the dataset did not load: no action on it (the header)
  * @property {() => boolean} [downloadInProgress]  a download is under way (the session's archive by default)
@@ -372,7 +374,21 @@ export const EXPLORER_ACTIONS = Object.freeze([
         run: c => c.emit('toggleExpandedGrid')
     },
     // The size of the thumbnails of the grid view: S, M, L
-    ...tileSizeActions()
+    ...tileSizeActions(),
+    {
+        // The detail panel beside the list opens and closes here only: a selection changes what it shows, never
+        // whether it is there, so the list keeps its width and its tiles their places
+        id: 'details',
+        group: 'view',
+        label: 'Details',
+        icon: 'fa-solid fa-circle-info',
+        surfaces: ['toolbar'],
+        priority: 2,
+        showLabel: true,
+        shownIn: c => typeof c.detailsOpen === 'boolean',
+        pressed: c => !!c.detailsOpen,
+        run: c => c.emit('toggleDetails')
+    }
 ]);
 
 const BY_ID = new Map(EXPLORER_ACTIONS.map(a => [a.id, a]));

@@ -1,5 +1,6 @@
 /**
- * The dataset page: the detail panel follows the list, the page has a header with the name, the visibility and the
+ * The dataset page: the detail panel follows the list (the column of a wide window, open: nothing selected, it shows
+ * the folder), the page has a header with the name, the visibility and the
  * tagline of the dataset, and the README of the dataset shows under the files at its root.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -114,7 +115,7 @@ afterEach(() => {
 });
 
 describe('ViewDataset detail panel follows the list', () => {
-    it('closes the panel of a file that is removed from the list', async () => {
+    it('shows the folder in place of a file that is removed from the list', async () => {
         const file = item('DJI_0022.JPG');
         await open({ files: [file, item('DJI_0023.JPG', false)] });
         h_.explorerAttrs.onSelectionChanged(file);
@@ -124,10 +125,11 @@ describe('ViewDataset detail panel follows the list', () => {
         h_.listing.removed(['DJI_0022.JPG']);
         await flushPromises();
 
-        expect(wrapper.find('.panel-stub').exists()).toBe(false);
+        expect(wrapper.find('.panel-stub').exists()).toBe(true);
+        expect(h_.panelProps.file).toBeNull();
     });
 
-    it('closes the panel when the list clears its selection and says so with no file (Clear selection of the table)', async () => {
+    it('shows the folder, by name and contents, when the list clears its selection and says so with no file (Clear selection of the table)', async () => {
         const file = item('DJI_0022.JPG');
         await open({ files: [file, item('DJI_0023.JPG', false)] });
         h_.explorerAttrs.onSelectionChanged(file);
@@ -137,7 +139,12 @@ describe('ViewDataset detail panel follows the list', () => {
         h_.explorerAttrs.onSelectionChanged();
         await flushPromises();
 
-        expect(wrapper.find('.panel-stub').exists()).toBe(false);
+        expect(h_.panelProps.file).toBeNull();
+        expect(h_.panelProps.folder).toEqual({ name: 'Brighton Beach', contents: expect.stringMatching(/^2 files \(/) });
+        h_.listing.currentPath.value = 'flights/day 1';
+        h_.listing.isLoading.value = true;
+        await flushPromises();
+        expect(h_.panelProps.folder).toEqual({ name: 'day 1', contents: '' });
     });
 
     it('shows the next selected item when the shown one is removed but others stay selected', async () => {
@@ -152,7 +159,7 @@ describe('ViewDataset detail panel follows the list', () => {
         expect(h_.panelProps.file.entry.path).toBe('a.jpg');
     });
 
-    it('does not open again for a file that comes back at the path of the removed one', async () => {
+    it('does not show again a file that comes back at the path of the removed one', async () => {
         const file = item('a.jpg');
         await open({ files: [file] });
         h_.explorerAttrs.onSelectionChanged(file);
@@ -163,7 +170,7 @@ describe('ViewDataset detail panel follows the list', () => {
         h_.listing.files.value = [item('a.jpg', false)];
         await flushPromises();
 
-        expect(wrapper.find('.panel-stub').exists()).toBe(false);
+        expect(h_.panelProps.file).toBeNull();
     });
 
     it('keeps the panel when the list replaces the item of the shown file with a newer one', async () => {

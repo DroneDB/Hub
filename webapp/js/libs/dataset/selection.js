@@ -96,6 +96,18 @@ export function itemKindsText(items, { size = false } = {}) {
 }
 
 /**
+ * What a folder on show holds, as the row above its list and the detail panel say it: "173 files (1.2 GB) and 2
+ * folders". Empty while the folder is read (the items can still be those of the folder left) and for an empty list
+ * (the empty state of the list says it).
+ * @param {Array<any>} items  explorer items of the folder
+ * @param {{ loading?: boolean }} [options]
+ * @returns {string}
+ */
+export function folderContentsText(items, { loading = false } = {}) {
+    return loading || !items?.length ? '' : itemKindsText(items, { size: true });
+}
+
+/**
  * The notice of items an action was done to (moved, copied): one item is named by its kind ("Folder moved
  * successfully", "File moved successfully"), several are counted by kind ("2 files and 1 folder moved successfully").
  * @param {Array<any>} items  explorer items

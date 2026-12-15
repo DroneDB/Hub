@@ -7,7 +7,8 @@
  * that is not on show (Thumbnails of the list view, S | M | L of the grid view).
  *
  * The toolbar holds the actions on the files and, at its end, how they are shown: the options of
- * the view, then Grid | List, so the view switch keeps its place at the end in both views. The
+ * the view, then Grid | List, so the view switch keeps its place in both views, and last Details (the
+ * panel beside the list, at the side it opens on). The
  * location bar holds the actions on the folder shown (Refresh), at the end of its path.
  * Functions of the page state, used by computeds.
  */
@@ -19,7 +20,7 @@ export const TOOLBAR_IDS = Object.freeze([
     'open', 'share-embed', 'rename', 'delete', 'separator',
     'select-all', 'clear-selection',
     'spacer',
-    'thumbnails', 'tile-size-s', 'tile-size-m', 'tile-size-l', 'view-grid', 'view-list'
+    'thumbnails', 'tile-size-s', 'tile-size-m', 'tile-size-l', 'view-grid', 'view-list', 'separator', 'details'
 ]);
 
 /** The location bar, after the path of the folder shown. */

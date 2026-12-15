@@ -43,6 +43,7 @@ export const PREF = Object.freeze({
     TASK_NOTIFICATIONS: 'taskNotifications', // 'none' | 'all' | 'failed': which ended tasks (photogrammetry, imports, exports) the server e-mails
     STOCKPILE_MATERIALS: 'stockpileMaterials', // { overrides, custom }: the user's stockpile materials (libs/stockpileMaterials.js)
     PANEL_SIZES: 'panelSizes', // { '<storageKey>.<desktop|tablet>': first pane % } of HubPanel
+    DETAIL_PANEL_OPEN: 'datasetDetailOpen', // false once the user closed the detail panel of the Files tab, true when they opened it again; device only (a panel beside the list follows the screen), for every dataset
     README_OPEN: 'datasetReadmeOpen', // false once the user folded the README panel of the dataset page, true when they opened it again; device only, for every dataset (as its height)
     MAP_LAYERS_FOLDED: 'mapLayersFolded', // true once the user folded the panel of the layers of a map, false when they unfolded it; device only, for every map that is not narrow or low (those start folded)
     MARKDOWN_EDITOR_MODE: 'markdownEditorMode', // 'source' | 'split' | 'preview': what the Markdown editor shows (the source, both side by side, the result); device only (a split follows the screen)
@@ -240,6 +241,8 @@ export const PREF_DEFAULTS = frozen({
 export const DEVICE_PREF_DEFAULTS = frozen({
     // The system's scheme, until the user picks one
     [PREF.APPEARANCE]: 'system',
+    // The detail panel beside the files shows until the user closes it
+    [PREF.DETAIL_PANEL_OPEN]: true,
     // The README of a dataset shows until the user folds the panel
     [PREF.README_OPEN]: true,
     // The panel of the layers of a map is open until the user folds it

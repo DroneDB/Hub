@@ -13,15 +13,16 @@ const file = (type, path = 'x') => ({ path: `ddb://h/o/d/${path}`, entry: { type
 const ids = tools => tools.map(t => t.id);
 const byId = (tools, id) => tools.find(t => t.id === id);
 
-function context({ canWrite = true, files = [], selected = [], viewMode = 'grid', expandedGrid = false, tileSize = 's' } = {}) {
+function context({ canWrite = true, files = [], selected = [], viewMode = 'grid', expandedGrid = false, tileSize = 's', detailsOpen } = {}) {
     return {
-        getSelectedEntries: () => selected, getFiles: () => files, permissions: permissionsOfLevel(canWrite ? 2 : 0), viewMode, expandedGrid, tileSize,
+        getSelectedEntries: () => selected, getFiles: () => files, permissions: permissionsOfLevel(canWrite ? 2 : 0), viewMode, expandedGrid, tileSize, detailsOpen,
         selectAll: vi.fn(), emit: vi.fn(), clipboardEmpty: () => true
     };
 }
 
-// The options of a view come before the view switch, so Grid | List stay at the end
-const VIEW_END = ['view-grid', 'view-list'];
+// The options of a view come before the view switch, so Grid | List keep their place; Details follows where the page
+// says whether the panel is open (HubToolbar drops the separator left at the end where it does not)
+const VIEW_END = ['view-grid', 'view-list', 'separator'];
 const GRID_OPTIONS = ['tile-size-s', 'tile-size-m', 'tile-size-l'];
 const LIST_OPTIONS = ['thumbnails'];
 const WRITER_START = ['upload', 'new-folder', 'separator', 'open', 'share-embed', 'rename', 'delete', 'separator',
@@ -39,6 +40,9 @@ describe('explorerTools', () => {
         for (const selected of [[], [a], [a, b], files]) {
             for (const viewMode of ['grid', 'table']) {
                 expect(ids(explorerTools(context({ files, selected, viewMode })))).toEqual(WRITER_IDS[viewMode]);
+                for (const detailsOpen of [true, false]) {
+                    expect(ids(explorerTools(context({ files, selected, viewMode, detailsOpen })))).toEqual([...WRITER_IDS[viewMode], 'details']);
+                }
             }
         }
     });
@@ -92,8 +96,9 @@ describe('explorerTools', () => {
         byId(tools, 'view-list').onClick();
         byId(tools, 'select-all').onClick();
         byId(tools, 'clear-selection').onClick();
+        byId(explorerTools({ ...ctx, detailsOpen: true }), 'details').onClick();
         expect(ctx.emit.mock.calls).toEqual([['moveSelectedItems'], ['deleteSelecteditems'], ['shareEmbed', a],
-            ['createFolder'], ['upload'], ['setViewMode', 'table']]);
+            ['createFolder'], ['upload'], ['setViewMode', 'table'], ['toggleDetails']]);
         expect(ctx.selectAll.mock.calls).toEqual([[true], [false]]);
 
         const idle = context({ files, selected: [] });
@@ -105,9 +110,10 @@ describe('explorerTools', () => {
         expect(list.emit.mock.calls).toEqual([['toggleExpandedGrid']]);
     });
 
-    it('gives the view tools a pressed state: a segmented Grid | List, and Thumbnails in the list view', () => {
+    it('gives the view tools a pressed state: a segmented Grid | List, Thumbnails in the list view, Details while the panel is open', () => {
         const grid = explorerTools(context({ viewMode: 'grid', expandedGrid: true }));
         expect([byId(grid, 'view-grid').pressed, byId(grid, 'view-list').pressed]).toEqual([true, false]);
+        for (const detailsOpen of [true, false]) expect(byId(explorerTools(context({ detailsOpen })), 'details').pressed).toBe(detailsOpen);
         for (const expandedGrid of [true, false]) {
             const table = explorerTools(context({ viewMode: 'table', expandedGrid }));
             expect([byId(table, 'view-grid').pressed, byId(table, 'view-list').pressed, byId(table, 'thumbnails').pressed])

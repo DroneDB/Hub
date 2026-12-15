@@ -209,16 +209,9 @@ export default {
         },
     },
     watch: {
-        // Another thumbnail size: the cells are another width, and the tile the keyboard is on (else the first one on
-        // screen in the virtual grid) stays in view once the grid is laid out again
-        thumbnailSize: async function (size, before) {
-            const active = this.nav.active.value;
-            const first = active < 0 && this.virtualGrid ? this.firstShownIndex(before) : -1;
-            this.fitColumns();
-            if (active < 0 && first < 0) return;
-            await nextTick();
-            if (active >= 0) this.reveal(active);
-            else this.$refs.grid?.scrollToIndex(Math.floor(first / this.gridColumns));
+        // Another thumbnail size: the cells are another width
+        thumbnailSize: function (size, before) {
+            this.keepPlace(before, () => { this.fitColumns(); });
         },
         // Another folder: the keyboard starts again from its first tile
         files() {
@@ -230,9 +223,22 @@ export default {
         // Columns of the virtual grid follow the explorer's width, its rows the font size (which
         // changes with the viewport width, so a resize reads it again)
         if (typeof ResizeObserver !== 'undefined') {
+            // Another width (the window, the detail panel opened or closed) that changes the columns moves the tiles to
+            // other rows: the tile the user was on stays in view. The plain grid is laid out at the new width already
+            // when this is called: its columns are compared with the last ones seen
+            let seenColumns = 0;
             this._resizeObserver = new ResizeObserver(entries => {
                 const width = entries[0]?.contentRect?.width ?? 0;
-                if (width > 0) { this.gridWidth = width; this.fitColumns(); }
+                if (width > 0) {
+                    this.keepPlace(this.thumbnailSize, () => {
+                        this.gridWidth = width;
+                        this.fitColumns();
+                        const columns = this.columnCount();
+                        const moved = seenColumns > 0 && columns !== seenColumns;
+                        seenColumns = columns;
+                        return moved;
+                    });
+                }
                 this.measureFonts();
             });
             this._resizeObserver.observe(this.$refs.explorer);
@@ -243,6 +249,17 @@ export default {
         this.thumbnailLoader.visibility.disconnect();
     },
     methods: {
+        // `relayout` lays the grid out again (false: it did not move a tile). The tile the keyboard or the last click is
+        // on (else the first one on screen in the virtual grid, laid out at the thumbnail side `laidOutAt` until then)
+        // stays in view once the grid is laid out again
+        keepPlace: async function (laidOutAt, relayout) {
+            const active = this.nav.active.value;
+            const first = active < 0 && this.virtualGrid ? this.firstShownIndex(laidOutAt) : -1;
+            if (relayout() === false || (active < 0 && first < 0)) return;
+            await nextTick();
+            if (active >= 0) this.reveal(active);
+            else this.$refs.grid?.scrollToIndex(Math.floor(first / this.gridColumns));
+        },
         // The columns of the virtual grid: as many cells as the width holds
         fitColumns: function () {
             if (this.gridWidth > 0) this.gridColumns = Math.max(1, Math.floor(this.gridWidth / this.gridCellWidth));

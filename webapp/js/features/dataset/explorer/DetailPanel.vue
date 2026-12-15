@@ -1,11 +1,11 @@
 <template>
-    <div v-if="multiple || file" class="detail-panel" role="region" :aria-label="multiple ? 'Selection' : 'File details'">
+    <div v-if="multiple || file || folder" class="detail-panel" role="region" :aria-label="multiple ? 'Selection' : file ? 'File details' : 'Folder details'">
         <!-- One line: the icon, the name (an ellipsis in the middle keeps its extension) and a small Close -->
         <div class="detail-header">
             <h3 class="detail-title">
-                <i class="detail-title-icon" :class="multiple ? 'fa-regular fa-square-check' : file.icon" aria-hidden="true" />
+                <i class="detail-title-icon" :class="multiple ? 'fa-regular fa-square-check' : file ? file.icon : 'fa-regular fa-folder-open'" aria-hidden="true" />
                 <span v-if="multiple" class="detail-title-text" :title="summary.summary">{{ summary.summary }}</span>
-                <TruncatedName v-else :text="file.label" />
+                <TruncatedName v-else :text="file ? file.label : folder.name" />
             </h3>
             <Button class="detail-close" severity="secondary" text rounded size="small" title="Close" aria-label="Close"
                     icon="fa-solid fa-xmark" @click="handleClose" />
@@ -27,7 +27,7 @@
             </div>
         </div>
 
-        <div v-else ref="detailContent" class="detail-content">
+        <div v-else-if="file" ref="detailContent" class="detail-content">
             <!-- Thumbnail section -->
             <div v-if="hasThumbnailSupport" class="thumbnail-section">
                 <div ref="thumbnailContainer" class="thumbnail-container">
@@ -91,6 +91,12 @@
                 </ul>
             </section>
         </div>
+
+        <!-- Nothing selected: the folder on show. The panel stays where it is, so the list keeps its width -->
+        <div v-else class="detail-content selection-summary">
+            <p v-if="folder.contents" class="selection-types">{{ folder.contents }}</p>
+            <p class="selection-note">Select an item to see its details.</p>
+        </div>
     </div>
     <div v-else class="detail-panel-empty">
         <MessageBox severity="info">
@@ -151,6 +157,12 @@ export default {
         views: {
             type: Array,
             default: () => []
+        },
+        // The folder on show, for when nothing is selected: { name, contents } (contents: what it holds, '' while it
+        // is read). Without it the panel says that nothing is selected
+        folder: {
+            type: Object,
+            default: null
         },
         // The items selected now (listing.selected): with several, the panel summarizes them
         selection: {

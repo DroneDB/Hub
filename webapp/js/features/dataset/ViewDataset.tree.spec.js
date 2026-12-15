@@ -143,7 +143,7 @@ describe('ViewDataset and the selection of the tree', () => {
         expect(listed()).toEqual([a, b]);
         expect([a.selected, b.selected]).toEqual([false, false]);
         expect(headerSelection()).toEqual([]);
-        expect(wrapper.find('.panel-stub').exists()).toBe(false);
+        expect(h_.panelProps.file).toBeNull();
     });
 
     it('runs the actions of the tree on what is selected in the tree, not on what the list shows', async () => {

@@ -38,7 +38,7 @@
                                     <TableView v-else ref="explorer" v-bind="explorerProps" :expanded-grid="expandedGrid" v-on="fileEvents" />
                                 </div>
                                 <div v-if="showDetail" id="dataset-detail-side" ref="detailSide" class="detail-side">
-                                    <DetailPanel :file="shownFile" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
+                                    <DetailPanel :file="shownFile" :folder="shownFolder" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
                                 </div>
                                 <!-- Below lg, the drawer the user closed comes back from here, not with the next selection -->
                                 <Button v-if="detailReopenable" ref="detailReopen" class="detail-reopen" icon="fa-solid fa-circle-info" label="Details"
@@ -52,7 +52,7 @@
                         <TaskHistory v-if="openedTabs.tasks" :dataset="dataset" :permissions="permissions" />
                     </template>
                     <template v-if="phoneLayout" #properties>
-                        <DetailPanel :file="shownFile" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
+                        <DetailPanel :file="shownFile" :folder="shownFolder" :selection="listing.selected.value" :permissions="permissions" :dataset="dataset" :views="views" v-on="detailEvents" />
                     </template>
                 </TabSwitcher>
             </template>
@@ -81,7 +81,7 @@ import icons from '@/libs/icons';
 import { setTitle } from '@/libs/utils';
 import { lazyComponent } from '@/libs/lazyComponent';
 import { Features } from '@/libs/features';
-import { PREF } from '@/libs/preferences';
+import { PREF, DEVICE_PREF_DEFAULTS } from '@/libs/preferences';
 import { sameDatasetPage } from '@/libs/dataset/datasetLinks';
 import { can, permissionsOf } from '@/libs/datasetPermissions';
 import { NESTED_DATASET_DOWNLOAD_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
@@ -94,7 +94,7 @@ import { useDatasetBusy } from '@/composables/useDatasetBusy';
 import emitter from '@/libs/eventBus';
 import { deletedPathsOf } from '@/libs/dataset/deletedEntries';
 import { downloadFromDataset, downloadBuildArtifact, notifyDownloadError, needsConfirm, confirmMessage } from '@/libs/datasetDownloads';
-import { describeSelection, selectionSize } from '@/libs/dataset/selection';
+import { describeSelection, selectionSize, folderContentsText } from '@/libs/dataset/selection';
 import { useSplatDownloads } from '@/features/viewers/splat/useSplatDownloads';
 import { splatDownloadsOf, splatExportOffered } from '@/features/viewers/splat/splatDownloads';
 import { explorerTools, locationTools } from '@/libs/dataset/explorerTools';
@@ -202,12 +202,17 @@ const xwide = useMediaMatch(XWIDE_MEDIA_QUERY);
 const tileSize = computed(() => tileSizeChoice(tileSizePref.value, xwide.value));
 // The file the user asked the detail panel to show (a click on it, the tree opening it); shownFile, below, is what it shows
 const detailFile = ref(null);
-// Below lg (and from sm) the detail panel is a drawer over the list. Once the user closes it, a selection
-// does not open it again: its Details button does. From lg it is a column that follows the selection, as before.
+// From lg the detail panel is a column beside the list that the user opens and closes (the toolbar's Details, its
+// Close), kept on the device: a selection changes what it shows, never whether it is there, so the list keeps its
+// width and its tiles their rows. With nothing selected it shows the folder on show.
+// Below lg (and from sm) it is a drawer over the list that a selection opens. Once the user closes it, a selection
+// does not open it again: its Details button does.
 const belowLg = useMediaMatch(TABLET_MEDIA_QUERY);
 const drawerMode = computed(() => belowLg.value && !phoneLayout.value);
+const columnMode = computed(() => !belowLg.value && !phoneLayout.value);
+const detailColumnOpen = usePreference(PREF.DETAIL_PANEL_OPEN, DEVICE_PREF_DEFAULTS[PREF.DETAIL_PANEL_OPEN]);
 const drawerClosed = ref(false);
-const showDetail = computed(() => !!shownFile.value && !phoneLayout.value && !(drawerMode.value && drawerClosed.value));
+const showDetail = computed(() => (columnMode.value ? !!detailColumnOpen.value : drawerMode.value && !!shownFile.value && !drawerClosed.value));
 const detailReopenable = computed(() => drawerMode.value && drawerClosed.value && !!shownFile.value);
 
 // Permissions are on the dataset's root entry
@@ -250,6 +255,11 @@ const shownFile = computed(() => {
 });
 // A panel that closed because its file is gone does not open again for a file that comes back at that path
 watch(shownFile, file => { if (!file) detailFile.value = null; });
+// What the panel shows with nothing selected: the folder on show (the dataset at its root), and what it holds
+const shownFolder = computed(() => ({
+    name: listing.currentPath.value ? ddb.pathutils.basename(listing.currentPath.value) : (rootEntry.value ? ddb.utils.entryLabel(rootEntry.value) : ''),
+    contents: listing.unreadable.value ? '' : folderContentsText(listing.files.value, { loading: listing.isLoading.value })
+}));
 // An upload that ends while this dataset is open shows in its listing, also one that the user started on another page
 // and that went on in the background
 const stopHearingUploads = useUploadsStore().subscribe(params.org, params.ds, { added: entries => listing.uploaded(entries) });
@@ -499,19 +509,21 @@ function downloadSplat(file, downloadId) {
 
 const selectAll = on => listing.files.value.forEach(f => { f.selected = on; });
 
-// The detail panel follows the clicked file; it opens after a moment so a double click
-// does not reflow the list under the pointer
+// The detail panel follows the clicked file. A drawer opens after a moment, so it does not come over the list under
+// the pointer of a double click; the column is there or not whatever is selected, so it follows at once
 function onSelectionChanged(file) {
     const selected = listing.selected.value;
     const next = selected.length ? (file && file.selected ? file : selected[0]) : null;
     later.clear();
-    if (detailFile.value || !next) detailFile.value = next;
+    if (detailFile.value || !next || columnMode.value) detailFile.value = next;
     else later(() => { detailFile.value = next; }, 250);
 }
 
+// The column stays closed until the user opens it again (and keeps following the selection meanwhile)
 function closeDetail() {
     later.clear();
-    if (drawerMode.value) closeDrawer();
+    if (columnMode.value) detailColumnOpen.value = false;
+    else if (drawerMode.value) closeDrawer();
     else detailFile.value = null;
 }
 
@@ -816,6 +828,7 @@ const toolbarEvents = {
     ...fileEvents,
     toggleExpandedGrid: () => { expandedGrid.value = !expandedGrid.value; },
     setTileSize: size => { tileSizePref.value = size; },
+    toggleDetails: () => { detailColumnOpen.value = !detailColumnOpen.value; },
     setViewMode: mode => {
         // Close any open context menu first
         window.dispatchEvent(new MouseEvent('click'));
@@ -830,6 +843,8 @@ const toolbarContext = {
     get viewMode() { return viewMode.value; },
     get expandedGrid() { return expandedGrid.value; },
     get tileSize() { return tileSize.value; },
+    // The toolbar's Details where the panel is a column (the drawer has its own button, the phone a tab)
+    get detailsOpen() { return columnMode.value ? !!detailColumnOpen.value : undefined; },
     selectAll,
     emit: (event, ...args) => toolbarEvents[event]?.(...args)
 };

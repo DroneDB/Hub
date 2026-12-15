@@ -11,6 +11,7 @@ import { ref, h, toRaw, defineComponent, onMounted, onUnmounted } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
+import { PREF, getPref, removePref } from '@/libs/preferences';
 
 const h_ = vi.hoisted(() => ({ dataset: null, selected: null, explorerAttrs: null, panelProps: null, mapAttrs: null, maps: { mounted: 0, unmounted: 0 } }));
 
@@ -147,6 +148,7 @@ beforeEach(() => {
     setActivePinia(createPinia());
     window.HubOptions = { appName: 'DroneDB' };
     window.matchMedia = vi.fn(fakeMatchMedia);
+    removePref(PREF.DETAIL_PANEL_OPEN);
     queries.length = 0;
     trees = 0;
     h_.selected = ref([]);
@@ -239,6 +241,8 @@ describe('ViewDataset detail drawer below lg', () => {
         await select(a);
         expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
         expect(wrapper.find('.detail-reopen').exists()).toBe(false);
+        // the drawer has its own button: no Details in the toolbar
+        expect(h_.explorerAttrs.tools.some(t => t.id === 'details')).toBe(false);
 
         await escape();
         expect(wrapper.find('.detail-side').exists()).toBe(false);
@@ -272,19 +276,37 @@ describe('ViewDataset detail drawer below lg', () => {
         expect(wrapper.find('.detail-reopen').exists()).toBe(true);
     });
 
-    it('at 1280 px: Escape leaves the column, and after its close button the next selection opens it again', async () => {
+    it('at 1280 px: a column that the selection does not open or close; Escape leaves it, its Close and Details close and open it, on the device', async () => {
         await open(1280);
         const [a, b] = [file('a.tif'), file('b.tif')];
+        const details = () => h_.explorerAttrs.tools.find(t => t.id === 'details');
+        // nothing selected: the column is there, with the folder
+        expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
+        expect(h_.panelProps.file).toBeNull();
         await select(a);
         await escape();
         expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
+        expect(details().pressed).toBe(true);
+
         h_.panelProps.onClose();
         await flushPromises();
         expect(wrapper.find('.detail-side').exists()).toBe(false);
-        h_.panelProps = null;
-        await select(b);
-        expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
+        expect(getPref(PREF.DETAIL_PANEL_OPEN, true)).toBe(false);
+        h_.selected.value = [b];
+        h_.explorerAttrs.onSelectionChanged(b);
+        await flushPromises();
+        expect(wrapper.find('.detail-side').exists()).toBe(false);
         expect(wrapper.find('.detail-reopen').exists()).toBe(false);
+
+        details().onClick();
+        await flushPromises();
+        expect(toRaw(h_.panelProps.file)).toBe(b);
+        // a click away: the column stays, with the folder
+        h_.selected.value = [];
+        h_.explorerAttrs.onSelectionChanged();
+        await flushPromises();
+        expect(wrapper.find('.detail-side .panel-stub').exists()).toBe(true);
+        expect(h_.panelProps.file).toBeNull();
     });
 });
 
