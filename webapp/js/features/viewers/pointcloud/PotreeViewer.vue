@@ -74,7 +74,7 @@ import { labelPotreeControls } from '@/libs/potree/potreeControls';
 import { localiseMoveSpeed } from '@/libs/potree/moveSpeedLabel';
 import { attachPotreeScale } from '@/libs/potree/potreeScale';
 import { keepAreaLabelsClear } from '@/libs/potree/measureLabels';
-import { openingColorBy } from '@/libs/potree/potreeTools';
+import { openingColorBy, OPENING_CLIP_TASK, setClipTask, followClipTaskInMenu } from '@/libs/potree/potreeTools';
 import { PotreeMeasureGestures } from '@/libs/potree/measureGestures';
 import { HUB_VERSION } from '@/libs/hubUpdateChecker';
 import { cloudUnitsOf, LINEAR_UNITS } from '@/libs/map/crsProjection';
@@ -132,8 +132,8 @@ let session = new PotreeSession({ onReadRefused });
 let viewer = null;
 // Stops following the ratio of the screen (potreeScale)
 let stopScale = () => {};
-// Stops writing the speed of the menu in the locale (the menu of the viewer that goes)
-let stopSpeedLabel = () => {};
+// Stops writing the speed of the menu in the locale and showing the clip task in it (the menu of the viewer that goes)
+let stopMenu = () => {};
 // The key F toggles fullscreen (ViewerShell), but not in fly mode, where it flies down (FirstPersonControls of Potree)
 const fullscreenKeyFree = () => !viewer?.fpControls || viewer.getControls() !== viewer.fpControls;
 
@@ -267,6 +267,8 @@ async function loadViewer() {
     viewer.toggleSidebar = () => { sidebarOpen.value = !sidebarOpen.value; };
     viewer.setEDLEnabled(false);
     viewer.setFOV(60);
+    // A clip box shows the points inside it (Potree opens on highlighting them), before the menu reads the task
+    setClipTask(viewer, OPENING_CLIP_TASK);
     viewer.setPointBudget(pointBudgetFor(deviceMemoryGb(), isMobile()));
     // High-quality splats on desktop, standard on phones
     viewer.useHQ = !isMobile();
@@ -285,8 +287,10 @@ async function loadViewer() {
         potree.setLanguage('en');
         $('#menu_tools').next().show();
         labelPotreeControls(container.value, session);
-        // The speed of the Navigation section in the browser's locale, as Potree writes it with toFixed
-        stopSpeedLabel = localiseMoveSpeed(potree, sidebar.value);
+        // The speed of the Navigation section in the browser's locale, as Potree writes it with toFixed, and the clip
+        // task of the Clipping section as the toolbar sets it
+        const stops = [localiseMoveSpeed(potree, sidebar.value), followClipTaskInMenu(potree, sidebar.value)];
+        stopMenu = () => stops.forEach(stop => stop());
         m.onGuiLoaded($);
     });
 
@@ -340,8 +344,8 @@ onBeforeUnmount(() => {
     toolsViewer.value = null;
     stopScale();
     stopScale = () => {};
-    stopSpeedLabel();
-    stopSpeedLabel = () => {};
+    stopMenu();
+    stopMenu = () => {};
     session.dispose();
     if (window.viewer === viewer) delete window.viewer;
     viewer = gestures = null;

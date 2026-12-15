@@ -20,18 +20,28 @@ let volume;
 const make = () => {
     scene = Object.assign(new Dispatcher(), { volumes: [], polygonClipVolumes: [], removeAllClipVolumes: vi.fn(), removeVolume: vi.fn() });
     volume = new Dispatcher();
+    // The clip task as Potree keeps it: the menu and the toolbar set it, and Potree tells it changed
+    globalThis.Potree = { ClipTask: { NONE: 0, HIGHLIGHT: 1, SHOW_INSIDE: 2, SHOW_OUTSIDE: 3 } };
     viewer = Object.assign(new Dispatcher(), {
         scene,
         inputHandler: { startDragging: vi.fn() },
-        volumeTool: { startInsertion: vi.fn(() => volume) }
+        volumeTool: { startInsertion: vi.fn(() => volume) },
+        clipTask: 2,
+        setClipTask: vi.fn(value => { viewer.clipTask = value; viewer.dispatchEvent({ type: 'cliptask_changed' }); })
     });
     wrapper = mount(PotreeClipTools, { props: { viewer } });
 };
 afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    delete globalThis.Potree;
     vi.restoreAllMocks();
 });
+const addClipBox = async () => {
+    scene.volumes.push({ clip: true });
+    scene.dispatchEvent({ type: 'volume_added' });
+    await wrapper.vm.$nextTick();
+};
 const byId = id => wrapper.find(`[data-testid="${id}"]`);
 const press = key => {
     const e = new KeyboardEvent('keydown', { key, cancelable: true });
@@ -66,19 +76,49 @@ describe('PotreeClipTools', () => {
     it('the eraser is off with no clip volume, and removes them when there are', async () => {
         make();
         expect(byId('clip-remove').attributes('disabled')).toBeDefined();
-        scene.volumes.push({ clip: true });
-        scene.dispatchEvent({ type: 'volume_added' });
-        await wrapper.vm.$nextTick();
+        await addClipBox();
         expect(byId('clip-remove').attributes('disabled')).toBeUndefined();
         await byId('clip-remove').trigger('click');
         expect(scene.removeAllClipVolumes).toHaveBeenCalledTimes(1);
     });
 
-    it('lets go of the scene when it unmounts', () => {
+    it('what the clip volumes do is a choice of the group once there is one: show inside, show outside or highlight', async () => {
+        make();
+        expect(byId('clip-task').exists()).toBe(false);
+        await addClipBox();
+        const choice = byId('clip-task');
+        expect(choice.element.closest('[role="group"]').getAttribute('aria-label')).toBe('Clip volume');
+        expect(choice.findAll('option').map(o => [o.element.value, o.text()])).toEqual([
+            ['SHOW_INSIDE', 'Show inside'], ['SHOW_OUTSIDE', 'Show outside'], ['HIGHLIGHT', 'Highlight']
+        ]);
+        expect(choice.element.value).toBe('SHOW_INSIDE');
+        expect(choice.element.parentElement.getAttribute('title')).toBe('Show only the points inside the clip volumes');
+        await choice.setValue('SHOW_OUTSIDE');
+        expect(viewer.setClipTask).toHaveBeenCalledWith(3);
+        expect(choice.element.parentElement.getAttribute('title')).toBe('Hide the points inside the clip volumes');
+    });
+
+    it('follows the clip task the menu sets, None included, without setting it back', async () => {
+        make();
+        await addClipBox();
+        viewer.clipTask = 1;
+        viewer.dispatchEvent({ type: 'cliptask_changed' });
+        await wrapper.vm.$nextTick();
+        expect(byId('clip-task').element.value).toBe('HIGHLIGHT');
+        viewer.clipTask = 0;
+        viewer.dispatchEvent({ type: 'cliptask_changed' });
+        await wrapper.vm.$nextTick();
+        expect(byId('clip-task').element.value).toBe('NONE');
+        expect(byId('clip-task').findAll('option').at(-1).text()).toBe('None');
+        expect(viewer.setClipTask).not.toHaveBeenCalled();
+    });
+
+    it('lets go of the scene and the viewer when it unmounts', () => {
         make();
         wrapper.unmount();
         expect(scene.listeners.volume_added).toEqual([]);
         expect(scene.listeners.volume_removed).toEqual([]);
+        expect(viewer.listeners.cliptask_changed).toEqual([]);
         wrapper = null;
     });
 

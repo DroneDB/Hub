@@ -108,10 +108,13 @@ function stubPotree() {
         volumeTool: { startInsertion: vi.fn() },
         setTopView: vi.fn(), setFrontView: vi.fn(), setLeftView: vi.fn(), setRightView: vi.fn(),
         setLengthUnit: vi.fn(), setEDLEnabled() {}, setFOV() {}, setPointBudget() {}, fitToScreen() {}, setLanguage() {},
-        loadGUI: cb => { calls.push(['gui']); cb(); }, lengthUnit: 'm', lengthUnitDisplay: {}
+        loadGUI: cb => { calls.push(['gui', viewer.clipTask]); cb(); }, lengthUnit: 'm', lengthUnitDisplay: {},
+        // Potree opens on Highlight
+        clipTask: 1, setClipTask(value) { this.clipTask = value; }
     });
     globalThis.Potree = {
         PointSizeType: { FIXED: 0, ATTENUATED: 1, ADAPTIVE: 2 }, TextSprite: class {},
+        ClipTask: { NONE: 0, HIGHLIGHT: 1, SHOW_INSIDE: 2, SHOW_OUTSIDE: 3 },
         Viewer: function Viewer() { return viewer; },
         loadPointCloud: (_url, _name, cb) => cb({ type: 'pointcloud_loaded', pointcloud: Object.assign(cloud, { material }) })
     };
@@ -213,10 +216,12 @@ describe('PotreeViewer tool panel', () => {
         expect(button('measure-cancel').exists()).toBe(true);
     });
 
-    it('has the clip volume in the measuring toolbar once the cloud is loaded', async () => {
+    it('has the clip volume in the measuring toolbar once the cloud is loaded, a clip box showing the points inside it', async () => {
         await mountViewer();
         expect(tools().find('[data-testid="clip-volume"]').text()).toBe('Clip volume');
         expect(tools().find('[data-testid="clip-remove"]').exists()).toBe(true);
+        // Set before the menu reads it
+        expect(calls.find(c => c[0] === 'gui')).toEqual(['gui', globalThis.Potree.ClipTask.SHOW_INSIDE]);
     });
 
     it('has neither the clip volume nor the display bar while the cloud loads', async () => {

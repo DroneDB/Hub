@@ -2,7 +2,7 @@
  * The point-cloud-only tools: each one calls what the icon of the Potree menu calls.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { VIEWS, COLOR_BY, CLIP_HINT, setView, startClipVolume, placeClipVolume, clipVolumeCount, colorOptions, openingColorBy, rangeSignature, setColorBy } from './potreeTools';
+import { VIEWS, COLOR_BY, CLIP_HINT, setView, startClipVolume, placeClipVolume, clipVolumeCount, clipTaskKey, setClipTask, followClipTaskInMenu, colorOptions, openingColorBy, rangeSignature, setColorBy } from './potreeTools';
 
 const attribute = (min, max) => ({ range: [min, max] });
 // What Potree declares for a COPC cloud before a node is loaded (PointAttribute: range [Infinity, -Infinity])
@@ -64,6 +64,45 @@ describe('clip volume', () => {
         const scene = { volumes: [{ clip: true }, { clip: false }, { clip: true }], polygonClipVolumes: [{}] };
         expect(clipVolumeCount(scene)).toBe(3);
         expect(clipVolumeCount({ volumes: [], polygonClipVolumes: [] })).toBe(0);
+    });
+});
+
+describe('clip task', () => {
+    const ClipTask = { NONE: 0, HIGHLIGHT: 1, SHOW_INSIDE: 2, SHOW_OUTSIDE: 3 };
+    const viewerWith = clipTask => Object.assign(new Dispatcher(), {
+        clipTask,
+        setClipTask(value) { this.clipTask = value; this.dispatchEvent({ type: 'cliptask_changed' }); }
+    });
+
+    it('names the clip task of the viewer by its Potree key, and sets it by the key', () => {
+        const viewer = viewerWith(1);
+        expect(clipTaskKey(viewer, ClipTask)).toBe('HIGHLIGHT');
+        expect(setClipTask(viewer, 'SHOW_OUTSIDE', ClipTask)).toBe(true);
+        expect(viewer.clipTask).toBe(3);
+        expect(setClipTask(viewer, 'NOT_A_TASK', ClipTask)).toBe(false);
+        expect(viewer.clipTask).toBe(3);
+        expect(clipTaskKey(viewerWith(9), ClipTask)).toBe('');
+    });
+
+    it('the Clipping section of the menu shows the task set elsewhere, as a click on it would, until stopped', () => {
+        // In the page, as the menu is: a radio group is of one document
+        const root = document.body.appendChild(document.createElement('div'));
+        root.innerHTML = `<div id="cliptask_options">${Object.keys(ClipTask).map(k => `<input type="radio" name="cliptask_options" value="${k}">`).join('')}</div>`;
+        const radio = key => root.querySelector(`input[value="${key}"]`);
+        const changed = [];
+        root.addEventListener('change', e => changed.push(e.target.value));
+        const viewer = viewerWith(2);
+        const stop = followClipTaskInMenu(viewer, root, ClipTask);
+        expect(radio('SHOW_INSIDE').checked).toBe(true);
+        viewer.setClipTask(3);
+        expect(radio('SHOW_OUTSIDE').checked).toBe(true);
+        expect(radio('SHOW_INSIDE').checked).toBe(false);
+        expect(changed).toEqual(['SHOW_INSIDE', 'SHOW_OUTSIDE']);
+        stop();
+        viewer.setClipTask(1);
+        expect(radio('HIGHLIGHT').checked).toBe(false);
+        expect(viewer.listeners.cliptask_changed).toEqual([]);
+        root.remove();
     });
 });
 

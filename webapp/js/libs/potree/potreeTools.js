@@ -39,8 +39,8 @@ export function setView(viewer, key) {
 }
 
 /**
- * Starts the clip volume of Potree's icon: a box that follows the pointer until it is placed, and that keeps only the
- * points inside it (the clip task and method are those of the menu).
+ * Starts the clip volume of Potree's icon: a box that follows the pointer until it is placed. What it does to the
+ * points is the clip task (CLIP_TASKS); the clip method is the menu's.
  * @param {any} viewer
  * @returns {any} the volume
  */
@@ -55,6 +55,67 @@ export function startClipVolume(viewer) {
  */
 export function clipVolumeCount(scene) {
     return (scene?.volumes || []).filter((/** @type {any} */ v) => v.clip === true).length + (scene?.polygonClipVolumes || []).length;
+}
+
+/**
+ * What the clip volumes do to the points: the clip task of Potree (the key of its ClipTask), the one the Clipping
+ * section of the menu sets. Potree opens on Highlight; the viewer opens on Show inside (OPENING_CLIP_TASK), so a clip
+ * box keeps what is in it. None, which the menu also offers, is not one of the toolbar's (CLIP_TASK_NONE names it when
+ * the menu chose it).
+ */
+export const CLIP_TASKS = Object.freeze([
+    { key: 'SHOW_INSIDE', label: 'Show inside', title: 'Show only the points inside the clip volumes' },
+    { key: 'SHOW_OUTSIDE', label: 'Show outside', title: 'Hide the points inside the clip volumes' },
+    { key: 'HIGHLIGHT', label: 'Highlight', title: 'Show every point and colour the ones inside the clip volumes' }
+]);
+export const CLIP_TASK_NONE = Object.freeze({ key: 'NONE', label: 'None', title: 'The clip volumes do nothing to the points' });
+export const OPENING_CLIP_TASK = 'SHOW_INSIDE';
+
+/**
+ * The key of the viewer's clip task ('' when Potree has no name for it).
+ * @param {any} viewer  the Potree viewer
+ * @param {Record<string, number>} [clipTask]  Potree.ClipTask
+ * @returns {string}
+ */
+export function clipTaskKey(viewer, clipTask = globalThis.Potree?.ClipTask) {
+    return Object.keys(clipTask ?? {}).find(key => clipTask[key] === viewer?.clipTask) ?? '';
+}
+
+/**
+ * Sets what the clip volumes do, as the Clipping section of the menu does (Potree tells it with `cliptask_changed`).
+ * @param {any} viewer  the Potree viewer
+ * @param {string} key  a key of Potree.ClipTask
+ * @param {Record<string, number>} [clipTask]  Potree.ClipTask
+ * @returns {boolean} whether the key is one of Potree's
+ */
+export function setClipTask(viewer, key, clipTask = globalThis.Potree?.ClipTask) {
+    const value = clipTask?.[key];
+    if (value === undefined) return false;
+    viewer.setClipTask(value);
+    return true;
+}
+
+/**
+ * Makes the Clipping section of the menu show the clip task set from the toolbar: Potree's menu sets it, but does not
+ * follow a change made elsewhere (its listener of `cliptask_changed` is empty). The radio of the task is checked and
+ * told it changed, which is how the menu marks the active one.
+ * @param {any} viewer  the Potree viewer
+ * @param {ParentNode | null | undefined} root  the menu
+ * @param {Record<string, number>} [clipTask]  Potree.ClipTask
+ * @returns {() => void} stops following
+ */
+export function followClipTaskInMenu(viewer, root, clipTask = globalThis.Potree?.ClipTask) {
+    const show = () => {
+        const key = clipTaskKey(viewer, clipTask);
+        /** @type {HTMLInputElement | null | undefined} */
+        const radio = key ? root?.querySelector(`#cliptask_options input[value="${key}"]`) : null;
+        if (!radio || radio.checked) return;
+        radio.checked = true;
+        radio.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    viewer.addEventListener('cliptask_changed', show);
+    show();
+    return () => viewer.removeEventListener('cliptask_changed', show);
 }
 
 /** The events of the scene that change the number of clip volumes. */
