@@ -1,7 +1,6 @@
 <template>
     <div v-if="breakdown" class="folder-breakdown">
-        <section class="folder-breakdown-sizes">
-            <h4 class="folder-breakdown-title">Size by type</h4>
+        <section class="folder-breakdown-sizes" aria-label="Size by type">
             <ul>
                 <li v-for="bar in breakdown.bars" :key="bar.key" class="folder-breakdown-bar" :title="bar.title">
                     <span class="folder-breakdown-label"><strong>{{ bar.count }}</strong> {{ bar.label }}</span>
@@ -12,7 +11,7 @@
                 </li>
             </ul>
         </section>
-        <SummaryDonut :group="breakdown.donut" />
+        <SummaryDonut :group="breakdown.donut" aria-label="Files by type" />
     </div>
 </template>
 
@@ -43,12 +42,6 @@ const breakdown = computed(() => folderBreakdown(props.items, scheme.value));
     flex-direction: column;
     gap: var(--ddb-spacing-lg);
     container-type: inline-size;
-}
-
-.folder-breakdown-title {
-    margin: 0 0 var(--ddb-spacing-xs);
-    font-size: var(--ddb-font-size-sm);
-    font-weight: 700;
 }
 
 ul {

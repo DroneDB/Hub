@@ -1,6 +1,6 @@
 <template>
     <section class="report-donut">
-        <h4 class="report-donut-title">{{ group.title }}</h4>
+        <h4 v-if="group.title" class="report-donut-title">{{ group.title }}</h4>
         <svg class="report-donut-ring" :viewBox="`0 0 ${geometry.size} ${geometry.size}`" aria-hidden="true">
             <path v-for="slice in geometry.slices" :key="slice.key" :d="slice.d" :fill="slice.colour" fill-rule="evenodd" :stroke-width="gap" stroke-linejoin="round">
                 <title>{{ slice.title }}</title>
@@ -29,7 +29,7 @@ import { computed } from 'vue';
 import { DONUT_GAP, donutGeometry } from '@/libs/reports/donutChart';
 
 const props = defineProps({
-    /** { key, title, middle: { number, word }, counts: [{ key, label, count, share, colour }] } */
+    /** { key, title, middle: { number, word }, counts: [{ key, label, count, share, colour }] }; no heading without a title */
     group: { type: Object, required: true }
 });
 

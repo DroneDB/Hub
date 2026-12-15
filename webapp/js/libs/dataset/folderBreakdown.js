@@ -84,7 +84,8 @@ export function folderBreakdown(items, scheme = 'light') {
         bars,
         donut: {
             key: 'types',
-            title: 'Files by type',
+            // No heading: the panel shows the two charts without one
+            title: '',
             middle: { number: formatNumber(files, 0), word: files === 1 ? 'file' : 'files' },
             counts: slices.map(t => ({
                 key: t.key, label: t.label, count: t.count, share: shareText(t.count, files), colour: colour.get(t.key) ?? OTHER_COLOUR
