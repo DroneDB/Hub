@@ -27,6 +27,8 @@ import { createRasterTileLayer, rasterFootprint } from '@/libs/map/rasterLayers'
 import { SplatFootprints } from '@/libs/map/splatFootprints';
 import { isMeasurementFile } from '@/libs/map/measurementStorage';
 import { isPhotoRaster } from '@/libs/entryTypes';
+import { isCadDrawing } from '@/libs/cadCrs';
+import { createCadStyler } from '@/libs/map/cadMapStyle';
 import { createMvtVectorStyles, createMvtStyleFunction, createMvtVectorLayer, fetchMvtMetadata } from '@/composables/useMvtLayer';
 
 const T = ddb.entry.type;
@@ -215,6 +217,8 @@ export class FileLayers {
  * A vector file's layer from its precomputed MVT tile pyramid (/mvt/{hash}/{z}/{x}/{y}.pbf).
  * The tiles' metadata gives the deepest zoom (no requests for tiles that do not exist) and
  * the bounds, which stand in for the entry geometry when the indexer left it unset.
+ * A CAD drawing is drawn with the colours and texts of its drawing (libs/map/cadMapStyle), every text, overlapping
+ * ones too, so its layer does not declutter.
  * @param {{ dataset: any, file: any, color: string, getZoom: () => number }} options
  */
 export async function createVectorFileLayer({ dataset, file, color, getZoom }) {
@@ -228,15 +232,18 @@ export async function createVectorFileLayer({ dataset, file, color, getZoom }) {
             coordinates: [[[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]]]
         };
     }
+    const cad = isCadDrawing(file.entry);
     const { layer, source } = createMvtVectorLayer({
         urlTemplate: entry.getMvtUrlTemplate(),
         styleFunction: createMvtStyleFunction({
             styles: createMvtVectorStyles(color),
             getZoom,
-            isSelected: () => file.selected
+            isSelected: () => file.selected,
+            cad: cad ? createCadStyler({ metresPerUnit: file.entry.properties?.vector?.crs?.metresPerUnit, color }) : undefined
         }),
         useMarkRaw: true,
-        maxZoom
+        maxZoom,
+        declutter: !cad
     });
     layer.file = file;
     layer.vectorSource = source;

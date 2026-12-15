@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import RenderFeature from 'ol/render/Feature';
 import { labelAnchor, recordTileFeatures } from './mvtLabels';
 import { createMvtStyleFunction, createMvtVectorStyles } from '@/composables/useMvtLayer';
+import { createCadStyler } from './cadMapStyle';
 
 // Two tiles side by side, as a source loads them: each with its extent and its pieces (a buffer of 8 around it)
 const A = [0, 0, 100, 100];
@@ -65,5 +66,35 @@ describe('the label of a vector tile feature', () => {
 
     it('labels a piece whose tile is not known at its own anchor', () => {
         expect(labelAnchor(line([10, 10, 30, 10]))).toEqual([20, 10]);
+    });
+});
+
+describe('the style function of a CAD layer', () => {
+    const styles = createMvtVectorStyles('rgba(0, 0, 255, 0.8)');
+    const plain = createMvtStyleFunction({ styles, getZoom: () => 17 });
+    const withCad = (selected = false) => createMvtStyleFunction({
+        styles, getZoom: () => 17, isSelected: () => selected, cad: createCadStyler({ metresPerUnit: 1, color: 'rgba(0, 0, 255, 0.8)' })
+    });
+    const piece = (properties, type = 'LineString') => new RenderFeature(type, type === 'Point' ? [5, 5] : [0, 0, 10, 0], type === 'Point' ? [2] : [4], 2, properties, 7);
+
+    it('draws a feature with no style string as before, with its label', () => {
+        const feature = piece({ name: 'Beta road' });
+        const before = plain(feature, 1);
+        const after = withCad()(feature, 1);
+        expect(after).toHaveLength(before.length);
+        expect(after[0].getStroke().getColor()).toBe(before[0].getStroke().getColor());
+        expect(after[1].getText().getText()).toBe('Beta road');
+    });
+
+    it('draws a feature with a style string in its colour', () => {
+        const drawn = withCad()(piece({ OGR_STYLE: 'PEN(c:#ff0000)' }), 1);
+        expect(drawn[0].getStroke().getColor()).toBe('#ff0000');
+    });
+
+    it('keeps the selection style of a selected layer for a line, as before', () => {
+        const feature = piece({ OGR_STYLE: 'PEN(c:#ff0000)' });
+        const selected = createMvtStyleFunction({ styles, getZoom: () => 17, isSelected: () => true })(feature, 1);
+        expect(selected.getStroke().getColor()).toBe('rgba(255, 158, 103, 0.8)');
+        expect(withCad(true)(feature, 1).getStroke().getColor()).toBe(selected.getStroke().getColor());
     });
 });

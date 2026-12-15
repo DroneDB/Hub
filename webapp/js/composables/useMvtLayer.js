@@ -70,13 +70,21 @@ function pickStyle(styles, geometryType, selected) {
  *                                            rendered with the base styles.
  * @param {number} [opts.labelMinZoom=16]     Zoom threshold above which labels are drawn: the name of a
  *                                            feature, once per feature (libs/map/mvtLabels).
+ * @param {(feature: any, resolution: number, selected: boolean) => any} [opts.cad]  The styler of a CAD
+ *                                            drawing (libs/map/cadMapStyle): it draws the features that
+ *                                            carry a style string, and answers undefined for the others,
+ *                                            which keep the usual style.
  */
-export function createMvtStyleFunction({ styles, getZoom, isSelected, labelMinZoom = 16 }) {
-    return function styleFn(feature) {
+export function createMvtStyleFunction({ styles, getZoom, isSelected, labelMinZoom = 16, cad }) {
+    return function styleFn(feature, resolution) {
+        const selected = typeof isSelected === 'function' ? !!isSelected() : false;
+        if (cad) {
+            const drawn = cad(feature, resolution, selected);
+            if (drawn !== undefined) return drawn;
+        }
         const geometryType = feature.getType
             ? feature.getType()
             : (feature.getGeometry ? feature.getGeometry().getType() : 'Point');
-        const selected = typeof isSelected === 'function' ? !!isSelected() : false;
         const base = pickStyle(styles, geometryType, selected);
         const style = base.clone();
 
@@ -109,9 +117,11 @@ export function createMvtStyleFunction({ styles, getZoom, isSelected, labelMinZo
  *                                     Set to the pyramid's actual maxzoom so OL
  *                                     uses tile overzoom instead of requesting
  *                                     non-existent high-zoom tiles.
+ * @param {boolean} [opts.declutter=true]  Hide the texts and symbols that overlap. A CAD drawing draws them
+ *                                     all (its texts overlap on purpose), so it turns this off.
  * @returns {{ layer: VectorTileLayer, source: VectorTileSource }}
  */
-export function createMvtVectorLayer({ urlTemplate, styleFunction, useMarkRaw = false, maxZoom = 18 }) {
+export function createMvtVectorLayer({ urlTemplate, styleFunction, useMarkRaw = false, maxZoom = 18, declutter = true }) {
     const source = new VectorTileSource({
         format: new MVT(),
         url: urlTemplate,
@@ -125,7 +135,7 @@ export function createMvtVectorLayer({ urlTemplate, styleFunction, useMarkRaw = 
 
     const layerInstance = new VectorTileLayer({
         source,
-        declutter: true,
+        declutter,
         style: styleFunction
     });
 

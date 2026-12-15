@@ -12,6 +12,7 @@ import { findVectorLayerForFeature, tooltipCssText } from '@/libs/map/mapUtils';
 import FeatureInfoDialog from '@/features/viewers/map/FeatureInfoDialog.vue';
 import { createFeatureScope } from '@/composables/featureScope';
 import { keepOverlayInView } from '@/libs/map/overlayPlacement';
+import { STYLE_FIELD } from '@/libs/map/cadStyle';
 
 // The label goes on the right of the pointer; keepOverlayInView moves it to the left (or along the edge) where the map ends
 const TOOLTIP_PLACEMENT = Object.freeze({ positioning: 'center-left', offset: [12, 0] });
@@ -91,6 +92,8 @@ const definition = {
         showFeaturePropertiesDialog(feature, layer = null) {
             const properties = { ...(feature.getProperties() || {}) };
             delete properties.geometry;
+            // The style string of a CAD entity is for the map to draw with, not for a person to read
+            delete properties[STYLE_FIELD];
 
             let title = 'Feature Properties';
             const resolvedLayer = layer || findVectorLayerForFeature(feature, this.vectorLayers);

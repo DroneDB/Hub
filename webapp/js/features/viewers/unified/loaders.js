@@ -15,6 +15,9 @@ import { EPSG } from '@/libs/constants';
 import { capVectorTileZoom, isFiniteBox, vectorStyle } from './sceneUtils';
 import { fetchMvtMetadata } from '@/composables/useMvtLayer';
 import { appliedPixelRatio } from '@/libs/pixelRatio';
+import { tokenHex } from '@/libs/colorScheme';
+import { readableTextOnChannels } from '@/libs/readableText';
+import { STYLE_FIELD, parseOgrStyle, sceneStyleOf } from '@/libs/map/cadStyle';
 import { deviceMemoryGb, isMobile, pointBudgetFor } from '@/libs/responsive';
 import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
 import { opensOnGlobe } from './globePlacement';
@@ -105,10 +108,63 @@ async function loadVector(scene, entry, dataset) {
     scene.frameExtent(data);
 }
 
+// The line width and the point size (CSS px) of the entities of a local drawing
+const DRAWING_LINE_WIDTH = 2;
+const DRAWING_POINT_PX = 8;
+
+/**
+ * The lowest and highest Z of the vertices of some features, or null when none has a Z.
+ * @param {Array<{ getGeometry: () => any }>} features  OpenLayers features
+ * @returns {{ min: number, max: number } | null}
+ */
+export function zRangeOf(features) {
+    let min = Infinity;
+    let max = -Infinity;
+    const visit = geometry => {
+        if (!geometry) return;
+        if (geometry.getType() === 'GeometryCollection') {
+            geometry.getGeometries().forEach(visit);
+            return;
+        }
+        // XYZ and XYZM carry a Z; XYM has the same stride and does not
+        const layout = geometry.getLayout();
+        if (layout !== 'XYZ' && layout !== 'XYZM') return;
+        const flat = geometry.getFlatCoordinates();
+        const stride = geometry.getStride();
+        for (let i = 2; i < flat.length; i += stride) {
+            if (flat[i] < min) min = flat[i];
+            if (flat[i] > max) max = flat[i];
+        }
+    };
+    for (const feature of features) visit(feature.getGeometry());
+    return min <= max ? { min, max } : null;
+}
+
+/**
+ * The style of each entity of a local drawing: its own pen and brush colours from the style string the build keeps
+ * in the entity (libs/map/cadStyle), the scene's before this had one for an entity without it. Pure white and pure
+ * black, which a drawing uses for "the colour that reads on its background", take the colour that reads on the
+ * background of the scene. A style is made once per string.
+ */
+function drawingStyle(base) {
+    const background = tokenHex('--ddb-viewer-bg');
+    const foreground = readableTextOnChannels([(background >> 16) & 255, (background >> 8) & 255, background & 255]);
+    const scene = { foreground, base };
+    const made = new Map();
+    return feature => {
+        const text = feature.get(STYLE_FIELD);
+        const style = parseOgrStyle(text);
+        if (!style) return base;
+        if (!made.has(text)) made.set(text, sceneStyleOf(style, scene));
+        return made.get(text);
+    };
+}
+
 /**
  * A CAD drawing without a coordinate system: its features in drawing coordinates,
  * from OGC API Features over every layer of the built GeoPackage, in a local scene without
- * a basemap.
+ * a basemap. A drawing in 3D (`vector.is3d`) is drawn at the heights of its vertices and framed
+ * with them; any other is flat.
  */
 async function loadLocalVector(scene, entry, dataset) {
     scene.view.loadingText = 'Loading drawing...';
@@ -135,6 +191,7 @@ async function loadLocalVector(scene, entry, dataset) {
     const [minX, minY, maxX, maxY] = source.getExtent();
     const pad = Math.max(maxX - minX, maxY - minY, 1) * 0.01;
     const crs = CoordinateSystem.unknown;
+    const heights = vector.is3d === true ? zRangeOf(features) : null;
     scene.view.isLocalDrawing = true;
     scene.view.localUnits = vector.units || '';
     scene.setupInstance(crs, { nav: 'free' });
@@ -143,17 +200,20 @@ async function loadLocalVector(scene, entry, dataset) {
         extent: new Extent(crs, minX - pad, maxX + pad, minY - pad, maxY + pad),
         minLevel: 0,
         maxLevel: 0,
-        ignoreZ: true,
-        style: {
-            stroke: { color: ANALYSIS_COLOR, lineWidth: 2 },
+        ignoreZ: !heights,
+        style: drawingStyle({
+            stroke: { color: ANALYSIS_COLOR, lineWidth: DRAWING_LINE_WIDTH },
             fill: { color: ANALYSIS_COLOR, opacity: 0.25 },
             // 8 CSS px: Giro3D sizes the points in the pixels of the drawing buffer
-            point: { color: '#ffeb3b', pointSize: 8 * appliedPixelRatio() }
-        }
+            point: { color: '#ffeb3b', pointSize: DRAWING_POINT_PX * appliedPixelRatio() }
+        })
     });
     await scene.instance.add(collection);
     scene.registerLayer(name(entry), 'fa-solid fa-compass-drafting', () => collection.visible, v => { collection.visible = v; });
-    scene.frameBox(new THREE.Box3(new THREE.Vector3(minX, minY, 0), new THREE.Vector3(maxX, maxY, 0)));
+    scene.frameBox(new THREE.Box3(
+        new THREE.Vector3(minX, minY, heights ? heights.min : 0),
+        new THREE.Vector3(maxX, maxY, heights ? heights.max : 0)
+    ));
 }
 
 /**

@@ -83,3 +83,13 @@ describe('the label of a feature without a name', () => {
         expect(labelOf({ OBJECTID: 3 }, {})).toBe('Unknown layer');
     });
 });
+
+describe('the properties dialog of a feature', () => {
+    it('lists the fields of the entity but not the style string of a CAD drawing', () => {
+        const open = vi.fn();
+        const tooltip = useMapTooltip({ map: ref(map), vectorLayers: () => [], dialogs: () => ({ open }) });
+        tooltip.showFeaturePropertiesDialog(new Feature({ Layer: 'WALLS', OGR_STYLE: 'PEN(c:#ff0000)' }), {});
+        expect(open).toHaveBeenCalledTimes(1);
+        expect(open.mock.calls[0][1].properties).toEqual({ Layer: 'WALLS' });
+    });
+});

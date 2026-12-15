@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import ddb from 'ddb';
-import { FileLayers, mercatorExtent } from './fileLayers';
+import { FileLayers, createVectorFileLayer, mercatorExtent } from './fileLayers';
 import { POINT_CLOUD_EXTENT_PAD } from './rasterLayers';
 import { INITIAL_RESOLUTION, SOURCE_MIN_ZOOM } from './rasterZoom';
 
@@ -111,5 +111,24 @@ describe('mercatorExtent', () => {
         expect(minY).toBeGreaterThanOrEqual(-half - 1);
         expect(maxY).toBeLessThanOrEqual(half + 1);
         expect(maxX - minX).toBeCloseTo(2 * half, 0);
+    });
+});
+
+describe('createVectorFileLayer', () => {
+    const datasetOf = () => ({
+        Entry: () => ({
+            dataset: { registry: { fetchRaw: async () => ({ ok: true, json: async () => ({ maxzoom: 14 }) }) } },
+            getMvtMetadataUrl: () => 'meta',
+            getMvtUrlTemplate: () => 'mvt/{z}/{x}/{y}.pbf'
+        })
+    });
+    const layerOf = path => createVectorFileLayer({
+        dataset: datasetOf(), file: { entry: { path, type: ddb.entry.type.VECTOR, polygon_geom: square, properties: {} } }, color: 'rgba(0, 0, 255, 0.8)', getZoom: () => 10
+    });
+
+    it('draws the texts of a CAD drawing all, and hides the overlapping ones of another vector file', async () => {
+        expect((await layerOf('plans/site.dxf')).getDeclutter()).toBeFalsy();
+        expect((await layerOf('plans/site.dwg')).getDeclutter()).toBeFalsy();
+        expect((await layerOf('geo/roads.geojson')).getDeclutter()).toBeTruthy();
     });
 });
