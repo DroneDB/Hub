@@ -4,7 +4,7 @@
             <ul>
                 <li v-for="bar in breakdown.bars" :key="bar.key">
                     <button type="button" class="folder-breakdown-bar" :title="bar.title" @click="emit('select', bar.key)">
-                        <span class="folder-breakdown-label"><strong>{{ bar.count }}</strong> {{ bar.label }}</span>
+                        <span class="folder-breakdown-label">{{ bar.label }}</span>
                         <span class="folder-breakdown-size">{{ bar.sizeText }}</span>
                         <span class="folder-breakdown-track" aria-hidden="true">
                             <span class="folder-breakdown-fill" :style="{ width: bar.width, background: bar.colour }" />
@@ -58,7 +58,7 @@ ul {
     list-style: none;
 }
 
-/* The count and the type, the size at the end, the bar under them; on one line where the panel is wide */
+/* The type (its count is in the donut and the tooltip), the size at the end, the bar under them; on one line where the panel is wide */
 .folder-breakdown-bar {
     width: 100%;
     margin: 0;
