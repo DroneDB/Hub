@@ -100,7 +100,7 @@
         <!-- Nothing selected: the folder on show. The panel stays where it is, so the list keeps its width -->
         <div v-else class="detail-content selection-summary">
             <FolderBreakdown :items="folder.items" @select="key => $emit('selectType', key)" />
-            <div v-if="folderActions.length" class="actions-section">
+            <div v-if="folderActions.length" class="folder-actions">
                 <div class="action-buttons">
                     <Button v-for="a in folderActions" :key="a.id" severity="secondary" :icon="a.icon" :label="a.label" @click="a.run()" />
                 </div>
@@ -853,6 +853,15 @@ export default {
 .selection-size {
     margin-top: 0;
     font-weight: 600;
+}
+
+/* The actions on the folder on show, between its breakdown and the note under it: each a whole line */
+.folder-actions {
+    margin-block: var(--ddb-spacing-lg);
+}
+
+.folder-actions .p-button {
+    flex: 1 1 100%;
 }
 
 .selection-note {

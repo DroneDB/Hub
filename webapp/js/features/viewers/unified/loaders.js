@@ -313,7 +313,7 @@ async function loadModelSet(scene, entry, dataset) {
         scene.notify.info(`${missing.length} of ${blocks.length} blocks are not shown: their 3D Tiles are not built yet (${missing.join(', ')}).`,
             { summary: 'Part of the model', life: 'long' });
     }
-    // The tileset of the whole model is read once, when it is added: the blocks are read from their own URLs
+    // The tileset of the whole model is read once, when it is added: the tiles of the blocks have addresses of their own
     const url = URL.createObjectURL(new Blob([JSON.stringify(composeBlocksTileset(shown))], { type: 'application/json' }));
     try {
         return await showModelTiles(scene, url, onGlobe, `${name(entry)} (${shown.length} blocks)`, OPEN_MODEL_SET.icon);

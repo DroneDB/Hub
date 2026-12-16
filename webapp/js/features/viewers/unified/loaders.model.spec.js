@@ -101,7 +101,10 @@ describe('the loader of a model in blocks (a folder with the metadata.xml of DJI
                 const built = !unbuilt.some(i => e.path === blockPath(i));
                 return {
                     get3DTiles: () => (built ? `/b/${e.path}/tileset.json` : null),
-                    readArtifactJson: async () => ({ geometricError: 10, root: { transform: ECEF, geometricError: 10, boundingVolume: { sphere: [0, 0, 0, 5] } } })
+                    readArtifactJson: async () => ({
+                        geometricError: 10,
+                        root: { transform: ECEF, geometricError: 10, boundingVolume: { sphere: [0, 0, 0, 5] }, children: [{ geometricError: 0, boundingVolume: { sphere: [0, 0, 0, 5] }, content: { uri: 'LOD-0/a.b3dm' } }] }
+                    })
                 };
             }
         };
@@ -121,7 +124,8 @@ describe('the loader of a model in blocks (a folder with the metadata.xml of DJI
         await LOADERS[ddb.entry.type.DIRECTORY](scene, folder, blocksDataset([1]));
 
         expect(scene.calls[0]).toEqual(['setupGlobe', { nav: 'constrained' }]);
-        expect((await composed()).root.children.map(c => c.content.uri)).toEqual([0, 2].map(i => new URL(`/b/${blockPath(i)}/tileset.json`, window.location.href).href));
+        // The tiles of each built block, read from where its tileset.json is
+        expect((await composed()).root.children.map(c => c.children[0].content.uri)).toEqual([0, 2].map(i => new URL(`/b/${blockPath(i)}/LOD-0/a.b3dm`, window.location.href).href));
         expect(scene.notify.info).toHaveBeenCalledWith('1 of 3 blocks are not shown: their 3D Tiles are not built yet (Block1.obj).', expect.anything());
         expect(revoke).toHaveBeenCalledWith('blob:composed');
     });

@@ -181,14 +181,12 @@ export const EXPLORER_ACTIONS = Object.freeze([
     ...viewerActions,
     {
         // The folder shown is a model exported in blocks whose metadata.xml placed its blocks (libs/modelSet.js
-        // markModelSet): they open as one model in the 3D viewer
+        // markModelSet): they open as one model in the 3D viewer, from the detail panel of the folder
         id: 'open-model-set',
         group: 'open',
         ...OPEN_MODEL_SET,
-        surfaces: ['location', 'background', 'panel'],
-        showLabel: true,
+        surfaces: ['panel'],
         applies: c => !!modelSetIn(c.getFiles ? c.getFiles() : []),
-        shownIn: (c, surface) => surface !== 'location' || !!modelSetIn(c.getFiles ? c.getFiles() : []),
         run: c => c.emit('openModelSet', c.currentPath || '')
     },
     {

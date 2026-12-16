@@ -5,7 +5,7 @@
             <span class="explorer-location-summary">{{ summary }}</span>
             <div v-if="tools.length" class="explorer-location-tools">
                 <ActionButton v-for="tool in tools" :key="tool.id" :label="tool.title || ''" :icon="tool.icon"
-                              :disabled="!!tool.disabled" :disabled-reason="tool.disabledReason || ''" :show-label="!!tool.showLabel"
+                              :disabled="!!tool.disabled" :disabled-reason="tool.disabledReason || ''"
                               severity="secondary" text size="small" :data-tool="tool.id" @click="tool.onClick?.()" />
             </div>
         </div>
@@ -22,7 +22,7 @@
  *                        :tools="locationTools" @navigate="goTo" />
  *
  * `tools` are descriptors of libs/dataset/explorerTools (locationTools): { id, title, icon, disabled,
- * disabledReason, showLabel, onClick }. A tool with showLabel shows its name next to its icon where the row has room.
+ * disabledReason, onClick }.
  */
 import { computed } from 'vue';
 import PathBreadcrumb from '@/components/PathBreadcrumb.vue';
@@ -75,14 +75,6 @@ const summary = computed(() => (props.loading || !props.files.length ? '' : item
 .explorer-location-tools {
     display: flex;
     flex: 0 0 auto;
-}
-
-// A row with little room: the name of a labelled tool goes, so the path keeps its room; the icon stays, with the name as its
-// title
-@container explorer-location (width < 44rem) {
-    .explorer-location-tools :deep(.p-button-label) {
-        display: none;
-    }
 }
 
 // A narrow list (a phone): a line of its own under the path, which keeps the width. The line is there without a text

@@ -821,8 +821,7 @@ const eventsOfTree = phone => ({
 const sidebarTreeEvents = eventsOfTree(false);
 const phoneTreeEvents = eventsOfTree(true);
 const fileEvents = { ...commonEvents(() => listing.selected.value), selectionChanged: onSelectionChanged };
-// The blocks of the model in the folder shown, as one model in the 3D viewer: the location bar's and the detail panel's
-// Open complete 3D model
+// The blocks of the model in the folder shown, as one model in the 3D viewer: the detail panel's Open complete 3D model
 const openModelSet = folder => openModelSetTab(params, folder);
 const detailEvents = {
     close: closeDetail, open: file => onOpenItem(file), share: actions.share,
@@ -845,7 +844,6 @@ const toolbarEvents = {
         else if (drawerShown.value) closeDrawer();
         else drawer.value = 'open';
     },
-    openModelSet,
     setViewMode: mode => {
         // Close any open context menu first
         window.dispatchEvent(new MouseEvent('click'));
@@ -855,7 +853,6 @@ const toolbarEvents = {
 const toolbarContext = {
     getSelectedEntries: () => listing.selected.value,
     getFiles: () => listing.files.value,
-    get currentPath() { return listing.currentPath.value; },
     get permissions() { return folderPermissions.value; },
     dataset,
     get viewMode() { return viewMode.value; },

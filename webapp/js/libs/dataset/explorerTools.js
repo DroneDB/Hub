@@ -24,7 +24,7 @@ export const TOOLBAR_IDS = Object.freeze([
 ]);
 
 /** The location bar, after the path of the folder shown. */
-export const LOCATION_IDS = Object.freeze(['open-model-set', 'refresh']);
+export const LOCATION_IDS = Object.freeze(['refresh']);
 
 const STRUCTURAL = new Set(['separator', 'spacer']);
 

@@ -1,8 +1,10 @@
 // @ts-check
 /**
  * The 3D Tiles of a model in blocks (libs/modelSet.js) as one tileset, made in the browser: a root without content whose
- * children are the tilesets of the blocks, each an external tileset placed by its own root transform. Nothing is built
- * or stored for the whole model: a block that is built again, moved or removed is what the next opening shows.
+ * children are the root tiles of the blocks' tilesets, each placed by its own root transform, with the addresses of their
+ * contents made absolute. Not links to the blocks' tileset.json (external tilesets): with those, 3d-tiles-renderer 0.4
+ * kept no tile active once the camera came close, and the model was gone from a close view. Nothing is
+ * built or stored for the whole model: a block that is built again, moved or removed is what the next opening shows.
  */
 
 /** @typedef {number[]} Vec3 */
@@ -24,29 +26,23 @@ const transformVector = (m, [x, y, z]) => [
 const length = (/** @type {Vec3} */ v) => Math.hypot(v[0], v[1], v[2]);
 
 /**
- * The bounding volume of the root of a block's tileset in the frame of the composed tileset (its root transform
- * applied), and the sphere around it.
+ * The sphere around the bounding volume of the root of a block's tileset, in the frame of the composed tileset (its
+ * root transform applied).
  * @param {any} root  the root tile of the block's tileset
- * @returns {{ volume: { box?: number[], sphere?: number[] }, center: Vec3, radius: number }}
+ * @returns {{ center: Vec3, radius: number }}
  */
-function placedVolume(root) {
+function placedSphere(root) {
     const m = Array.isArray(root.transform) && root.transform.length === 16 ? root.transform : null;
     const bv = root.boundingVolume || {};
     if (Array.isArray(bv.box) && bv.box.length === 12) {
         const center = /** @type {Vec3} */ (bv.box.slice(0, 3));
         const axes = [bv.box.slice(3, 6), bv.box.slice(6, 9), bv.box.slice(9, 12)].map(a => /** @type {Vec3} */ (a));
-        const c = m ? transformPoint(m, center) : center;
         const placedAxes = m ? axes.map(a => transformVector(m, a)) : axes;
-        return {
-            volume: { box: [...c, ...placedAxes.flat()] },
-            center: c,
-            radius: Math.hypot(...placedAxes.map(length))
-        };
+        return { center: m ? transformPoint(m, center) : center, radius: Math.hypot(...placedAxes.map(length)) };
     }
     if (Array.isArray(bv.sphere) && bv.sphere.length === 4) {
         const center = /** @type {Vec3} */ (bv.sphere.slice(0, 3));
-        const c = m ? transformPoint(m, center) : center;
-        return { volume: { sphere: [...c, bv.sphere[3]] }, center: c, radius: bv.sphere[3] };
+        return { center: m ? transformPoint(m, center) : center, radius: bv.sphere[3] };
     }
     throw new Error('A block of the model has a tileset with a bounding volume the 3D viewer cannot combine (a region).');
 }
@@ -80,13 +76,27 @@ function sharedFrameBox(roots) {
 }
 
 /**
+ * A copy of a tile and of the tiles below it whose content addresses are absolute, read against `base` (the address
+ * of the tileset.json they come from).
+ * @param {any} tile @param {string} base
+ * @returns {any}
+ */
+function withAbsoluteContent(tile, base) {
+    const copy = { ...tile };
+    const uri = tile.content?.uri ?? tile.content?.url;
+    if (typeof uri === 'string') copy.content = { ...tile.content, uri: new URL(uri, base).href };
+    if (Array.isArray(tile.children)) copy.children = tile.children.map(c => withAbsoluteContent(c, base));
+    return copy;
+}
+
+/**
  * One tileset of the blocks.
  * @param {Array<{ url: string, tileset: any }>} blocks  the absolute URL of each block's tileset.json and the tileset
  * @returns {any} the tileset JSON
  */
 export function composeBlocksTileset(blocks) {
     if (!blocks.length) throw new Error('A model in blocks needs at least one block');
-    const placed = blocks.map(b => ({ ...placedVolume(b.tileset.root), url: b.url, error: b.tileset.geometricError ?? b.tileset.root.geometricError ?? 0 }));
+    const placed = blocks.map(b => ({ ...placedSphere(b.tileset.root), error: b.tileset.geometricError ?? b.tileset.root.geometricError ?? 0 }));
     // The sphere around the spheres of the blocks
     const center = /** @type {Vec3} */ ([0, 1, 2].map(i => placed.reduce((s, p) => s + p.center[i], 0) / placed.length));
     const radius = Math.max(...placed.map(p => length(/** @type {Vec3} */ ([0, 1, 2].map(i => p.center[i] - center[i]))) + p.radius));
@@ -101,7 +111,7 @@ export function composeBlocksTileset(blocks) {
             boundingVolume: sharedFrameBox(blocks.map(b => b.tileset.root)) ?? { sphere: [...center, radius] },
             geometricError: rootError,
             refine: 'ADD',
-            children: placed.map(p => ({ boundingVolume: p.volume, geometricError: p.error, content: { uri: p.url } }))
+            children: blocks.map(b => withAbsoluteContent(b.tileset.root, b.url))
         }
     };
 }
