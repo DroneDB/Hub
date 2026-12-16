@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import ddb from 'ddb';
 import { drawnByMap, measuredFiles, measurementFileOf, measurementOwnerEntry, shownPath, standaloneMeasurementEntry, viewMeasurementOwner } from './measurementOwner';
 
-const entry = (path, type = ddb.entry.type.GEORASTER) => ({ entry: { path, type } });
+const entry = (path, type = ddb.entry.type.GEORASTER, properties = undefined) => ({ entry: { path, type, properties } });
 const placeholder = path => ({ placeholder: { path } });
 
 describe('shownPath', () => {
@@ -34,11 +34,11 @@ describe('drawnByMap', () => {
         expect(drawnByMap(placeholder('a/building.tif'))).toBe(true);
     });
 
-    it('is false for a folder, a notes file, a PDF, a model and a measurements file', () => {
+    it('is false for a folder, a notes file, a PDF, a model, a measurements file and a drawing without geolocation', () => {
         const T = ddb.entry.type;
-        for (const [path, type] of [['a/sub', T.DIRECTORY], ['a/notes.txt', T.GENERIC], ['a/report.pdf', T.GENERIC], ['a/model.obj', T.MODEL],
-            ['a/ortho_measurements.geojson', T.VECTOR], ['a/measurements.geojson', T.VECTOR]]) {
-            expect(drawnByMap(entry(path, type)), path).toBe(false);
+        for (const [path, type, properties] of [['a/sub', T.DIRECTORY], ['a/notes.txt', T.GENERIC], ['a/report.pdf', T.GENERIC], ['a/model.obj', T.MODEL],
+            ['a/ortho_measurements.geojson', T.VECTOR], ['a/measurements.geojson', T.VECTOR], ['a/floor_plan.dxf', T.VECTOR, { georeferenced: false }]]) {
+            expect(drawnByMap(entry(path, type, properties)), path).toBe(false);
         }
     });
 });

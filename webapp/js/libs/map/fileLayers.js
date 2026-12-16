@@ -25,7 +25,7 @@ import { createFileLayerStyles } from '@/libs/map/fileLayerStyles';
 import { orderFlightPath } from '@/libs/map/flightPath';
 import { createRasterTileLayer, rasterFootprint } from '@/libs/map/rasterLayers';
 import { SplatFootprints } from '@/libs/map/splatFootprints';
-import { isMeasurementFile } from '@/libs/map/measurementStorage';
+import { drawnByMap } from '@/libs/map/measurementOwner';
 import { isPhotoRaster } from '@/libs/entryTypes';
 import { isCadDrawing } from '@/libs/cadCrs';
 import { createCadStyler } from '@/libs/map/cadMapStyle';
@@ -81,7 +81,8 @@ export class FileLayers {
      * @param {any[]} files  items with `path` and `entry`; one with a `placeholder` and no entry
      *                       holds a raster slot that draws nothing
      * @param {{ standalone?: boolean, shotStyle: string }} options
-     * @returns {any[]} the vector files to load (measurement files excluded)
+     * @returns {any[]} the vector files to load: the ones the map draws (drawnByMap), so no measurements file and no
+     *                  drawing without geolocation
      */
     build(files, { standalone = false, shotStyle }) {
         [this.shotFeatures, this.extentFeatures, this.pathFeatures, this.flagFeatures].forEach(s => s.clear());
@@ -125,7 +126,7 @@ export class FileLayers {
                 const extentFeat = new Feature(fromExtent(olLayer.getExtent()));
                 extentFeat.file = f;
                 this.extentFeatures.addFeature(extentFeat);
-            } else if (type === T.VECTOR && !isMeasurementFile(f.entry.path)) {
+            } else if (type === T.VECTOR && drawnByMap(f)) {
                 vectorFiles.push(f);
             }
         }

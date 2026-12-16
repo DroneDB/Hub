@@ -51,6 +51,15 @@ describe('FileLayers rasters', () => {
     });
 });
 
+describe('FileLayers vector files', () => {
+    const vector = (path, properties = {}) => ({ path: `ddb://hub.example.com/o/d/${path}`, entry: { path, type: ddb.entry.type.VECTOR, properties } });
+
+    it('loads the vector files the map draws: no measurements file, no drawing without geolocation', () => {
+        const files = [vector('plans/site.dxf'), vector('plans/floor_plan.dxf', { georeferenced: false }), vector('plans/measurements.geojson')];
+        expect(build(new FileLayers(), files).map(f => f.entry.path)).toEqual(['plans/site.dxf']);
+    });
+});
+
 describe('FileLayers point clouds', () => {
     // The footprint libddb gives a cloud of one point: five times the same corner
     const onePoint = { type: 'Polygon', coordinates: [[[10, 45], [10, 45], [10, 45], [10, 45], [10, 45]]] };

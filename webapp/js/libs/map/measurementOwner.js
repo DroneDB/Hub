@@ -19,6 +19,7 @@
  * adds a measurements file to the listing, which must not make the folder look like a different set of files.
  */
 import ddb from 'ddb';
+import { isLocalVector } from '@/libs/entryTypes';
 import { isMeasurementFile, folderMeasurementPath, MeasurementStorage } from '@/libs/map/measurementStorage';
 
 /** @typedef {{ entry?: { path: string, type?: number } | null, placeholder?: { path: string } | null }} ShownFile */
@@ -37,12 +38,14 @@ const drawnTypes = () => {
 /**
  * Whether the map draws a file on show: a layer that cannot be drawn yet (a placeholder) counts, a listed file does
  * when it is of a type the map draws and is not a measurements file. The folders of a listing, a notes file, a PDF
- * and the like are not drawn.
+ * and the like are not drawn, nor is a drawing without geolocation (a DXF or DWG with no coordinate system), which
+ * has no tiles and no place on the map. The file layers of the map load the vector files by this rule.
  * @param {ShownFile} file
  */
 export function drawnByMap(file) {
     if (!file.entry) return !!file.placeholder;
-    return drawnTypes().includes(/** @type {number} */ (file.entry.type)) && !isMeasurementFile(file.entry.path);
+    return drawnTypes().includes(/** @type {number} */ (file.entry.type)) && !isMeasurementFile(file.entry.path) &&
+        !isLocalVector(file.entry);
 }
 
 /**
