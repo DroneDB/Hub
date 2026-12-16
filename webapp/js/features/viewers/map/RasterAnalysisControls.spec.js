@@ -12,6 +12,7 @@ vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: () =
 
 const { default: RasterAnalysisControls } = await import('./RasterAnalysisControls.vue');
 const { ESTIMATE_DELAY_MS } = await import('@/composables/useRasterExport');
+const { EXPORT_NO_WINDOW } = await import('@/libs/map/rasterExport');
 
 const STATS = {
     min: 196.96, max: 197.71, mean: 197.2133, median: 197.19, stddev: 0.1692,
@@ -23,9 +24,13 @@ const STATS = {
 const DSM_INFO = { valueMin: 194.7, valueMax: 229.5, bandCount: 1, dataType: 'Float32', isThermal: false, unit: '' };
 const RAW_INFO = { valueMin: 145, valueMax: 402, bandCount: 2, dataType: 'UInt16', isThermal: false, unit: '' };
 
+// The raster info (raster-info) of a georeferenced raster: its coordinate system
+const GEO_RASTER_INFO = { crs: 'EPSG:32633', bandCount: 1 };
+const readGeoRasterInfo = async () => ({ ...GEO_RASTER_INFO });
+
 let wrapper;
-async function render(props = {}, info = DSM_INFO) {
-    const dataset = { getRasterValueInfo: vi.fn(async () => ({ ...info })) };
+async function render(props = {}, info = DSM_INFO, readRasterInfo = readGeoRasterInfo) {
+    const dataset = { getRasterValueInfo: vi.fn(async () => ({ ...info })), getRasterInfo: vi.fn(readRasterInfo) };
     wrapper = mount(RasterAnalysisControls, {
         props: { visible: true, dataset, filePath: 'odm_dem/dsm.tif', ...props },
         global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
@@ -326,11 +331,13 @@ describe('RasterAnalysisControls default style', () => {
         await wrapper.setProps({ filePath: 'landfill/DTM22ok2025.tif' });
         await flushPromises();
         expect(dataset.getRasterValueInfo).not.toHaveBeenCalled();
+        expect(dataset.getRasterInfo).not.toHaveBeenCalled();
         expect(wrapper.emitted('vizParamsChanged')).toBeUndefined();
 
         await wrapper.setProps({ visible: true });
         await flushPromises();
         expect(dataset.getRasterValueInfo).toHaveBeenCalledTimes(1);
+        expect(dataset.getRasterInfo).toHaveBeenCalledTimes(1);
         expect(last()).toEqual({ colormap: 'viridis', rescale: '-6.3,216' });
     });
 
@@ -361,7 +368,7 @@ describe('RasterAnalysisControls default style', () => {
     // Without value info there is no range: Reset keeps the server's own stretch, not the 0-65535 fallback
     it('Reset after a value info that failed to load sets no rescale', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
-        const dataset = { getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) };
+        const dataset = { getRasterInfo: readGeoRasterInfo, getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) };
         wrapper = mount(RasterAnalysisControls, {
             props: { visible: true, dataset, filePath: 'odm_dem/dsm.tif' },
             global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
@@ -437,6 +444,22 @@ describe('RasterAnalysisControls export', () => {
         expect(byId('raster-export-whole').attributes('title')).toBe('Export styled image (RGBA GeoTIFF, in the CRS of the file)');
     });
 
+    // The raster info says whether the export can cut a window of the map from the raster: a thermal photo the map places
+    // by the footprint of its camera has no coordinate system (crs ''); without the info the submit decides
+    it.each([
+        ['not georeferenced (a thermal photo placed by its footprint)', async () => ({ crs: '', bandCount: 1 }), EXPORT_NO_WINDOW],
+        ['georeferenced', async () => ({ ...GEO_RASTER_INFO }), ''],
+        ['of a failed raster info read', async () => { throw new Error('500'); }, '']
+    ])('has the visible extent of a raster %s as its raster info says', async (_name, readRasterInfo, reason) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await render({ visibleBbox: [15, 45, 15.5, 45.5] }, DSM_INFO, readRasterInfo);
+        await openMenu();
+        expect(wrapper.props().dataset.getRasterInfo).toHaveBeenCalledWith('odm_dem/dsm.tif');
+        expect(byId('raster-export-extent').attributes('aria-disabled')).toBe(reason ? 'true' : undefined);
+        expect(byId('raster-export-extent-reason').exists() ? byId('raster-export-extent-reason').text() : '').toBe(reason);
+        expect(byId('raster-export-whole').attributes('aria-disabled')).toBeUndefined();
+    });
+
     it('offers the export of the whole raster when it is within the limit', async () => {
         await render({}, { ...DSM_INFO, estimatedExportBytes: 1000, exportLimitBytes: 1073741824 });
         await openMenu();
@@ -445,7 +468,7 @@ describe('RasterAnalysisControls export', () => {
     });
 
     it('has no direct download of the export any more', async () => {
-        const dataset = { getRasterValueInfo: vi.fn(async () => ({ ...DSM_INFO })), exportUrl: vi.fn(), registry: { fetchRaw: vi.fn() } };
+        const dataset = { getRasterInfo: readGeoRasterInfo, getRasterValueInfo: vi.fn(async () => ({ ...DSM_INFO })), exportUrl: vi.fn(), registry: { fetchRaw: vi.fn() } };
         wrapper = mount(RasterAnalysisControls, {
             props: { visible: true, dataset, filePath: 'odm_dem/dsm.tif' },
             global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
@@ -524,7 +547,7 @@ describe('RasterAnalysisControls footer', () => {
 
     it('has no footer while the raster info is loading', () => {
         wrapper = mount(RasterAnalysisControls, {
-            props: { visible: true, dataset: { getRasterValueInfo: () => new Promise(() => {}) }, filePath: 'odm_dem/dsm.tif' },
+            props: { visible: true, dataset: { getRasterInfo: readGeoRasterInfo, getRasterValueInfo: () => new Promise(() => {}) }, filePath: 'odm_dem/dsm.tif' },
             global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
         });
         expect(wrapper.find('[data-testid="panel-actions"]').exists()).toBe(false);
@@ -551,7 +574,7 @@ describe('RasterAnalysisControls thermal units', () => {
     async function mountThermal(info, inUnit = {}, props = {}) {
         const getRasterValueInfo = vi.fn(async (path, options = {}) => ({ ...(options.formula && inUnit[options.formula] ? inUnit[options.formula] : info) }));
         wrapper = mount(RasterAnalysisControls, {
-            props: { visible: true, dataset: { getRasterValueInfo }, filePath: 'hatcreek/clip.tif', ...props },
+            props: { visible: true, dataset: { getRasterInfo: readGeoRasterInfo, getRasterValueInfo }, filePath: 'hatcreek/clip.tif', ...props },
             global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
         });
         await flushPromises();
@@ -738,7 +761,7 @@ describe('RasterAnalysisControls thermal units', () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
             wrapper = mount(RasterAnalysisControls, {
-                props: { visible: true, dataset: { getRasterValueInfo }, filePath: 'hatcreek/clip.tif' },
+                props: { visible: true, dataset: { getRasterInfo: readGeoRasterInfo, getRasterValueInfo }, filePath: 'hatcreek/clip.tif' },
                 global: {
                     stubs: { RasterProfileChart: true, ColormapDropdown: true },
                     mocks: { $notify: { error: notifyError } },
@@ -834,7 +857,7 @@ describe('RasterAnalysisControls tool bar', () => {
 
         vi.spyOn(console, 'error').mockImplementation(() => {});
         wrapper = mount(RasterAnalysisControls, {
-            props: { visible: true, dataset: { getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) }, filePath: 'odm_dem/dsm.tif' },
+            props: { visible: true, dataset: { getRasterInfo: readGeoRasterInfo, getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) }, filePath: 'odm_dem/dsm.tif' },
             global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
         });
         await flushPromises();
@@ -928,7 +951,7 @@ describe('RasterAnalysisControls results', () => {
     it('has no profile card when the value info failed to load', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         wrapper = mount(RasterAnalysisControls, {
-            props: { visible: true, dataset: { getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) },
+            props: { visible: true, dataset: { getRasterInfo: readGeoRasterInfo, getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) },
                      filePath: 'odm_dem/dsm.tif', profile: { samples: [] } },
             global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
         });
@@ -1000,7 +1023,7 @@ describe('RasterAnalysisControls settings rows', () => {
     it('has no range of the values when the value info failed to load', async () => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
         wrapper = mount(RasterAnalysisControls, {
-            props: { visible: true, dataset: { getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) }, filePath: 'odm_dem/dsm.tif' },
+            props: { visible: true, dataset: { getRasterInfo: readGeoRasterInfo, getRasterValueInfo: vi.fn(async () => { throw new Error('500'); }) }, filePath: 'odm_dem/dsm.tif' },
             global: { stubs: { RasterProfileChart: true, ColormapDropdown: true } }
         });
         await flushPromises();
