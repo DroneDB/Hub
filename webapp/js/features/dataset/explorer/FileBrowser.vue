@@ -32,6 +32,7 @@
 </template>
 
 <script>
+import { markModelSet } from '@/libs/modelSet';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import TreeView from './TreeView.vue';
 import SavedViews from './SavedViews.vue';
@@ -370,7 +371,8 @@ export default {
 
                 this.unreadFolders.delete(path);
                 this.refusedFolders.delete(path);
-                return this.nodesOf(entries, entry => pathutils.join(path, pathutils.basename(entry.path)));
+                // The metadata.xml of a model exported in blocks is marked before the folder shows (libs/modelSet.js)
+                return await markModelSet(this.dataset, this.nodesOf(entries, entry => pathutils.join(path, pathutils.basename(entry.path))));
             } catch (e) {
                 // The browser is gone: nobody waits for this listing
                 if (isAbort(e)) return [];

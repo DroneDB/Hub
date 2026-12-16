@@ -137,7 +137,7 @@ import DetailPanel from './explorer/DetailPanel.vue';
 import DatasetLightbox from './DatasetLightbox.vue';
 import DatasetHeader from './DatasetHeader.vue';
 import DatasetReadme from './DatasetReadme.vue';
-import { viewerUrl } from '@/libs/views/viewLinks';
+import { openModelSet as openModelSetTab } from '@/libs/modelSet';
 
 // The Map tab mounts on first activation (prefetched: instant on a warm connection)
 const Map = lazyComponent(() => import(/* webpackChunkName: "dataset-map", webpackPrefetch: true */ '@/features/viewers/map/DatasetMap.vue'), { showLoader: false });
@@ -258,6 +258,7 @@ watch(shownFile, file => { if (!file) detailFile.value = null; });
 // the types of its files (none while it is read: the list can still be the folder left). The count and the size of the
 // folder are in the location bar above the list, not there again
 const shownFolder = computed(() => ({
+    path: listing.currentPath.value || '',
     name: listing.currentPath.value ? ddb.pathutils.basename(listing.currentPath.value) : (rootEntry.value ? ddb.utils.entryLabel(rootEntry.value) : ''),
     items: listing.isLoading.value || listing.unreadable.value ? [] : listing.files.value
 }));
@@ -820,11 +821,14 @@ const eventsOfTree = phone => ({
 const sidebarTreeEvents = eventsOfTree(false);
 const phoneTreeEvents = eventsOfTree(true);
 const fileEvents = { ...commonEvents(() => listing.selected.value), selectionChanged: onSelectionChanged };
+// The blocks of the model in the folder shown, as one model in the 3D viewer: the location bar's and the detail panel's
+// Open complete 3D model
+const openModelSet = folder => openModelSetTab(params, folder);
 const detailEvents = {
     close: closeDetail, open: file => onOpenItem(file), share: actions.share,
     // The summary of a selection of several items: the registry's Download and Delete
     downloadItems, deleteSelecteditems: () => actions.remove(listing.selected.value),
-    buildStarted: handleBuildStarted, buildError: handleBuildError, selectAll,
+    buildStarted: handleBuildStarted, buildError: handleBuildError, selectAll, openModelSet,
     // A bar of the folder's breakdown: its files are the selection of the list (which tells the page, as for a click), the
     // first in view
     selectType: key => explorer.value?.selectWhere?.(f => !!f.entry && !ddb.entry.isDirectory(f.entry) && breakdownKeyOf(f.entry) === key)
@@ -841,8 +845,7 @@ const toolbarEvents = {
         else if (drawerShown.value) closeDrawer();
         else drawer.value = 'open';
     },
-    // The blocks of the model in the folder shown, as one model in the 3D viewer (a tab of its own, as a file's viewer)
-    openModelSet: folder => window.open(viewerUrl({ baseUrl: '', org: params.org, ds: params.ds, path: folder, view: 'unified' }), `${folder}-unified`),
+    openModelSet,
     setViewMode: mode => {
         // Close any open context menu first
         window.dispatchEvent(new MouseEvent('click'));

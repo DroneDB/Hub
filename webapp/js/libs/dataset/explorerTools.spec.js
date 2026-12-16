@@ -183,6 +183,19 @@ describe('locationTools', () => {
         }
     });
 
+    it('opens a folder whose metadata.xml placed a model in blocks (libs/modelSet markModelSet) as one model, labelled', () => {
+        const terra = [{ ...file(T.GENERIC, 'terra_obj/metadata.xml'), modelSet: { folder: 'terra_obj', blocks: [], built: false } }, file(T.DIRECTORY, 'terra_obj/Block0')];
+        for (const canWrite of [true, false]) {
+            const ctx = { ...context({ canWrite, files: terra }), currentPath: 'terra_obj' };
+            const tools = locationTools(ctx);
+            expect(ids(tools)).toEqual(['open-model-set', 'refresh']);
+            expect(tools[0]).toMatchObject({ title: 'Open complete 3D model', showLabel: true, disabled: false });
+            tools[0].onClick();
+            expect(ctx.emit.mock.calls).toEqual([['openModelSet', 'terra_obj']]);
+        }
+        expect(ids(locationTools(context({ files: [file(T.GENERIC, 'terra_obj/metadata.xml'), terra[1]] })))).toEqual(['refresh']);
+    });
+
     it('refreshes through the page handler, whatever is selected', () => {
         const ctx = context({ selected: [file(T.GENERIC)] });
         const [refresh] = locationTools(ctx);

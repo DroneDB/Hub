@@ -37,6 +37,7 @@
 </template>
 
 <script>
+import { OPEN_MODEL_SET } from '@/libs/modelSet';
 import { thumbs } from 'ddb';
 import Mouse from '@/libs/mouse';
 import Keyboard from '@/libs/keyboard';
@@ -153,7 +154,8 @@ export default {
         // Name, type, size and build state in plain words, or the error of the tile
         titleText() {
             if (this.error) return this.error;
-            const title = tileTitle(this.file.entry, this.buildState);
+            const title = tileTitle(this.file.entry, this.buildState) + (this.file.modelSet?.built
+                ? `\n${OPEN_MODEL_SET.label}: ${this.file.modelSet.blocks.length} blocks` : '');
             // A build on hold says what it waits for
             return this.effectiveBuildStatus === 'pending'
                 ? `${title}\n${describeEntryPendingBuild(this.file.entry).text}`

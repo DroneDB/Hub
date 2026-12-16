@@ -1,5 +1,5 @@
 <template>
-    <component :is="viewer" v-if="viewer" :entry="entry" :dataset="dataset" />
+    <component :is="viewer" v-if="viewer" :entry="entry" :dataset="dataset" :notice="blockNotice" />
     <ViewerShell v-else v-model:error="error" dark :loading="loading || checking" :load-error="loadError" loading-text="Loading model..."
                  :build="buildNotice" @build="startBuild" />
 </template>
@@ -20,6 +20,7 @@ import ViewerShell from '@/components/ViewerShell.vue';
 import { useViewerEntry } from '@/composables/useViewerEntry';
 import { useViewerBuild, isBuildWait } from '@/composables/useViewerBuild';
 import { usesLegacyNexus } from './modelFormat';
+import { useBlockNotice } from '@/composables/useBlockNotice';
 
 defineOptions({ name: 'ModelViewer' });
 
@@ -32,6 +33,9 @@ const { entry, dataset, permissions, loading, error, loadError, entryLoaded } = 
 const { notice: buildNotice, setAvailability, build: startBuild } = useViewerBuild({
     dataset, path: () => entry.value?.path, permissions, reload: reloadAfterBuild
 });
+
+// A block of a model exported in blocks says so, and opens the whole model
+const { notice: blockNotice } = useBlockNotice({ dataset, entry });
 
 // The model of the entry is there: its viewer opens
 const available = ref(false);

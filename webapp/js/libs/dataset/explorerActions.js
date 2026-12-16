@@ -11,7 +11,7 @@
  *   - `surfaces`: where it is offered ('toolbar', 'menu' for a selection, 'background' for the menu
  *     of an empty selection, 'shortcut', 'header' for the dataset actions of the page header, which
  *     like a menu shows only what applies, 'panel' for the actions of the detail panel's summary of a
- *     selection of several items, 'location' for the actions on the folder shown, at the end of its
+ *     selection of several items or of the folder shown when nothing is selected, 'location' for the actions on the folder shown, at the end of its
  *     path above the list);
  *   - `permitted(ctx)`: false hides it on every surface (a reader has no Delete); a guarded action asks
  *     can(action, ctx.permissions) with its id of the permission matrix;
@@ -32,7 +32,7 @@ import { isBulkBlocked } from '@/libs/datasetDownloads';
 import { useClipboardStore } from '@/stores/clipboard';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { can } from '@/libs/datasetPermissions';
-import { holdsModelSet } from '@/libs/modelSet';
+import { modelSetIn, OPEN_MODEL_SET } from '@/libs/modelSet';
 
 /**
  * @typedef {'toolbar'|'menu'|'background'|'shortcut'|'header'|'panel'|'location'} Surface
@@ -180,15 +180,15 @@ export const EXPLORER_ACTIONS = Object.freeze([
     },
     ...viewerActions,
     {
-        // The folder shown is a model exported in blocks (libs/modelSet.js): its blocks open as one model in the 3D viewer
+        // The folder shown is a model exported in blocks whose metadata.xml placed its blocks (libs/modelSet.js
+        // markModelSet): they open as one model in the 3D viewer
         id: 'open-model-set',
         group: 'open',
-        label: 'Open complete 3D model',
-        icon: 'fa-solid fa-cubes',
-        surfaces: ['location', 'background'],
+        ...OPEN_MODEL_SET,
+        surfaces: ['location', 'background', 'panel'],
         showLabel: true,
-        applies: c => holdsModelSet(c.getFiles ? c.getFiles() : []),
-        shownIn: (c, surface) => surface !== 'location' || holdsModelSet(c.getFiles ? c.getFiles() : []),
+        applies: c => !!modelSetIn(c.getFiles ? c.getFiles() : []),
+        shownIn: (c, surface) => surface !== 'location' || !!modelSetIn(c.getFiles ? c.getFiles() : []),
         run: c => c.emit('openModelSet', c.currentPath || '')
     },
     {

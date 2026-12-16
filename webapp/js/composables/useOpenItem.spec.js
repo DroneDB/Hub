@@ -254,3 +254,19 @@ describe('a file named as a 3D model that is not one', () => {
         expect(notify.warn).not.toHaveBeenCalled();
     });
 });
+
+describe('the metadata.xml of a model exported in blocks', () => {
+    const metadata = built => ({
+        path: 'ddb://x/o/d/terra_obj/metadata.xml', entry: { path: 'terra_obj/metadata.xml', type: ddb.entry.type.GENERIC },
+        modelSet: { folder: 'terra_obj', blocks: [], built }
+    });
+
+    it('opens the whole model in the 3D viewer once every block is built, and is a text file before', async () => {
+        const ctx = setup();
+        await ctx.openItem(metadata(true));
+        expect(window.open.mock.calls).toEqual([[expect.stringMatching(/^\/r\/o\/d\/view\/.+\/unified$/), 'terra_obj-unified']]);
+        await ctx.openItem(metadata(false));
+        expect(window.open).toHaveBeenCalledTimes(1);
+        expect(ctx.actions.editText).toHaveBeenCalledWith(metadata(false).entry);
+    });
+});

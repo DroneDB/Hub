@@ -104,7 +104,7 @@ export default {
         currentPath: { type: String, default: null },
         tools: { type: Array, default: null },
         // The actions on the folder shown, after its path (libs/dataset/explorerTools locationTools)
-        locationTools: { type: Array, default: () => [] },
+        locationTools: { type: /** @type {import('vue').PropType<import('@/libs/dataset/explorerTools').ToolDescriptor[]>} */ (Array), default: () => [] },
         dataset: { type: Object, required: true },
         // What the user may do in the dataset (libs/datasetPermissions.js): the actions of the menu and the toolbar, the drags
         permissions: { type: Object, default: () => NO_PERMISSIONS },

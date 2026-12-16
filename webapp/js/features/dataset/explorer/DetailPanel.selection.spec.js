@@ -128,3 +128,22 @@ describe('DetailPanel header', () => {
         expect(w.emitted('close')).toHaveLength(1);
     });
 });
+
+describe('DetailPanel with nothing selected: the folder on show', () => {
+    const entryOf = (path, type) => ({ label: path, path: `ddb://h/o/d/${path}`, entry: { path, type, size: 0 } });
+    const terra = [{ ...entryOf('terra_obj/metadata.xml', T.GENERIC), modelSet: { folder: 'terra_obj', blocks: [], built: true } },
+        entryOf('terra_obj/Block0', T.DIRECTORY), entryOf('terra_obj/Block1', T.DIRECTORY)];
+
+    it('opens a model in blocks as one model from its folder, for a reader too', async () => {
+        for (const level of [0, 2]) {
+            const w = mountPanel({ folder: { path: 'terra_obj', name: 'terra_obj', items: terra }, permissions: permissionsOfLevel(level) });
+            await button(w, 'Open complete 3D model').trigger('click');
+            expect(w.emitted('openModelSet')).toEqual([['terra_obj']]);
+        }
+    });
+
+    it('offers it in no other folder, nor for a metadata.xml that placed no blocks', () => {
+        const w = mountPanel({ folder: { path: 'photos', name: 'photos', items: [entryOf('photos/metadata.xml', T.GENERIC), entryOf('photos/sub', T.DIRECTORY)] } });
+        expect(button(w, 'Open complete 3D model')).toBeUndefined();
+    });
+});

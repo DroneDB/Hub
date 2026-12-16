@@ -22,6 +22,12 @@ describe('ExplorerLocationBar', () => {
         expect(onClick).toHaveBeenCalledTimes(1);
     });
 
+    it('shows the name of a labelled tool next to its icon', () => {
+        const w = mountBar({ path: 'terra_obj', tools: [{ id: 'open-model-set', title: 'Open complete 3D model', icon: 'fa-solid fa-cubes', showLabel: true }, refreshTool(vi.fn())] });
+        expect(w.find('[data-tool="open-model-set"]').text()).toBe('Open complete 3D model');
+        expect(w.find('[data-tool="refresh"]').text()).toBe('');
+    });
+
     it('is there at the root too: the home icon is the folder shown', () => {
         const w = mountBar({ path: '', tools: [refreshTool(vi.fn())] });
         expect(w.find('[aria-current="location"]').attributes('aria-label')).toBe('Root folder');

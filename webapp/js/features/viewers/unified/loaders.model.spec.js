@@ -3,7 +3,7 @@
  * flat local frame, upright, otherwise (also when its entry is flagged local). The scene is built
  * once, for the right frame, after the root of the tileset is read.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import ddb from 'ddb';
 import { LOADERS } from './loaders';
 import { recordingScene } from './fixtures/recordingScene';
@@ -87,5 +87,47 @@ describe('the 3D model loader', () => {
         expect(names(scene)).toEqual(['setupInstance', 'localizeTileset', 'frameBox', 'uprightTileset']);
         // The flag decides: the tileset is not even read
         expect(dataset.reads).toEqual([]);
+    });
+});
+
+describe('the loader of a model in blocks (a folder with the metadata.xml of DJI Terra)', () => {
+    const folder = { path: 'terra_obj', type: ddb.entry.type.DIRECTORY };
+    const blockPath = i => `terra_obj/Block${i}/Block${i}.obj`;
+    /** Blocks 0 to 2; `unbuilt` have no 3D Tiles yet */
+    function blocksDataset(unbuilt = []) {
+        return {
+            search: async () => [2, 0, 1].map(i => ({ path: blockPath(i), type: ddb.entry.type.MODEL, properties: { georefSource: 'terra_obj/metadata.xml' } })),
+            Entry: e => {
+                const built = !unbuilt.some(i => e.path === blockPath(i));
+                return {
+                    get3DTiles: () => (built ? `/b/${e.path}/tileset.json` : null),
+                    readArtifactJson: async () => ({ geometricError: 10, root: { transform: ECEF, geometricError: 10, boundingVolume: { sphere: [0, 0, 0, 5] } } })
+                };
+            }
+        };
+    }
+    /** The composed tileset the viewer was given, read from its Blob */
+    async function composed() {
+        const blob = URL.createObjectURL.mock.calls[0][0];
+        return JSON.parse(await blob.text());
+    }
+    afterEach(() => vi.restoreAllMocks());
+
+    it('shows the built blocks as one model on the globe, names those not built yet, and lets the tileset go once shown', async () => {
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:composed');
+        const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+        const scene = { ...recordingScene(), notify: { info: vi.fn() } };
+
+        await LOADERS[ddb.entry.type.DIRECTORY](scene, folder, blocksDataset([1]));
+
+        expect(scene.calls[0]).toEqual(['setupGlobe', { nav: 'constrained' }]);
+        expect((await composed()).root.children.map(c => c.content.uri)).toEqual([0, 2].map(i => new URL(`/b/${blockPath(i)}/tileset.json`, window.location.href).href));
+        expect(scene.notify.info).toHaveBeenCalledWith('1 of 3 blocks are not shown: their 3D Tiles are not built yet (Block1.obj).', expect.anything());
+        expect(revoke).toHaveBeenCalledWith('blob:composed');
+    });
+
+    it('says so when no block is built yet', async () => {
+        const scene = { ...recordingScene(), notify: { info: vi.fn() } };
+        await expect(LOADERS[ddb.entry.type.DIRECTORY](scene, folder, blocksDataset([0, 1, 2]))).rejects.toThrow(/None of its 3 blocks/);
     });
 });

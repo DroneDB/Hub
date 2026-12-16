@@ -1,6 +1,6 @@
 <template>
     <ModelViewerShell v-model:error="error" v-model:settings-open="showSettings" :settings="settings" :loading="loading"
-                      :loaded="loaded" :has-texture="modelInfo.hasTexture" @reset="resetSettings" @home="goHome">
+                      :loaded="loaded" :has-texture="modelInfo.hasTexture" :notice="notice" @reset="resetSettings" @home="goHome">
         <canvas ref="canvas" />
     </ModelViewerShell>
 </template>
@@ -23,7 +23,9 @@ defineOptions({ name: 'LegacyNexusViewer' });
 const props = defineProps({
     /** The model entry the route names (its build lists the Nexus model) */
     entry: { type: Object, required: true },
-    dataset: { type: Object, required: true }
+    dataset: { type: Object, required: true },
+    /** A message of the page over the view (the props of ViewerNotice) */
+    notice: { type: /** @type {import('vue').PropType<import('@/components/viewerNotice').ViewerNoticeProps | null>} */ (Object), default: null }
 });
 
 const { settings, resetSettings } = useViewerSettings(PREF.MODEL_LIGHTING, PREF_DEFAULTS[PREF.MODEL_LIGHTING]);

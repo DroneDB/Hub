@@ -100,6 +100,11 @@
         <!-- Nothing selected: the folder on show. The panel stays where it is, so the list keeps its width -->
         <div v-else class="detail-content selection-summary">
             <FolderBreakdown :items="folder.items" @select="key => $emit('selectType', key)" />
+            <div v-if="folderActions.length" class="actions-section">
+                <div class="action-buttons">
+                    <Button v-for="a in folderActions" :key="a.id" severity="secondary" :icon="a.icon" :label="a.label" @click="a.run()" />
+                </div>
+            </div>
             <p class="selection-note">Select an item to see its details.</p>
         </div>
     </div>
@@ -164,7 +169,7 @@ export default {
             type: Array,
             default: () => []
         },
-        // The folder on show, for when nothing is selected: { name, items } (items: what it holds, the types of its files
+        // The folder on show, for when nothing is selected: { path, name, items } (items: what it holds, the types of its files
         // as charts; none while it is read). Without it the panel says that nothing is selected
         folder: {
             type: Object,
@@ -182,7 +187,7 @@ export default {
         }
     },
     // selectType: a bar of the folder's breakdown, with its key (libs/dataset/folderBreakdown breakdownKeyOf)
-    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems', 'selectType', 'selectAll'],
+    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems', 'selectType', 'selectAll', 'openModelSet'],
     setup(props) {
         // Lengths, speeds and areas follow the measurement units preference as it changes; the bands of a raster are named
         // as Plant Health names them
@@ -213,6 +218,8 @@ export default {
         actionContext() {
             return /** @type {import('@/libs/dataset/explorerActions').ActionContext} */ ({
                 getSelectedEntries: () => this.selection,
+                getFiles: () => this.folder?.items || [],
+                currentPath: this.folder?.path || '',
                 permissions: this.permissions,
                 selectAll: on => this.$emit('selectAll', on),
                 emit: (event, ...args) => this.$emit(event, ...args)
@@ -221,6 +228,10 @@ export default {
         // The registry's Download and Delete, as the panel shows them for the selection
         selectionActions() {
             return ['download', 'delete'].map(id => resolveAction(id, this.actionContext, 'panel')).filter(a => a.visible);
+        },
+        // The registry's actions on the folder on show, while nothing is selected (Open complete 3D model)
+        folderActions() {
+            return ['open-model-set'].map(id => resolveAction(id, this.actionContext, 'panel')).filter(a => a.visible);
         },
         // Deselect in the header (the registry's Clear selection): the panel goes back to the folder
         clearAction() {

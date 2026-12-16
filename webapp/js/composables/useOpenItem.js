@@ -15,6 +15,7 @@ import { notOnTheMap, tellNotOnTheMap } from '@/libs/map/notOnTheMap';
 import { shouldOpenAsText, isPdfFile } from '@/libs/textFileUtils';
 import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
 import { notGeneratedAlternative, viewerUrl } from '@/libs/views/viewLinks';
+import { openModelSet } from '@/libs/modelSet';
 import { can } from '@/libs/datasetPermissions';
 import { useNotify } from '@/composables/useNotify';
 import FileAvailabilityDialog from '@/features/dataset/dialogs/FileAvailabilityDialog.vue';
@@ -92,6 +93,11 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
      */
     async function openItem(node, view, options) {
         const entry = node.entry;
+        // The metadata.xml of a model in blocks that is built is its entry point: it opens the whole model
+        if (!view && node.modelSet?.built) {
+            openModelSet(route, node.modelSet.folder);
+            return;
+        }
         if (ddb.entry.isDirectory(entry)) {
             emitter.emit('folderOpened', pathutils.getTree(entry.path));
             return;

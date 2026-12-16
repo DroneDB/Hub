@@ -22,7 +22,7 @@ import { deviceMemoryGb, isMobile, pointBudgetFor } from '@/libs/responsive';
 import { ArtifactRole } from '@/libs/ddb/buildArtifacts';
 import { opensOnGlobe } from './globePlacement';
 import { composeBlocksTileset } from './modelSet';
-import { blocksOf } from '@/libs/modelSet';
+import { readModelSet, OPEN_MODEL_SET } from '@/libs/modelSet';
 import { listenWithCurrentLoadEvents } from './tilesLoadEvents';
 import { readDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { withDefaultBands } from '@/libs/map/rgbBands';
@@ -289,9 +289,9 @@ async function showModelTiles(scene, url, onGlobe, label, icon) {
  */
 async function loadModelSet(scene, entry, dataset) {
     scene.view.loadingText = 'Loading the blocks of the 3D model...';
-    const models = await dataset.search('*', { path: entry.path, recursive: true, type: ddb.entry.type.MODEL });
-    const blocks = blocksOf(entry.path, models);
-    if (!blocks.length) throw new Error(`The folder '${name(entry)}' holds no 3D model to show.`);
+    const set = await readModelSet(dataset, entry.path);
+    if (!set) throw new Error(`The folder '${name(entry)}' holds no 3D model in blocks to show.\n\nIts metadata.xml places fewer than two models. A dataset indexed before DroneDB read these files needs a rescan.`);
+    const { blocks } = set;
 
     const read = await Promise.all(blocks.map(async block => {
         const tiles = dataset.Entry(block);
@@ -309,12 +309,17 @@ async function loadModelSet(scene, entry, dataset) {
     if (onGlobe) scene.setupGlobe({ nav: 'constrained' });
     else scene.setupInstance(scene.libs.CoordinateSystem.epsg3857, { nav: 'free' });
 
-    const url = URL.createObjectURL(new Blob([JSON.stringify(composeBlocksTileset(shown))], { type: 'application/json' }));
     if (missing.length) {
         scene.notify.info(`${missing.length} of ${blocks.length} blocks are not shown: their 3D Tiles are not built yet (${missing.join(', ')}).`,
             { summary: 'Part of the model', life: 'long' });
     }
-    return showModelTiles(scene, url, onGlobe, `${name(entry)} (${shown.length} blocks)`, 'fa-solid fa-cubes');
+    // The tileset of the whole model is read once, when it is added: the blocks are read from their own URLs
+    const url = URL.createObjectURL(new Blob([JSON.stringify(composeBlocksTileset(shown))], { type: 'application/json' }));
+    try {
+        return await showModelTiles(scene, url, onGlobe, `${name(entry)} (${shown.length} blocks)`, OPEN_MODEL_SET.icon);
+    } finally {
+        URL.revokeObjectURL(url);
+    }
 }
 
 /**

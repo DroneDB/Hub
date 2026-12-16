@@ -45,7 +45,7 @@ const props = defineProps({
     /** The model has a texture: the shininess of the shaded material does not apply */
     hasTexture: { type: Boolean, default: false },
     /** A message over the view (the props of ViewerNotice), or null */
-    notice: { type: /** @type {import('vue').PropType<{ severity?: string, text: string, action?: { label: string, run: () => void } | null, dismiss?: (() => void) | null } | null>} */ (Object), default: null }
+    notice: { type: /** @type {import('vue').PropType<import('@/components/viewerNotice').ViewerNoticeProps | null>} */ (Object), default: null }
 });
 defineEmits(['reset', 'home']);
 const error = defineModel('error', { type: String, default: '' });

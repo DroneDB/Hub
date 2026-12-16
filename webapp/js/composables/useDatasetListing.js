@@ -15,6 +15,7 @@ import { applyBuildFields, shownBuildState } from '@/libs/build/entryBuild';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { isTerminalState } from '@/libs/tasks/taskStates';
 import { itemFor, sortItems, isInFolder, entriesInView } from '@/libs/dataset/explorerItems';
+import { markModelSet } from '@/libs/modelSet';
 import { isPathRemoved } from '@/features/dataset/explorer/treeSelection';
 import { isSameDataset } from '@/libs/build/datasetIdentity';
 import { useLatestOnly } from '@/composables/useLatestOnly';
@@ -273,7 +274,8 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
             const entries = (await dataset.list(folder || undefined)) || [];
             if (stale()) return;
             const selected = new Set(files.value.filter(f => f.selected).map(f => f.entry.path));
-            const items = entries.map(e => itemFor(dataset, e, selected.has(e.path) ? { selected: true } : {}));
+            const items = await markModelSet(dataset, entries.map(e => itemFor(dataset, e, selected.has(e.path) ? { selected: true } : {})));
+            if (stale()) return;
             files.value = sortItems(items);
             unreadable.value = false;
             if (items.length) {
