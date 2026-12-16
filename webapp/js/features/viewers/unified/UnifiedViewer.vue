@@ -64,7 +64,8 @@
  * type are unchanged. The scene, the loaders and the measure tool are modules next
  * to this view.
  *
- * The measurements of a model and of a 3D Tiles set are saved and loaded (useModelMeasurements): Save, Delete saved and the
+ * The measurements of a model, of a 3D Tiles set and of the complete model of a model in blocks are saved and loaded
+ * (useModelMeasurements): Save, Delete saved and the
  * question before leaving with unsaved ones are the point-cloud viewer's. The other types keep theirs for the session.
  */
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
@@ -163,8 +164,9 @@ const GESTURES = NAV_GESTURES;
 // The hint that points to the keys and to that help is shown once on this device
 const navHintSeen = usePreference(PREF.UNIFIED_NAV_HINT, false);
 
-// The entries whose measurements are saved: a model and a 3D Tiles set (the other types keep theirs for the session)
-const SAVED_MEASUREMENT_TYPES = new Set([ddb.entry.type.MODEL, ddb.entry.type.TILES3D]);
+// The entries whose measurements are saved: a model, a 3D Tiles set and the folder of a model in blocks (its complete
+// model, saved in the folder's measurements.geojson); the other types keep theirs for the session
+const SAVED_MEASUREMENT_TYPES = new Set([ddb.entry.type.MODEL, ddb.entry.type.TILES3D, ddb.entry.type.DIRECTORY]);
 
 // The shapes of the 3D viewer: a height is the splat viewer's
 const MEASURE_KINDS = ['point', 'distance', 'area'];

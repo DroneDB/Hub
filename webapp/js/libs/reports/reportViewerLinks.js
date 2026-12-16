@@ -16,13 +16,12 @@
  */
 import { pathutils } from 'ddb';
 import { canOpenInMap, isGeoraster } from '@/libs/entryTypes';
-import { isMeasurementFile } from '@/libs/map/measurementStorage';
+import { isMeasurementFile, FOLDER_MEASUREMENTS } from '@/libs/map/measurementStorage';
 import { VIEW } from '@/libs/map/measurementFormat';
 import { measurementFileOf } from '@/libs/map/measurementOwner';
 import { fileViewUrl, savedViewUrl, viewerUrl } from '@/libs/views/viewLinks';
 
 const SIDECAR_SUFFIX = '_measurements.geojson';
-const FOLDER_FILE = 'measurements.geojson';
 
 /**
  * The files a view shows, as the map gets them: a base file that is not a georaster first, then the layers from the
@@ -70,7 +69,7 @@ export function ownerRouteOf(file, entries) {
     const shown = entries.filter(e => canOpenInMap(e) && !isMeasurementFile(e.path));
     /** @type {{ path: string, add: string[] } | null} */
     let route = null;
-    if (pathutils.basename(file) === FOLDER_FILE) {
+    if (pathutils.basename(file) === FOLDER_MEASUREMENTS) {
         // Several files make the folder the owner: the georasters first, they are what a map is made of
         const ordered = [...shown.filter(e => isGeoraster(e)), ...shown.filter(e => !isGeoraster(e))];
         if (ordered.length >= 2) route = { path: ordered[0].path, add: [ordered[1].path] };

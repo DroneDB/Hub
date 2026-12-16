@@ -19,7 +19,7 @@
  * adds a measurements file to the listing, which must not make the folder look like a different set of files.
  */
 import ddb from 'ddb';
-import { isMeasurementFile, MeasurementStorage } from '@/libs/map/measurementStorage';
+import { isMeasurementFile, folderMeasurementPath, MeasurementStorage } from '@/libs/map/measurementStorage';
 
 /** @typedef {{ entry?: { path: string, type?: number } | null, placeholder?: { path: string } | null }} ShownFile */
 
@@ -63,7 +63,7 @@ const sidecarPath = path => new MeasurementStorage(null, { path }).measurementPa
 export function standaloneMeasurementEntry(files) {
     const first = files.find(f => shownPath(f));
     const folder = first ? ddb.pathutils.getParentFolder(/** @type {string} */ (shownPath(first))) || '' : '';
-    return { path: folder ? `${folder}/measurements.geojson` : 'measurements.geojson' };
+    return { path: folderMeasurementPath(folder) };
 }
 
 /**

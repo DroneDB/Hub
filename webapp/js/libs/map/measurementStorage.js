@@ -3,7 +3,7 @@
  * application, the view sections, the migration of old files) is measurementFormat's: this reads
  * the file through it and writes what it gives back.
  */
-import { pathutils } from 'ddb';
+import ddb, { pathutils } from 'ddb';
 import { downloadText } from '@/libs/download';
 import { notify } from '@/libs/notify';
 import { isNotFound } from '@/libs/ddb/apiError';
@@ -14,9 +14,15 @@ import { VIEW, ownerOf, sectionOf, parse, write, writeNumbered, numberDocument, 
 import { RefSequence, renumberedMessage, idOf } from '@/libs/map/annotationIds';
 import { DEFAULT_SCHEMA, datasetReportSettings } from '@/libs/reports/reportSettings';
 
+/** The measurements file of a folder (a map of several files, the complete model of a model in blocks) */
+export const FOLDER_MEASUREMENTS = 'measurements.geojson';
+
+/** The measurements file of a folder ('' is the dataset root). @param {string} folder */
+export const folderMeasurementPath = folder => (folder ? `${folder}/${FOLDER_MEASUREMENTS}` : FOLDER_MEASUREMENTS);
+
 /** Whether a path is a measurements file (`<name>_measurements.geojson` or `measurements.geojson`). */
 export function isMeasurementFile(path) {
-    return path.endsWith('_measurements.geojson') || pathutils.basename(path) === 'measurements.geojson';
+    return path.endsWith('_measurements.geojson') || pathutils.basename(path) === FOLDER_MEASUREMENTS;
 }
 
 /**
@@ -231,16 +237,14 @@ export class MeasurementStorage {
     }
 
     /**
-     * Generate the measurements file path
+     * The measurements file of the entry: the file itself when it is one, `measurements.geojson` in a folder (the
+     * complete model of a model in blocks is a folder), else the file's sidecar `<name>_measurements.geojson`.
      * @returns {string} GeoJSON file path
      */
     getMeasurementPath() {
         const path = this.entry.path;
-
-        // If the path is already a measurements file, use it directly
         if (isMeasurementFile(path)) return path;
-
-        // Remove extension and add _measurements.geojson
+        if (ddb.entry.isDirectory(this.entry)) return folderMeasurementPath(path);
         return `${pathutils.dropExtension(path)}_measurements.geojson`;
     }
 

@@ -1,5 +1,6 @@
 /**
- * The saved measurements of the 3D viewer, as the user meets them: a model or a 3D Tiles set shows the measurements of its file
+ * The saved measurements of the 3D viewer, as the user meets them: a model, a 3D Tiles set or the complete model of a model in
+ * blocks (a folder: the folder's measurements.geojson) shows the measurements of its file
  * and offers Save to a user who may edit and Delete saved to one who may delete, as the point-cloud viewer does; a user who may
  * only read sees them and has neither; the other types keep theirs for the session; leaving with unsaved ones asks.
  * The scene, the measure tool and the build are stand-ins; the storage, the converter, the frame and the toolbar are the real ones.
@@ -11,7 +12,7 @@ import ddb from 'ddb';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
 import { createModelFrame } from './modelFrame';
 
-const gate = vi.hoisted(() => ({ type: null, level: 2, dataset: null, scene: null, tool: null, guard: null, error: null }));
+const gate = vi.hoisted(() => ({ type: null, path: null, level: 2, dataset: null, scene: null, tool: null, guard: null, error: null }));
 
 vi.mock('@/composables/useViewerEntry', async () => {
     const { ref } = await import('vue');
@@ -20,7 +21,7 @@ vi.mock('@/composables/useViewerEntry', async () => {
         useViewerEntry: () => {
             gate.error = ref('');
             return {
-                entry: ref({ path: 'odm/model.obj', type: gate.type }), dataset: ref(gate.dataset), permissions: ref(permissionsOfLevel(gate.level)),
+                entry: ref({ path: gate.path, type: gate.type }), dataset: ref(gate.dataset), permissions: ref(permissionsOfLevel(gate.level)),
                 loading: ref(false), error: gate.error, loadError: ref(null), entryLoaded: Promise.resolve(true)
             };
         }
@@ -69,7 +70,7 @@ vi.mock('./loaders', async () => {
     const { default: ddbLib } = await import('ddb');
     const load = () => Promise.resolve();
     const T = ddbLib.entry.type;
-    return { LOADERS: { [T.MODEL]: load, [T.TILES3D]: load, [T.POINTCLOUD]: load }, viewableEntry: entry => entry };
+    return { LOADERS: { [T.MODEL]: load, [T.TILES3D]: load, [T.DIRECTORY]: load, [T.POINTCLOUD]: load }, viewableEntry: entry => entry };
 });
 
 const { default: UnifiedViewer } = await import('./UnifiedViewer.vue');
@@ -88,12 +89,12 @@ const savedFeature = {
     properties: { id: 'saved-1', ref: '1', measurementType: 'point', frame: 'local', createdAt: '2026-01-01T00:00:00.000Z' }
 };
 
-async function open({ type = T.MODEL, level = 2, file = true, features = [savedFeature], readFails = false } = {}) {
-    Object.assign(gate, { type, level, tool: null, scene: null, guard: null });
-    stored = file ? { [PATH]: JSON.stringify({ type: 'FeatureCollection', features }) } : {};
+async function open({ type = T.MODEL, path = 'odm/model.obj', saved = PATH, level = 2, file = true, features = [savedFeature], readFails = false } = {}) {
+    Object.assign(gate, { type, path, level, tool: null, scene: null, guard: null });
+    stored = file ? { [saved]: JSON.stringify({ type: 'FeatureCollection', features }) } : {};
     gate.dataset = {
         info: vi.fn(async () => [{ properties: { permissions: permissionsOfLevel(2) } }]),
-        list: vi.fn(async () => (PATH in stored ? [{ path: PATH }] : [])),
+        list: vi.fn(async () => (saved in stored ? [{ path: saved }] : [])),
         getFileContents: vi.fn(async path => {
             if (!(path in stored)) throw Object.assign(new Error('Not found'), { status: 404 });
             return stored[path];
@@ -126,9 +127,13 @@ const menuButton = () => wrapper.find('[data-testid="overlay-menu-button"]');
 beforeEach(() => { stored = {}; });
 afterEach(() => { wrapper?.unmount(); wrapper = null; });
 
-describe.each([['a model', T.MODEL], ['a 3D Tiles set', T.TILES3D]])('%s with saved measurements', (_, type) => {
+describe.each([
+    ['a model', { type: T.MODEL }],
+    ['a 3D Tiles set', { type: T.TILES3D }],
+    ['the complete model of a model in blocks', { type: T.DIRECTORY, path: 'terra_obj', saved: 'terra_obj/measurements.geojson' }]
+])('%s with saved measurements', (_, entry) => {
     it('shows them to a user who may only read, with neither Save nor Delete saved', async () => {
-        await open({ type, level: 0 });
+        await open({ ...entry, level: 0 });
         expect(gate.tool.shapes).toHaveLength(1);
         expect(wrapper.find('[data-testid="measure-toolbar"]').exists()).toBe(true);
         expect(save().exists()).toBe(false);
@@ -136,14 +141,14 @@ describe.each([['a model', T.MODEL], ['a 3D Tiles set', T.TILES3D]])('%s with sa
     });
 
     it('offers Save to a user who may edit, and not Delete saved', async () => {
-        await open({ type, level: 1 });
+        await open({ ...entry, level: 1 });
         expect(gate.tool.shapes).toHaveLength(1);
         expect(save().exists()).toBe(true);
         expect(menuButton().exists()).toBe(false);
     });
 
     it('offers both to a user who may delete', async () => {
-        await open({ type, level: 2 });
+        await open({ ...entry, level: 2 });
         expect(save().exists()).toBe(true);
         expect(menuButton().exists()).toBe(true);
     });

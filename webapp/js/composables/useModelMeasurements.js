@@ -1,6 +1,7 @@
 /**
- * useModelMeasurements - the saved measurements of the 3D viewer's models and 3D Tiles sets: they are read from the file
- * of the entry when the model is placed in the scene, Save makes the file match the view (also with nothing left to save),
+ * useModelMeasurements - the saved measurements of the 3D viewer's models, 3D Tiles sets and complete models of models in
+ * blocks: they are read from the file of the entry (MeasurementStorage: a file's sidecar, a folder's measurements.geojson)
+ * when the model is placed in the scene, Save makes the file match the view (also with nothing left to save),
  * and Delete saved removes them from the file and the view. The measurements of the other views in the same file (the map's,
  * the point-cloud viewer's) are not shown and stay as they are; the file goes when nothing is left in it.
  *
