@@ -260,6 +260,15 @@ describe('StockpileVolumePanel on a map narrower than sm', () => {
         expect(hidden()).toBe(true);
     });
 
+    it('opens the folded settings on the Base field for a pile that records no base', async () => {
+        renderOn({ narrow: true }, { result: RESULT, baseUnknown: true });
+        document.body.appendChild(wrapper.element);
+        await wrapper.get('[data-testid="stockpile-choose-base"]').trigger('click');
+        await wrapper.vm.$nextTick();
+        expect(settings().element.style.display).not.toBe('none');
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="stockpile-base-method"]').element);
+    });
+
     it('never folds the settings on a map that is not narrow', () => {
         renderOn({ narrow: false }, { mode: 'click', result: RESULT });
         expect(toggle().exists()).toBe(false);
@@ -822,6 +831,20 @@ describe('StockpileVolumePanel comparison with another model', () => {
         compare({ canCompare: false, comparison: COMPARISON });
         expect(select().attributes('disabled')).toBeDefined();
         expect(select().element.value).toBe('old/dsm.tif');
+    });
+
+    it('asks for the base of a pile that records none, and shows none in the Base field until it is chosen', async () => {
+        compare({ canCompare: false, baseUnknown: true });
+        expect(wrapper.find('[data-testid="stockpile-comparison"]').exists()).toBe(false);
+        expect(wrapper.get('[data-testid="stockpile-base-unknown"]').text()).toMatch(/does not record the base/);
+        const base = wrapper.get('[data-testid="stockpile-base-method"]');
+        expect(base.element.value).toBe('');
+        await base.setValue('lowest_perimeter');
+        expect(wrapper.emitted('update:baseMethod')).toEqual([['lowest_perimeter']]);
+
+        await wrapper.setProps({ canCompare: true, baseUnknown: false });
+        expect(wrapper.find('[data-testid="stockpile-base-unknown"]').exists()).toBe(false);
+        expect(base.element.value).toBe('lowest_perimeter');
     });
 
     it('shows the reference, its volume, the signed change and the base elevation of each survey', () => {

@@ -24,7 +24,7 @@ import {
 } from '@/libs/map/stockpileStorage';
 import { isElevationRaster } from '@/libs/map/rasterUnit';
 import { friendlyStockpileError } from '@/libs/stockpileErrors';
-import { BASE_METHOD, isBaseMethod } from '@/libs/stockpileBase';
+import { isBaseMethod } from '@/libs/stockpileBase';
 
 // How long the outline of a pile rests before its volume is measured again: a vertex dragged, then another
 const REMEASURE_DELAY_MS = 400;
@@ -197,7 +197,8 @@ export const onMapMethods = {
 
     /**
      * What a pile is measured with: its outline, the elevation model it was measured on, and its base and flat elevation
-     * (`overrides` replaces the base and the flat elevation).
+     * (`overrides` replaces the base and the flat elevation). A pile saved before the base was recorded with it has none:
+     * it is not measured from a guess, which could be another base than the one of its volume, until the user chooses one.
      * @param {import('ol/Feature').default} feature
      * @param {{ baseMethod?: string, flatElevation?: number }} [overrides]
      */
@@ -206,7 +207,8 @@ export const onMapMethods = {
         const polygon = stockpilePolygonOf(feature, this._mapProjection());
         const path = this._stockpileModelOf(p);
         if (!polygon || !path) throw new Error('The pile has no outline or no elevation model to measure on');
-        const baseMethod = overrides.baseMethod ?? (isBaseMethod(p.basePlaneMethod) ? p.basePlaneMethod : BASE_METHOD.LOWEST_PERIMETER);
+        const baseMethod = overrides.baseMethod ?? p.basePlaneMethod;
+        if (!isBaseMethod(baseMethod)) throw new Error('The pile does not record the base it was measured from');
         const flatElevation = overrides.flatElevation ?? (typeof p.flatElevation === 'number' ? p.flatElevation : 0);
         return { polygon, path, baseMethod, flatElevation };
     },
@@ -322,9 +324,10 @@ export const onMapMethods = {
         if (!this._stockpileFeatureById(feature.get('id'))) return;
         feature.set('tooltipText', `${stockpileLabel(feature.getProperties(), this.currentUnitPref)} (not recalculated)`);
         updateFeatureTooltip(feature);
-        if (typeof this.showFlash === 'function') {
-            this.showFlash('The volume of the pile could not be calculated for its new outline: the figures shown are those of the previous one.', 'warning');
-        }
+        if (typeof this.showFlash !== 'function') return;
+        this.showFlash(isBaseMethod(feature.get('basePlaneMethod'))
+            ? 'The volume of the pile could not be calculated for its new outline: the figures shown are those of the previous one.'
+            : 'The pile does not record the base it was measured from, so its volume was not calculated for its new outline. Choose its base in Stockpile Volume to measure it again.', 'warning');
     },
 
     /**

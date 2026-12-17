@@ -163,9 +163,17 @@ const definition = {
         stockpileComparisonError() {
             return this._chosenComparisonState().error;
         },
-        /** Whether the chosen pile can be compared: it is a measurement of the map with a volume, and is not being measured itself */
+        /**
+         * Whether the chosen pile is a measurement that does not record the base its volume is from (a pile saved before the base
+         * was saved with it). The panel says so, and the pile is compared only once the user chose its base, which measures it again
+         */
+        stockpileBaseUnknown() {
+            return !!this._chosenStockpileFeatureId && !!this.stockpileResult && !isBaseMethod(this.stockpileResult.basePlaneMethod);
+        },
+        /** Whether the chosen pile can be compared: it is a measurement of the map with a volume of a known base, and is not being measured itself */
         stockpileCanCompare() {
-            return !!this._chosenStockpileFeatureId && !!this.stockpileResult && this._chosenComparisonState().measuring !== 'pile';
+            return !!this._chosenStockpileFeatureId && !!this.stockpileResult && !this.stockpileBaseUnknown
+                && this._chosenComparisonState().measuring !== 'pile';
         },
         /** The rasters the pile can be compared with: those the analysis tools accept on the map, but the one it was measured on */
         stockpileCompareCandidates() {
@@ -275,8 +283,8 @@ const definition = {
             // Shown as saved, with no request
             this._stockpileComparison = featureId ? comparisonOfProperties(p) : null;
             this.stockpileFlatElevation = typeof p.flatElevation === 'number' ? p.flatElevation : 0;
-            // The panel shows the base the pile was measured from (piles saved before the
-            // base was saved with them leave the panel's as it is)
+            // The panel shows the base the pile was measured from (a pile saved before the base was saved with it
+            // has none to show: stockpileBaseUnknown)
             if (isBaseMethod(p.basePlaneMethod)) this.stockpileBaseMethod = p.basePlaneMethod;
             this._savedStockpileMaterial = null;
             this._restoreStockpileMaterial(p);
@@ -613,7 +621,8 @@ const definition = {
         async chooseStockpileBaseMethod(method) {
             if (!isBaseMethod(method)) return;
             if (!this._chosenStockpileFeatureId) this._chosenStockpileBaseMethod = method;
-            if (method === this.stockpileBaseMethod) return;
+            // For a pile that records no base every pick is one, the panel's base too
+            if (method === this.stockpileBaseMethod && !this.stockpileBaseUnknown) return;
             this.stockpileBaseMethod = method;
             await this._remeasureWorkingStockpile();
         },

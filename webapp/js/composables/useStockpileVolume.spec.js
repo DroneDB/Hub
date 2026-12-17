@@ -1849,6 +1849,29 @@ describe('the comparison of a pile with another elevation model', () => {
         expect(pile.stockpileCompareCandidates.value.map(c => c.path)).toEqual(['old/dsm.tif']);
     });
 
+    it('compares a pile saved without its base only once the user chose one, which measures the pile again and records it', async () => {
+        netVolumeOf = { lowest_perimeter: 90 };
+        answerOf = { 'old/dsm.tif': { netVolume: 60, baseElevation: 5, area2d: 50 } };
+        const feature = await chosen({ basePlaneMethod: undefined });
+        expect(pile.stockpileBaseUnknown.value).toBe(true);
+        expect(pile.stockpileCanCompare.value).toBe(false);
+
+        await pile.compareStockpileWith('old/dsm.tif');
+        expect(measureCalls).toEqual([]);
+        expect(feature.get('netVolume')).toBe(100);
+        expect(comparisonOf(feature).referenceRaster).toBeUndefined();
+
+        // The base the panel had before is a choice too
+        expect(pile.stockpileBaseMethod.value).toBe('lowest_perimeter');
+        await pile.chooseStockpileBaseMethod('lowest_perimeter');
+        expect(feature.getProperties()).toMatchObject({ netVolume: 90, basePlaneMethod: 'lowest_perimeter' });
+        expect(pile.stockpileBaseUnknown.value).toBe(false);
+
+        await pile.compareStockpileWith('old/dsm.tif');
+        expect(measureCalls.map(c => [c.path, c.baseMethod])).toEqual([['dsm.tif', 'lowest_perimeter'], ['old/dsm.tif', 'lowest_perimeter']]);
+        expect(comparisonOf(feature)).toMatchObject({ referenceVolume: 60, volumeChange: 30 });
+    });
+
     it('compares with the file the picker gives, and with nothing when it is closed', async () => {
         answerOf = { 'other/dsm.tif': { netVolume: 60, baseElevation: 5, area2d: 50 } };
         const feature = await chosen();
@@ -2142,6 +2165,21 @@ describe('the outline of a pile on the map changes', () => {
         await settle();
         expect(first.get('netVolume')).toBe(11);
         expect(second.get('netVolume')).toBe(22);
+    });
+
+    it('keeps the figures of a pile that records no base, asks no volume from a guessed one, and says what to do', async () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const feature = addPile({ netVolume: 80, basePlaneMethod: undefined });
+        moveOutline(feature, 1000);
+
+        pile.remeasureStockpileFeature(feature);
+        await vi.advanceTimersByTimeAsync(400);
+
+        expect(measureCalls).toEqual([]);
+        expect(feature.get('netVolume')).toBe(80);
+        expect(feature.get('tooltipText')).toMatch(/not recalculated/);
+        expect(flash.mock.calls.map(([text]) => text)).toEqual([expect.stringMatching(/Choose its base/)]);
+        error.mockRestore();
     });
 
     it('keeps the figures and says so on the label and with a flash when the volume cannot be had, then recovers', async () => {

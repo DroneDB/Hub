@@ -203,6 +203,13 @@
                     Fill volume is not applicable for the selected base plane method.
                 </PanelNote>
 
+                <!-- A pile saved without its base: its volume is not comparable with one of a base chosen for it -->
+                <PanelNote v-if="baseUnknown" severity="warn" class="comparison-note" data-testid="stockpile-base-unknown">
+                    This pile does not record the base it was measured from, so it cannot be compared with another model. Choose its
+                    base to measure it again: the figures above change if the base is another one.
+                    <button type="button" class="link-btn" :disabled="loading" data-testid="stockpile-choose-base" @click="goToBase">Choose the base</button>
+                </PanelNote>
+
                 <!-- The pile against the same pile on another elevation model (a survey of another date). The control is off while
                      the pile itself is measured; the rows wait for the server with the pile's figures in view -->
                 <div v-if="canCompare || comparison || comparisonLoading" class="comparison" data-testid="stockpile-comparison">
@@ -228,7 +235,7 @@
                         </div>
                     </div>
                     <template v-if="comparison && !comparisonLoading">
-                        <PanelNote v-if="baseMethod !== flatMethod" class="comparison-note" data-testid="stockpile-comparison-bases">
+                        <PanelNote v-if="localBaseMethod !== flatMethod" class="comparison-note" data-testid="stockpile-comparison-bases">
                             Each survey is measured from its own base.
                         </PanelNote>
                         <PanelNote v-if="uncoveredText" severity="warn" role="status" class="comparison-note" data-testid="stockpile-comparison-coverage">
@@ -280,13 +287,14 @@
                             <i class="fas fa-info-circle" />
                         </button>
                     </span>
-                    <select id="stockpile-volume-panel-base-plane-method" v-model="localBaseMethod" class="panel-select"
+                    <select id="stockpile-volume-panel-base-plane-method" ref="baseSelect" v-model="localBaseMethod" class="panel-select"
                             :disabled="loading" data-testid="stockpile-base-method">
+                        <option v-if="baseUnknown" value="" disabled>Not recorded</option>
                         <option v-for="m in baseMethods" :key="m.id" :value="m.id">{{ m.name }}</option>
                     </select>
                 </div>
                 <!-- The elevation of the flat base, in the unit of the user; the pile is measured again when it is typed -->
-                <div v-if="baseMethod === flatMethod" class="panel-row flat-elevation">
+                <div v-if="localBaseMethod === flatMethod" class="panel-row flat-elevation">
                     <label for="stockpile-volume-panel-flat-elevation" class="section-label">Flat elevation</label>
                     <span class="field-with-unit">
                         <input id="stockpile-volume-panel-flat-elevation" v-model.lazy.number="localFlatElevation" type="number" step="any" class="panel-input"
@@ -428,6 +436,8 @@ export default {
         editing: { type: Boolean, default: false },
         // The base of the pile shown; a pick is emitted (update:baseMethod) and the pile measured again
         baseMethod: { type: String, default: BASE_METHOD.LOWEST_PERIMETER },
+        // The pile shown does not record the base it was measured from: no base is shown, and the user is asked for it
+        baseUnknown: { type: Boolean, default: false },
         // The elevation of the flat base, in metres
         flatElevation: { type: Number, default: 0 },
         sensitivity: { type: Number, default: 0.5 },
@@ -479,7 +489,7 @@ export default {
         // Below `sm`, while a mode is active or a result shows, the settings (model, base plane, material, detection) fold
         foldable() { return !!this.mapSize?.narrow && !!(this.mode || this.result); },
         localBaseMethod: {
-            get() { return this.baseMethod; },
+            get() { return this.baseUnknown ? '' : this.baseMethod; },
             set(v) { this.$emit('update:baseMethod', v); }
         },
         // The flat elevation in the user's unit; the prop stays metres
@@ -630,7 +640,7 @@ export default {
         showFillRow() {
             if (!this.result) return true;
             const fill = Number(this.result.fillVolume);
-            const m = this.baseMethod;
+            const m = this.localBaseMethod;
             if (m === BASE_METHOD.LOWEST_PERIMETER) return false;
             if (m === BASE_METHOD.FLAT && (!isFinite(fill) || fill === 0)) return false;
             return true;
@@ -667,7 +677,13 @@ export default {
         /** Brings a part of the panel (the prompt of the mode, the result) into the visible part of the sheet */
         async scrollTo(ref) {
             await this.$nextTick();
-            this.$refs[ref]?.scrollIntoView?.({ block: 'nearest' });
+            /** @type {HTMLElement|undefined} */ (this.$refs[ref])?.scrollIntoView?.({ block: 'nearest' });
+        },
+        /** The user is asked for the base of the pile: its field, in the settings a narrow map may have folded */
+        async goToBase() {
+            this.settingsOpen = true;
+            await this.scrollTo('baseSelect');
+            /** @type {HTMLSelectElement|undefined} */ (this.$refs.baseSelect)?.focus();
         },
         /** Brings the row of a pile into the visible part of the list */
         async scrollToPile(id) {

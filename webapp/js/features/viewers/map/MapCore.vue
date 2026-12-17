@@ -69,7 +69,7 @@
                                   v-model:radius="stockpileRadius" v-model:material="stockpileMaterial"
                                   v-model:custom-density="stockpileCustomDensity" v-model:custom-cost-per-ton="stockpileCustomCostPerTon"
                                   v-model:title="stockpileTitle" v-model:description="stockpileDescription"
-                                  :base-method="stockpileBaseMethod" :flat-elevation="stockpileFlatElevation"
+                                  :base-method="stockpileBaseMethod" :base-unknown="stockpileBaseUnknown" :flat-elevation="stockpileFlatElevation"
                                   :visible="stockpilePanelVisible" :loading="stockpileLoading" :error="stockpileError"
                                   :result="stockpileResult" :piles="stockpilePiles" :piles-loading="stockpilePilesLoading" :piles-error="stockpilePilesError"
                                   :piles-base="stockpilePilesBase" :added-piles="stockpileAddedPiles"
