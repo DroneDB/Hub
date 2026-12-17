@@ -1,5 +1,6 @@
 // @ts-check
 import { formatNumber, EMPTY_CELL, PRECISION } from '@/libs/format';
+import pathutils from '@/libs/ddb/pathutils';
 
 /**
  * The unit the values of a single-band raster are shown in (Raster Analysis: range, area
@@ -8,7 +9,8 @@ import { formatNumber, EMPTY_CELL, PRECISION } from '@/libs/format';
  * A raster's own unit is its band's unit type, as libddb's raster value info reports it. An
  * elevation model without one is in metres: libddb reads the elevations of a band without a unit
  * type as metres (volumes, stockpiles, profiles, contours). Any other raster without a unit type
- * (raw sensor values, such as the digital numbers of a thermal mosaic) has no unit.
+ * (raw sensor values, such as the digital numbers of a thermal mosaic, or the values of a vegetation
+ * index) has no unit.
  */
 
 /** The unit of the elevations of an elevation model without a unit type */
@@ -18,30 +20,64 @@ export const ELEVATION_UNIT = 'm';
 // point or signed integers; images are unsigned integers
 const ELEVATION_DATA_TYPES = new Set(['Float32', 'Float64', 'Int16', 'Int32']);
 
+// A word of a file name, between characters that are no letters ("site_DSM2.tif", "NDVI.data.tif")
+const nameWord = (/** @type {string} */ words) => new RegExp(`(?:^|[^a-z])(?:${words})(?![a-z])`, 'i');
+// What the tools that make elevation models call them: DSM, DTM, DEM, nDSM, CHM, and MDS, MDT, MNS, MNT
+const ELEVATION_NAME = nameWord('n?dsm|dtm|dem|chm|mds|mdt|mns|mnt|elevation|height');
+// The vegetation indices of libddb (its Plant Health formulas) and the LCI of DJI Terra, as an export names its file.
+// GLI and VARI are left out: "gli" and "vari" are words of a file name in Italian
+const INDEX_NAME = nameWord('[egv]?ndvi|ndre|ndwi|ndyi|[mo]?savi|evi|arvi|grvi|exg|mpri|lci');
+// A normalised index is a ratio between -1 and 1
+const INDEX_RANGE = Object.freeze({ min: -1, max: 1 });
+
 /**
- * @typedef {{ bandCount?: number, dataType?: string, isThermal?: boolean, unit?: string }} RasterValueInfo
+ * @typedef {{ bandCount?: number, dataType?: string, isThermal?: boolean, unit?: string, valueMin?: number, valueMax?: number }} RasterValueInfo
  *   what libddb's raster value info says of a raster (getRasterValueInfo)
  */
 
 /**
- * Whether the raster is an elevation model (DSM, DTM): one band, of floating point or signed
- * integer samples, and not thermal.
- * @param {RasterValueInfo | null | undefined} info
+ * Whether every value of the raster is one a normalised index can have. Unknown without the range of the values.
+ * @param {RasterValueInfo} info
  */
-export function isElevationRaster(info) {
+function hasIndexRange({ valueMin, valueMax }) {
+    return typeof valueMin === 'number' && typeof valueMax === 'number' && valueMin >= INDEX_RANGE.min && valueMax <= INDEX_RANGE.max;
+}
+
+/**
+ * Whether the raster is an elevation model (DSM, DTM): one band, of floating point or signed integer samples, not
+ * thermal, and not a vegetation index, which a tool writes as the same kind of file (NDVI.tif of DJI Terra and
+ * Pix4Dfields: one Float32 band without a unit type).
+ *
+ * libddb says nothing that tells the two apart (no kind, no band description), so this is a rule of thumb:
+ * - the values are all between -1 and 1: an index, unless the file is named as an elevation model (dsm.tif and dtm.tif
+ *   of ODM for flat ground at sea level);
+ * - any other values, or a range that is not known: an elevation model, unless the file is named as an index (an index
+ *   without bounds, or with a few outliers).
+ * A name that says both, or neither, leaves it to the values. What it gets wrong: an elevation model of ground within
+ * a metre of zero whose name does not say what it is (no elevation, slope or volume for it), and an index with values
+ * beyond 1 whose name does not say it (its values are taken for metres).
+ * @param {RasterValueInfo | null | undefined} info
+ * @param {string | null | undefined} path  the path of the file: its name is part of the rule
+ */
+export function isElevationRaster(info, path) {
     if (!info || info.isThermal) return false;
-    return Number(info.bandCount) === 1 && ELEVATION_DATA_TYPES.has(info.dataType ?? '');
+    if (Number(info.bandCount) !== 1 || !ELEVATION_DATA_TYPES.has(info.dataType ?? '')) return false;
+    const name = pathutils.basename(path ?? '');
+    const named = { elevation: ELEVATION_NAME.test(name), index: INDEX_NAME.test(name) };
+    if (named.elevation !== named.index) return named.elevation;
+    return !hasIndexRange(info);
 }
 
 /**
  * The unit of the values of the raster: its own, else metres for an elevation model, else none.
  * @param {RasterValueInfo | null | undefined} info
+ * @param {string | null | undefined} path  the path of the file (isElevationRaster)
  * @returns {string}
  */
-export function rasterValueUnit(info) {
+export function rasterValueUnit(info, path) {
     if (!info) return '';
     if (info.unit) return info.unit;
-    return isElevationRaster(info) ? ELEVATION_UNIT : '';
+    return isElevationRaster(info, path) ? ELEVATION_UNIT : '';
 }
 
 // The units of the band as the files and libddb write them, in the one symbol the Hub shows

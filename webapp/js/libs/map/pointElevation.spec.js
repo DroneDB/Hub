@@ -85,6 +85,14 @@ describe('read', () => {
         expect(dataset.getRasterPointValueAt).not.toHaveBeenCalled();
     });
 
+    it('skips a vegetation index above the elevation model, though it is one band of floating point values too', async () => {
+        // With an outlier beyond 1, so the name of the file is what says it
+        infos['index/NDVI.tif'] = { ...DSM, valueMin: -3.5, valueMax: 0.959 };
+        values['index/NDVI.tif'] = 0.42;
+        sources = [source('index/NDVI.tif'), source('dsm.tif')];
+        expect(await elevation.read([11.5, 43.5])).toEqual({ elevation: 123.456, raster: 'dsm.tif' });
+    });
+
     it('gives none for no data at the point, and not the value of a model below', async () => {
         infos['below.tif'] = DSM;
         values['below.tif'] = 5;

@@ -252,7 +252,7 @@ const definition = {
             const seedRamp = async path => {
                 try {
                     const info = await dataset.getRasterValueInfo(path);
-                    this.rasterUnits = { ...this.rasterUnits, [path]: defaultVizParams(info).unit };
+                    this.rasterUnits = { ...this.rasterUnits, [path]: defaultVizParams(info, { path }).unit };
                     // Styled by the user, or shown with the style of a saved view, while the info was read
                     if (styled(path) || kept(path)) return;
                     if (!hasDefaultRamp(info)) return;

@@ -61,7 +61,7 @@ watch([layers, automaticPaths], async ([list, automatic]) => {
         asked.add(path);
         try {
             const info = await dataset.getRasterValueInfo(path);
-            read.value = { ...read.value, [path]: { unit: defaultVizParams(info).unit, range: automaticRange(info) } };
+            read.value = { ...read.value, [path]: { unit: defaultVizParams(info, { path }).unit, range: automaticRange(info) } };
         } catch (e) {
             // The legend shows without a unit, and none for a range it cannot know
             console.warn(`Failed to read the value info of ${path}:`, e);

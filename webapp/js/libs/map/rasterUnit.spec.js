@@ -27,6 +27,29 @@ describe('isElevationRaster', () => {
         expect(isElevationRaster({ unit: '' })).toBe(false);
         expect(isElevationRaster(null)).toBe(false);
     });
+
+    // A vegetation index is the same kind of file (NDVI.tif of DJI Terra and Pix4Dfields: Float32, one band, no unit):
+    // the range of the values tells it, and the name of the file where the range does not
+    const INDEX = { ...DSM, valueMin: 0.106, valueMax: 0.959 };
+    const HILL = { ...DSM, valueMin: 154.72, valueMax: 168.83 };
+    it.each([
+        ['an index, by its values', INDEX, 'index/NDVI.data.tif', false],
+        ['an index under a name that says nothing', INDEX, 'field 3.tif', false],
+        ['an index with outliers, by its name', { ...DSM, valueMin: -191, valueMax: 4.2 }, 'flight_GNDVI.tif', false],
+        ['an index without bounds, by its name', { ...DSM, valueMin: 0.4, valueMax: 7.5 }, 'terra/index_map/evi2.tif', false],
+        ['an elevation model, by its values', HILL, 'odm_dem/dtm.tif', true],
+        ['an elevation model under a name that says nothing', HILL, 'site.tif', true],
+        ['flat ground at sea level, by its name', { ...DSM, valueMin: -0.4, valueMax: 0.9 }, 'odm_dem/dsm.tif', true],
+        ['flat ground at sea level in a numbered file', { ...DSM, valueMin: 0.1, valueMax: 0.8 }, 'beach_DTM2.tif', true],
+        ['an elevation model of a folder named as an index', HILL, 'ndvi/site.tif', true],
+        ['an elevation model whose name has a word that only begins as one of an index', HILL, 'levi_ndvia.tif', true],
+        ['a file named as both, by its values: an index', INDEX, 'dsm_ndvi.tif', false],
+        ['a file named as both, by its values: an elevation model', HILL, 'dsm_ndvi.tif', true],
+        ['an elevation model whose range is not known', DSM, undefined, true]
+    ])('tells %s', (_, info, path, elevation) => {
+        expect(isElevationRaster(info, path)).toBe(elevation);
+        expect(rasterValueUnit(info, path)).toBe(elevation ? 'm' : '');
+    });
 });
 
 describe('rasterValueUnit', () => {

@@ -58,10 +58,11 @@ export function defaultRescale(info) {
 /**
  * The default style of the raster that the value info describes.
  * @param {ValueInfo|null|undefined} info
- * @param {{ index?: boolean }} [options]  index: the raster is shown as a vegetation index
+ * @param {{ index?: boolean, path?: string|null }} [options]  index: the raster is shown as a vegetation index; path: the
+ *   path of the file, for the unit of a raster whose band has none (rasterValueUnit)
  * @returns {DefaultVizParams}
  */
-export function defaultVizParams(info, { index = false } = {}) {
+export function defaultVizParams(info, { index = false, path = null } = {}) {
     const thermal = !!(info && info.isThermal);
     // The unit of a thermal raster: its band's; none for the raw counts of a sensor, which are no temperatures
     const bandUnit = thermalBandUnit(info);
@@ -69,7 +70,7 @@ export function defaultVizParams(info, { index = false } = {}) {
     const params = {
         colormap: thermal ? THERMAL_COLORMAP : (index ? INDEX_COLORMAP : GENERIC_COLORMAP),
         rescale: defaultRescale(info),
-        unit: thermal ? bandUnit : rasterValueUnit(info)
+        unit: thermal ? bandUnit : rasterValueUnit(info, path)
     };
     // Only a thermal raster whose unit is known has a unit to convert to; a formula on another raster would change its values
     if (bandUnit) params.formula = thermalFormulaOfUnit(bandUnit);

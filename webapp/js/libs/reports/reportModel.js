@@ -81,7 +81,7 @@ export function resolveCover(coverView, layerInfo) {
     const state = deleted ? null : coverView?.state ?? null;
     const all = state?.layers ?? [];
     const pick = (/** @type {any} */ l) => ({ path: l.path, hash: l.hash ?? '', opacity: l.opacity ?? 1, vizParams: l.vizParams ?? null });
-    const elevation = all.find(l => isElevationRaster(layerInfo[l.path]));
+    const elevation = all.find(l => isElevationRaster(layerInfo[l.path], l.path));
     const shown = state?.timeline ? all.filter(l => l.path === state.timeline.current) : all;
     return {
         deleted,

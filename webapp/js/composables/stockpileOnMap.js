@@ -290,7 +290,7 @@ export const onMapMethods = {
         try {
             const info = await this.dataset.getRasterValueInfo(path);
             if (!isCurrent()) return;
-            if (!isElevationRaster(info)) {
+            if (!isElevationRaster(info, path)) {
                 this._setComparisonState(id, { error: `${pathutils.basename(path)} is not an elevation model, so the pile cannot be compared with it.` });
                 return;
             }

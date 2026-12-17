@@ -87,9 +87,9 @@ export function createPointElevation({ getDataset, getSources, isLive = () => tr
         for (const source of getSources()) {
             if (!footprintContains(source.entry, lonLat)) continue;
             const info = await infoOf(dataset, source);
-            if (!isElevationRaster(info)) continue;
+            if (!isElevationRaster(info, source.path)) continue;
             // An elevation model without a unit is in metres; one in a unit that is no length is no elevation model
-            const unitName = rasterValueUnit(info);
+            const unitName = rasterValueUnit(info, source.path);
             const unit = unitName ? elevationUnitOf(unitName) : LINEAR_UNITS.METRE;
             if (!unit) continue;
             // The topmost model that holds the point decides: no data at the point is no elevation, not the one of a model below

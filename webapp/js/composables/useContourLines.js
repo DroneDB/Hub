@@ -86,7 +86,7 @@ const definition = {
                 }
                 // The unit the panel shows (an elevation model without a unit type is in metres): the one of the labels
                 this.contourUnit = rasterInfoLike.unit || '';
-                this.contourElevation = isElevationRaster(rasterInfoLike);
+                this.contourElevation = isElevationRaster(rasterInfoLike, this.rasterFilePath);
             }
             this.contourError = null;
             // A task of an earlier request has nothing to say to a new one

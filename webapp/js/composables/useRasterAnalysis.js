@@ -833,7 +833,7 @@ const definition = {
                     path: this.rasterFilePath,
                     width: Number(info.width),
                     height: Number(info.height),
-                    unit: rasterValueUnit(info),
+                    unit: rasterValueUnit(info, this.rasterFilePath),
                     isThermal: !!info.isThermal
                 };
                 return this._rasterDimsCache;

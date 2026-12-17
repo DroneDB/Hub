@@ -295,7 +295,7 @@ export default {
         },
         // An elevation model has elevations; any other raster has values
         isElevation() {
-            return isElevationRaster(this.rasterInfo);
+            return isElevationRaster(this.rasterInfo, this.filePath);
         },
         panelTitle() {
             return this.isThermal ? 'Thermal' : 'Raster Analysis';
@@ -503,7 +503,7 @@ export default {
         // Without value info there is no range to stretch to: the tiles keep the server's own stretch (no rescale), not
         // the range of the fallback info
         useDefaults() {
-            const defaults = defaultVizParams(this.bandInfo);
+            const defaults = defaultVizParams(this.bandInfo, { path: this.filePath });
             this.selectedFormula = defaults.formula || '';
             this.selectedColormap = defaults.colormap;
             this.rescale = this.loadError ? '' : defaults.rescale;

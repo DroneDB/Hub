@@ -901,10 +901,14 @@ describe('RasterAnalysisControls results', () => {
     it.each([
         ['an elevation model', DSM_INFO, true],
         ['an image', RAW_INFO, false],
-        ['a thermal raster', { isThermal: true, isDirectValue: true, bandCount: 1, dataType: 'Float32', unit: 'K', sensorId: '', valueMin: 280, valueMax: 308 }, false]
-    ])('tells the profile chart that %s is an elevation model: %s', async (_, info, elevation) => {
-        await render({ profile: { samples: [] } }, info);
-        expect(wrapper.findComponent({ name: 'RasterProfileChart' }).props('elevation')).toBe(elevation);
+        ['a thermal raster', { isThermal: true, isDirectValue: true, bandCount: 1, dataType: 'Float32', unit: 'K', sensorId: '', valueMin: 280, valueMax: 308 }, false],
+        ['a vegetation index with an outlier, by the name of its file', { ...DSM_INFO, valueMin: -3.5, valueMax: 0.959 }, false, 'index/NDVI.tif']
+    ])('tells the profile chart that %s is an elevation model: %s', async (_, info, elevation, filePath = 'odm_dem/dsm.tif') => {
+        await render({ profile: { samples: [] }, filePath }, info);
+        const chart = wrapper.findComponent({ name: 'RasterProfileChart' });
+        expect(chart.props('elevation')).toBe(elevation);
+        // An elevation model without a unit type is in metres; an index has no unit
+        if (!info.isThermal && info.bandCount === 1) expect(chart.props('unit')).toBe(elevation ? 'm' : '');
     });
 
     it('shows the spot value large, with where it was read beside it', async () => {
