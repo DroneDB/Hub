@@ -486,6 +486,29 @@ describe('applying the state of the parent', () => {
         expect(v.getCenter()).toEqual([100, 200]);
     });
 
+    it('leaves the map where the user is moving it when a state with the position from before the move comes', async () => {
+        const stopAt = (path, view) => stateOf([DSM, ORTHO], { timeline: { current: path }, ...(view ? { view } : {}) });
+        start(stopAt(DSM));
+        await settle();
+        const v = olMap.getView();
+        const position = () => [v.getCenter(), v.getZoom(), v.getRotation()];
+        // A drag, a zoom and a rotation that have not ended: no moveend yet
+        v.setCenter([500, 300]);
+        v.setZoom(7);
+        v.setRotation(0.25);
+        target.value = stopAt(ORTHO);
+        await settle();
+        expect(position()).toEqual([[500, 300], 7, 0.25]);
+        // The move ends and is reported; going back to the state from before it puts its position on the map
+        const before = target.value;
+        olMap.dispatchEvent('moveend');
+        expect(reported().view).toEqual({ center: [500, 300], zoom: 7, rotation: 0.25 });
+        await settle();
+        target.value = before;
+        await settle();
+        expect(position()).toEqual([[10, 20], 5, 0]);
+    });
+
     it('draws the basemap of the state without saving it as the preference', async () => {
         start();
         await settle();

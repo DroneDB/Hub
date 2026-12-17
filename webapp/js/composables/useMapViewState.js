@@ -25,6 +25,11 @@
  * and the state, both ways, and never emits a state that matches the parent's. Nothing is
  * reported before the map shows the state's layers: until then what it shows is not a state.
  *
+ * The position of a state is put on the map once: when the state brings another one than the last the map was given or
+ * reported (a view opened, another view, Back). A pan, a zoom or an animation is reported at its end only, so a state
+ * that comes meanwhile for another reason (a stop of the timeline) still has the position from before it, and leaves
+ * the map where the user has it.
+ *
  * The dataset map has no view of its own: `datasetMapState` is what it shows as a state (its georasters as the map draws
  * them, the top one the base), for a view saved from it or a report made from it.
  *
@@ -82,6 +87,9 @@ export function useMapViewState(ctx) {
     // The parent's state lists the layers in another order than the rows, and the map has not
     // rebuilt them yet: the rows are the old order, not a reorder by the user
     let orderPending = false;
+    // The position of the last state that was put on the map or reported from it
+    /** @type {MapPosition|null} */
+    let knownPosition = null;
 
     /** The path of the base file when the map draws it as a raster that is no layer of the state, else null. @param {ViewState|null} target */
     const baseOnlyPath = target => (target && !target.layers.some(l => l.path === target.base.path) ? target.base.path : null);
@@ -162,7 +170,9 @@ export function useMapViewState(ctx) {
         const target = view();
         if (!target || !caughtUp(target)) return;
         const current = currentState(target);
-        if (!sameView(current, target) || !samePosition(current.view, target.view) || !sameStop(current, target)) emit('update:view', current);
+        if (sameView(current, target) && samePosition(current.view, target.view) && sameStop(current, target)) return;
+        knownPosition = current.view;
+        emit('update:view', current);
     }
 
     /** @param {ViewState} target */
@@ -208,10 +218,15 @@ export function useMapViewState(ctx) {
         }
     }
 
-    /** A state without a position leaves the map where the file fits it. @param {ViewState} target */
+    /**
+     * A state without a position leaves the map where the file fits it, and one with the position the map was last given
+     * or reported leaves it where it is.
+     * @param {ViewState} target
+     */
     function applyPosition(target) {
         const olView = map.value && map.value.getView();
-        if (!olView || !target.view) return;
+        if (!olView || !target.view || samePosition(knownPosition, target.view)) return;
+        knownPosition = target.view;
         if (samePosition(positionOf(olView), target.view)) return;
         olView.setCenter(target.view.center);
         olView.setZoom(target.view.zoom);
@@ -266,6 +281,7 @@ export function useMapViewState(ctx) {
     watch(map, m => {
         unByKey(moveKey);
         moveKey = null;
+        knownPosition = null;
         if (!m) return;
         if (view()) apply();
         // lifetime: paired (removed when the map changes and with the owner)
