@@ -42,7 +42,8 @@ const TILES3D_FIRST_RENDER_MS = 5000;
 // tileset, as a model of many materials is slow to show its first tiles
 const MODEL_FIRST_RENDER_MS = 20000;
 
-const name = entry => ddb.pathutils.basename(entry.path);
+/** The name of what is shown: the dataset root has no name in its path and brings its own (useViewerEntry) */
+const name = entry => entry.label ?? ddb.pathutils.basename(entry.path);
 
 /** A tileset streamed coarse-to-fine: the coarse tiles stay up while finer ones load (no holes). */
 async function addTileset(scene, url, errorTarget) {
@@ -290,7 +291,7 @@ async function showModelTiles(scene, url, onGlobe, label, icon) {
 async function loadModelSet(scene, entry, dataset) {
     scene.view.loadingText = 'Loading the blocks of the 3D model...';
     const set = await readModelSet(dataset, entry.path);
-    if (!set) throw new Error(`The folder '${name(entry)}' holds no 3D model in blocks to show.\n\nIts metadata.xml places fewer than two models. A dataset indexed before DroneDB read these files needs a rescan.`);
+    if (!set) throw new Error(`The ${entry.path ? 'folder' : 'dataset'} '${name(entry)}' holds no 3D model in blocks to show.\n\nIts metadata.xml places fewer than two models. A dataset indexed before DroneDB read these files needs a rescan.`);
     const { blocks } = set;
 
     const read = await Promise.all(blocks.map(async block => {

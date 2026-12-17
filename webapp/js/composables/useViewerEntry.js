@@ -23,13 +23,15 @@
  * empty means there is nothing to load: no request is made, no error is set, and `entryLoaded`
  * is false. `allowMissing` lets a file that is not in the dataset load as `entry = null` (the
  * rest of the viewer still opens, and `entryLoaded` is true); other failures stay errors.
- * `title: null` leaves the page title to the caller.
+ * `title: null` leaves the page title to the caller. A viewer that shows folders says so with `acceptsRoot`: an address
+ * that names the dataset root then gives a folder entry with an empty path and the name of the dataset as its `label`; for
+ * any other viewer it is a link that is not valid.
  */
 import { onBeforeUnmount, ref, shallowRef, unref } from 'vue';
 import { useRoute } from 'vue-router';
 import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
-import { filePathOfRoute } from '@/libs/dataset/datasetLinks';
+import { filePathOfRoute, isRootViewer } from '@/libs/dataset/datasetLinks';
 import { setTitle } from '@/libs/utils';
 import { ApiError, InvalidLinkError, isNotFound } from '@/libs/ddb/apiError';
 import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
@@ -45,8 +47,9 @@ import { useDatasetSessionStore } from '@/stores/datasetSession';
  * @param {string|import('vue').Ref<string|null>|Promise<string|null>|(() => string|null|Promise<string|null>)} [options.path]
  *   the dataset path of the file, when the route does not name it (its `encodedPath` is used by default)
  * @param {boolean} [options.allowMissing]  a file that is not in the dataset loads as `entry = null`, not as an error
+ * @param {boolean} [options.acceptsRoot]  the viewer shows the dataset root too, as a folder
  */
-export function useViewerEntry({ types, accepts, typeLabel = 'this view', title, path: pathOption, allowMissing = false }) {
+export function useViewerEntry({ types, accepts, typeLabel = 'this view', title, path: pathOption, allowMissing = false, acceptsRoot = false }) {
     const route = useRoute();
     const entry = shallowRef(null);
     const dataset = shallowRef(null);
@@ -68,12 +71,12 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         if (sessionRoot && session.rootEntry === sessionRoot) session.setRootEntry(null);
     });
 
-    /** The dataset path of the file, or null when the caller has none to load. */
+    /** The dataset path of the file ('' is the dataset root), or null when the caller has none to load. */
     async function filePath() {
         if (pathOption === undefined) {
             const path = filePathOfRoute(route);
             // A link cut short or edited by hand
-            if (!path) throw new InvalidLinkError('This link is not valid: the file path in the address cannot be read.');
+            if (!path && !(acceptsRoot && isRootViewer(route))) throw new InvalidLinkError('This link is not valid: the file path in the address cannot be read.');
             return path;
         }
         return (await (typeof pathOption === 'function' ? pathOption() : unref(pathOption))) || null;
@@ -89,9 +92,11 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         if (path === null) return false;
         const ds = reg.Organization(String(org)).Dataset(String(slug));
         ddbURI.value = ds.remoteUri(path);
+        // The root is no entry of a listing: the dataset itself says whether it is there
+        const atRoot = path === '';
         let e = null;
         try {
-            e = await ds.listOne(path);
+            if (!atRoot) e = await ds.listOne(path);
         } catch (listError) {
             if (allowMissing && isMissing(listError)) {
                 // The viewer opens without it
@@ -113,7 +118,9 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
                 session.setRootEntry(root);
                 sessionRoot = root;
             }
+            if (atRoot) e = { path, type: ddb.entry.type.DIRECTORY, label: (root && ddb.utils.entryLabel(root)) || String(slug) };
         } catch (permError) {
+            if (atRoot) throw permError;
             console.warn('Could not load dataset permissions:', permError);
         }
         permissions.value = granted;
@@ -122,8 +129,8 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
 
         // A viewer left while its file loads writes neither the selection nor the title: the next page has its own
         if (e && !unmounted) {
-            session.setSelectedFiles([{ path: ddbURI.value }]);
-            if (title !== null) setTitle(`${ddb.pathutils.basename(e.path)} - ${title}`);
+            session.setSelectedFiles(atRoot ? [] : [{ path: ddbURI.value }]);
+            if (title !== null) setTitle(`${e.label ?? ddb.pathutils.basename(e.path)} - ${title}`);
         }
         return true;
     }

@@ -1,5 +1,5 @@
 <template>
-    <ViewerShell id="unified-viewer" v-model:error="error" v-model:settings-open="showSettings" dark :loading="loading" :load-error="loadError"
+    <ViewerShell id="unified-viewer" v-model:error="error" v-model:settings-open="showSettings" :name="entry?.label" dark :loading="loading" :load-error="loadError"
                  :ready="ready" settings-button="bottom-right" settings-title="Display settings" settings-id="unified-settings"
                  nav-toolbar :gestures="GESTURES" :build="buildNotice" @home="goHome" @build="startBuild">
         <DialogHost :dialogs="dialogs" />
@@ -99,8 +99,8 @@ import { NAV_GESTURES, showNavHintOnce } from './navKeys';
 
 defineOptions({ name: 'UnifiedViewer' });
 
-// Type checks are the viewer's own (several types; .3tz indexed as generic)
-const { entry, dataset, permissions, loading, error, loadError, entryLoaded } = useViewerEntry({ title: '3D Viewer' });
+// Type checks are the viewer's own (several types; .3tz indexed as generic). The blocks of a model can be in the dataset root
+const { entry, dataset, permissions, loading, error, loadError, entryLoaded } = useViewerEntry({ title: '3D Viewer', acceptsRoot: true });
 // A file that is not built (yet) shows its build state with Build / Rebuild, and opens when the build ends
 // A model whose 3D Tiles could not be generated is offered in the model viewer, which shows its bm3d output; from an
 // embedded viewer (Viewer only) the model viewer opens as Viewer only too

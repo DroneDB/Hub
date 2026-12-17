@@ -134,4 +134,9 @@ describe('the loader of a model in blocks (a folder with the metadata.xml of DJI
         const scene = { ...recordingScene(), notify: { info: vi.fn() } };
         await expect(LOADERS[ddb.entry.type.DIRECTORY](scene, folder, blocksDataset([0, 1, 2]))).rejects.toThrow(/None of its 3 blocks/);
     });
+
+    it('names the dataset when the blocks are looked for in its root', async () => {
+        const root = { path: '', type: ddb.entry.type.DIRECTORY, label: 'Quarry' };
+        await expect(LOADERS[ddb.entry.type.DIRECTORY](recordingScene(), root, { search: async () => [] })).rejects.toThrow(/^The dataset 'Quarry' holds no 3D model in blocks/);
+    });
 });

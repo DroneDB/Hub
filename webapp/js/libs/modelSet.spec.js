@@ -5,7 +5,9 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import ddb from 'ddb';
-import { blocksOf, markModelSet, modelSetIn, modelSetOfBlock, OPEN_MODEL_SET } from './modelSet';
+import { createAppRouter } from '@/router';
+import { filePathOfRoute, isRootViewer } from '@/libs/dataset/datasetLinks';
+import { blocksOf, markModelSet, modelSetIn, modelSetOfBlock, modelSetUrl, OPEN_MODEL_SET } from './modelSet';
 
 const T = ddb.entry.type;
 const TILES = [{ role: 'model.3dtiles', url: '/b/tileset.json' }];
@@ -71,9 +73,21 @@ describe('modelSetOfBlock', () => {
         ['a block of DJI Terra', TERRA[1], 'terra_obj'],
         ['a model placed by another file', model('odm/odm_texturing/a.obj', 'odm/odm_georeferencing/coords.txt'), null],
         ['a model placed by nothing', model('other/house.obj'), null],
-        ['the only block', model('one/Block0/Block0.obj', 'one/metadata.xml'), null]
+        ['the only block', model('one/Block0/Block0.obj', 'one/metadata.xml'), null],
+        ['a block of a metadata.xml in the dataset root', model('Block1/Block1.obj', 'metadata.xml'), '']
     ])('%s', async (_, entry, folder) => {
-        const set = await modelSetOfBlock(datasetOf([...TERRA, model('one/Block0/Block0.obj', 'one/metadata.xml')]), entry);
+        const set = await modelSetOfBlock(datasetOf([
+            ...TERRA, model('one/Block0/Block0.obj', 'one/metadata.xml'), ...[0, 1].map(i => model(`Block${i}/Block${i}.obj`, 'metadata.xml'))
+        ]), entry);
         expect(set?.folder ?? null).toBe(folder);
+    });
+});
+
+describe('modelSetUrl', () => {
+    it.each([['a folder', 'survey/terra_obj', false], ['the dataset root', '', true]])('is the 3D viewer on %s, which the address gives back', (_, folder, root) => {
+        const route = createAppRouter().resolve(modelSetUrl({ org: 'acme', ds: 'site' }, folder));
+        expect(route.name).toBe('UnifiedViewer');
+        expect(filePathOfRoute(route)).toBe(folder);
+        expect(isRootViewer(route)).toBe(root);
     });
 });

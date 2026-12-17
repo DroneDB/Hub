@@ -148,7 +148,7 @@ import Message from '@/components/HubMessage.vue';
 import Button from 'primevue/button';
 import ResourceState from '@/components/ResourceState.vue';
 import { useOverlay } from '@/composables/useOverlay';
-import { filePathOfRoute, returnLocationOf } from '@/libs/dataset/datasetLinks';
+import { filePathOfRoute, isRootViewer, returnLocationOf } from '@/libs/dataset/datasetLinks';
 import { LoadErrorKind, loadErrorKind, datasetBusyOf } from '@/libs/ddb/apiError';
 import keyboard from '@/libs/keyboard';
 import { supportsFullScreen } from '@/libs/utils';
@@ -313,9 +313,10 @@ onBeforeUnmount(() => {
 });
 
 const loadKind = computed(() => loadErrorKind(props.loadError));
-// A missing thing is the file (or its dataset); access is the dataset's
-const stateResource = computed(() => (loadKind.value === LoadErrorKind.NOT_FOUND ? 'file' : 'dataset'));
-const stateName = computed(() => (loadKind.value === LoadErrorKind.NOT_FOUND
+// A missing thing is the file (or its dataset), the dataset for a viewer of its root; access is the dataset's
+const fileMissing = computed(() => loadKind.value === LoadErrorKind.NOT_FOUND && !isRootViewer(route));
+const stateResource = computed(() => (fileMissing.value ? 'file' : 'dataset'));
+const stateName = computed(() => (fileMissing.value
     ? routePath.value || shownName.value
     : String(route?.params?.ds ?? '')));
 // Its dataset is busy (an import or a rescan runs): the same state as the dataset page's, with the progress and the

@@ -110,19 +110,41 @@ export function folderOfRoute(route) {
 }
 
 /**
- * The dataset path the address of a file viewer names, or '' when it names none (a saved view) or cannot be read (a cut
- * link).
- * @param {RouteLike | null | undefined} route
+ * What the address of a viewer has for the dataset root, whose path is empty: an address needs something there, and no
+ * entry has this path, so a link that names nothing stays one that cannot be read.
  */
-export function filePathOfRoute(route) {
+const ROOT_IN_VIEWER_ADDRESS = '/';
+
+/**
+ * The path a viewer address is given for a dataset path (filePathOfRoute and isRootViewer read it back).
+ * @param {string} path  dataset-relative; '' is the root
+ */
+export const pathInViewerAddress = path => (path === '' ? ROOT_IN_VIEWER_ADDRESS : path);
+
+/** The path in the address of a viewer as it was given, or null for none and for one that cannot be read. @param {RouteLike | null | undefined} route */
+function decodedPathOf(route) {
     const encoded = route?.params?.encodedPath;
-    if (!encoded) return '';
+    if (!encoded) return null;
     try {
-        return normalizeFolder(b64decode(String(encoded)));
+        return b64decode(String(encoded));
     } catch {
-        return '';
+        return null;
     }
 }
+
+/**
+ * The dataset path the address of a file viewer names, or '' when it names none (a saved view), cannot be read (a cut
+ * link) or names the dataset root (isRootViewer tells).
+ * @param {RouteLike | null | undefined} route
+ */
+export const filePathOfRoute = route => normalizeFolder(decodedPathOf(route));
+
+/**
+ * Whether the address of a viewer names the dataset root, as a folder the viewer shows (the complete model of blocks
+ * whose metadata.xml is in the root).
+ * @param {RouteLike | null | undefined} route
+ */
+export const isRootViewer = route => decodedPathOf(route) === ROOT_IN_VIEWER_ADDRESS;
 
 /** @param {string} filePath  the folder that holds the file */
 const parentFolderOf = filePath => normalizeFolder(pathutils.getParentFolder(filePath));

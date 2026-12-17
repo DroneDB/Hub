@@ -204,6 +204,13 @@ describe('ViewerShell page states', () => {
         expect(wrapper.text()).toContain('"odm/report/README.md" does not exist.');
     });
 
+    it('a viewer of the dataset root goes back to it, and a dataset that is not there is a missing dataset, not a file', async () => {
+        await render({ loadError: new ApiError('nf', 404) }, { path: `/r/acme/site/view/${encodeURIComponent(b64encode('/'))}/markdown` });
+        expect(backHref()).toBe('/r/acme/site');
+        expect(wrapper.find('h1').text()).toBe('Dataset not found');
+        expect(wrapper.text()).toContain('"site" does not exist.');
+    });
+
     it('a link whose path cannot be read says the link is not valid', async () => {
         await render({ loadError: new InvalidLinkError('x') }, { path: '/r/acme/site/view/%25%25%25garbage/markdown' });
         expect(wrapper.find('h1').text()).toBe('This link is not valid');

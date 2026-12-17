@@ -135,6 +135,35 @@ describe('useViewerEntry from the route', () => {
         expect(dataset.listOne).not.toHaveBeenCalled();
     });
 
+    it('loads the dataset root, named as the dataset and with no file selected, for a viewer that shows folders; for another one the link is not valid', async () => {
+        route.params = { org: 'o', ds: 'd', encodedPath: b64encode('/') };
+        dataset.info.mockResolvedValue([{ path: '', properties: { meta: { name: { data: 'Quarry' } }, permissions: { canRead: true, canWrite: true } } }]);
+        const folders = useViewerEntry({ title: '3D Viewer', acceptsRoot: true });
+        expect(await folders.entryLoaded).toBe(true);
+        expect(folders.entry.value).toEqual({ path: '', type: ddb.entry.type.DIRECTORY, label: 'Quarry' });
+        expect(folders.permissions.value.canWrite).toBe(true);
+        expect(dataset.listOne).not.toHaveBeenCalled();
+        expect(setSelectedFiles).toHaveBeenCalledWith([]);
+        expect(setTitle).toHaveBeenCalledWith('Quarry - 3D Viewer');
+
+        const files = useViewerEntry({ title: 'Map' });
+        expect(await files.entryLoaded).toBe(false);
+        expect(loadErrorKind(files.loadError.value)).toBe(LoadErrorKind.INVALID_LINK);
+    });
+
+    it('a viewer that shows folders still reports an address that names nothing, and the root of a dataset that is not there', async () => {
+        route.params = { org: 'o', ds: 'd', encodedPath: '%%%garbage' };
+        const cut = useViewerEntry({ title: '3D Viewer', acceptsRoot: true });
+        expect(await cut.entryLoaded).toBe(false);
+        expect(loadErrorKind(cut.loadError.value)).toBe(LoadErrorKind.INVALID_LINK);
+
+        route.params = { org: 'o', ds: 'd', encodedPath: b64encode('/') };
+        dataset.info.mockRejectedValue(new ApiError('nf', 404));
+        const gone = useViewerEntry({ title: '3D Viewer', acceptsRoot: true });
+        expect(await gone.entryLoaded).toBe(false);
+        expect(loadErrorKind(gone.loadError.value)).toBe(LoadErrorKind.NOT_FOUND);
+    });
+
     it('reports a file that is not in the dataset as an error, of the not found state', async () => {
         dataset.listOne.mockRejectedValue(new Error('Cannot find: f/a.tif.'));
         const v = useViewerEntry({ title: 'Map' });

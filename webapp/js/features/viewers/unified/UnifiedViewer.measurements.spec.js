@@ -130,7 +130,8 @@ afterEach(() => { wrapper?.unmount(); wrapper = null; });
 describe.each([
     ['a model', { type: T.MODEL }],
     ['a 3D Tiles set', { type: T.TILES3D }],
-    ['the complete model of a model in blocks', { type: T.DIRECTORY, path: 'terra_obj', saved: 'terra_obj/measurements.geojson' }]
+    ['the complete model of a model in blocks', { type: T.DIRECTORY, path: 'terra_obj', saved: 'terra_obj/measurements.geojson' }],
+    ['the complete model of blocks in the dataset root', { type: T.DIRECTORY, path: '', saved: 'measurements.geojson' }]
 ])('%s with saved measurements', (_, entry) => {
     it('shows them to a user who may only read, with neither Save nor Delete saved', async () => {
         await open({ ...entry, level: 0 });

@@ -17,7 +17,7 @@
  */
 import ddb from 'ddb';
 import { b64encode, b64urlEncode } from '@/libs/base64';
-import { datasetUrl, returnFolderQuery } from '@/libs/dataset/datasetLinks';
+import { datasetUrl, pathInViewerAddress, returnFolderQuery } from '@/libs/dataset/datasetLinks';
 
 // Shown next to the "viewer only" option, wherever it is offered
 export const VIEWER_ONLY_HELP = 'Hides the Hub header, the back button and the buttons that add or remove layers. Anyone with the link can still open the rest of the dataset.';
@@ -34,9 +34,9 @@ const embedQuery = viewerOnly => (viewerOnly ? ['embed=1'] : []);
 /**
  * The path segment of a file's viewer address: its path in base64, percent-encoded, because standard base64 holds `/`
  * (and `+`, `=`), which a path segment cannot. The router decodes it back, so an address with the bare base64 still opens.
- * @param {string} path  dataset-relative path of the file
+ * @param {string} path  dataset-relative path of the file, or of a folder ('' is the root)
  */
-const encodedPathSegment = path => encodeURIComponent(b64encode(path));
+const encodedPathSegment = path => encodeURIComponent(b64encode(pathInViewerAddress(path)));
 
 /**
  * The map on a file. The path segment is the route's own encoding (base64, percent-encoded); the `add` values are
