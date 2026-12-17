@@ -1,15 +1,15 @@
 /**
- * useResilientUpload - Shared retry/backoff/backpressure policy for Dropzone-based uploads.
+ * useResilientUpload - Shared retry/backoff/backpressure policy of the uploads.
  *
- * Consumed by DatasetUpload.vue and Upload.vue, which previously duplicated ad-hoc retry
- * logic. This composable does not touch Dropzone itself (it is a vendored file); callers
- * wire its decisions into their own Dropzone "error"/"complete" handlers.
+ * Consumed by the upload scheduler (libs/upload/uploadScheduler.js), which DatasetUpload.vue
+ * and UploadPage.vue share.
  *
  * Exposes:
  *   - shouldRetryStatus(status): whether an HTTP status is transient for this purpose
  *   - computeRetryDelayMs(attempt, retryAfterSeconds, rng): capped, full-jitter backoff
  *   - createAimdConcurrency(configured): additive-increase/multiplicative-decrease controller
  */
+import { parseRetryAfterSeconds } from '@/libs/http/retryAfter';
 
 /** HTTP statuses treated as transient/retryable. status === 0 covers network-level failures. */
 const RETRYABLE_STATUSES = new Set([0, 429, 502, 503, 504]);
@@ -19,7 +19,7 @@ export const DEFAULT_BASE_DELAY_MS = 1000;
 export const DEFAULT_MAX_DELAY_MS = 30000;
 // Misbehaving proxies/servers can demand absurd Retry-After values; cap the per-file
 // wait at 5 minutes
-export const DEFAULT_RETRY_AFTER_CAP_SECONDS = 300;
+const DEFAULT_RETRY_AFTER_CAP_SECONDS = 300;
 
 /**
  * Whether an HTTP status code returned by the server warrants a retry.
@@ -63,22 +63,15 @@ export function computeRetryDelayMs(attempt, retryAfterSeconds, opts = {}) {
     return Math.round(rng() * backoff);
 }
 
-/**
- * Parses the `Retry-After` header value (seconds, per RFC 7231; HTTP-date form is not
- * supported here since the server only ever sends a numeric value - see ApiExceptionFilter).
- * @param {string|null} headerValue
- * @returns {number|null}
- */
-export function parseRetryAfterSeconds(headerValue) {
-    if (!headerValue) return null;
-    const n = Number(headerValue);
-    return Number.isFinite(n) && n >= 0 ? n : null;
-}
+// The one reader of the header (libs/http/retryAfter), part of this policy's API
+export { parseRetryAfterSeconds };
 
 /**
  * Additive-increase / multiplicative-decrease concurrency controller.
  *
- * onFailure(): halves concurrency (floor 2, capped at configured).
+ * onFailure(): halves concurrency (floor min(4, configured), capped at configured). Callers
+ *   apply it only to server-declared backpressure (429/503 with Retry-After):
+ *   a lone network error says nothing about the server's capacity.
  * onSuccess(): after `successesToGrow` consecutive successes, grows by 1 up to `configured`.
  * Concurrency never exceeds the originally configured value - the goal is cooperating with
  * server backpressure, not permanently raising throughput above what was asked for.
@@ -86,6 +79,7 @@ export function parseRetryAfterSeconds(headerValue) {
 export function createAimdConcurrency(configuredValue, opts = {}) {
     const configured = Math.max(1, configuredValue | 0);
     const successesToGrow = opts.successesToGrow ?? 5;
+    const floor = Math.min(configured, opts.floor ?? 4);
     let current = configured;
     let consecutiveSuccesses = 0;
 
@@ -95,9 +89,8 @@ export function createAimdConcurrency(configuredValue, opts = {}) {
         },
         onFailure() {
             consecutiveSuccesses = 0;
-            // Floor at 2 but never above `configured` - the docstring guarantees
-            // concurrency stays at or below the configured value for any input.
-            current = Math.min(configured, Math.max(2, Math.floor(current / 2)));
+            // Never below the floor, never above `configured`
+            current = Math.max(floor, Math.floor(current / 2));
             return current;
         },
         onSuccess() {

@@ -1,0 +1,103 @@
+// ============================================================
+// A Markdown file rendered by renderMarkdown (libs/markdown.js), GitHub-like: the Markdown
+// viewer and the result side of the Markdown editor. Owner: features/viewers/markdown.
+// Everything is under .md-content.
+// ============================================================
+.md-content {
+    padding: var(--ddb-spacing-md);
+    color: var(--ddb-text);
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+
+    img {
+        max-width: 100%;
+    }
+
+    h1, h2, h3, h4, h5, h6 {
+        margin: var(--ddb-spacing-lg) 0 var(--ddb-spacing-md);
+        font-weight: 600;
+        line-height: 1.25;
+    }
+
+    h1, h2 {
+        padding-bottom: var(--ddb-spacing-xs);
+        border-bottom: 1px solid var(--ddb-border-light);
+    }
+
+    // Each level smaller than the one above it (xl is the display size: a level 2 heading in it was
+    // larger than the title)
+    h1 { font-size: var(--ddb-font-size-title); }
+    h2 { font-size: var(--ddb-font-size-lg); }
+    h3 { font-size: var(--ddb-font-size-md); }
+    h4, h5, h6 { font-size: var(--ddb-font-size-base); }
+
+    p, ul, ol {
+        margin: 0 0 var(--ddb-spacing-md);
+    }
+
+    ul, ol {
+        padding-left: var(--ddb-spacing-xl);
+    }
+
+    table {
+        display: block;
+        max-width: 100%;
+        overflow: auto;
+        margin: 0 0 var(--ddb-spacing-md);
+        border-collapse: collapse;
+        border-spacing: 0;
+    }
+
+    th, td {
+        padding: var(--ddb-spacing-xs) var(--ddb-spacing-md);
+        border: 1px solid var(--ddb-border);
+    }
+
+    th {
+        font-weight: 600;
+        background: var(--ddb-bg-light);
+    }
+
+    tbody tr:nth-child(even) {
+        background: var(--ddb-bg-subtle);
+    }
+
+    code {
+        padding: 0.15em 0.4em;
+        font-family: monospace;
+        font-size: 85%;
+        background: var(--ddb-bg-subtle);
+        border-radius: var(--ddb-radius-sm);
+    }
+
+    pre {
+        margin: 0 0 var(--ddb-spacing-md);
+        padding: var(--ddb-spacing-md);
+        overflow: auto;
+        line-height: 1.45;
+        background: var(--ddb-bg-subtle);
+        border: 1px solid var(--ddb-border-light);
+        border-radius: var(--ddb-radius-md);
+    }
+
+    pre code {
+        padding: 0;
+        font-size: 100%;
+        background: transparent;
+        border-radius: 0;
+    }
+
+    blockquote {
+        margin: 0 0 var(--ddb-spacing-md);
+        padding: 0 var(--ddb-spacing-md);
+        color: var(--ddb-text-secondary);
+        border-left: 0.25em solid var(--ddb-border-medium);
+    }
+
+    hr {
+        height: 0;
+        margin: var(--ddb-spacing-lg) 0;
+        border: 0;
+        border-top: 1px solid var(--ddb-border-medium);
+    }
+}
