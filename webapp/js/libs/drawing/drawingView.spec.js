@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { coordinateDigits, pannedView, unitsOf, viewAfterKey, viewOfCamera, zoomedView, UNNAMED_UNITS, ZOOM_STEP, PAN_STEP } from './drawingView';
+import { coordinateDigits, pannedView, viewAfterKey, viewOfCamera, zoomedView, ZOOM_STEP, PAN_STEP } from './drawingView';
 
 const VIEW = { x: 10, y: 5, width: 20, height: 10 };
 
@@ -53,18 +53,5 @@ describe('coordinateDigits', () => {
         [0, 2], [-1, 2], [NaN, 2], [Infinity, 2]
     ])('a pixel of %f units takes %i decimals', (unitsPerPixel, digits) => {
         expect(coordinateDigits(unitsPerPixel)).toBe(digits);
-    });
-});
-
-describe('unitsOf', () => {
-    it.each([
-        ['metres', { properties: { vector: { units: 'm' } } }, 'm'],
-        ['a padded name', { properties: { vector: { units: ' ft ' } } }, 'ft'],
-        ['an empty name', { properties: { vector: { units: '' } } }, UNNAMED_UNITS],
-        ['no units', { properties: { vector: {} } }, UNNAMED_UNITS],
-        ['no vector properties', { properties: {} }, UNNAMED_UNITS],
-        ['no entry', null, UNNAMED_UNITS]
-    ])('%s', (_, entry, units) => {
-        expect(unitsOf(entry)).toBe(units);
     });
 });

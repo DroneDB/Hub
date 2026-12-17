@@ -55,6 +55,7 @@ vi.mock('dxf-viewer', () => ({
         }
         GetBounds() { return { minX: 0, maxX: 10, minY: 0, maxY: 8 }; }
         GetOrigin() { return { x: 0, y: 0 }; }
+        GetDxf() { return null; }
         FitView() { this.fits++; }
         GetCamera() { return { left: -50, right: 50, top: 40, bottom: -40, zoom: 1, position: { x: 0, y: 0 } }; }
         SetView(center, width) { this.views.push({ x: center.x, width }); }
@@ -119,6 +120,22 @@ describe('DrawingViewer', () => {
         expect(wrapper.find('[data-testid="measure-distance"]').attributes('aria-label')).toBeTruthy();
         expect(wrapper.find('[data-testid="measure-area"]').exists()).toBe(true);
         expect(wrapper.find('[data-testid="drawing-snap"]').attributes('aria-pressed')).toBe('true');
+        wrapper.unmount();
+    });
+
+    it.each([
+        ['in metres, whose header says inches', { metresPerUnit: 1 }, { measures: true }],
+        ['in longitude and latitude', { metresPerUnit: 111320 }, { measures: false }]
+    ])('a georeferenced drawing %s: offers the measuring tools only where a coordinate is a length', async (_, crs, { measures }) => {
+        entryValue = { ...entryValue, properties: { georeferenced: true, vector: { units: 'in', crs } } };
+        const wrapper = mountViewer();
+        await flushPromises();
+
+        const distance = wrapper.find('[data-testid="measure-distance"]');
+        expect(distance.attributes('aria-disabled')).toBe(measures ? undefined : 'true');
+        expect(wrapper.find('[data-testid="measure-unavailable"]').exists()).toBe(!measures);
+        await distance.trigger('click');
+        expect(wrapper.find('[data-testid="measure-hint"]').exists()).toBe(measures);
         wrapper.unmount();
     });
 

@@ -11,10 +11,11 @@
         <DrawingLayerPanel v-if="drawing.ready.value" :layers="drawing.layers.value" @toggle="drawing.showLayer" />
         <!-- The tools, top left: the one measure toolbar of the viewers, with the snap toggle after its tools. They wait for the drawing -->
         <div v-if="drawing.ready.value" class="drawing-tools">
-            <MeasureToolbar :active-kind="measure.kind.value" :kinds="MEASURE_KINDS" :count="measure.count.value" :metric="unitsKnown"
-                            labelled @measure="measure.start" @finish="measure.finish" @cancel="measure.cancel" @clear="measure.clear">
+            <MeasureToolbar :active-kind="measure.kind.value" :kinds="MEASURE_KINDS" :count="measure.count.value" :metric="units.known"
+                            :unavailable="units.degrees ? NO_LENGTH_TEXT : ''" :show-clear="!units.degrees" labelled
+                            @measure="measure.start" @finish="measure.finish" @cancel="measure.cancel" @clear="measure.clear">
                 <template #extra>
-                    <button type="button" :class="{ active: measure.snapEnabled.value }" :aria-pressed="measure.snapEnabled.value"
+                    <button v-if="!units.degrees" type="button" :class="{ active: measure.snapEnabled.value }" :aria-pressed="measure.snapEnabled.value"
                             title="Snap to the end points, vertices and centres of the drawing" aria-label="Snap to points"
                             data-testid="drawing-snap" @click="measure.toggleSnap">
                         <i class="fa-solid fa-magnet" />
@@ -89,7 +90,7 @@ import { drawingSourceOf } from '@/libs/drawing/drawingSource';
 import { downloadDrawing, drawingByteLength } from '@/libs/drawing/drawingDownload';
 import { otherViewers } from '@/libs/drawing/drawingAlternatives';
 import { failureMessage, phaseText, TOO_LARGE_TEXT } from '@/libs/drawing/drawingMessages';
-import { UNNAMED_UNITS, unitsOf } from '@/libs/drawing/drawingView';
+import { NO_LENGTH_TEXT, unitsOf } from '@/libs/drawing/drawingUnits';
 import { KIND } from '@/libs/drawing/drawingMeasure';
 
 defineOptions({ name: 'DrawingViewer' });
@@ -127,7 +128,9 @@ const drawing = useDrawingViewer({
     onContextLost: message => { error.value = message; },
     onContextRestored: () => { error.value = ''; }
 });
-const measure = useDrawingMeasure({ drawing, overlay, units: () => unitsOf(entry.value) });
+// The units of the coordinates, for the readout, the measurements and what the exports paint of them
+const units = computed(() => unitsOf(entry.value));
+const measure = useDrawingMeasure({ drawing, overlay, units: () => units.value.name });
 const exporter = useDrawingExport({ drawing, measure, path: () => entry.value?.path ?? '', onError: message => { error.value = message; } });
 const buildWait = useViewerBuild({ dataset, path: () => entry.value?.path, permissions, reload: reloadAfterBuild });
 
@@ -141,15 +144,12 @@ const abort = new AbortController();
 const loadingText = computed(() => phaseText(drawing.phase.value?.phase ?? null, drawing.phase.value?.done, drawing.phase.value?.total));
 const alternatives = computed(() => (dataset.value && entry.value ? otherViewers(dataset.value, entry.value, { viewerOnly: !!embed }) : []));
 
-// A drawing whose units have no name measures in "units": the toolbar says so
-const unitsKnown = computed(() => unitsOf(entry.value) !== UNNAMED_UNITS);
-
 const readout = computed(() => {
     const at = drawing.cursor.value;
     if (!at) return null;
     // A coordinate has no group separators; the digits follow the zoom, so a pixel of the cursor is a step of the number
     const number = value => formatNumber(value, at.digits, { trim: true, grouping: false });
-    return { x: number(at.x), y: number(at.y), units: unitsOf(entry.value) };
+    return { x: number(at.x), y: number(at.y), units: units.value.name };
 });
 
 /** The file as the registry serves it: with the session of the page. */

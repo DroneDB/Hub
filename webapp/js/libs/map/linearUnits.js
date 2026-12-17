@@ -18,6 +18,19 @@ export const LINEAR_UNITS = Object.freeze({
     US_FOOT: Object.freeze({ code: 'ftUS', symbol: 'ft', name: 'US survey foot', metresPerUnit: 1200 / 3937 })
 });
 
+// Two factors closer than this are the same unit (a WKT writes 1200/3937 rounded to 15 digits). The foot and the US survey
+// foot are 6e-7 apart
+export const UNIT_TOLERANCE = 1e-9;
+
+/**
+ * The known unit of a factor to metres (metres, feet, US survey feet), or null for another one.
+ * @param {number} factor  the metres in a unit
+ * @returns {Readonly<LinearUnit>|null}
+ */
+export function linearUnitOfFactor(factor) {
+    return Object.values(LINEAR_UNITS).find(u => Math.abs(u.metresPerUnit - factor) < UNIT_TOLERANCE) ?? null;
+}
+
 // The names of a unit of length that libddb reads in the unit type of a band, as libddb compares them: lower case,
 // letters and digits only ("US survey foot" is "ussurveyfoot"). libddb takes any other unit as metres
 const ELEVATION_UNIT_NAMES = new Map([

@@ -36,6 +36,14 @@ describe('MeasureToolbar tools', () => {
         expect(tool('area').attributes('aria-pressed')).toBe('false');
     });
 
+    it('says under the tools why nothing can be measured, and starts nothing', async () => {
+        render({ kinds: ['distance', 'area'], unavailable: 'The drawing is in degrees' });
+        expect(wrapper.find('[data-testid="measure-unavailable"]').text()).toBe('The drawing is in degrees');
+        expect(tool('distance').attributes()).toMatchObject({ 'aria-disabled': 'true', 'aria-describedby': wrapper.find('[data-testid="measure-unavailable"]').attributes('id') });
+        await tool('distance').trigger('click');
+        expect(wrapper.emitted('measure')).toBeUndefined();
+    });
+
     it('has the tools of a viewer in the extra slot, after the measuring ones', () => {
         render({}, { extra: '<button type="button" aria-label="Clip volume">C</button>' });
         expect(labels().at(-1)).toBe('Clip volume');

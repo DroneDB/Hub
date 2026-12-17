@@ -89,16 +89,3 @@ export function coordinateDigits(unitsPerPixel) {
     if (!(unitsPerPixel > 0) || !Number.isFinite(unitsPerPixel)) return 2;
     return Math.min(6, Math.max(0, Math.ceil(-Math.log10(unitsPerPixel))));
 }
-
-/** What the readout says for a drawing whose units have no name. */
-export const UNNAMED_UNITS = 'units';
-
-/**
- * The name of the units the drawing is in (libddb's `vector.units`: "m", "mm", "ft"...), "units" when it has none.
- * @param {{ properties?: { vector?: { units?: string } } } | null | undefined} entry
- * @returns {string}
- */
-export function unitsOf(entry) {
-    const units = entry?.properties?.vector?.units;
-    return typeof units === 'string' && units.trim() ? units.trim() : UNNAMED_UNITS;
-}

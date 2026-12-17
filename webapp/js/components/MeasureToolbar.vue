@@ -1,8 +1,9 @@
 <template>
     <div class="measure-toolbar" :class="{ labelled: showLabels }" data-testid="measure-toolbar">
         <OverlayToolbar label="Measure">
-            <button v-for="tool in shownTools" :key="tool.kind" type="button" :class="{ active: activeKind === tool.kind }" :title="tool.title"
-                    :aria-label="tool.title" :aria-pressed="activeKind === tool.kind" :data-testid="`measure-${tool.kind}`" @click="emit('measure', tool.kind)">
+            <button v-for="tool in shownTools" :key="tool.kind" type="button" :class="{ active: activeKind === tool.kind }" :title="unavailable || tool.title"
+                    :aria-label="tool.title" :aria-pressed="activeKind === tool.kind" :aria-disabled="unavailable ? 'true' : undefined"
+                    :aria-describedby="unavailable ? reasonId : undefined" :data-testid="`measure-${tool.kind}`" @click="unavailable || emit('measure', tool.kind)">
                 <i :class="tool.icon" />
                 <span v-if="showLabels" class="tool-label">{{ tool.label }}</span>
             </button>
@@ -27,6 +28,7 @@
             <button type="button" class="hint-action" data-testid="measure-done" @click="emit('finish')">Done</button>
             <button type="button" class="hint-action" data-testid="measure-cancel" @click="emit('cancel')">Cancel</button>
         </div>
+        <small v-else-if="unavailable" :id="reasonId" class="measure-hint" data-testid="measure-unavailable">{{ unavailable }}</small>
         <small v-else-if="!metric && count > 0" class="measure-hint scale-hint">
             Values are in the units of the file.<template v-if="canSetScale"> Set the scale to read metres.</template>
         </small>
@@ -45,7 +47,7 @@
  * icon (a button keeps its aria-label either way); below sm (useStackedLayout, a phone) they are icons again, so
  * the toolbar does not cover the view.
  */
-import { computed } from 'vue';
+import { computed, useId } from 'vue';
 import OverlayToolbar from '@/components/OverlayToolbar.vue';
 import { drawingHint } from '@/libs/measureHints';
 import { useStackedLayout } from '@/composables/useStackedLayout';
@@ -74,9 +76,12 @@ const props = defineProps({
     /** Whether the toolbar has a Clear button (the point-cloud viewer has its own delete tool and Delete saved) */
     showClear: { type: Boolean, default: true },
     /** The tools say their name beside the icon (the point-cloud viewer's panel), except below sm; a tool of the `extra` slot does the same by its own markup */
-    labelled: { type: Boolean, default: false }
+    labelled: { type: Boolean, default: false },
+    /** Why nothing can be measured here (a drawing in degrees): the tools are off and the reason stands under them; empty when they work */
+    unavailable: { type: String, default: '' }
 });
 const emit = defineEmits(['measure', 'clear', 'finish', 'cancel', 'toggle-coordinates']);
+const reasonId = useId();
 
 // Names beside the icons, but not on a phone
 const compact = useStackedLayout();

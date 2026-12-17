@@ -14,7 +14,7 @@
 import proj4 from 'proj4';
 import { EPSG } from '@/libs/constants';
 import { wktNode } from '@/libs/map/wktText';
-import { LINEAR_UNITS } from '@/libs/map/linearUnits';
+import { LINEAR_UNITS, UNIT_TOLERANCE, linearUnitOfFactor } from '@/libs/map/linearUnits';
 
 // Read as text, with no projection: kept importable from here for the code that projects as well
 export { wktIdentity } from '@/libs/map/wktText';
@@ -140,9 +140,6 @@ export function wgs84ToCrs(crs) {
 
 /** @typedef {import('@/libs/map/linearUnits').LinearUnit} LinearUnit */
 
-// Two factors closer than this are the same unit (a WKT writes 1200/3937 rounded to 15 digits)
-const UNIT_TOLERANCE = 1e-9;
-
 /**
  * The unit of length of the x and y of a CRS: metres, feet, US survey feet, or another unit that a WKT
  * or a proj string names with its factor to metres. Metres when the CRS has no linear unit proj4 can
@@ -192,7 +189,7 @@ export function isGeographicCrs(crs) {
  * @returns {Readonly<LinearUnit>}
  */
 function unitOfFactor(factor, name) {
-    const known = Object.values(LINEAR_UNITS).find(u => Math.abs(u.metresPerUnit - factor) < UNIT_TOLERANCE);
+    const known = linearUnitOfFactor(factor);
     if (known) return known;
     const label = typeof name === 'string' && name ? name : `${factor} m`;
     return Object.freeze({ code: label, symbol: label, name: label, metresPerUnit: factor });
