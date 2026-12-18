@@ -1362,14 +1362,6 @@ export default {
         }
     }
 
-    /* A phone */
-    @media screen and (max-width: 575.98px) {
-        /* The tags are a group on their own line under the title: they wrap together, not one by one */
-        .org-header .org-tags {
-            flex-basis: 100%;
-        }
-    }
-
     /* The rows keep their height, so the paginator is right below the last one; the table shrinks and
        scrolls its rows (scroll-height="flex") only when they are more than the screen holds */
     .ds-table {
@@ -1509,6 +1501,54 @@ export default {
         font-size: 0.75rem;
         color: var(--ddb-text-muted);
         display: block;
+    }
+
+    /* A phone: a smaller header and denser rows, so that the datasets get most of the screen. Last, so that it
+       outranks the rules of the same weight above */
+    @media screen and (max-width: 575.98px) {
+        .org-header {
+            padding: var(--ddb-spacing-sm) 0;
+        }
+
+        /* The tags are a group on their own line under the title: they wrap together, not one by one */
+        .org-header .org-tags {
+            flex-basis: 100%;
+        }
+
+        .org-header :deep(.org-logo-lg) {
+            width: 2.5rem;
+            height: 2.5rem;
+            font-size: 1rem;
+        }
+
+        .org-header .org-title .org-name {
+            font-size: var(--ddb-font-size-lg);
+        }
+
+        /* The table is the width of the screen whatever the text size: the thumbnail and the actions keep their
+           width and the name takes the rest, wrapping its words, the tagline cut short */
+        .ds-table :deep(table) {
+            table-layout: fixed;
+        }
+
+        .ds-table :deep(td),
+        .ds-table :deep(th) {
+            padding: 0.375rem 0.25rem;
+        }
+
+        .ds-table :deep(th) {
+            font-size: var(--ddb-font-size-ui);
+        }
+
+        .ds-thumb-img {
+            width: 2.75rem;
+            height: 2rem;
+        }
+
+        /* The name and its lock */
+        .ds-name-line {
+            font-size: var(--ddb-font-size-base);
+        }
     }
 }
 </style>

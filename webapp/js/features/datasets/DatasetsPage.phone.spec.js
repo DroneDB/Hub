@@ -63,7 +63,8 @@ describe('the styles of the dataset name line and the header tags', () => {
     });
 
     it('gives the header tags the whole line below sm, so they wrap as a group under the title', () => {
-        const phone = sfc.slice(sfc.indexOf('@media screen and (max-width: 575.98px) {\n        /* The tags'));
-        expect(phone.slice(0, 400)).toMatch(/\.org-header \.org-tags \{\s*flex-basis: 100%;/);
+        // the phone rules are the last of the page, so that they outrank the rules of the same weight above
+        const phone = sfc.slice(sfc.lastIndexOf('@media screen and (max-width: 575.98px) {'));
+        expect(phone).toMatch(/\.org-header \.org-tags \{\s*flex-basis: 100%;/);
     });
 });
