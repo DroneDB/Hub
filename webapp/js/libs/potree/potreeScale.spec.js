@@ -146,17 +146,18 @@ describe('the vendored potree.js draws at the drawing buffer size', () => {
     });
 });
 
+// The whole bundle, run with stand-ins for the globals it reads (its own Potree global, proj4, jQuery and its plugins)
+const chain = new Proxy(function () {}, {
+    get: (t, key) => (key === Symbol.toPrimitive ? () => '' : chain), apply: () => chain, construct: () => chain
+});
+const Potree = {};
+vi.spyOn(console, 'log').mockImplementation(() => {});
+new Function('exports', 'module', 'Potree', 'proj4', '$', 'jQuery', readSource(__dirname, '../../../public/potree/build/potree/potree.js'))(
+    Potree, {}, Potree, Object.assign(() => ({}), { defs() {} }), chain, Object.assign(() => ({}), { fn: { extend() {} } })
+);
+vi.mocked(console.log).mockRestore();
+
 describe('Renderer.renderOctree of the vendored potree.js uploads the point sizes in the pixels of the target', () => {
-    // The whole bundle, run with stand-ins for the globals it reads (its own Potree global, proj4, jQuery and its plugins)
-    const chain = new Proxy(function () {}, {
-        get: (t, key) => (key === Symbol.toPrimitive ? () => '' : chain), apply: () => chain, construct: () => chain
-    });
-    const Potree = {};
-    vi.spyOn(console, 'log').mockImplementation(() => {});
-    new Function('exports', 'module', 'Potree', 'proj4', '$', 'jQuery', readSource(__dirname, '../../../public/potree/build/potree/potree.js'))(
-        Potree, {}, Potree, Object.assign(() => ({}), { defs() {} }), chain, Object.assign(() => ({}), { fn: { extend() {} } })
-    );
-    vi.mocked(console.log).mockRestore();
     // A Potree scene makes the perspective and the orthographic camera of the viewer (three.js as bundled in potree.js)
     const { cameraP, cameraO } = new Potree.Scene();
 
@@ -221,5 +222,17 @@ describe('Renderer.renderOctree of the vendored potree.js uploads the point size
     it('with an orthographic camera, an attenuated size is pixels and an adaptive one is not', () => {
         expect(upload(Potree.PointSizeType.ATTENUATED, cameraO)).toMatchObject({ size: 8, minSize: 4, maxSize: 100 });
         expect(upload(Potree.PointSizeType.ADAPTIVE, cameraO)).toMatchObject({ size: 4, minSize: 4, maxSize: 100 });
+    });
+});
+
+describe('the high quality splats of the vendored potree.js', () => {
+    // The last pass divides the summed colours by the summed weights. The edge of a lone splat sums weights below the
+    // smallest normal half float (6e-5): with mediump (half floats on some GPUs) the division rounds to 1, a white dot
+    it('divide the colours by the weights in full precision, with and without eye-dome lighting', () => {
+        for (const material of [new Potree.NormalizationMaterial(), new Potree.NormalizationEDLMaterial()]) {
+            expect(material.fragmentShader).toContain('precision highp float;');
+            expect(material.fragmentShader).toContain('precision highp sampler2D;');
+            expect(material.fragmentShader).not.toMatch(/\bmediump\s+(float|sampler2D);/);
+        }
     });
 });

@@ -58793,8 +58793,11 @@ void main() {
 	Shaders["normalize.fs"] = `
 #extension GL_EXT_frag_depth : enable
 
-precision mediump float;
-precision mediump int;
+// Highp: the weights of the edge of a lone splat are below the smallest normal half float (6e-5), so with a
+// mediump division (half floats on some GPUs, an NVIDIA RTX among them) the colour over the weight rounds to 1, a white dot
+precision highp float;
+precision highp int;
+precision highp sampler2D;
 
 uniform sampler2D uWeightMap;
 uniform sampler2D uDepthMap;
@@ -58828,8 +58831,11 @@ void main() {
 // https://github.com/cloudcompare/trunk/tree/master/plugins/qEDL/shaders/EDL
 //
 
-precision mediump float;
-precision mediump int;
+// Highp: the weights of the edge of a lone splat are below the smallest normal half float (6e-5), so with a
+// mediump division (half floats on some GPUs, an NVIDIA RTX among them) the colour over the weight rounds to 1, a white dot
+precision highp float;
+precision highp int;
+precision highp sampler2D;
 
 uniform sampler2D uWeightMap;
 uniform sampler2D uEDLMap;

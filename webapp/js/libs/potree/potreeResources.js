@@ -35,7 +35,7 @@ export const POTREE_RESOURCES = [
  * Potree without a new version would never be fetched again by a browser that has the old one. potreeResources.spec
  * fails when a file changes without this digest: update it with the one it reports.
  */
-export const POTREE_FILES_DIGEST = '8f7603751c37';
+export const POTREE_FILES_DIGEST = '8902bc15cdaa';
 
 /**
  * What the URLs of the Potree files carry after `?v=`: the Hub version and the digest of the files, so that either one
