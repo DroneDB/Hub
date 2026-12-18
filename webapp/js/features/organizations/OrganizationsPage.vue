@@ -67,7 +67,7 @@
 
         <!-- Data loaded: a table, as the datasets of an organization. The columns take the width of their content and the
              free width goes to the name, so a row reads in one look on a wide screen; on a phone each row is a card.
-             The table and its pager take the rest of the page (fill-rest) -->
+             The table and its pager take the rest of the page (fill-rest); on a phone the cards scroll with the page -->
         <div v-else class="org-list-area fill-rest">
             <div ref="listArea" class="org-list">
                 <EmptyState v-if="paginatedOrganizations.length === 0" title="No organizations found" items="organizations" :query="searchQuery"
@@ -160,9 +160,11 @@
                 </DataTable>
             </div>
 
-            <!-- Sticky paginator -->
+            <!-- The paginator stays at the bottom of the screen; on a phone it follows the last card (it would cover the cards) -->
             <div v-if="filteredOrganizations.length > 0" class="org-pagination">
-                <Paginator :rows="Number(itemsPerPage)" :total-records="filteredOrganizations.length"
+                <!-- On a phone the previous and next links and three page links, so that they stay on one line -->
+                <Paginator :rows="Number(itemsPerPage)" :total-records="filteredOrganizations.length" :page-link-size="stacked ? 3 : 5"
+                           :template="stacked ? 'PrevPageLink PageLinks NextPageLink' : undefined"
                            :first="(currentPage - 1) * itemsPerPage" @page="onPageChange">
                     <!-- The size that fits reads "N (fit)": picking it stores no size -->
                     <template #end>
@@ -865,6 +867,11 @@ export default {
         background: var(--p-content-background);
         border-top: 1px solid var(--p-content-border-color);
         padding: var(--ddb-spacing-xs) 0;
+
+        /* A phone scrolls the cards with the page (fill-column, app.scss): the paginator comes after the last one */
+        @media screen and (max-width: 575.98px) {
+            position: static;
+        }
     }
 
     .org-table {

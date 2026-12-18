@@ -469,6 +469,16 @@ div.loading {
             min-height: min(20rem, 100%);
         }
     }
+
+    // On a phone the rows of a list are cards, each taller than a third of the screen: in what the header and the
+    // toolbar leave (20rem at least, less than a card with a larger font) the part would show a slice of one card.
+    // There the part is as tall as its content and never shrinks, and the column scrolls the cards with the rest of
+    // the page; a map still takes the rest of the column, 20rem at least.
+    @media only screen and (max-width: 575.98px) {
+        .fill-column > .fill-rest {
+            flex: 1 0 auto;
+        }
+    }
 }
 
 // ============================================================
