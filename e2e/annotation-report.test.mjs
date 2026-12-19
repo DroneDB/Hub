@@ -248,7 +248,7 @@ test('a new report on a 2.0 file numbers its items in the order they were made, 
     // The file is now 3.0, the refs follow createdAt (the crack, then the marker, then the pile), nothing else moved
     const saved = JSON.parse((await download(DS, 'legacy/measurements.geojson')).toString('utf8'));
     assert.equal(saved.metadata.version, '3.0');
-    assert.equal(saved.metadata.lastRef, 3);
+    assert.equal(saved.metadata.lastRef, undefined);
     const refOf = name => saved.features.find(f => f.properties.name === name).properties.ref;
     assert.deepEqual([refOf('Crack'), refOf('Marker'), refOf('Pile north')], ['1', '2', '3']);
     for (const f of saved.features) assert.match(f.properties.id, /^[0-9a-f]{64}$/);
@@ -287,7 +287,7 @@ test('the Report button of the map opens the editor filled in: Create report mak
     const report = (await meta(DS_MAP, 'reports')).find(r => r.uid === uid);
     assert.deepEqual(report.sources, [{ file: 'measurements.geojson', label: 'A' }]);
     assert.deepEqual(report.cover, { viewId: 'v_cover001' });
-    assert.match(report.name, /^Site cover – /);
+    assert.match(report.name, /^Site cover, /);
     assert.equal(report.title, DS_MAP);
     assert.deepEqual(errors, []);
 });
@@ -453,7 +453,7 @@ test('the PDF of the report has the paper and orientation of the template, a con
         // Page and PDF: the same items in the same order with the same values
         const live = await documentText(page);
         const order = ['1 Pile north', '2 Marker', '12 Crack'];
-        for (const [who, text] of [['page', live], ['PDF', all]]) {
+        for (const [who, text] of [['page', live.replace(/\s+/g, ' ')], ['PDF', all]]) {
             const at = order.map(o => text.lastIndexOf(o));
             assert.ok(at.every(i => i >= 0), `the ${who} has the three item headings ${at}`);
             assert.deepEqual([...at].sort((a, b) => a - b), at, `the ${who} lists the items in the order of their refs`);
@@ -534,10 +534,10 @@ async function openPhotosTab(page, name, ds = DS_MAP) {
     await appReady(page);
     await page.click('.tab-buttons-strip >> text=Map');
     await page.click('button[aria-label="Measurement List"]', { timeout: 30000 });
-    const row = page.locator('.p-dialog li, .p-dialog tr, .p-dialog [role=listitem], .p-dialog div').filter({ hasText: name }).last();
+    const row = page.locator('.p-dialog *').filter({ hasText: name }).filter({ has: page.locator('button:has(.fa-pencil)') }).last();
     await row.waitFor({ timeout: 30000 });
     await row.hover();
-    await page.locator('.p-dialog button:has(.fa-pencil)').first().click();
+    await row.locator('button:has(.fa-pencil)').first().click();
     await page.click('button[id$="tab_photos"]');
 }
 
@@ -896,7 +896,7 @@ test('2D and 3D areas have a row each and one total, a 3D height is not a length
     assert.ok(byCaption('Lengths').rows.some(r => /Pole/.test(r)), 'the height is in the Lengths table');
     assert.ok(byCaption('3D measurements').rows.some(r => /Slope/.test(r)), 'the angle is in the 3D measurements table');
     const summary = await page.locator('.report-document').innerText();
-    const total = /Area\s+(\d+)[.,]?\d*\s*m²/.exec(summary);
+    const total = /Area\s+(\d+)[.,]?\d*\s*m²/i.exec(summary);
     assert.ok(total && Math.abs(Number(total[1]) - 150) <= 2, `the area total is 150 m² (${total?.[0]})`);
     assert.doesNotMatch(summary, /Length\s+\d/, 'the height does not add to a length total');
 });

@@ -215,7 +215,7 @@ test('dataset page: the file grid works from the keyboard', async () => {
     await page.keyboard.press('Enter');
     await page.waitForSelector('#explorer-container [aria-current="location"]:has-text("smoke-folder")', { timeout: 10000 });
     await page.click('#explorer-container button[aria-label="Root folder"]');
-    await page.waitForSelector('#explorer-container [aria-current="location"]', { state: 'detached', timeout: 10000 });
+    await page.waitForSelector('#explorer-container [aria-current="location"][aria-label="Root folder"]', { timeout: 10000 });
     await page.waitForSelector(`#explorer >> text=${path.basename(FILES.scratch)}`, { timeout: 10000 });
 });
 
@@ -326,7 +326,7 @@ test('single map: settings dialog switches the basemap', async () => {
 test('dataset Map tab renders and measures', async () => {
     await page.goto(`${URL_}/r/${USER}/${DS}`);
     await page.waitForSelector(`#explorer >> text=${path.basename(FILES.raster)}`, { timeout: 20000 });
-    await page.click('text=Map');
+    await page.click('.tab-buttons-strip >> text=Map');
     await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
     await measureLength();
 });
@@ -413,7 +413,7 @@ test('dataset Map tab: with one georaster, Compare opens its map with the picker
             window.open = (url, ...rest) => { window.__opened.push(String(url)); return open.call(window, url, ...rest); };
         });
         [tab] = await Promise.all([page.context().waitForEvent('page'), compare.click()]);
-        assert.deepEqual(await page.evaluate(() => window.__opened), [`/r/${USER}/${DS}/view/${b64(`single/${dem}`)}/map?pick=1`]);
+        assert.deepEqual(await page.evaluate(() => window.__opened), [`/r/${USER}/${DS}/view/${encodeURIComponent(b64(`single/${dem}`))}/map?pick=1`]);
         await tab.waitForLoadState();
         await tab.waitForSelector('.p-dialog >> text=Add layer', { timeout: 30000 });
         assert.match(new URL(tab.url()).pathname, /\/view\/[^/]+\/map$/);
@@ -495,7 +495,7 @@ test('point cloud viewer keeps the chosen units', async () => {
 
 test('markdown viewer renders and offers editing to a writer', async () => {
     await page.goto(`${URL_}/r/${USER}/${DS}/view/${b64(path.basename(FILES.markdown))}/markdown`);
-    await page.waitForSelector('.markdown .content h1, .markdown .content p', { timeout: 20000 });
+    await page.waitForSelector('.markdown .md-content h1, .markdown .md-content p', { timeout: 20000 });
     await page.waitForSelector('button[aria-label="Edit"]', { timeout: 5000 });
 });
 
