@@ -129,7 +129,7 @@ describe('handleUnauthorized', () => {
     });
 });
 
-// What the page and the dialog show now that Public organizations are listed and readable for everyone
+// What the page and the dialog show of Public organizations, readable for everyone and listed on request
 describe('Public organizations', () => {
     let wrapper;
     afterEach(() => {
@@ -194,12 +194,20 @@ describe('Public organizations', () => {
         expect(card('Mine').find('button[aria-label="Edit organization"]').classes()).toContain('p-button-outlined');
     });
 
-    it('says what the default list holds when it is empty, and offers to create one', async () => {
-        await renderPage([]);
-        expect(wrapper.find('[data-org-empty-hint]').text())
-            .toBe("No organizations yet: you don't own or belong to any, and none is public.");
-        expect(wrapper.text()).not.toContain('enable Show all');
-        expect(wrapper.find('[data-org-empty-create]').exists()).toBe(true);
+    it.each([
+        ['a user', false, 'Show public', 'the public ones'],
+        ['an administrator', true, 'Show all', 'every organization']
+    ])('names the switch after what it adds for %s, also in the empty default list, which offers to create one', async (_who, admin, label, added) => {
+        reg.isAdmin = () => admin;
+        try {
+            await renderPage([]);
+            expect(wrapper.find('label[for="organizations-show-all"]').text()).toBe(label);
+            expect(wrapper.find('[data-org-empty-hint]').text())
+                .toBe(`You don't own or belong to any organization yet. Turn on ${label} to see ${added}.`);
+            expect(wrapper.find('[data-org-empty-create]').exists()).toBe(true);
+        } finally {
+            reg.isAdmin = () => false;
+        }
     });
 
     it('shows a visitor without a session the sign-in state, with no cards and no Create', async () => {

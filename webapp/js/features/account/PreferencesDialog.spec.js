@@ -313,7 +313,7 @@ describe('PreferencesDialog', () => {
         it('names the default list for what it holds: owned, member and public organizations', async () => {
             await open();
             const label = document.getElementById('pref-orgs-owned-only-label');
-            expect(label.textContent.trim()).toBe('Show only organizations I own, belong to, or that are public');
+            expect(label.textContent.trim()).toBe('Show only organizations I own or belong to');
             expect(label.getAttribute('for')).toBe('pref-orgs-owned-only');
             expect(document.getElementById('pref-orgs-owned-only').checked).toBe(true);
         });

@@ -30,12 +30,12 @@
             </div>
         </div>
 
-        <!-- Which organizations, and how they are shown: the search and Show all filter the list and the map -->
+        <!-- Which organizations, and how they are shown: the search and the switch filter the list and the map -->
         <ListToolbar v-if="!loadKind" ref="searchField" v-model:search="searchQuery" search-label="Search organizations">
             <template #start>
                 <div class="d-flex align-items-center gap-2">
                     <ToggleSwitch v-model="showAll" input-id="organizations-show-all" />
-                    <label for="organizations-show-all" class="show-all-label">Show all</label>
+                    <label for="organizations-show-all" class="show-all-label">{{ showAllLabel }}</label>
                 </div>
             </template>
             <template #end>
@@ -72,8 +72,8 @@
             <div ref="listArea" class="org-list">
                 <EmptyState v-if="paginatedOrganizations.length === 0" title="No organizations found" items="organizations" :query="searchQuery"
                             @clear="searchQuery = ''; $refs.searchField?.focus()">
-                    <!-- The default list holds the organizations the user owns, belongs to, or that are Public -->
-                    <p v-if="!showAll" data-org-empty-hint>No organizations yet: you don't own or belong to any, and none is public.</p>
+                    <!-- The default list holds the organizations the user owns or belongs to -->
+                    <p v-if="!showAll" data-org-empty-hint>You don't own or belong to any organization yet. Turn on {{ showAllLabel }} to see {{ isAdmin ? 'every organization' : 'the public ones' }}.</p>
                     <p v-else data-org-empty-hint>No organizations yet.</p>
                     <Button v-if="!readyOnly" severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization"
                             data-org-empty-create :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
@@ -346,6 +346,10 @@ export default {
     },
 
     computed: {
+        // What the switch adds to the user's own organizations: the Public ones, or every one for an administrator
+        showAllLabel() {
+            return this.isAdmin ? 'Show all' : 'Show public';
+        },
         // The Edit dialog shows the logo field to whoever administers the organization it edits
         canManageDialogLogo() {
             if (this.orgDialogMode !== 'edit') return false;

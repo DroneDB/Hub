@@ -325,7 +325,7 @@ const TABS = [
                     select('orgs-per-page', 'Organizations per page', orgsPerPage, PAGE_SIZES),
                     select('orgs-sort-column', 'Sort organizations by', orgSortColumn, ORG_SORT_OPTIONS),
                     select('orgs-sort-direction', 'Organizations order', orgSortDirection, SORT_DIRECTION_OPTIONS),
-                    toggle('orgs-owned-only', 'Show only organizations I own, belong to, or that are public', toRef(orgPage, 'ownedOnly'))
+                    toggle('orgs-owned-only', 'Show only organizations I own or belong to', toRef(orgPage, 'ownedOnly'))
                 ]
             }
         ]

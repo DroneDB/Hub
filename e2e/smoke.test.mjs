@@ -569,12 +569,16 @@ test('organizations: a new member sees the organization at once; a non-member se
         await Promise.all([userPage.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), userPage.click('button:has-text("Login")')]);
         await userPage.goto(`${URL_}/r`);
 
-        // The default list (Show all off) holds the member organization and the Public one, on the first visit
+        // The default list (the switch off) holds the member organization on the first visit, and not the Public one
         const teamCard = userPage.locator('.org-row', { hasText: team });
         const openCard = userPage.locator('.org-row', { hasText: open });
         await teamCard.waitFor({ timeout: 15000 });
-        await openCard.waitFor({ timeout: 15000 });
         assert.equal(await userPage.locator('#organizations-show-all').isChecked(), false);
+        assert.equal(await openCard.count(), 0);
+        // Show public adds the Public ones
+        await userPage.locator('#organizations-show-all').check();
+        await openCard.waitFor({ timeout: 15000 });
+        assert.equal(await teamCard.count(), 1);
         // Read-only: no edit, delete or members action on the Public organization
         assert.equal(await openCard.locator('.org-row-actions button').count(), 0);
 

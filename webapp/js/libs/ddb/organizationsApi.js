@@ -73,8 +73,8 @@ export default class OrganizationsApi {
     }
 
     /**
-     * The organizations the signed-in user can see (GET /orgs; `ownedOnly`: their own, those they belong to and the
-     * public ones). The Registry lists them to a signed-in user only: without a session nothing is sent and the
+     * The organizations the signed-in user can see, the public ones included (GET /orgs; `ownedOnly`: only their own
+     * and those they belong to). The Registry lists them to a signed-in user only: without a session nothing is sent and the
      * caller gets the refusal the Registry would have answered (401, the sign-in state of a page), so a visitor
      * causes no refused request.
      */
