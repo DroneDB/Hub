@@ -297,14 +297,6 @@ describe('RasterLayerOpacityPanel fold', () => {
         expect(wrapper.find('.raster-opacity-panel').classes()).not.toContain('is-folded');
     });
 
-    it('counts the layers in the title', () => {
-        three();
-        expect(wrapper.find('.layers-title').text()).toBe('Layers (3)');
-        wrapper.unmount();
-        render({ layers: [row('a.tif')] });
-        expect(wrapper.find('.layers-title').text()).toBe('Layers (1)');
-    });
-
     it('folds and unfolds, flipping aria-expanded and the name', async () => {
         three();
         await toggle().trigger('click');
@@ -419,10 +411,10 @@ describe('RasterLayerOpacityPanel on a map that is not narrow', () => {
     const panel = () => wrapper.find('.raster-opacity-panel');
     const foldButton = () => wrapper.find('.fold-toggle');
 
-    it('has the fold toggle and the count of the layers', () => {
+    it('has the fold toggle beside the title', () => {
         renderWide();
         expect(foldButton().exists()).toBe(true);
-        expect(wrapper.find('.layers-title').text()).toBe('Layers (12)');
+        expect(wrapper.find('.layers-title').text()).toBe('Layers');
         expect(panel().classes()).not.toContain('is-folded');
     });
 

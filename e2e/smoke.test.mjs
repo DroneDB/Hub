@@ -370,7 +370,6 @@ test('map viewer: a file with another georaster added opens split, saved as a vi
         await page.waitForSelector('.split-overlay', { timeout: 30000 });
         assert.deepEqual((await page.locator('.split-label-text').allInnerTexts()).sort(), [raster, dem].sort());
         // Both are layers of the view; the split toggle is on
-        // (the panel's "Layers (n)" header shows on phones only)
         const split = page.locator('button[aria-label="Compare georasters side by side"]');
         assert.equal(await split.getAttribute('aria-pressed'), 'true');
         // The layer panel is the layers' list when the split is off (the split overlay names them while it is on)

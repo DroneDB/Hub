@@ -4,7 +4,7 @@
              of a file that is not a georaster has no rows, but still the action that adds one (and nothing to fold) -->
         <!-- Folded, the panel is this line: many layers cover much of the map, and the user can fold them at any size -->
         <div v-if="layers.length > 0" class="layers-header">
-            <span class="layers-title">Layers ({{ layers.length }})</span>
+            <span class="layers-title">Layers</span>
             <button class="fold-toggle" type="button" :title="foldLabel" :aria-label="foldLabel"
                     :aria-expanded="String(!isFolded)" @click="toggleFold">
                 <i class="fas" :class="isFolded ? 'fa-chevron-up' : 'fa-chevron-down'" />
