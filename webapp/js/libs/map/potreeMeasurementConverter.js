@@ -24,7 +24,7 @@ import { cloudUnitsOf, LINEAR_UNITS } from '@/libs/map/crsProjection';
 import { pathLength, heightDifference, groundArea, circumradius, angleAt, SAME_UNITS } from '@/libs/map/scaledGeometry';
 import { textToHtml, htmlToText } from '@/libs/sanitize';
 import { newId } from '@/libs/ids';
-import { ANNOTATION_KEYS, annotationProperties, unknownProperties } from '@/libs/map/annotationIds';
+import { ANNOTATION_KEYS, annotationProperties, unknownProperties, idOf } from '@/libs/map/annotationIds';
 
 /** The property of a measure or an annotation that holds the identity, the fields and the unknown properties of its feature. */
 export const PROPERTY_BAG = 'ddbProperties';
@@ -391,8 +391,8 @@ function geoJSONToAnnotation(feature, positions) {
  * @param {Object} geojson - GeoJSON FeatureCollection
  * @param {Potree.Viewer} viewer - Potree viewer
  * @param {Object} coordinateSystem - Coordinate system
- * @returns {{ imported: any[], unplaced: number } | undefined}  what was added to the viewer, and how many saved
- *   features could not be placed in the cloud's CRS (left out: see savedPositions)
+ * @returns {{ imported: any[], unplaced: string[] } | undefined}  what was added to the viewer, and the ids of the saved
+ *   features that are not: the ones that cannot be placed in the cloud's CRS (see savedPositions) and the damaged ones
  */
 export function importMeasurements(geojson, viewer, coordinateSystem) {
     if (!geojson || !geojson.features) {
@@ -401,7 +401,8 @@ export function importMeasurements(geojson, viewer, coordinateSystem) {
     }
 
     const imported = [];
-    let unplaced = 0;
+    /** @type {string[]} */
+    const unplaced = [];
     // In the CRS of the COPC the viewer has now, which may not be the one the file was saved in
     const positionsOf = savedPositions(geojson, coordinateSystem);
 
@@ -411,7 +412,7 @@ export function importMeasurements(geojson, viewer, coordinateSystem) {
             const positions = positionsOf(feature);
             // In a CRS that cannot be converted to the cloud's: not shown where it is not
             if (!positions || !positions.length) {
-                unplaced++;
+                unplaced.push(idOf(feature));
                 return;
             }
 
@@ -427,7 +428,9 @@ export function importMeasurements(geojson, viewer, coordinateSystem) {
                 imported.push(measure);
             }
         } catch (e) {
+            // A damaged feature is not shown either: the file keeps it until the user deletes it
             console.error('Error importing measurement:', e, feature);
+            unplaced.push(idOf(feature));
         }
     });
 

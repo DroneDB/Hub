@@ -238,7 +238,7 @@ describe('measurements the model has no way to place', () => {
             await loaded(flat.m);
             expect(flat.view.tool.shapes).toEqual([]);
             expect(warn).toHaveBeenCalledTimes(1);
-            expect(warn.mock.calls[0][0]).toContain('1 saved measurement is in another coordinate system than this model and cannot be converted to it');
+            expect(warn.mock.calls[0][0]).toContain('1 saved measurement cannot be placed in this model');
 
             flat.view.tool.draw('point', CONTENT.slice(0, 1));
             await flat.m.save();
@@ -246,7 +246,7 @@ describe('measurements the model has no way to place', () => {
             expect(dataset.deleteObj).not.toHaveBeenCalled();
             expect(stored[PATH]).toBe(before);
             expect(warn).toHaveBeenCalledTimes(2);
-            expect(warn.mock.calls[1][0]).toContain('Saving is turned off so that the file keeps them');
+            expect(warn.mock.calls[1][0]).toContain('Saving is turned off so that the file keeps it');
         } finally {
             warn.mockRestore();
         }
@@ -262,8 +262,8 @@ describe('measurements the model has no way to place', () => {
             // Not placed yet: the view does not show what the file holds
             expect(flat.m.saveRefusal.value).toBe('The saved measurements are still loading. Save again when they are shown.');
             await loaded(flat.m);
-            expect(flat.m.saveRefusal.value).toBe('1 saved measurement is in another coordinate system than this model '
-                + 'and cannot be converted to it, so they are not shown. Saving is turned off so that the file keeps them.');
+            expect(flat.m.saveRefusal.value).toBe('1 saved measurement cannot be placed in this model: '
+                + 'the coordinate system cannot be converted, or the data is damaged. Saving is turned off so that the file keeps it.');
             await flat.m.onDeleteDialogClose('confirm');
             expect(flat.m.saveRefusal.value).toBe('');
         } finally {

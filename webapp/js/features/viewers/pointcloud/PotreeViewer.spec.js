@@ -50,7 +50,8 @@ vi.mock('@/composables/usePotreeMeasurements', () => ({
     usePotreeMeasurements: () => Object.assign(measurements, {
         hasMeasurements: ref(false), hasSavedMeasurements: ref(false), savingMeasurements: ref(false), deleteDialogOpen: ref(false),
         deleteToolActive: ref(false), canUndo: ref(false), canRedo: ref(false), saveRefusal: ref(''), undo: vi.fn(), redo: vi.fn(), toggleDeleteTool: vi.fn(),
-        save: vi.fn(), requestDelete: vi.fn(), onDeleteDialogClose() {}, discardMeasure() {}, attach: (_viewer, _session, coordinateSystem) => { calls.push(['attach', coordinateSystem]); }, load: async () => { calls.push(['load']); }, focusItem: id => { calls.push(['focus', id]); return routing.found; }, onGuiLoaded() {}
+        save: vi.fn(), requestDelete: vi.fn(), onDeleteDialogClose() {},
+        unplacedCount: ref(0), deleteUnplacedDialogOpen: ref(false), requestDeleteUnplaced: vi.fn(), onDeleteUnplacedDialogClose() {}, discardMeasure() {}, attach: (_viewer, _session, coordinateSystem) => { calls.push(['attach', coordinateSystem]); }, load: async () => { calls.push(['load']); }, focusItem: id => { calls.push(['focus', id]); return routing.found; }, onGuiLoaded() {}
     })
 }));
 // The scripts of Potree load when the test lets them
@@ -377,6 +378,13 @@ describe('PotreeViewer undo and Save, in the measuring toolbar once there are me
         await more().trigger('click');
         await flushPromises();
         expect(tools().find('[data-testid="overlay-menu-delete-saved"]').attributes('disabled')).toBeUndefined();
+        // Only the ones that cannot be shown can go too, when that is the reason
+        expect(tools().find('[data-testid="overlay-menu-delete-unplaced"]').exists()).toBe(false);
+        measurements.unplacedCount.value = 1;
+        await flushPromises();
+        await tools().find('[data-testid="overlay-menu-delete-unplaced"]').trigger('click');
+        expect(measurements.requestDeleteUnplaced).toHaveBeenCalledTimes(1);
+        expect(measurements.requestDelete).not.toHaveBeenCalled();
     });
 
     it('keeps Save with nothing left in the view while a file is saved: saving then empties the file', async () => {

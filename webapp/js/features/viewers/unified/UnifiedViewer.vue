@@ -22,13 +22,13 @@
             <MeasureToolbar :kinds="MEASURE_KINDS" :active-kind="activeTool" :count="measureCount"
                             @measure="measure" @clear="clearMeasurements" @finish="finishMeasure" @cancel="cancelMeasure">
                 <template #extra>
-                    <div v-if="canSave || canDeleteSaved" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
+                    <div v-if="canSave || savedActions.length" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
                         <button v-if="canSave" type="button" class="primary" :disabled="savingMeasurements || !!saveRefusal" :title="saveRefusal || 'Save the measurements in the dataset'"
                                 aria-label="Save measurements" data-testid="measure-save" @click="saveMeasurements">
                             <i class="fa-solid fa-floppy-disk" />
                             <span v-if="!compact" class="tool-label">Save</span>
                         </button>
-                        <OverlayMenu v-if="canDeleteSaved" label="More measurement actions" :items="SAVED_ACTIONS" @select="requestDelete()" />
+                        <OverlayMenu v-if="savedActions.length" label="More measurement actions" :items="savedActions" @select="onSavedAction" />
                     </div>
                 </template>
             </MeasureToolbar>
@@ -44,6 +44,7 @@
         </div>
 
         <DeleteSavedMeasurementsDialog v-if="deleteDialogOpen" @close="onDeleteDialogClose" />
+        <DeleteSavedMeasurementsDialog v-if="deleteUnplacedDialogOpen" :unplaced="unplacedCount" @close="onDeleteUnplacedDialogClose" />
 
         <template #settings>
             <RangeSetting v-model="settings.ambientIntensity" label="Ambient" :max="5" />
@@ -89,6 +90,7 @@ import { useLeaveGuard } from '@/composables/useLeaveGuard';
 import { useModelMeasurements } from '@/composables/useModelMeasurements';
 import { useStackedLayout } from '@/composables/useStackedLayout';
 import { can } from '@/libs/datasetPermissions';
+import { savedMeasurementActions } from '@/libs/map/savedMeasurementActions';
 import ddb from 'ddb';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { loadGiro3dLibs } from './giro3dLibs';
@@ -119,7 +121,8 @@ const dialogs = useDialogs();
 const measurements = useModelMeasurements({ entry, dataset, canWrite, error });
 const {
     attached: savesMeasurements, hasMeasurements, hasSavedMeasurements, savingMeasurements, deleteDialogOpen, isDirty, saveRefusal,
-    save: saveMeasurements, requestDelete, onDeleteDialogClose
+    save: saveMeasurements, requestDelete, onDeleteDialogClose,
+    unplacedCount, deleteUnplacedDialogOpen, requestDeleteUnplaced, onDeleteUnplacedDialogClose
 } = measurements;
 // Save makes the file the same as the view (also with nothing left in it); deleting what was saved is seldom wanted and cannot be
 // undone, so it is not a button: it is in the menu beside Save
@@ -127,8 +130,11 @@ const canSave = computed(() => savesMeasurements.value && (hasMeasurements.value
 const canDeleteSaved = computed(() => savesMeasurements.value && hasSavedMeasurements.value && canDelete.value);
 // Save and Delete saved are both off while either writes the file: one at a time (useModelMeasurements). Save is also off,
 // its tooltip saying why, while a save would be refused (saveRefusal: the model is not placed or the file not read yet,
-// or saved measurements cannot be placed); Delete saved stays, as it is how those go
-const SAVED_ACTIONS = computed(() => [{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true, disabled: savingMeasurements.value }]);
+// or saved measurements cannot be placed); the deletes of the menu stay, as they are how those go (alone, or with all the saved ones)
+const savedActions = computed(() => savedMeasurementActions({
+    unplaced: unplacedCount.value > 0 && canWrite.value, saved: canDeleteSaved.value, busy: savingMeasurements.value
+}));
+const onSavedAction = key => (key === 'delete-unplaced' ? requestDeleteUnplaced() : requestDelete());
 // On a phone (below sm) Save is its icon, as the tools beside it
 const compact = useStackedLayout();
 // Leaving with measurements that are not in the file asks first

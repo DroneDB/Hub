@@ -16,7 +16,7 @@ import { ref, computed, getCurrentScope, onScopeDispose } from 'vue';
 import { MeasurementStorage, MeasurementOwner, MeasurementNotLoadedError, saveResultMessage, notifySaveRefused, notifyRenumbered, saveRefusalText } from '@/libs/map/measurementStorage';
 import { exportModelMeasurements, importModelMeasurements, applyModelRefs, PROPERTY_BAG } from '@/libs/map/modelMeasurementConverter';
 import { flash } from '@/composables/useMapAlerts';
-import { notify } from '@/libs/notify';
+import { useDeleteUnplaced } from '@/composables/useDeleteUnplaced';
 
 /**
  * @param {object} ctx
@@ -80,13 +80,22 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
     /**
      * Why a Save would be refused now, '' when it would not: the model is not placed yet or its saved measurements are
      * still read, the file could not be read, or saved measurements cannot be placed (saveRefusalText). The viewer turns Save
-     * off with it as its tooltip. Delete saved has its own rule: it is how saved measurements that cannot be placed go.
+     * off with it as its tooltip. The deletes have their own rule: they are how saved measurements that cannot be placed go.
      */
     const saveRefusal = computed(() => {
         if (tick.value < 0 || !attached.value) return '';
         if (!settled.value) return new MeasurementNotLoadedError('pending').message;
         return saveRefusalText(storage);
     });
+
+    const { unplacedCount, deleteUnplacedDialogOpen, syncUnplaced, requestDeleteUnplaced, onDeleteUnplacedDialogClose } = useDeleteUnplaced({
+        storage: () => storage, canWrite, saving: savingMeasurements, error, goneCheck,
+        // The view is as it was, with what it has not saved yet
+        onDeleted: result => afterFileChange(result, [], savedSignature)
+    });
+    /** Tells why a save is refused, when it is, with what the user can do about it. @param {MeasurementStorage} current @param {string} [summary] */
+    const tellRefused = (current, summary) => notifySaveRefused(current, () => alive && storage === current, load,
+        { summary, deleteUnplaced: canWrite.value ? requestDeleteUnplaced : undefined });
 
     /** The tool counted its shapes again (it added or took one away). @param {number} count */
     function onCount(count) {
@@ -118,6 +127,7 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
         hasSavedMeasurements.value = false;
         savedSignature = '';
         measurementCount.value = 0;
+        syncUnplaced();
         tick.value++;
     }
 
@@ -140,7 +150,8 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
                 // Measurements the model has no way to place are not shown, and saves are refused so that the file keeps them:
                 // the user is told now, not when a save is refused
                 current.keepUnplaced(unplaced);
-                if (unplaced && current.saveRefusal) notify.warn(current.saveRefusal.message, { summary: 'Measurements not shown', life: 'long' });
+                syncUnplaced();
+                tellRefused(current, 'Measurements not shown');
                 hasSavedMeasurements.value = true;
                 if (placed.length) flash(`${placed.length} measurement${placed.length > 1 ? 's' : ''} loaded`);
             }
@@ -150,7 +161,7 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
             loadErrorText = `Could not load measurements: ${e instanceof Error ? e.message : e}`;
             error.value = loadErrorText;
             // Save is off until the file is read: its notice is where the file is read again
-            if (canWrite.value) notifySaveRefused(current, () => alive && storage === current, load, { summary: 'Measurements not loaded' });
+            if (canWrite.value) tellRefused(current, 'Measurements not loaded');
         }
         // Whether the file was read or not, the view has what it will show: a save is judged by the storage's state
         savedSignature = inFile;
@@ -175,7 +186,7 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
         }
         error.value = '';
         const current = storageFor();
-        if (notifySaveRefused(current, () => alive && storage === current, load)) return;
+        if (tellRefused(current)) return;
         const frame = scene.modelFrame();
         const shapes = tool.exportShapes();
         if (!shapes.length && !hasSavedMeasurements.value) {
@@ -206,6 +217,7 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
         notifyRenumbered(result);
         hasSavedMeasurements.value = result.count > 0;
         savedSignature = written;
+        syncUnplaced();
         tick.value++;
         flash(saveResultMessage(result));
     }
@@ -231,8 +243,8 @@ export function useModelMeasurements({ entry, dataset, canWrite, error }) {
 
     return {
         attached, settled, measurementCount, hasMeasurements: computed(() => measurementCount.value > 0), hasSavedMeasurements,
-        savingMeasurements, deleteDialogOpen, isDirty, saveRefusal,
-        attach, detach, onCount, load, save, onDeleteDialogClose,
+        savingMeasurements, deleteDialogOpen, isDirty, saveRefusal, unplacedCount, deleteUnplacedDialogOpen,
+        attach, detach, onCount, load, save, onDeleteDialogClose, requestDeleteUnplaced, onDeleteUnplacedDialogClose,
         requestDelete: () => { if (!savingMeasurements.value) deleteDialogOpen.value = true; }
     };
 }

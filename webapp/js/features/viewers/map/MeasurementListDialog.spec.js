@@ -46,9 +46,13 @@ describe('MeasurementListDialog delete questions', () => {
 
 describe('DeleteSavedMeasurementsDialog', () => {
     it('asks with the shared wording', () => {
-        const { question } = DeleteSavedMeasurementsDialog.setup();
+        const { question } = DeleteSavedMeasurementsDialog.setup({ unplaced: 0 });
         expect(question).toMatchObject({ title: 'Delete saved measurements', confirmText: 'Delete', cancelText: 'Cancel', confirmButtonClass: 'danger' });
         expect(question.message).toContain('the saved measurements of this view');
+        // Only the ones the view cannot show
+        const unplaced = DeleteSavedMeasurementsDialog.setup({ unplaced: 2 }).question;
+        expect(unplaced).toMatchObject({ title: 'Delete measurements not shown', confirmText: 'Delete', confirmButtonClass: 'danger' });
+        expect(unplaced.message).toContain('the 2 saved measurements that cannot be shown here');
     });
 });
 

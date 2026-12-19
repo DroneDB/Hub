@@ -228,20 +228,72 @@ describe('measurements the view could not place (keepUnplaced)', () => {
     it('refuse a save, which writes nothing, until the user deletes the saved measurements or a load shows them all', async () => {
         const { dataset, storage } = storageWith([cloud('distance', 'old')], POINT_CLOUD);
         await storage.load();
-        storage.keepUnplaced(1);
+        storage.keepUnplaced(['old']);
         expect(storage.saveRefusal).toBeInstanceOf(MeasurementNotPlacedError);
-        expect(storage.saveRefusal.message).toContain('1 saved measurement is in another coordinate system');
+        expect(storage.saveRefusal.message).toContain('1 saved measurement cannot be placed in this point cloud');
         await expect(storage.save(collection([cloud('distance', 'new')]))).rejects.toBeInstanceOf(MeasurementNotPlacedError);
         expect(dataset.writeObj).not.toHaveBeenCalled();
         // A new load says again what it could not show
         await storage.load();
         expect(storage.saveRefusal).toBeNull();
-        storage.keepUnplaced(2);
-        expect(storage.saveRefusal.message).toContain('2 saved measurements are');
+        storage.keepUnplaced(['old', 'older']);
+        expect(storage.saveRefusal.message).toContain('2 saved measurements cannot');
         // The user chose to lose them
         await storage.deleteSaved();
         expect(dataset.deleteObj).toHaveBeenCalled();
         expect(storage.saveRefusal).toBeNull();
+    });
+
+    it('go alone with deleteUnplaced: the rest of the file stays as it is, also what another session saved, and a save is possible', async () => {
+        // The file says that its geometry is WGS84 and states a CRS that cannot be read: the ones that stay are placed by their geometry
+        const section = { coordinateSystem: { srs: 'EPSG:2056' } };
+        const crs = { type: 'name', properties: { name: 'EPSG:4326' } };
+        const metadata = { version: '3.0', createdAt: '2026-01-01T00:00:00.000Z', views: { pointCloud: section, map: { groups: GROUPS } } };
+        const before = [feature('length', 'l1'), cloud('circle', 'bad'), cloud('distance', 'good'), cloud('circle', 'l1')];
+        const state = { content: JSON.stringify({ ...collection(before, metadata), crs }) };
+        const dataset = {
+            info: infoAt(1), getFileContents: async () => state.content, deleteObj: vi.fn(),
+            writeObj: vi.fn(async (path, blob) => { state.content = await blob.text(); })
+        };
+        const storage = new MeasurementStorage(dataset, { path: 'cloud.laz' }, POINT_CLOUD);
+        await storage.load();
+        storage.keepUnplaced(['bad', 'l1']);
+        state.content = JSON.stringify({ ...collection([...before, cloud('distance', 'theirs')], metadata), crs });
+
+        const result = await storage.deleteUnplaced();
+        const file = JSON.parse(state.content);
+        // The map's measurement with the same id is not the view's to delete
+        expect(file.features).toEqual([before[0], before[2], cloud('distance', 'theirs')]);
+        expect(file.crs).toEqual(crs);
+        expect(file.metadata.views).toEqual(metadata.views);
+        expect(result).toMatchObject({ count: 2, removed: 2, deleted: false, otherOwners: [MAP] });
+        expect(saveResultMessage(result)).toBe('Deleted 2 measurements that could not be shown from "cloud_measurements.geojson"');
+        expect(storage.saveRefusal).toBeNull();
+        // The next save still keeps what the view has not read
+        await storage.save(withSection([cloud('distance', 'good')], POINT_CLOUD, section));
+        expect(ids(JSON.parse(state.content)).sort()).toEqual(['good', 'l1', 'theirs']);
+    });
+
+    it.each([
+        ['the file goes with them for a user who may delete', 2, { deleted: true, emptied: false }, 1, 0],
+        ['an empty file stays for a user who may only write', 1, { deleted: false, emptied: true }, 0, 1]
+    ])('when nothing else is in the file, %s', async (_, level, expected, deletes, writes) => {
+        const { dataset, storage } = storageWith([cloud('distance', 'old')], POINT_CLOUD, {}, level);
+        await storage.load();
+        storage.keepUnplaced(['old']);
+        expect(await storage.deleteUnplaced()).toMatchObject({ count: 0, removed: 1, ...expected });
+        expect(dataset.deleteObj).toHaveBeenCalledTimes(deletes);
+        expect(dataset.writeObj).toHaveBeenCalledTimes(writes);
+    });
+
+    it('stay refused after a delete that failed', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { dataset, storage } = storageWith([cloud('distance', 'old'), cloud('distance', 'good')], POINT_CLOUD);
+        await storage.load();
+        storage.keepUnplaced(['old']);
+        dataset.writeObj.mockRejectedValueOnce(new Error('offline'));
+        await expect(storage.deleteUnplaced()).rejects.toThrow('Failed to delete measurements: offline');
+        expect(storage.saveRefusal).toBeInstanceOf(MeasurementNotPlacedError);
     });
 });
 
@@ -1003,18 +1055,18 @@ describe('the 3D viewer of models in a file the other views write too', () => {
     it('refuses a save while saved measurements are not shown, and says "this model"', async () => {
         const { storage, dataset } = storageWith(mixed(), MODEL);
         await storage.load();
-        storage.keepUnplaced(2);
+        storage.keepUnplaced(['m1', 'm2']);
         const refusal = storage.saveRefusal;
         expect(refusal).toBeInstanceOf(MeasurementNotPlacedError);
-        expect(refusal.message).toContain('2 saved measurements are in another coordinate system than this model and cannot be converted to it');
+        expect(refusal.message).toContain('2 saved measurements cannot be placed in this model');
         await expect(storage.save(collection([model('point', 'x')]))).rejects.toMatchObject({ name: 'MeasurementNotPlacedError', count: 2, message: refusal.message });
         expect(dataset.writeObj).not.toHaveBeenCalled();
     });
 
     it('keeps saying "this point cloud" for the point-cloud viewer', () => {
-        expect(new MeasurementNotPlacedError(1).message).toContain('1 saved measurement is in another coordinate system than this point cloud and');
+        expect(new MeasurementNotPlacedError(1).message).toContain('1 saved measurement cannot be placed in this point cloud');
         const { storage } = storageWith([], POINT_CLOUD);
-        storage.keepUnplaced(1);
-        expect(storage.saveRefusal.message).toContain('than this point cloud and');
+        storage.keepUnplaced(['p1']);
+        expect(storage.saveRefusal.message).toContain('in this point cloud');
     });
 });

@@ -259,8 +259,8 @@ describe('Save while a save would be refused', () => {
         await open({ level: 2, features: [onTheGlobe] });
         expect(gate.tool.shapes).toEqual([]);
         expect(save().attributes('disabled')).toBeDefined();
-        expect(save().attributes('title')).toBe('1 saved measurement is in another coordinate system than this model and cannot be converted to it, '
-            + 'so they are not shown. Saving is turned off so that the file keeps them.');
+        expect(save().attributes('title')).toBe('1 saved measurement cannot be placed in this model: the coordinate system cannot be converted, '
+            + 'or the data is damaged. Saving is turned off so that the file keeps it.');
         gate.tool.draw();
         await flushPromises();
         await save().trigger('click');
@@ -276,6 +276,24 @@ describe('Save while a save would be refused', () => {
         await flushPromises();
         expect(save().attributes('disabled')).toBeUndefined();
         expect(save().attributes('title')).toBe('Save the measurements in the dataset');
+    });
+
+    it('is on again after the ones that cannot be placed are deleted from the menu, which a user who may only write can do; the rest stays, the unsaved too', async () => {
+        await open({ level: 1, features: [savedFeature, { ...onTheGlobe, properties: { ...onTheGlobe.properties, id: 'globe-1' } }] });
+        gate.tool.draw();
+        await flushPromises();
+        expect(save().attributes('disabled')).toBeDefined();
+        await menuButton().trigger('click');
+        expect(wrapper.find('[data-testid="overlay-menu-delete-saved"]').exists()).toBe(false);
+        await wrapper.find('[data-testid="overlay-menu-delete-unplaced"]').trigger('click');
+        await flushPromises();
+        await wrapper.find('[data-testid="confirm-delete"]').trigger('click');
+        await flushPromises();
+        expect(JSON.parse(stored[PATH]).features.map(f => f.properties.id)).toEqual(['saved-1']);
+        expect(gate.tool.shapes).toHaveLength(2);
+        expect(gate.guard.isDirty.value).toBe(true);
+        expect(save().attributes('disabled')).toBeUndefined();
+        expect(menuButton().exists()).toBe(false);
     });
 
     it('is off while the file could not be read, and the notice of the failed read reads it again', async () => {

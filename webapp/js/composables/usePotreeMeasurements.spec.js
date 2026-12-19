@@ -56,7 +56,7 @@ vi.mock('@/libs/map/potreeMeasurementConverter', async importOriginal => {
                 viewer.scene.addMeasurement(measure);
                 return measure;
             });
-            return { imported, unplaced: geojson.features.length - placed.length };
+            return { imported, unplaced: geojson.features.filter(f => f.properties.unplaced).map(f => f.properties.id) };
         }
     };
 });
@@ -190,13 +190,13 @@ describe('saved measurements the viewer cannot place in the cloud\'s coordinate 
             await m.load();
             expect(viewer.scene.measurements.map(x => x.name)).toEqual(['v1']);
             expect(warn).toHaveBeenCalledTimes(1);
-            expect(warn.mock.calls[0][0]).toContain('1 saved measurement is in another coordinate system than this point cloud');
+            expect(warn.mock.calls[0][0]).toContain('1 saved measurement cannot be placed in this point cloud');
             expect(flash).toHaveBeenLastCalledWith('1 measurement loaded');
             await m.save();
             expect(dataset.writeObj).not.toHaveBeenCalled();
             expect(stored[PATH]).toBe(before);
             expect(warn).toHaveBeenCalledTimes(2);
-            expect(warn.mock.calls[1][0]).toContain('Saving is turned off so that the file keeps them');
+            expect(warn.mock.calls[1][0]).toContain('Saving is turned off so that the file keeps it');
         } finally {
             warn.mockRestore();
         }
@@ -212,12 +212,38 @@ describe('saved measurements the viewer cannot place in the cloud\'s coordinate 
             // The read is in flight: the view does not show what the file holds yet
             expect(m.saveRefusal.value).toBe('The saved measurements are still loading. Save again when they are shown.');
             await loading;
-            expect(m.saveRefusal.value).toBe('1 saved measurement is in another coordinate system than this point cloud '
-                + 'and cannot be converted to it, so they are not shown. Saving is turned off so that the file keeps them.');
+            expect(m.saveRefusal.value).toBe('1 saved measurement cannot be placed in this point cloud: '
+                + 'the coordinate system cannot be converted, or the data is damaged. Saving is turned off so that the file keeps it.');
             // Delete saved has its own rule: it is how they go
             expect(m.hasSavedMeasurements.value).toBe(true);
             await m.onDeleteDialogClose('confirm');
             expect(m.saveRefusal.value).toBe('');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
+    it('can be deleted alone, from the notice: the rest stays in the file and in the viewer, what is not saved too, and Save is on again', async () => {
+        stored[PATH] = JSON.stringify({ type: 'FeatureCollection', features: [mapFeature('m1'), viewerFeature('v1'), unplaced('old')] });
+        const warn = vi.spyOn(notify, 'warn').mockImplementation(() => {});
+        try {
+            const m = start();
+            await m.load();
+            viewer.scene.addMeasurement({ name: 'v2' });
+            expect(m.unplacedCount.value).toBe(1);
+            warn.mock.calls[0][1].action.run();
+            expect(m.deleteUnplacedDialogOpen.value).toBe(true);
+            await m.onDeleteUnplacedDialogClose('cancel');
+            expect(inFile()).toEqual(['m1', 'v1', 'old']);
+
+            await m.onDeleteUnplacedDialogClose('confirm');
+            expect(inFile()).toEqual(['m1', 'v1']);
+            expect(viewer.scene.measurements.map(x => x.name)).toEqual(['v1', 'v2']);
+            expect(m.unplacedCount.value).toBe(0);
+            expect(m.saveRefusal.value).toBe('');
+            expect(m.hasSavedMeasurements.value).toBe(true);
+            await m.save();
+            expect(inFile().sort()).toEqual(['m1', 'v1', 'v2']);
         } finally {
             warn.mockRestore();
         }

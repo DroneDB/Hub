@@ -512,6 +512,20 @@ export function write(existing, view, ownFeatures, ownSection = {}) {
 }
 
 /**
+ * The document without some of a view's features. Everything else stays as the file has it (the section of the view and the
+ * `crs` member say how to read the features that stay); a view with none left is written as `write` writes one.
+ * @param {Record<string, any>} document  the file as `read` gives it
+ * @param {string} view  a VIEW
+ * @param {Set<string>} ids  the ids of the features that go (one of another view with such an id stays)
+ * @returns {Record<string, any>}
+ */
+export function withoutOwn(document, view, ids) {
+    const features = document.features.filter((/** @type {any} */ f) => ownerOf(f) !== view || !ids.has(idOf(f)));
+    if (!features.some((/** @type {any} */ f) => ownerOf(f) === view)) return write(document, view, []);
+    return { ...document, metadata: { ...document.metadata, version: FORMAT_VERSION, modifiedAt: new Date().toISOString() }, features };
+}
+
+/**
  * The document of a save: write, and the features without a `ref` get one, those of the other view too (the
  * first save of either view numbers the whole file, and changes nothing else in the features of the other view).
  *

@@ -10,7 +10,7 @@ import { isNotFound } from '@/libs/ddb/apiError';
 import { isListed } from '@/libs/optionalFile';
 import { can } from '@/libs/datasetPermissions';
 import { sourcePermissionsOf } from '@/libs/dataset/transferMode';
-import { VIEW, ownerOf, sectionOf, parse, write, writeNumbered, numberDocument, MeasurementFileError } from '@/libs/map/measurementFormat';
+import { VIEW, ownerOf, sectionOf, parse, write, writeNumbered, withoutOwn, numberDocument, MeasurementFileError } from '@/libs/map/measurementFormat';
 import { RefSequence, renumberedMessage, idOf } from '@/libs/map/annotationIds';
 import { DEFAULT_SCHEMA, datasetReportSettings } from '@/libs/reports/reportSettings';
 
@@ -67,9 +67,13 @@ function ownersThatStay(result) {
 
 /**
  * What a save or a delete did, for the message of any view.
- * @param {{ fileName: string, count: number, deleted: boolean, emptied?: boolean, owner: string, otherOwners?: string[] }} result
+ * @param {{ fileName: string, count: number, deleted: boolean, emptied?: boolean, removed?: number, owner: string, otherOwners?: string[] }} result
  */
 export function saveResultMessage(result) {
+    if (result.removed) {
+        const what = `Deleted ${result.removed} measurement${result.removed > 1 ? 's' : ''} that could not be shown`;
+        return result.deleted ? `${what}. Removed "${result.fileName}": no measurements left` : `${what} from "${result.fileName}"`;
+    }
     if (result.count) return `Saved ${result.count} measurement${result.count > 1 ? 's' : ''} to "${result.fileName}"`;
     if (result.deleted) return `Removed "${result.fileName}": no measurements left`;
     if (result.emptied) return `Saved "${result.fileName}" with no measurements left: the file stays, since removing it needs delete access to the dataset`;
@@ -103,7 +107,7 @@ export class MeasurementNotLoadedError extends Error {
 /**
  * A save that would lose saved measurements the view cannot show: they are in another coordinate system than what the
  * view shows now (the point cloud, or the model), which they cannot be converted to (measurementFormat's savedPositions,
- * or the frame of the model). The view leaves them out; a save would write what it shows, and the file would lose them
+ * or the frame of the model), or they are damaged. The view leaves them out; a save would write what it shows, and the file would lose them
  * (or label them with a CRS they are not in).
  */
 export class MeasurementNotPlacedError extends Error {
@@ -112,8 +116,9 @@ export class MeasurementNotPlacedError extends Error {
      * @param {string} [subject]  what the view shows, as the notice says it ("this point cloud")
      */
     constructor(count, subject = OWNER_SUBJECT[MeasurementOwner.POINT_CLOUD]) {
-        super(`${count === 1 ? '1 saved measurement is' : `${count} saved measurements are`} in another coordinate system than `
-            + `${subject} and cannot be converted to it, so they are not shown. Saving is turned off so that the file keeps them.`);
+        const one = count === 1;
+        super(`${one ? '1 saved measurement' : `${count} saved measurements`} cannot be placed in ${subject}: the coordinate system cannot be `
+            + `converted, or the data is damaged. Saving is turned off so that the file keeps ${one ? 'it' : 'them'}.`);
         this.name = 'MeasurementNotPlacedError';
         this.count = count;
     }
@@ -125,22 +130,28 @@ export class MeasurementNotPlacedError extends Error {
  * view still has this storage (`isCurrent`: not another target, another viewer, a page that was left) and the read
  * is still failed (not already read again by an earlier click or another notice).
  * A viewer whose Save is off while a save would be refused (saveRefusalText) tells it the same way when the read of the
- * file fails, with its own `summary`: the Reload of the notice is then the way to read the file again.
+ * file fails, with its own `summary`: the Reload of the notice is then the way to read the file again. It tells the same
+ * way, after a read, that saved measurements cannot be placed; the notice then offers to delete those (`deleteUnplaced`).
  * @param {MeasurementStorage} storage
  * @param {() => boolean} isCurrent  whether the view still works on `storage`
  * @param {() => (void | Promise<void>)} reload  reads the file again
- * @param {{ summary?: string }} [options]
+ * @param {{ summary?: string, deleteUnplaced?: () => void }} [options]  `deleteUnplaced`: asks the user whether to delete
+ *   the saved measurements that cannot be placed (not given for a user who may not save)
  * @returns {boolean} true when the save is refused
  */
-export function notifySaveRefused(storage, isCurrent, reload, { summary = 'Not saved' } = {}) {
+export function notifySaveRefused(storage, isCurrent, reload, { summary = 'Not saved', deleteUnplaced } = {}) {
     const refusal = storage.saveRefusal;
     if (!refusal) return false;
+    let action;
+    if (refusal instanceof MeasurementNotLoadedError) {
+        if (refusal.loadState === 'failed') action = { label: 'Reload', run: () => (isCurrent() && storage.loadState === 'failed' ? reload() : undefined) };
+    } else if (deleteUnplaced) {
+        action = { label: refusal.count === 1 ? 'Delete it...' : 'Delete them...', run: () => { if (isCurrent()) deleteUnplaced(); } };
+    }
     notify.warn(refusal.message, {
         summary,
         life: 'long',
-        action: refusal.loadState === 'failed'
-            ? { label: 'Reload', run: () => (isCurrent() && storage.loadState === 'failed' ? reload() : undefined) }
-            : undefined
+        action
     });
     return true;
 }
@@ -182,10 +193,11 @@ export class MeasurementStorage {
         this.loadState = 'idle';
         this._loadTurn = 0;
         /**
-         * How many of this view's saved measurements the view could not show (keepUnplaced): a save is refused while
+         * The ids of this view's saved measurements that the view could not show (keepUnplaced): a save is refused while
          * there are any, so the file keeps them.
+         * @type {string[]}
          */
-        this.unplaced = 0;
+        this.unplaced = [];
         /**
          * The ids of this view's measurements in the file as the last read gave them (null before a read): a save keeps
          * the measurements of this view that the file holds and this id list does not, which another session saved
@@ -217,23 +229,24 @@ export class MeasurementStorage {
     }
 
     /**
-     * Says that the view could not show `count` of the measurements it loaded (they are in a coordinate system it
-     * cannot convert): saves are refused until a load shows them all, or the user deletes the saved measurements.
-     * @param {number} count
+     * Says which of the measurements it loaded the view could not show (they are in a coordinate system it cannot
+     * convert, or damaged): saves are refused until a load shows them all, or the user deletes them (deleteUnplaced) or
+     * all the saved measurements (deleteSaved).
+     * @param {string[]} ids
      */
-    keepUnplaced(count) {
-        this.unplaced = count > 0 ? count : 0;
+    keepUnplaced(ids) {
+        this.unplaced = ids;
     }
 
     /**
      * Why a save would not be safe now, or null. A view saves what it shows into the file in place of its own
      * measurements in it: when its read of the file is still in flight or failed, it shows less than the file
      * holds, and the save would lose the rest.
-     * @returns {MeasurementNotLoadedError|null}
+     * @returns {MeasurementNotLoadedError|MeasurementNotPlacedError|null}
      */
     get saveRefusal() {
         if (this.loadState === 'pending' || this.loadState === 'failed') return new MeasurementNotLoadedError(this.loadState);
-        return this.unplaced ? new MeasurementNotPlacedError(this.unplaced, OWNER_SUBJECT[this.owner]) : null;
+        return this.unplaced.length ? new MeasurementNotPlacedError(this.unplaced.length, OWNER_SUBJECT[this.owner]) : null;
     }
 
     /**
@@ -321,42 +334,62 @@ export class MeasurementStorage {
      *   all replaced, also those it has not read (the user removes the saved measurements); `failure`: what the error
      *   says went wrong, before the reason. The one place that words it: the views show the message as it is.
      */
-    async _write(geojsonData, { replaceAll = false, failure = 'Failed to save measurements' } = {}) {
-        try {
+    _write(geojsonData, { replaceAll = false, failure = 'Failed to save measurements' } = {}) {
+        return this._worded(failure, async () => {
             const previous = await this._read();
             const shown = geojsonData.features || [];
             const unseen = this._unseenOwn(previous, shown, replaceAll);
             const own = [...shown, ...unseen];
             // The first save of either view gives every feature of the file its ref (the other view's too)
             const { document, refs, renumbered } = writeNumbered(previous, this.owner, own, sectionOf(geojsonData, this.owner));
-            const result = {
-                path: this.measurementPath, fileName: this._fileName(), count: own.length, owner: this.owner, refs, renumbered,
-                keptFromOthers: unseen.length,
-                otherOwners: [...new Set(document.features.map(ownerOf))].filter(owner => owner !== this.owner)
-            };
-            if (!document.features.length) {
-                // The file goes with its last measurement: a delete, which the user may not have. Without it the file stays,
-                // with no measurements in it (a file that is not there is not made for that)
-                const removable = can('entry.delete', await sourcePermissionsOf(this.dataset));
-                if (removable) await this._deleteIfPresent();
-                else if (previous) await this._writeDocument(document);
-                this._loadedIds = new Set();
-                this.loadState = 'loaded';
-                this.unplaced = 0;
-                return { ...result, deleted: removable || !previous, emptied: !removable && !!previous };
-            }
-
-            await this._writeDocument(document);
+            const result = await this._replace(previous, document);
             // The view has what it wrote; the measurements it kept and never read stay unseen, so the next save keeps them too
             this._loadedIds = new Set(shown.map(idOf).filter(Boolean));
             this.loadState = 'loaded';
             // What the view did not show is gone from the file (a delete; a save is refused while there is any)
-            this.unplaced = 0;
-            return { ...result, deleted: false, emptied: false };
+            this.unplaced = [];
+            return { ...result, refs, renumbered, keptFromOthers: unseen.length };
+        });
+    }
+
+    /**
+     * Runs a change of the file; its error says what went wrong (`failure`), then the reason.
+     * @template T
+     * @param {string} failure
+     * @param {() => Promise<T>} change
+     * @returns {Promise<T>}
+     */
+    async _worded(failure, change) {
+        try {
+            return await change();
         } catch (error) {
             console.error(`${failure}:`, error);
             throw new Error(`${failure}: ${error.message}`, { cause: error });
         }
+    }
+
+    /**
+     * Puts a document in place of the file, or removes the file when the document has no measurements, and says what was done.
+     * @param {Record<string, any> | null} previous  the file as it is now, null when there is none
+     * @param {Record<string, any>} document
+     */
+    async _replace(previous, document) {
+        const owners = document.features.map(ownerOf);
+        const result = {
+            path: this.measurementPath, fileName: this._fileName(), owner: this.owner,
+            count: owners.filter(owner => owner === this.owner).length,
+            otherOwners: [...new Set(owners)].filter(owner => owner !== this.owner)
+        };
+        if (document.features.length) {
+            await this._writeDocument(document);
+            return { ...result, deleted: false, emptied: false };
+        }
+        // The file goes with its last measurement: a delete, which the user may not have. Without it the file stays,
+        // with no measurements in it (a file that is not there is not made for that)
+        const removable = can('entry.delete', await sourcePermissionsOf(this.dataset));
+        if (removable) await this._deleteIfPresent();
+        else if (previous) await this._writeDocument(document);
+        return { ...result, deleted: removable || !previous, emptied: !removable && !!previous };
     }
 
     /**
@@ -396,6 +429,25 @@ export class MeasurementStorage {
         return this._write({ type: 'FeatureCollection', features: [] }, { replaceAll: true, failure: 'Failed to delete measurements' });
     }
 
+    /**
+     * Removes from the file the measurements the view could not show (keepUnplaced) and nothing else: the ones the view
+     * shows, what another session saved meanwhile and the other views' stay as they are in the file, and what the view has
+     * not saved yet stays unsaved. Saves are possible again after it.
+     * @returns {Promise<{path: string, fileName: string, count: number, deleted: boolean, emptied: boolean, removed: number, owner: string, otherOwners: string[]}>}
+     *   `count` measurements of this view are left in the file, `removed` went
+     */
+    deleteUnplaced() {
+        return this._worded('Failed to delete measurements', async () => {
+            const ids = new Set(this.unplaced);
+            const previous = await this._read();
+            const result = await this._replace(previous, withoutOwn(previous ?? { features: [] }, this.owner, ids));
+            ids.forEach(id => this._loadedIds?.delete(id));
+            this.unplaced = [];
+            // No feature was numbered
+            return { ...result, removed: ids.size, refs: {}, renumbered: [] };
+        });
+    }
+
     /** Deletes the file; a file that is already gone is not an error. */
     async _deleteIfPresent() {
         try {
@@ -420,7 +472,7 @@ export class MeasurementStorage {
         const turn = ++this._loadTurn;
         this.loadState = 'pending';
         // The view shows what this read gives: it says again what it could not show
-        this.unplaced = 0;
+        this.unplaced = [];
         let document;
         try {
             document = await this._read({ onlyIfListed: true });

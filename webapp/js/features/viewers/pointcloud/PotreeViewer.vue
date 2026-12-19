@@ -23,13 +23,13 @@
                                 <i class="fa-solid fa-trash" />
                             </button>
                         </div>
-                        <div v-if="canSave || canDeleteSaved" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
+                        <div v-if="canSave || savedActions.length" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
                             <button v-if="canSave" type="button" class="primary" :disabled="savingMeasurements || !!saveRefusal" :title="saveRefusal || 'Save the measurements in the dataset'"
                                     aria-label="Save measurements" data-testid="measure-save" @click="saveMeasurements">
                                 <i class="fa-solid fa-floppy-disk" />
                                 <span v-if="!compact" class="tool-label">Save</span>
                             </button>
-                            <OverlayMenu v-if="canDeleteSaved" label="More measurement actions" :items="SAVED_ACTIONS" @select="requestDelete()" />
+                            <OverlayMenu v-if="savedActions.length" label="More measurement actions" :items="savedActions" @select="onSavedAction" />
                         </div>
                     </template>
                 </MeasureToolbar>
@@ -48,6 +48,7 @@
             <div id="potree_render_area" ref="container" />
         </div>
         <DeleteSavedMeasurementsDialog v-if="deleteDialogOpen" @close="onDeleteDialogClose" />
+        <DeleteSavedMeasurementsDialog v-if="deleteUnplacedDialogOpen" :unplaced="unplacedCount" @close="onDeleteUnplacedDialogClose" />
     </ViewerShell>
 </template>
 
@@ -95,6 +96,7 @@ import { useRoute } from 'vue-router';
 import { replaceQueryKeys } from '@/libs/routeQuery';
 import { ITEM_GONE, itemFromQuery } from '@/libs/views/itemQuery';
 import { can } from '@/libs/datasetPermissions';
+import { savedMeasurementActions } from '@/libs/map/savedMeasurementActions';
 
 defineOptions({ name: 'PotreeViewer' });
 
@@ -109,7 +111,8 @@ const dialogs = useDialogs();
 const m = usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs, endDrawing: () => endMeasure() });
 const {
     hasMeasurements, hasSavedMeasurements, savingMeasurements, deleteDialogOpen, deleteToolActive, canUndo, canRedo, saveRefusal,
-    undo, redo, toggleDeleteTool, save: saveMeasurements, requestDelete, onDeleteDialogClose, discardMeasure
+    undo, redo, toggleDeleteTool, save: saveMeasurements, requestDelete, onDeleteDialogClose, discardMeasure,
+    unplacedCount, deleteUnplacedDialogOpen, requestDeleteUnplaced, onDeleteUnplacedDialogClose
 } = m;
 const later = useTimerGroup();
 // Shared with the map's measure control
@@ -122,8 +125,11 @@ const canSave = computed(() => (hasMeasurements.value || hasSavedMeasurements.va
 const canDeleteSaved = computed(() => hasSavedMeasurements.value && canDelete.value);
 // Save and Delete saved are both off while either writes the file: one at a time (usePotreeMeasurements). Save is also off,
 // its tooltip saying why, while a save would be refused (saveRefusal: the file is not read yet, or saved measurements
-// cannot be placed in the cloud); Delete saved stays, as it is how those go
-const SAVED_ACTIONS = computed(() => [{ key: 'delete-saved', label: 'Delete saved measurements', icon: 'fa-solid fa-trash', danger: true, disabled: savingMeasurements.value }]);
+// cannot be placed in the cloud); the deletes of the menu stay, as they are how those go (alone, or with all the saved ones)
+const savedActions = computed(() => savedMeasurementActions({
+    unplaced: unplacedCount.value > 0 && canWrite.value, saved: canDeleteSaved.value, busy: savingMeasurements.value
+}));
+const onSavedAction = key => (key === 'delete-unplaced' ? requestDeleteUnplaced() : requestDelete());
 
 const container = ref(null);
 const sidebar = ref(null);

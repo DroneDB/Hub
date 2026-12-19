@@ -34,7 +34,7 @@ import { PotreeDeleteTool } from '@/libs/potree/deleteTool';
 import { focusItem as focusViewerItem } from '@/libs/potree/itemFocus';
 import { captureForReport } from '@/libs/potree/captureForReport';
 import { flash } from '@/composables/useMapAlerts';
-import { notify } from '@/libs/notify';
+import { useDeleteUnplaced } from '@/composables/useDeleteUnplaced';
 import { textToHtml } from '@/libs/sanitize';
 import { inModalDialog } from '@/libs/views/modalFocus';
 import { isTypingTarget } from '@/libs/typingTarget';
@@ -64,7 +64,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     const deleteDialogOpen = ref(false);
     // Why a Save would be refused now ('' when it would not): the saved measurements are still read, the file could not be
     // read, or some cannot be placed in the cloud (saveRefusalText). The viewer turns Save off with it as its tooltip;
-    // Delete saved has its own rule (it is how saved measurements that cannot be placed go). Set when the storage changes
+    // the deletes have their own rule (they are how saved measurements that cannot be placed go). Set when the storage changes
     const saveRefusal = ref('');
     const deleteToolActive = ref(false);
     const canUndo = ref(false);
@@ -166,6 +166,24 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
         || (storage = new MeasurementStorage(dataset.value, entry.value, MeasurementOwner.POINT_CLOUD,
             { pointCloudCrs: unstatedMeasurementCrs(entry.value, coordinateSystem) }));
 
+    /** What an answer of the file that comes later asks before it changes the view: whether the viewer was left (or replaced) since. */
+    function goneCheck() {
+        const forViewer = viewer;
+        return () => !alive || viewer !== forViewer;
+    }
+
+    const { unplacedCount, deleteUnplacedDialogOpen, syncUnplaced, requestDeleteUnplaced, onDeleteUnplacedDialogClose } = useDeleteUnplaced({
+        storage: () => storage, canWrite, saving: savingMeasurements, error, goneCheck, onDeleted: result => afterFileChange(result)
+    });
+    /** Tells why a save is refused, when it is, with what the user can do about it. @param {MeasurementStorage} current @param {string} [summary] */
+    const tellRefused = (current, summary) => notifySaveRefused(current, () => alive && storage === current, load,
+        { summary, deleteUnplaced: canWrite.value ? requestDeleteUnplaced : undefined });
+    /** The storage changed (it is not reactive): whether a save is refused, and what could not be shown. */
+    function syncStorage() {
+        saveRefusal.value = saveRefusalText(storage);
+        syncUnplaced();
+    }
+
     // What Save writes: the measures and the annotations (profiles and volumes are not saved)
     function countMeasurements() {
         const scene = viewer.scene;
@@ -226,7 +244,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     }
 
     // A modal dialog of the viewer is open (its properties, Delete saved), or the key comes from one
-    const behindModal = target => !!dialog || deleteDialogOpen.value || inModalDialog(target);
+    const behindModal = target => !!dialog || deleteDialogOpen.value || deleteUnplacedDialogOpen.value || inModalDialog(target);
 
     function openDialog(component, props) {
         if (dialog) dialog.close();
@@ -479,10 +497,9 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
 
     async function load() {
         // The viewer can be left (or replaced) while the file is read: what the file brings is for the viewer that asked
-        const forViewer = viewer;
-        const gone = () => !alive || viewer !== forViewer;
+        const gone = goneCheck();
         const current = storageFor();
-        const syncRefusal = () => { if (!gone()) saveRefusal.value = saveRefusalText(current); };
+        const syncRefusal = () => { if (!gone()) syncStorage(); };
         try {
             const reading = current.load();
             // The read is in flight: Save is off until it ends
@@ -496,12 +513,12 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             });
             if (error.value === loadErrorText) error.value = '';
             if (!geojson) return;
-            const { imported, unplaced } = replay(() => importMeasurements(geojson, viewer, coordinateSystem)) || { imported: [], unplaced: 0 };
-            const count = geojson.features.length - unplaced;
-            // Measurements in a coordinate system the cloud's cannot be converted from are not shown, and saves are
-            // refused so that the file keeps them: the user is told now, not when a save is refused
+            const { imported, unplaced } = replay(() => importMeasurements(geojson, viewer, coordinateSystem)) || { imported: [], unplaced: [] };
+            const count = geojson.features.length - unplaced.length;
+            // Measurements in a coordinate system the cloud's cannot be converted from (or damaged) are not shown, and saves
+            // are refused so that the file keeps them: the user is told now, not when a save is refused
             current.keepUnplaced(unplaced);
-            if (unplaced) notify.warn(current.saveRefusal.message, { summary: 'Measurements not shown', life: 'long' });
+            tellRefused(current, 'Measurements not shown');
             // Potree builds the measure geometry asynchronously
             later(() => imported.forEach(item => {
                 if (item.edges) {
@@ -518,7 +535,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
             loadErrorText = `Could not load measurements: ${e.message}`;
             error.value = loadErrorText;
             // Save is off until the file is read: its notice is where the file is read again
-            if (canWrite.value) notifySaveRefused(current, () => alive && storage === current, load, { summary: 'Measurements not loaded' });
+            if (canWrite.value) tellRefused(current, 'Measurements not loaded');
         } finally {
             syncRefusal();
         }
@@ -537,7 +554,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
         error.value = '';
         // The viewer does not show what the file holds (the read failed or is still going)
         const current = storageFor();
-        if (notifySaveRefused(current, () => alive && storage === current, load)) return;
+        if (tellRefused(current)) return;
         endDrawing();
         const geojson = exportMeasurements(viewer, entry.value.path, coordinateSystem);
         if (!(geojson.features || []).length && !hasSavedMeasurements.value) {
@@ -564,8 +581,8 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
         if (phone.value) redrawLabels();
         notifyRenumbered(result);
         hasSavedMeasurements.value = result.count > 0;
-        // A delete of the saved measurements leaves none that cannot be placed
-        saveRefusal.value = saveRefusalText(storage);
+        // A delete leaves none that cannot be placed
+        syncStorage();
         flash(saveResultMessage(result));
     }
 
@@ -596,6 +613,7 @@ export function usePotreeMeasurements({ entry, dataset, canWrite, error, dialogs
     return {
         measurementCount, hasMeasurements: computed(() => measurementCount.value > 0),
         hasSavedMeasurements, savingMeasurements, deleteDialogOpen, deleteToolActive, canUndo, canRedo, saveRefusal,
+        unplacedCount, deleteUnplacedDialogOpen, requestDeleteUnplaced, onDeleteUnplacedDialogClose,
         attach, onGuiLoaded, load, save, onDeleteDialogClose, undo, redo, toggleDeleteTool, discardMeasure, focusItem,
         requestDelete: () => { if (!savingMeasurements.value) deleteDialogOpen.value = true; }
     };

@@ -257,7 +257,7 @@ describe('a COPC built again in another CRS than the one the measurements were s
         for (const srs of [null, 'EPSG:2056']) {
             const { viewer, added } = stubPotree();
             // Degrees in a metric scene would be far from the cloud, and a save would label them with its CRS
-            expect(importMeasurements(onDisk(saved), viewer, coordinateSystem(srs))).toEqual({ imported: [], unplaced: 2 });
+            expect(importMeasurements(onDisk(saved), viewer, coordinateSystem(srs))).toEqual({ imported: [], unplaced: onDisk(saved).features.map(f => f.properties.id ?? '') });
             expect(added).toEqual([]);
         }
     });
@@ -265,11 +265,24 @@ describe('a COPC built again in another CRS than the one the measurements were s
     it('does not draw what was saved in a CRS proj4 cannot use when the COPC is in another one', () => {
         const { viewer, added } = stubPotree();
         const saved = exportMeasurements(viewerWith([measure({}, [P.A.utm, P.B.utm])]), 'cloud.laz', coordinateSystem('EPSG:2056'));
-        expect(importMeasurements(onDisk(saved), viewer, coordinateSystem(UTM_33N_WKT)).unplaced).toBe(1);
+        expect(importMeasurements(onDisk(saved), viewer, coordinateSystem(UTM_33N_WKT)).unplaced).toHaveLength(1);
         expect(added).toEqual([]);
         // The same text is the same CRS: drawn as it was saved
         expect(importMeasurements(onDisk(saved), viewer, coordinateSystem('EPSG:2056')).imported).toHaveLength(1);
         expect(added[0].points.map(xyz)).toEqual([P.A.utm, P.B.utm]);
+    });
+
+    it('counts a damaged measurement as not shown, so that a save does not drop it unsaid, and draws the rest', () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const { viewer, added } = stubPotree();
+        const saved = onDisk(exportMeasurements(viewerWith([measure({}, [P.A.utm, P.B.utm]), measure({}, [P.A.utm, P.B.utm])]), 'cloud.laz', coordinateSystem(UTM_33N_WKT)));
+        saved.features[0].properties.id = 'damaged';
+        delete saved.features[0].properties.localCoordinates;
+        saved.features[0].geometry.coordinates[0] = null;
+        const { imported, unplaced } = importMeasurements(saved, viewer, coordinateSystem(UTM_33N_WKT));
+        expect(unplaced).toEqual(['damaged']);
+        expect(imported).toEqual(added);
+        expect(added).toHaveLength(1);
     });
 
     it('draws what was saved in a CRS proj4 cannot use on a COPC that states it in other words (WKT 1 saved, WKT 2 now)', () => {
@@ -277,7 +290,7 @@ describe('a COPC built again in another CRS than the one the measurements were s
         const local = [[1000, 2000, 10], [1030, 2040, 12]];
         const saved = exportMeasurements(viewerWith([measure({}, local)], [annotation(local[1])]), 'cloud.laz', coordinateSystem(EASE_GRID_WKT));
         const { viewer, added } = stubPotree();
-        expect(importMeasurements(onDisk(saved), viewer, coordinateSystem(EASE_GRID_WKT2)).unplaced).toBe(0);
+        expect(importMeasurements(onDisk(saved), viewer, coordinateSystem(EASE_GRID_WKT2)).unplaced).toEqual([]);
         expect(added).toHaveLength(2);
         expect(added[0].points.map(xyz)).toEqual(local);
         expect(added[1].position).toEqual(local[1]);

@@ -22,7 +22,7 @@ import { geometryOf } from '@/libs/map/pointCloudGeometry';
 import { LINEAR_UNITS } from '@/libs/map/crsProjection';
 import { pathLength, surfaceArea } from '@/libs/map/scaledGeometry';
 import { PROPERTY_BAG, ensureProperties } from '@/libs/map/potreeMeasurementConverter';
-import { ANNOTATION_KEYS, annotationProperties, unknownProperties } from '@/libs/map/annotationIds';
+import { ANNOTATION_KEYS, annotationProperties, unknownProperties, idOf } from '@/libs/map/annotationIds';
 
 /** The kinds of shape the viewer measures, and the points each needs. */
 export const MODEL_MEASURE_KINDS = Object.freeze({ point: 1, distance: 2, area: 3 });
@@ -147,14 +147,15 @@ function storedPointsOf(feature) {
  * The features of a document placed in the model that is shown.
  * @param {{ features?: any[] } | null | undefined} document  the viewer's measurements (the storage's `load`)
  * @param {ModelFrame} frame
- * @returns {{ placed: PlacedShape[], unplaced: number }}  `unplaced`: the features that cannot be shown there (a kind this
+ * @returns {{ placed: PlacedShape[], unplaced: string[] }}  `unplaced`: the ids of the features that cannot be shown there (a kind this
  *   viewer does not draw, too few points, or a frame the model has no way to place): they are left out and a save is refused
  *   so that the file keeps them
  */
 export function importModelMeasurements(document, frame) {
     /** @type {PlacedShape[]} */
     const placed = [];
-    let unplaced = 0;
+    /** @type {string[]} */
+    const unplaced = [];
     for (const feature of Array.isArray(document?.features) ? document.features : []) {
         const props = feature?.properties ?? {};
         const kind = /** @type {'point' | 'distance' | 'area'} */ (props.measurementType);
@@ -163,7 +164,7 @@ export function importModelMeasurements(document, frame) {
             ? stored.map(coordinates => frame.fromStored(props.frame, coordinates))
             : [];
         if (!points.length || points.some(point => !point)) {
-            unplaced++;
+            unplaced.push(idOf(feature));
             continue;
         }
         placed.push({ kind, points: /** @type {any[]} */ (points), bag: propertyBagOf(props) });

@@ -134,7 +134,7 @@ describe('importModelMeasurements', () => {
         const shapes = kinds.map(([kind, n]) => shape(kind, scenePoints.slice(0, n)));
         const document = exportModelMeasurements(shapes, frame, options);
         const { placed, unplaced } = importModelMeasurements(document, frame);
-        expect(unplaced).toBe(0);
+        expect(unplaced).toEqual([]);
         expect(placed.map(p => p.kind)).toEqual(['point', 'distance', 'area']);
         placed.forEach((item, i) => sameScenePoints(item.points, shapes[i].points));
     });
@@ -162,7 +162,7 @@ describe('importModelMeasurements', () => {
         const flatDocument = exportModelMeasurements([shape('area', points.slice(0, 3))], notOnEarth(), options);
         const mixed = { features: [...onGlobe.features, ...flatDocument.features] };
         const { placed, unplaced } = importModelMeasurements(mixed, notOnEarth());
-        expect(unplaced).toBe(2);
+        expect(unplaced).toHaveLength(2);
         expect(placed.map(p => p.kind)).toEqual(['area']);
     });
 
@@ -181,11 +181,11 @@ describe('importModelMeasurements', () => {
         };
         const { placed, unplaced } = importModelMeasurements(document, frame);
         expect(placed).toHaveLength(1);
-        expect(unplaced).toBe(5);
+        expect(unplaced).toHaveLength(5);
     });
 
     it('is empty for no document', () => {
-        expect(importModelMeasurements(null, flat())).toEqual({ placed: [], unplaced: 0 });
+        expect(importModelMeasurements(null, flat())).toEqual({ placed: [], unplaced: [] });
     });
 });
 
