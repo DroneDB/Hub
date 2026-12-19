@@ -149,6 +149,9 @@
     --ddb-spacing-xl: 1.5rem;    // 24px - Bootstrap m-4/p-4
     --ddb-spacing-2xl: 3rem;     // 48px - Bootstrap m-5/p-5
 
+    // The clipboard of the dataset page, bottom right: the toasts of the same corner show beside it (app.scss)
+    --ddb-clipboard-panel-width: 17.5rem; // 280px
+
     // ── Font Size (strict scale) ───────────────────────────
     --ddb-font-size-sm: 0.75rem;   // 12px - small/captions
     --ddb-font-size-ui: 0.875rem;  // 14px - header text (links, breadcrumb), the size of PrimeVue's small buttons

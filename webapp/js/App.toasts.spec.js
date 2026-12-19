@@ -1,5 +1,5 @@
 /**
- * Where the toasts of the app show: a page's toast is top right, below the header; a toast
+ * Where the toasts of the app show: a page's toast is bottom right; a toast
  * raised while a viewer route is open goes to the viewer group, whatever raises it.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -38,24 +38,24 @@ async function mountApp() {
 }
 
 describe('App toasts', () => {
-    it('shows a page toast top right and a toast of a viewer route in the viewer host', async () => {
+    it('shows a page toast bottom right and a toast of a viewer route in the viewer host', async () => {
         const router = await mountApp();
         notify.success('On a page');
         await flushPromises();
-        expect(document.querySelector('.p-toast-top-right').textContent).toContain('On a page');
+        expect(document.querySelector('.p-toast-bottom-right').textContent).toContain('On a page');
 
         await router.push('/viewer');
         await flushPromises();
         notify.warn('No splat there');
         await flushPromises();
         expect(document.querySelector('.p-toast-top-center').textContent).toContain('No splat there');
-        expect(document.querySelector('.p-toast-top-right').textContent).not.toContain('No splat there');
+        expect(document.querySelector('.p-toast-bottom-right').textContent).not.toContain('No splat there');
 
         await router.push('/');
         await flushPromises();
         notify.info('Back on a page');
         await flushPromises();
-        expect(document.querySelector('.p-toast-top-right').textContent).toContain('Back on a page');
+        expect(document.querySelector('.p-toast-bottom-right').textContent).toContain('Back on a page');
     });
 });
 

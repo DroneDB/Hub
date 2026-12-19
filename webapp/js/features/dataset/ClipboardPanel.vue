@@ -76,7 +76,7 @@ export default {
     bottom: 1rem;
     right: 1rem;
     z-index: 998;
-    width: 280px;
+    width: var(--ddb-clipboard-panel-width);
     background: var(--ddb-bg-surface);
     border: 1px solid var(--ddb-border);
     border-radius: var(--ddb-radius-md);

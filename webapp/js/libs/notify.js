@@ -11,7 +11,7 @@
  *   notify.success({ summary: 'Camera views saved' });   // summary only
  *   notify.success('File moved', { action: { label: 'Undo', run: undoMove } });   // one action
  *
- * Where a toast shows: the one <Toast> host of the root app is top right, below the header. A viewer
+ * Where a toast shows: the one <Toast> host of the root app is bottom right. A viewer
  * has controls in the corners, so the toasts of a viewer route go to the `viewer` group, which has its own
  * host: `group: 'viewer'`, or, for every toast that is raised while a viewer route is open, the group the
  * app gives with setToastGroupResolver.

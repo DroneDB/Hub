@@ -1,5 +1,5 @@
 /**
- * The toast hosts of the app: the pages' toasts are top right, the viewers' have their
+ * The toast hosts of the app: the pages' toasts are bottom right, the viewers' have their
  * own host, and a toast with an action shows its button, which runs it and closes the toast.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -33,12 +33,12 @@ async function mountWithService() {
 }
 
 describe('NotifyToasts', () => {
-    it('has a host top right for the pages and one top centre for the viewers', async () => {
+    it('has a host bottom right for the pages and one top centre for the viewers', async () => {
         await mountWithService();
         notify.success('Page toast');
         notify.success('Viewer toast', { group: 'viewer' });
         await flushPromises();
-        const [pages, viewers] = [document.querySelector('.p-toast-top-right'), document.querySelector('.p-toast-top-center')];
+        const [pages, viewers] = [document.querySelector('.p-toast-bottom-right'), document.querySelector('.p-toast-top-center')];
         expect(pages.textContent).toContain('Page toast');
         expect(pages.textContent).not.toContain('Viewer toast');
         expect(viewers.textContent).toContain('Viewer toast');

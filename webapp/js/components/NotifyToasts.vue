@@ -1,6 +1,6 @@
 <template>
-    <!-- The toasts of the pages: top right, below the header -->
-    <Toast position="top-right">
+    <!-- The toasts of the pages: bottom right -->
+    <Toast position="bottom-right">
         <template #message="{ message }">
             <NotifyToastContent :message="message" />
         </template>

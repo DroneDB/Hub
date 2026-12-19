@@ -98,12 +98,23 @@ body {
     color: var(--ddb-link-on-tint);
 }
 
-// Toasts (NotifyToasts): the pages' toasts are top right and the viewers' top centre, below the 56 px header, where
-// the user looks after a click on a button of the page. PrimeVue puts the container 20px from the top
-// of the window with an inline style: !important is the only way past it.
-.p-toast.p-toast-top-right,
+// Toasts (NotifyToasts): the pages' toasts are bottom right and the viewers' top centre, below the 56 px header.
+// PrimeVue puts the container 20px from its edges with an inline style: !important is the only way past it.
 .p-toast.p-toast-top-center {
     top: calc(56px + var(--ddb-spacing-sm)) !important;
+}
+
+// Every toast has a margin of 1rem under it, the last one too: without it the gap below is the 20px of the side
+.p-toast.p-toast-bottom-right {
+    bottom: calc(20px - 1rem) !important;
+}
+
+// The clipboard of the dataset page (ClipboardPanel) is in the same corner and stays there: the toasts are beside it.
+// A window too narrow for both shows the toasts over it.
+@media only screen and (min-width: 768px) {
+    body:has(.clipboard-panel) .p-toast.p-toast-bottom-right {
+        right: calc(20px + var(--ddb-clipboard-panel-width) + var(--ddb-spacing-lg)) !important;
+    }
 }
 
 // Headings: the page title (h1) is the one the Datasets and Organizations pages always used;
@@ -545,10 +556,10 @@ body:fullscreen {
         font-size: inherit;
     }
 
-    // Toasts (NotifyToasts shows them top right): PrimeVue gives the container a fixed 25rem and puts
+    // Toasts (NotifyToasts): PrimeVue gives the container a fixed 25rem and puts
     // it 20px from its corner with inline styles, wider than a phone. Here it spans the screen
     // less a small margin; !important is the only way past the inline position.
-    .p-toast.p-toast-top-right,
+    .p-toast.p-toast-bottom-right,
     .p-toast.p-toast-top-center {
         width: calc(100vw - 2 * var(--ddb-spacing-sm));
         left: var(--ddb-spacing-sm) !important;
