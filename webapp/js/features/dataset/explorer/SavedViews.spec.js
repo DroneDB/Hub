@@ -97,13 +97,19 @@ describe('SavedViews', () => {
         expect(rows(w)[2].text()).toBe('<img src=x onerror=alert(1)>');
     });
 
-    it('collapses and expands the group', async () => {
+    it('starts closed, and the heading opens and closes the group', async () => {
         const w = mountViews();
+        const heading = w.find('button.group');
         const group = w.find('ul[role="group"]');
-        expect(group.attributes('style') ?? '').not.toContain('display: none');
-        await w.find('button.group').trigger('click');
-        expect(group.attributes('style')).toContain('display: none');
-        expect(w.find('button.group').attributes('aria-expanded')).toBe('false');
+        const expectOpen = open => {
+            expect((group.attributes('style') ?? '').includes('display: none')).toBe(!open);
+            expect(heading.attributes('aria-expanded')).toBe(String(open));
+        };
+        expectOpen(false);
+        await heading.trigger('click');
+        expectOpen(true);
+        await heading.trigger('click');
+        expectOpen(false);
     });
 
     it('selects on click without opening', async () => {

@@ -299,7 +299,8 @@ test('a new report in a dataset with no saved view saves a view of its map file 
     const { page, errors } = await newPage();
     await page.goto(`${URL_}/r/${USER}/${DS_NOVIEW}`);
     await appReady(page);
-    // A writer sees the Views group with no view, and how to make one
+    // A writer sees the Views group with no view, and, once it is opened, how to make one
+    await page.click('.saved-views button.group');
     await page.waitForSelector('.saved-views [data-testid="group-empty"]');
     await page.click('[data-testid="group-action"]:has-text("New report")');
     await page.waitForSelector('#report-view-name');
@@ -319,6 +320,7 @@ test('a new report in a dataset with no saved view saves a view of its map file 
     assert.deepEqual(report.sources, [{ file: 'measurements.geojson', label: 'A' }]);
     await page.goto(`${URL_}/r/${USER}/${DS_NOVIEW}`);
     await appReady(page);
+    await page.click('.saved-views button.group');
     await page.waitForSelector('.saved-views button:has-text("Zones")');
     assert.deepEqual(errors, []);
 });

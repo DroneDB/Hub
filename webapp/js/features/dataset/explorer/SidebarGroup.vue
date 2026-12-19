@@ -51,7 +51,7 @@ import InfoDialog from '@/components/InfoDialog.vue';
 import { GROUP_ACTION_ICONS } from '@/libs/datasetGroupInfo';
 import ContextMenu from './ContextMenu.vue';
 
-defineProps({
+const props = defineProps({
     /** The text of the group's heading */
     label: { type: String, required: true },
     /** The name of the group for a screen reader */
@@ -73,11 +73,13 @@ defineProps({
     /** The items of the menu (ContextMenu items; their `isVisible` and `click` read the item in `current`) */
     menu: { type: Array, required: true },
     /** What the (i) button of the heading explains (libs/datasetGroupInfo: the dialog's id, title, icon, summary, sections, docsUrl); none shows no button */
-    info: { type: Object, default: null }
+    info: { type: Object, default: null },
+    /** The group shows only its heading until it is opened */
+    startsClosed: { type: Boolean, default: false }
 });
 const emit = defineEmits(['open', 'action']);
 
-const expanded = ref(true);
+const expanded = ref(!props.startsClosed);
 const infoVisible = ref(false);
 // The item the menu acts on
 const current = defineModel('current', { type: Object, default: null });

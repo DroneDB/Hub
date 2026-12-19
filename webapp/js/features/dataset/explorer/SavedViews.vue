@@ -1,12 +1,12 @@
 <template>
-    <SidebarGroup v-model:current="current" class="saved-views" label="Views" aria-label="Saved views" :icon="VIEWS_ICON" :items="views" :menu="menu" :info="SAVED_VIEWS_INFO"
+    <SidebarGroup v-model:current="current" class="saved-views" label="Views" aria-label="Saved views" :icon="VIEWS_ICON" :items="views" :menu="menu" :info="SAVED_VIEWS_INFO" starts-closed
                   :empty-text="writable ? EMPTY_TEXT : ''"
                   :item-icon="() => SAVED_VIEW_ICON" :item-title="v => `${v.name} (double-click to open)`" @open="open" />
 </template>
 
 <script setup>
 /**
- * SavedViews - the dataset's saved map views under the folder tree; a writer sees the group with none, and how to make one. They are not dataset
+ * SavedViews - the dataset's saved map views under the folder tree, in a group that starts closed; a writer sees the group with none, and how to make one. They are not dataset
  * files: they open in the map (double click, Enter, Open) in a new tab and none of the file
  * operations apply to them; writers rename and delete them (the page does, `rename` /
  * `delete` events). Names are shown as text, whatever they contain. The (i) button of the heading explains views.

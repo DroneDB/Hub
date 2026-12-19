@@ -387,6 +387,8 @@ test('map viewer: a file with another georaster added opens split, saved as a vi
         await page.fill('.p-dialog input', 'Smoke view');
         await Promise.all([page.waitForURL(/\/views\/[^/?#]+/, { timeout: 15000 }), page.click('.p-dialog button[data-confirm]')]);
         await page.goto(`${URL_}/r/${USER}/${DS}`);
+        // The Views group starts closed
+        await page.click('.saved-views button.group');
         await page.waitForSelector('.saved-views >> text=Smoke view', { timeout: 20000 });
     } finally {
         await backToDataset();

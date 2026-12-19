@@ -458,6 +458,8 @@ for (const [what, list, openedPath] of [
         const page = await newPage();
         const folder = folderPath(DS, 'survey', '2024');
         await openAddress(page, folder, 'survey', '2024');
+        // The Views group starts closed
+        if (what === 'saved view') await page.click('.saved-views button.group');
         const item = page.locator(`${list}`).first().getByText(what === 'report' ? 'Folder report' : 'Zones view').first();
         await item.waitFor({ timeout: 15000 });
         const [tab] = await Promise.all([page.context().waitForEvent('page', { timeout: 15000 }), item.dblclick()]);
@@ -495,6 +497,8 @@ test('a report address with a "from" that goes up the tree goes back to the root
 test('the link copied for a report or a saved view has no "from"', async () => {
     const page = await newPage();
     await openAddress(page, folderPath(DS, 'survey', '2024'), 'survey', '2024');
+    // The Views group starts closed
+    await page.click('.saved-views button.group');
     for (const [list, name] of [['.saved-views', 'Zones view'], ['.reports-list, [aria-label="Reports"]', 'Folder report']]) {
         const item = page.locator(list).first().getByText(name).first();
         await item.waitFor({ timeout: 15000 });
