@@ -94,14 +94,19 @@ describe('the task of the rasters', () => {
         expect(listing.addEntry).not.toHaveBeenCalled();
     });
 
-    it('says why it failed after it was taken, and shows the entries again: the files before the failed one have changed', async () => {
+    // The files before the failed or cancelled one have changed: the entries show again in both cases
+    it.each([
+        ['says why it failed', { state: 'Failed' }, 1],
+        ['says nothing of a failure when the user cancelled it (the cancel says it)', { state: 'Deleted', cancelledBy: 'admin' }, 0]
+    ])('%s after it was taken, and shows the entries again', async (_, task, errors) => {
         runHeavyTask.mockImplementation(async (ds, tool, options) => {
             options.onSubmitted({ taskId: 't1' });
-            throw Object.assign(new Error('b.tif: the file changed while it was written'), { task: {} });
+            throw Object.assign(new Error('b.tif: the file changed while it was written'), { task });
         });
         await submitOf()(['a.tif', 'sub/b.tif'], 'EPSG:2193');
         await vi.waitFor(() => expect(listing.addEntry).toHaveBeenCalledTimes(2));
-        expect(notify.error).toHaveBeenCalledWith('b.tif: the file changed while it was written', expect.objectContaining({ summary: 'Set Coordinate System failed' }));
+        expect(notify.error).toHaveBeenCalledTimes(errors);
+        if (errors) expect(notify.error).toHaveBeenCalledWith('b.tif: the file changed while it was written', expect.objectContaining({ summary: 'Set Coordinate System failed' }));
         expect(notify.success).not.toHaveBeenCalled();
     });
 });

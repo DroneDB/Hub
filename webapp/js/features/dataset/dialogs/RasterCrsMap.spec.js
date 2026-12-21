@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { toLonLat } from 'ol/proj';
 
-const olMap = vi.hoisted(() => ({ current: null }));
+const olMap = vi.hoisted(() => ({ current: null, size: [400, 240] }));
 
 vi.mock('ol', async () => {
     class FakeView {
@@ -20,6 +20,8 @@ vi.mock('ol', async () => {
             this.setTarget = vi.fn();
             this.dispose = vi.fn();
             this.updateSize = vi.fn();
+            this.size = olMap.size;
+            this.getSize = () => this.size;
             this.getView = () => this.view;
             this.getLayers = () => ({ removeAt: vi.fn(), insertAt: vi.fn() });
             olMap.current = this;
@@ -37,6 +39,7 @@ const outlines = () => olMap.current.options.layers[1].getSource().getFeatures()
 
 beforeEach(() => {
     localStorage.clear();
+    olMap.size = [400, 240];
     globalThis.ResizeObserver = class {
         constructor(callback) { this.callback = callback; observed = this; this.disconnect = vi.fn(); }
         observe() {}
@@ -80,6 +83,28 @@ describe('RasterCrsMap', () => {
         expect(wrapper.find('.raster-crs-map-status').text()).toContain('Loading the preview');
         await wrapper.setProps({ loading: false, footprints: [{ path: 'a.tif', ring: ring(1, 1) }] });
         expect(wrapper.find('.raster-crs-map-status').exists()).toBe(false);
+    });
+
+    it('moves the view when the outlines change and the map has a size, not when its box only changes size', async () => {
+        // The dialog is still opening: the map has no size yet
+        olMap.size = [0, 0];
+        const a = { path: 'a.tif', ring: ring(175.1, -40.7) };
+        await render({ footprints: [a] });
+        const map = olMap.current;
+        expect(map.view.fit).not.toHaveBeenCalled();
+        map.size = [400, 240];
+        observed.callback();
+        expect(map.view.fit).toHaveBeenCalledTimes(1);
+        // The user zooms in; a warning or a scroll bar changes the size of the box: the zoom stays
+        map.size = [380, 240];
+        observed.callback();
+        expect(map.updateSize).toHaveBeenCalledTimes(2);
+        expect(map.view.fit).toHaveBeenCalledTimes(1);
+        // The same outlines from a new preview keep the view; other outlines move it
+        await wrapper.setProps({ footprints: [{ ...a, ring: ring(175.1, -40.7) }] });
+        expect(map.view.fit).toHaveBeenCalledTimes(1);
+        await wrapper.setProps({ footprints: [a, { path: 'b.tif', ring: ring(10, 45) }] });
+        expect(map.view.fit).toHaveBeenCalledTimes(2);
     });
 
     it('follows the size of its box, and is let go of with the dialog', async () => {

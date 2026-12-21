@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
-import { defineComponent, h, nextTick } from 'vue';
+import { defineComponent, h, nextTick, reactive } from 'vue';
 import { fromLonLat } from 'ol/proj';
 import ddb from 'ddb';
 import { ScaleLine } from 'ol/control';
@@ -1033,6 +1033,26 @@ describe('a raster of a view whose build ends', () => {
 
         expect(layerPanel().props('layers').map(l => l.placeholder?.text)).toEqual([`Build failed: ${MAIN.path}`]);
         expect(wrapper.vm.rasterLayer.getLayers().getLength()).toBe(0);
+    });
+});
+
+// The dataset map is handed the items of the listing, which reads the build fields of an entry again when its build ends
+// (in place): the raster drawn before, whose tiles the server refused, is another layer from then on
+describe('a raster of the dataset map whose build ends', () => {
+    it('draws it again with its tiles, without a reload', async () => {
+        const files = reactive([file({ ...MAIN, buildStatus: 'queued' })]);
+        await mountMap(files, { standalone: false });
+        const [before] = wrapper.vm.rasterLayer.getLayers().getArray();
+        expect(before).toBeDefined();
+
+        Object.assign(files[0].entry, { artifacts: [{ role: 'cog', path: 'cog.tif' }] });
+        delete files[0].entry.buildStatus;
+        await settle();
+
+        const [after] = wrapper.vm.rasterLayer.getLayers().getArray();
+        expect(wrapper.vm.rasterLayer.getLayers().getLength()).toBe(1);
+        expect(after).not.toBe(before);
+        expect(after.getSource()).not.toBe(before.getSource());
     });
 });
 

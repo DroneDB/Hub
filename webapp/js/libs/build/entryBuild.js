@@ -42,7 +42,17 @@ export function isBuilt(entry) {
  */
 export function canAskForThumbnail(entry) {
     if (!entry || entry.type === undefined || !hasThumbnail(entry.type)) return false;
-    return !isBuildableType(entry.type) || isBuilt(entry);
+    return hasWhatItsBuildMakes(entry);
+}
+
+/**
+ * Whether what the build of the entry makes (its tiles, its thumbnail) exists: the entry is of a type libddb does not
+ * build, or its build is complete. Registry answers 404 for it until then.
+ * @param {{ type?: number | string, artifacts?: any[], buildStatus?: string }} entry
+ * @returns {boolean}
+ */
+export function hasWhatItsBuildMakes(entry) {
+    return !isBuildableType(/** @type {number | string} */ (entry.type)) || isBuilt(entry);
 }
 
 /** The statuses of an entry's build that are worth a badge. */

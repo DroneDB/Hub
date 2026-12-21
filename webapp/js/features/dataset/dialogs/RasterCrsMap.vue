@@ -26,6 +26,7 @@ import VectorSource from 'ol/source/Vector';
 import { Fill, Stroke, Style } from 'ol/style';
 import { fromLonLat } from 'ol/proj';
 import { isEmpty as isEmptyExtent } from 'ol/extent';
+import { hasArea } from 'ol/size';
 import { appliedPixelRatio } from '@/libs/pixelRatio';
 import { useMapBasemap } from '@/composables/useMapBasemap';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
@@ -53,8 +54,12 @@ const outline = new Style({
     fill: new Fill({ color: tokenRgba('--ddb-glass-rgb', 0.15) })
 });
 let resizeObserver = null;
+/** The outlines the view was last moved to, as text: the same outlines drawn again keep the view of the user */
+let fittedOutlines = null;
+/** The outlines changed and the view has not been moved to them yet (the map had no size) */
+let fitPending = false;
 
-/** Draws the outlines and moves the view to them. */
+/** Draws the outlines, and moves the view to them when they are not the ones it was moved to. */
 function draw() {
     source.clear(true);
     source.addFeatures(props.footprints.map(({ path, ring }) => {
@@ -62,12 +67,24 @@ function draw() {
         feature.set('path', path);
         return feature;
     }));
-    fit();
+    const outlines = JSON.stringify(props.footprints.map(({ path, ring }) => [path, ring]));
+    if (outlines !== fittedOutlines) {
+        fittedOutlines = outlines;
+        fitPending = true;
+    }
+    fitWhenSized();
 }
 
-function fit() {
+/**
+ * Moves the view to the outlines once the map has a size. A later change of the size of the box (a warning shown, a scroll
+ * bar) only resizes the map: the zoom of the user stays.
+ */
+function fitWhenSized() {
+    const size = map.value?.getSize();
+    if (!fitPending || !size || !hasArea(size)) return;
+    fitPending = false;
     const extent = source.getExtent();
-    if (!map.value || isEmptyExtent(extent)) return;
+    if (isEmptyExtent(extent)) return;
     map.value.getView().fit(extent, { ...FILE_FIT_OPTIONS, duration: 0 });
 }
 
@@ -85,7 +102,7 @@ onMounted(() => {
     // The dialog shows with an animation: the map has its size when the box has
     resizeObserver = new ResizeObserver(() => {
         map.value?.updateSize();
-        fit();
+        fitWhenSized();
     });
     resizeObserver.observe(mapEl.value);
     draw();

@@ -25,6 +25,7 @@ import { transferModeOf, SOURCE_GONE_NOTICE } from '@/libs/dataset/transferMode'
 import { NESTED_DATASET_MOVE_REASON, hasNestedDataset } from '@/libs/dataset/nestedDatasets';
 import { formatAlignResult } from '@/libs/dataset/alignResult';
 import { skippedSentence } from '@/libs/tasks/extractSummary';
+import { isCancelled } from '@/libs/tasks/taskFormat';
 import { useNotify } from '@/composables/useNotify';
 import { useConfirm } from '@/composables/useConfirm';
 import { visibilityChangeConfirmation } from '@/libs/visibility';
@@ -642,8 +643,9 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
     /**
      * The task `set-raster-crs` for the paths. Resolves when the Registry took it, so the dialog closes; its refusal (the
      * dataset is busy, a file that another task writes: 409, a limit: 429) rejects, for the dialog to show. The page follows
-     * the task after that: when it ends, ended well or not (the files before the failed one are changed), the entries are read
-     * again, so their type, coordinate system and outline show without a reload.
+     * the task after that: when it ends, ended well or not (the files before the failed or cancelled one are changed), the
+     * entries are read again, so their type, coordinate system and outline show without a reload. A cancel of the user is
+     * no failure: the cancel says it was done, and its question said that the files already changed stay changed.
      * @param {string[]} paths
      * @param {string} crs
      */
@@ -667,7 +669,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
                         refused(e);
                         return;
                     }
-                    notify.error(e.message, { summary: 'Set Coordinate System failed', life: 'long' });
+                    if (!isCancelled(e.task)) notify.error(e.message, { summary: 'Set Coordinate System failed', life: 'long' });
                 }
                 await refreshEntries(paths);
             })();

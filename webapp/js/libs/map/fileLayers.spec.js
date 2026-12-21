@@ -34,6 +34,19 @@ describe('FileLayers rasters', () => {
         expect(rasterLayers(fl)[0]).not.toBe(a);
     });
 
+    it('builds a new layer when the build of the file ended (the tiles asked for before were refused)', () => {
+        const fl = new FileLayers();
+        const file = raster('a.tif');
+        build(fl, [file]);
+        const [unbuilt] = rasterLayers(fl);
+        file.entry.artifacts = [{ role: 'cog', path: 'cog.tif' }];
+        build(fl, [file]);
+        const [built] = rasterLayers(fl);
+        expect(built).not.toBe(unbuilt);
+        build(fl, [file]);
+        expect(rasterLayers(fl)[0]).toBe(built);
+    });
+
     it('does not touch the group when nothing changed', () => {
         const fl = new FileLayers();
         build(fl, [raster('a.tif')]);

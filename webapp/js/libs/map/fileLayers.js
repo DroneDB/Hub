@@ -28,6 +28,7 @@ import { SplatFootprints } from '@/libs/map/splatFootprints';
 import { drawnByMap } from '@/libs/map/measurementOwner';
 import { isPhotoRaster } from '@/libs/entryTypes';
 import { isCadDrawing } from '@/libs/cadCrs';
+import { hasWhatItsBuildMakes } from '@/libs/build/entryBuild';
 import { createCadStyler } from '@/libs/map/cadMapStyle';
 import { createMvtVectorStyles, createMvtStyleFunction, createMvtVectorLayer, fetchMvtMetadata } from '@/composables/useMvtLayer';
 
@@ -114,7 +115,9 @@ export class FileLayers {
                 }
             } else if (f.entry.polygon_geom && (type === T.GEORASTER || type === T.GEOIMAGE || type === T.POINTCLOUD)) {
                 const extent = mercatorExtent(f.entry.polygon_geom);
-                const key = `${f.path}\n${f.entry.hash || ''}`;
+                // A file whose build ended is another layer: the tiles asked for before were refused (404), and OpenLayers
+                // does not ask again for a tile that failed
+                const key = `${f.path}\n${f.entry.hash || ''}\n${hasWhatItsBuildMakes(f.entry) ? 'built' : ''}`;
                 // A file listed twice would put one layer twice in the group
                 if (rasterCache.has(key)) continue;
                 const olLayer = this.rasterCache.get(key) || createRasterTileLayer(f, extent, { held: this.waitsForStyle(f.entry) });
