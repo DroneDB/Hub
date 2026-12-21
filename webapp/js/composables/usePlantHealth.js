@@ -290,6 +290,23 @@ const definition = {
         },
 
         /**
+         * Forgets what was read for the default style and the default bands of rasters whose layer was made again (a build
+         * that ended, a file replaced), so the next seedRasterDefaults reads them again: a read made before the build existed
+         * failed for a large raster, whose value info is read from its built COG. A style kept for the path stays.
+         * @param {string[]} paths
+         */
+        forgetRasterDefaults(paths) {
+            if (!paths.length) return;
+            const bands = { ...this._defaultBands };
+            for (const path of paths) {
+                this._seededPaths.delete(path);
+                this._bandsReadPaths.delete(path);
+                delete bands[path];
+            }
+            this._defaultBands = bands;
+        },
+
+        /**
          * Restore Plant Health state from URL hash parameters.
          * Call this after raster layers are loaded.
          */

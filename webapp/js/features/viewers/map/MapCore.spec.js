@@ -1055,6 +1055,42 @@ describe('a raster of the dataset map whose build ends', () => {
         expect(after.getSource()).not.toBe(before.getSource());
     });
 
+    it('still fits the map with a fit that was pending when the build ended (the build itself does not fit)', async () => {
+        const files = reactive([file({ ...MAIN, buildStatus: 'queued' })]);
+        await mountMap(files, { standalone: false });
+        const fit = vi.spyOn(wrapper.vm, 'fitFiles');
+        wrapper.vm.zoomToFilesExtent();
+
+        Object.assign(files[0].entry, { artifacts: [{ role: 'cog', path: 'cog.tif' }] });
+        delete files[0].entry.buildStatus;
+        await settle();
+
+        expect(fit).toHaveBeenCalledTimes(1);
+    });
+
+    // A large raster has its value info read from its built COG: the read made while it was building failed, and the layer
+    // made when its build ends gets the default the read gives then, without a reload
+    const MULTISPECTRAL = georaster('bands/merged.tif', POLYGON, RASTER_BANDS['bands/merged.tif']);
+    it.each([
+        ['the colour ramp of an elevation model', MAIN, 'getRasterValueInfo',
+            () => wrapper.vm.vizParamsByPath[MAIN.path], { colormap: 'viridis', rescale: '-6.3,216' }],
+        ['the default bands of a multispectral raster', MULTISPECTRAL, 'getRasterInfo',
+            () => wrapper.vm.rasterLayer.getLayers().getArray()[0].getSource()?.vizParams?.bands, '3,2,1']
+    ])('gets %s once its build ends, when it could not be read before', async (_, entry, read, shown, expected) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        dataset[read].mockRejectedValueOnce(new Error('Not built yet'));
+        const files = reactive([file({ ...entry, buildStatus: 'queued' })]);
+        await mountMap(files, { standalone: false });
+        expect(shown()).toBeFalsy();
+
+        Object.assign(files[0].entry, { artifacts: [{ role: 'cog', path: 'cog.tif' }] });
+        delete files[0].entry.buildStatus;
+        await settle();
+
+        expect(shown()).toEqual(expected);
+        console.warn.mockRestore();
+    });
+
     // A build that ends anywhere in the folder must not move the map of the user nor load the other vector files again:
     // only the layer of the file whose build ended is made again, and a file the map does not draw changes nothing
     describe('the other layers and the view', () => {
@@ -1065,20 +1101,30 @@ describe('a raster of the dataset map whose build ends', () => {
         const VECTOR = { path: 'roads.geojson', type: T.VECTOR, hash: 'h-roads', polygon_geom: POLYGON, properties: {} };
         const MODEL = { path: 'site.obj', type: T.MODEL, hash: 'h-site', properties: {} };
 
+        const QUEUED = { buildStatus: 'queued' };
         it.each([
-            ['a raster', MAIN, 'tiles'],
-            ['a point cloud (drawn with the tiles of its build)', CLOUD, 'tiles'],
-            ['a vector file (its layer is loaded, the other stays)', VECTOR, 'vector'],
-            ['a model (the map does not draw it)', MODEL, null]
-        ])('when the build of %s ends', async (_, entry, swapped) => {
+            ['a raster', MAIN, QUEUED, BUILT, 'tiles'],
+            ['a point cloud (drawn with the tiles of its build)', CLOUD, QUEUED, BUILT, 'tiles'],
+            ['a vector file (its layer is loaded, the other stays)', VECTOR, QUEUED, BUILT, 'vector'],
+            ['a vector file replaced in place by one built already (another hash: its layer is loaded again)', VECTOR, BUILT, { hash: 'h-roads-2' }, 'vector'],
+            ['a model (the map does not draw it)', MODEL, QUEUED, BUILT, null]
+        ])('when the build of %s ends', async (_, entry, start, end, swapped) => {
             const created = [];
             vectorLayer.create = ({ file: f }) => {
                 created.push(f.entry.path);
                 return Promise.resolve(Object.assign(new VectorLayer({ source: new VectorSource() }), { file: f }));
             };
-            const files = reactive([file({ ...entry, buildStatus: 'queued' }), file(OTHER), file({ ...ZONES, ...BUILT })]);
+            const files = reactive([file({ ...entry, ...start }), file(OTHER), file({ ...ZONES, ...BUILT })]);
             await mountMap(files, { standalone: false });
             const rasters = () => wrapper.vm.rasterLayer.getLayers().getArray();
+            // The user moved the bottom row to the top, and dimmed and hid it
+            wrapper.vm.handleRasterLayerReorder({ fromIndex: 0, toIndex: wrapper.vm.rasterLayerList.length - 1 });
+            wrapper.vm.rasterLayerList = wrapper.vm.rasterLayerList.map((r, i) => (i === 0 ? { ...r, opacity: 0.4, visible: false } : r));
+            await settle();
+            const rowsShown = () => wrapper.vm.rasterLayerList.map(r => [r.path, r.opacity, r.visible]);
+            const layersShown = () => rasters().map(l => [l.file.entry.path, l.getOpacity(), l.getVisible()]);
+            const rowsBefore = rowsShown();
+            const layersBefore = layersShown();
             const rastersBefore = [...rasters()];
             const zonesLayer = wrapper.vm.vectorLayers.find(l => l.file.entry.path === ZONES.path);
             created.splice(0);
@@ -1086,7 +1132,7 @@ describe('a raster of the dataset map whose build ends', () => {
             const fit = vi.spyOn(wrapper.vm, 'fitFiles');
             const build = vi.spyOn(wrapper.vm.fileLayers, 'build');
 
-            Object.assign(files[0].entry, BUILT);
+            Object.assign(files[0].entry, end);
             delete files[0].entry.buildStatus;
             await settle();
 
@@ -1100,6 +1146,10 @@ describe('a raster of the dataset map whose build ends', () => {
             const own = layers => layers.find(l => l.file.entry.path === entry.path);
             if (swapped === 'tiles') expect(own(rasters())).not.toBe(own(rastersBefore));
             else expect(rasters()).toEqual(rastersBefore);
+            // The layer made again keeps the order, the opacity and the eye of its row
+            expect(rowsShown()).toEqual(rowsBefore);
+            expect(layersShown()).toEqual(layersBefore);
+            if (swapped === 'vector') expect(wrapper.vm.vectorLayers.filter(l => l.file.entry.path === VECTOR.path)).toHaveLength(1);
         });
     });
 });

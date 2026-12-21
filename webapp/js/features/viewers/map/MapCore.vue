@@ -168,7 +168,7 @@ import { createControlZones, moveToZone, fitControlZones } from '@/libs/map/cont
 import { FileLayers, createVectorFileLayer, mercatorExtent, drawnBuildsKey } from '@/libs/map/fileLayers';
 import { readsDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { featureAt, toggleSelectionAt, filesInPolygon } from '@/libs/map/fileSelection';
-import { ViewZoomCap, rasterFootprint } from '@/libs/map/rasterLayers';
+import { ViewZoomCap, rasterFootprint, remadeRasterPaths } from '@/libs/map/rasterLayers';
 import { visibleBbox } from '@/libs/map/rasterExport';
 import { endSessionOf, drawingOwnsContextMenu } from '@/libs/map/drawingSession';
 import { getVectorColor, FILE_FIT_OPTIONS, POINT_FIT_MIN_RESOLUTION } from '@/libs/map/mapUtils';
@@ -419,6 +419,8 @@ export default {
             // Stops fitting the columns of controls to the height of the map (fitControlZones), set when the map is built
             stopZoneFit: /** @type {(() => void) | null} */ (null),
             later: useTimerGroup(),
+            // The coalesced rebuild of the file layers (scheduleFileLayers) alone: a new burst clears it, not a pending fit
+            laterFileLayers: useTimerGroup(),
             listeners: useListenerBag()
         };
     },
@@ -702,8 +704,8 @@ export default {
         // map as before; a build that ended or started again only makes the layers of its files again, and the view stays
         scheduleFileLayers: function (filesChanged) {
             this.filesChanged = this.filesChanged || filesChanged;
-            this.later.clear();
-            this.later(() => {
+            this.laterFileLayers.clear();
+            this.laterFileLayers(() => {
                 const reload = this.filesChanged;
                 this.filesChanged = false;
                 if (reload) this.reloadFileLayers();
@@ -719,8 +721,9 @@ export default {
             this.vectorLayers = [];
             const generation = ++this.vectorGeneration;
             const vectorFiles = this.drawFileLayers();
-            // The vector files whose build is complete: one whose build ends later gets its layer then (refreshBuiltLayers)
-            this.builtVectorPaths = new Set(vectorFiles.filter(f => hasWhatItsBuildMakes(f.entry)).map(f => f.entry.path));
+            // The hash of each vector file whose build is complete: one whose build ends later, or that is replaced by one
+            // built already (another hash, so other tiles), gets its layer then (refreshBuiltLayers). An object: Map is OpenLayers'
+            this.builtVectorHashes = Object.fromEntries(vectorFiles.filter(f => hasWhatItsBuildMakes(f.entry)).map(f => [f.entry.path, f.entry.hash || '']));
 
             // Zoom once every vector file's metadata is in (resolves at once without vectors). The layers of a build that
             // another build replaced meanwhile (another folder) are not added, and do not fit the map
@@ -743,7 +746,13 @@ export default {
 
         // Builds the layers of the files (FileLayers.build) and the rows of the rasters; returns the vector files to load
         drawFileLayers: function () {
+            const rasters = this.fileLayers.rasters.getLayers();
+            const before = rasters.getArray().slice();
             const vectorFiles = this.fileLayers.build(this.files, { standalone: this.standalone, shotStyle: this.shotStyleKey() });
+            // A raster whose layer is made again (its build ended, its file was replaced) has its default style and bands read
+            // again: a read made before its build existed failed for a large raster, whose value info comes from its built
+            // COG. Before the layers are restyled, so a new layer held for its default bands waits for the new read
+            this.forgetRasterDefaults(remadeRasterPaths(before, rasters.getArray()));
             // The dataset map keeps the order the user gave the layers; a view's order is its state's
             this.syncRasterLayers(this.fileLayers.rasterSlots, { keepOrder: !this.view });
             // New layers get the plant-health styling remembered for their file
@@ -753,7 +762,8 @@ export default {
 
         // A build of files the map draws ended or started again: the layers of the rasters are made again where their build
         // ended (FileLayers.build keeps the others, and the one of a file built again until that build ends), a vector file
-        // whose build ended gets its layer; the other vector layers and the view of the user stay
+        // whose build ended, or that was replaced by one built already, gets its layer; the other vector layers and the view
+        // of the user stay
         refreshBuiltLayers: function () {
             if (!this.loaded) return;
             const vectorFiles = this.drawFileLayers();
@@ -763,11 +773,12 @@ export default {
             for (const f of vectorFiles) {
                 const path = f.entry.path;
                 if (!hasWhatItsBuildMakes(f.entry)) {
-                    this.builtVectorPaths.delete(path);
+                    delete this.builtVectorHashes[path];
                     continue;
                 }
-                if (this.builtVectorPaths.has(path)) continue;
-                this.builtVectorPaths.add(path);
+                const hash = f.entry.hash || '';
+                if (this.builtVectorHashes[path] === hash) continue;
+                this.builtVectorHashes[path] = hash;
                 const stale = this.vectorLayers.filter(layer => layer.file?.entry?.path === path);
                 stale.forEach(layer => this.map.removeLayer(layer));
                 this.vectorLayers = this.vectorLayers.filter(layer => !stale.includes(layer));

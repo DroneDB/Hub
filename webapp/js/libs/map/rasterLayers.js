@@ -167,6 +167,18 @@ export function rasterLayerPath(layer) {
 }
 
 /**
+ * The paths whose raster layer was made again: a layer of `after` that is not in `before`, for a path one of `before` had.
+ * @param {any[]} before  the raster layers before a rebuild
+ * @param {any[]} after  the raster layers after it
+ * @returns {string[]}
+ */
+export function remadeRasterPaths(before, after) {
+    const kept = new Set(before);
+    const had = new Set(before.map(rasterLayerPath).filter(Boolean));
+    return after.filter(layer => !kept.has(layer)).map(rasterLayerPath).filter(path => path && had.has(path));
+}
+
+/**
  * Keeps the View maxZoom capped to the deepest native raster zoom in the watched layer
  * groups (plus a small magnification allowance). Updates are coalesced into one microtask
  * (a clear + reload burst pops then re-pushes every layer) and deferred while the View is
