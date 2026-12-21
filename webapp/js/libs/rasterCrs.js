@@ -9,7 +9,7 @@
 import ddb from 'ddb';
 import { can } from '@/libs/datasetPermissions';
 import { taskToolOffered } from '@/libs/tasks/taskTools';
-import { horizontalDefinition } from '@/libs/map/crsProjection';
+import { horizontalDefinition } from '@/libs/map/crsDefinition';
 import { wktIdentity } from '@/libs/map/wktText';
 
 /** The tool id of the heavy-task API. */
