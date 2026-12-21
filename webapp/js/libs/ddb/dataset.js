@@ -298,6 +298,34 @@ export default class Dataset {
         return this.registry.makeRequest(`${this.baseApi}/coverage`, { method: 'POST', body: { geometry, limit }, readOnly: true, signal });
     }
 
+    /**
+     * Where the rasters would be with a coordinate system, and the coordinate system they have now (the Registry asks libddb;
+     * nothing is written). Resolves to `{ requested, files: [{ path, current, placeable, reason, footprint, center, warnings }] }`,
+     * one file for each path in the order sent; without `crs` only the current coordinate system and whether the file has a
+     * georeference are answered. Rejects when the Registry refuses: a 400 for a text that is no usable coordinate system.
+     * A read sent as POST: it does not drop the cached reads.
+     * @param {string[]} paths  1 to 100 dataset paths of .tif, .tiff or .cog files
+     * @param {string} [crs]  an EPSG code, WKT or a PROJ string
+     * @param {{ signal?: AbortSignal }} [options]
+     * @returns {Promise<{ requested: object | null, files: object[] }>}
+     */
+    async previewRasterCrs(paths, crs, { signal } = {}) {
+        const body = crs ? { paths, crs } : { paths };
+        return this.registry.makeRequest(`${this.baseApi}/raster-crs/preview`, { method: 'POST', body, readOnly: true, signal });
+    }
+
+    /**
+     * The coordinate systems that the Registry finds for the rasters that have none that can be used, with the evidence for
+     * each. Resolves to `{ files: [{ path, suggestions: [{ crs, name, epsg, evidence }] }] }`, one file for each path in the
+     * order sent (an empty list for a file with a usable coordinate system or with no evidence). A read sent as POST.
+     * @param {string[]} paths  1 to 100 dataset paths of .tif, .tiff or .cog files
+     * @param {{ signal?: AbortSignal }} [options]
+     * @returns {Promise<{ files: { path: string, suggestions: object[] }[] }>}
+     */
+    async suggestRasterCrs(paths, { signal } = {}) {
+        return this.registry.makeRequest(`${this.baseApi}/raster-crs/suggestions`, { method: 'POST', body: { paths }, readOnly: true, signal });
+    }
+
     async calculateStockpileVolume(path, polygonGeoJson, { baseMethod = BASE_METHOD.LOWEST_PERIMETER, flatElevation = 0 } = {}) {
         const body = {
             path,

@@ -18,15 +18,9 @@
                             <RadioButton v-model="mode" input-id="crsModeSystem" value="system" :disabled="busy" />
                             <label for="crsModeSystem">Coordinate system</label>
                         </div>
-                        <InputText name="crs" placeholder="EPSG:32632, or WKT" aria-label="Coordinate system (EPSG code or WKT)" autocomplete="off"
-                                   :disabled="busy || mode !== 'system'"
-                                   :invalid="!!shownError($form)" :aria-invalid="shownError($form) ? 'true' : undefined"
-                                   :aria-describedby="shownError($form) ? 'set-crs-error' : 'set-crs-help'" fluid />
-                        <!-- The form of the value is checked here before Apply; a value of the right form that the server refuses
-                             (an EPSG code that does not exist, a WKT that does not parse) gets the server's error here too -->
-                        <FieldError id="set-crs-error" :message="shownError($form)" />
-                        <small v-if="!shownError($form)" id="set-crs-help" class="help-text">The coordinate system of the drawing's coordinates: an EPSG
-                            code (a number is read as one) or a WKT definition.</small>
+                        <CrsField :disabled="busy || mode !== 'system'" :error="shownError($form)">
+                            The coordinate system of the drawing's coordinates: an EPSG code (a number is read as one) or a WKT definition.
+                        </CrsField>
 
                         <div class="d-flex align-items-center gap-2 mt-2">
                             <RadioButton v-model="mode" input-id="crsModeLocal" value="local" :disabled="busy" />
@@ -48,9 +42,8 @@ import { ref } from 'vue';
 import Form from '@primevue/forms/form';
 import Window from '@/components/HubWindow.vue';
 import MessageBox from '@/components/MessageBox.vue';
-import InputText from 'primevue/inputtext';
 import RadioButton from 'primevue/radiobutton';
-import FieldError from '@/components/FieldError.vue';
+import CrsField from './CrsField.vue';
 import { formatCadCrs } from '@/libs/propertiesUtils';
 import { crsRequest, crsProblem } from '@/libs/cadCrs';
 import { createResolver } from '@/libs/forms/resolver';
@@ -60,7 +53,7 @@ import ddb from 'ddb';
 const { pathutils } = ddb;
 
 export default {
-    components: { Window, MessageBox, InputText, RadioButton, Form, FieldError },
+    components: { Window, MessageBox, RadioButton, Form, CrsField },
 
     props: {
         file: { type: Object, required: true },
@@ -112,11 +105,6 @@ export default {
 <style scoped>
 .set-crs-dialog {
     min-width: min(380px, var(--window-content-width, 100%));
-}
-
-.crs-error {
-    color: var(--p-red-500);
-    font-size: 0.8rem;
 }
 
 .help-text {

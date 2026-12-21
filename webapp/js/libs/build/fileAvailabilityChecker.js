@@ -17,6 +17,7 @@ import { activeBuildState, BUILD_WORDS, currentEntry, isBuilt } from '@/libs/bui
 import { isActiveState, isWaitingBackgroundTask, latestTaskByPath } from '@/libs/tasks/taskStates';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { isDwgDrawing } from '@/libs/cadCrs';
+import { isAffectedEntry, noPositionText } from '@/libs/rasterCrs';
 
 // The build tasks of a dataset looked through for the one of a file, when the task list of the page does not hold it
 const SKIPPED_TASKS_TAKE = 100;
@@ -57,7 +58,7 @@ const VIEW_ARTIFACT_ROLES = {
  *   'notBuilt' (no build of it is there or under way), 'rebuild' (built without the
  *   artifact the viewer needs), 'not-generated' (the build tried to make that artifact and could not: a rebuild fails
  *   the same way), 'blocked', 'failed', 'unsupported' (the server cannot read this file: processing it again does not
- *   help), 'unknown', 'not-found', 'error'
+ *   help), 'no-crs' (a georaster with no coordinate system or a local one: a build fails until it is set), 'unknown', 'not-found', 'error'
  * @property {string} message - Descriptive message for the user
  * @property {string} title - Message title
  * @property {Object|null} buildState - Build state if available
@@ -176,6 +177,19 @@ class FileAvailabilityChecker {
                     buildState: null,
                     actions: ['close', 'details'],
                     hint: unsupported.adminHint
+                };
+            }
+
+            // A georaster with no coordinate system, or a local one, has no place on the map: a build of it fails the same way
+            // again until the coordinate system is set, so none is offered (the dialog offers the tool, to who may use it)
+            if (isAffectedEntry(listed)) {
+                return {
+                    available: false,
+                    status: 'no-crs',
+                    message: `${noPositionText(this.getFileName(entry.path))}\n\nA new build would fail in the same way until its coordinate system is set.`,
+                    title: 'No Coordinate System',
+                    buildState: null,
+                    actions: ['close', 'set-crs']
                 };
             }
 

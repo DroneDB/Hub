@@ -147,6 +147,60 @@ describe('Rescan in the Tools menu', () => {
     });
 });
 
+describe('Set Coordinate System in the Tools menu', () => {
+    const T = ddb.entry.type;
+    const item = (path, type) => ({ path: `ddb://h/org/ds/${path}`, entry: { path, type } });
+    const tif = item('a.tif', T.IMAGE);
+    const cog = item('Sub/b.COG', T.GEORASTER);
+    const drawing = item('plan.dxf', T.VECTOR);
+    const setCrs = (...args) => menu(...args).tools.items.find(i => i.label === 'Set Coordinate System');
+
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        taskToolOffered.mockReturnValue(true);
+    });
+
+    it('is offered to a writer for one TIFF that is no georaster yet, for a selection of rasters, and for one drawing', () => {
+        expect(visible(setCrs(1, [tif]))).toBe(true);
+        expect(visible(setCrs(1, [tif, cog]))).toBe(true);
+        expect(visible(setCrs(1, [item('p.TIFF', T.PANORAMA)]))).toBe(true);
+        expect(visible(setCrs(1, [drawing]))).toBe(true);
+        expect(taskToolOffered).toHaveBeenCalledWith('set-raster-crs');
+    });
+
+    it('is not offered to a reader', () => {
+        expect(visible(setCrs(0, [tif]))).toBe(false);
+        expect(visible(setCrs(0, [drawing]))).toBe(false);
+    });
+
+    it('is not offered for a selection of drawings and rasters, of files the tool does not take, or of more than 100 files', () => {
+        expect(visible(setCrs(1, [drawing, tif]))).toBe(false);
+        expect(visible(setCrs(1, [drawing, drawing]))).toBe(false);
+        expect(visible(setCrs(1, [item('a.jp2', T.GEORASTER)]))).toBe(false);
+        expect(visible(setCrs(1, [item('a.tif', T.GEOIMAGE)]))).toBe(false);
+        expect(visible(setCrs(1, [tif, item('a.jpg', T.IMAGE)]))).toBe(false);
+        expect(visible(setCrs(1, []))).toBe(false);
+        const files = n => Array.from({ length: n }, (_, i) => item(`f${i}.tif`, T.IMAGE));
+        expect(visible(setCrs(1, files(100)))).toBe(true);
+        expect(visible(setCrs(1, files(101)))).toBe(false);
+    });
+
+    it('is offered for a drawing without the tool of rasters, and not for rasters without it', () => {
+        taskToolOffered.mockReturnValue(false);
+        expect(visible(setCrs(1, [drawing]))).toBe(true);
+        expect(visible(setCrs(1, [tif]))).toBe(false);
+    });
+
+    it('emits the drawing as it is, and the files of a selection of rasters', () => {
+        const drawn = menu(1, [drawing]);
+        drawn.tools.items.find(i => i.label === 'Set Coordinate System').click();
+        expect(drawn.emit).toHaveBeenCalledWith('setCrs', drawing);
+        const rasters = menu(1, [tif, cog]);
+        rasters.tools.items.find(i => i.label === 'Set Coordinate System').click();
+        expect(rasters.emit).toHaveBeenCalledWith('setCrs', [tif, cog]);
+    });
+});
+
 describe('the shortcuts the menu names', () => {
     beforeEach(() => setActivePinia(createPinia()));
 

@@ -14,6 +14,8 @@ const notify = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn(), warn: vi.fn(
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: checker }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
 vi.mock('@/features/dataset/dialogs/FileAvailabilityDialog.vue', () => ({ default: {} }));
+const taskToolOffered = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/libs/tasks/taskTools', () => ({ taskToolOffered }));
 
 const { useOpenItem } = await import('./useOpenItem');
 
@@ -24,7 +26,7 @@ const onHold = { available: false, status: 'blocked', title: 'Processing On Hold
 
 function setup(level = 1) {
     const dialogs = { open: vi.fn(() => ({ close: vi.fn() })) };
-    const actions = { showError: vi.fn(), extract: vi.fn(), editText: vi.fn(), viewPdf: vi.fn() };
+    const actions = { showError: vi.fn(), extract: vi.fn(), editText: vi.fn(), viewPdf: vi.fn(), setCrs: vi.fn() };
     const { openItem } = useOpenItem({
         dataset: { name: 'ds' }, route: { org: 'o', ds: 'd' }, permissions: { value: permissionsOfLevel(level) }, dialogs, actions,
         showInLightbox: () => true, openPlantHealth: vi.fn()
@@ -75,6 +77,35 @@ describe('when the build job ends', () => {
         checker.check.mockRejectedValueOnce(new Error('offline'));
         await props.onBuildCompleted(entry);
         expect(ctx.actions.showError).toHaveBeenCalledWith('offline', 'Error');
+    });
+});
+
+// A georaster with no coordinate system, or a local one: the dialog says why it is not on the map, and who may edit can set it
+describe('a georaster with no position on the map', () => {
+    const noCrs = { available: false, status: 'no-crs', title: 'No Coordinate System', message: 'm', actions: ['close', 'set-crs'], buildState: null };
+    const openIt = async level => {
+        taskToolOffered.mockReturnValue(true);
+        const ctx = setup(level);
+        checker.check.mockResolvedValueOnce(noCrs);
+        await ctx.openItem(node, 'map');
+        return { ctx, props: ctx.dialogs.open.mock.calls.at(-1)[1] };
+    };
+
+    it('offers the tool to a user who may edit: it closes the dialog and sets the coordinate system of the file', async () => {
+        const { ctx, props } = await openIt(1);
+        expect(props).toMatchObject({ status: 'no-crs', canSetCrs: true });
+        props.onSetCrs();
+        expect(ctx.dialogs.open.mock.results[0].value.close).toHaveBeenCalled();
+        expect(ctx.actions.setCrs).toHaveBeenCalledWith(node);
+    });
+
+    it('does not offer it to a reader, or when the server does not have the tool', async () => {
+        expect((await openIt(0)).props.canSetCrs).toBe(false);
+        taskToolOffered.mockReturnValue(false);
+        const ctx = setup(1);
+        checker.check.mockResolvedValueOnce(noCrs);
+        await ctx.openItem(node, 'map');
+        expect(ctx.dialogs.open.mock.calls.at(-1)[1].canSetCrs).toBe(false);
     });
 });
 

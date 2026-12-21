@@ -33,6 +33,8 @@ import { useConfirmReplace, existingItem, replaceConflictPath, conflictIsFolder 
 import { namesClash, nameClashMessage } from '@/libs/nameRules';
 import { useHeavyTask } from '@/composables/useHeavyTask';
 import { MASK_BORDERS_TOOL, maskedOutputPath } from '@/libs/dataset/maskBorders';
+import { isCadDrawing } from '@/libs/cadCrs';
+import { SET_RASTER_CRS_TOOL } from '@/libs/rasterCrs';
 import Alert from '@/components/HubAlert.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import DeleteResultDialog from '@/features/dataset/dialogs/DeleteResultDialog.vue';
@@ -52,6 +54,7 @@ const AlignDialog = lazy(() => import(/* webpackChunkName: "dataset-dialogs" */ 
 const MaskBordersDialog = lazy(() => import(/* webpackChunkName: "dataset-dialogs" */ '@/features/dataset/dialogs/MaskBordersDialog.vue'));
 const ExtractDialog = lazy(() => import(/* webpackChunkName: "dataset-dialogs" */ '@/features/dataset/dialogs/ExtractDialog.vue'));
 const SetCrsDialog = lazy(() => import(/* webpackChunkName: "dataset-dialogs" */ '@/features/dataset/dialogs/SetCrsDialog.vue'));
+const SetRasterCrsDialog = lazy(() => import(/* webpackChunkName: "dataset-dialogs" */ '@/features/dataset/dialogs/SetRasterCrsDialog.vue'));
 const SplatTrainingExportDialog = lazy(() => import(/* webpackChunkName: "dataset-dialogs" */ '@/features/dataset/dialogs/SplatTrainingExportDialog.vue'));
 const ImportFromUrlDialog = lazy(() => import(/* webpackChunkName: "dataset-dialogs" */ '@/features/dataset/dialogs/ImportFromUrlDialog.vue'));
 
@@ -608,8 +611,19 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
         });
     }
 
-    function setCrs(file) {
-        if (!file) return;
+    /**
+     * Set Coordinate System: for one CAD drawing, the drawing's `.prj`; for rasters (one or a selection), the coordinate
+     * system written into the files by a task.
+     * @param {any | any[]} target  an explorer item, or the selected ones
+     */
+    function setCrs(target) {
+        const items = (Array.isArray(target) ? target : [target]).filter(item => item?.entry);
+        if (!items.length) return;
+        if (items.length === 1 && isCadDrawing(items[0].entry)) setDrawingCrs(items[0]);
+        else setRasterCrs(items);
+    }
+
+    function setDrawingCrs(file) {
         dialogs.open(SetCrsDialog, {
             file, dataset,
             onClose: (action, result) => {
@@ -619,6 +633,50 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
                 refresh();
             }
         });
+    }
+
+    function setRasterCrs(items) {
+        dialogs.open(SetRasterCrsDialog, { items, dataset, submit: submitRasterCrs });
+    }
+
+    /**
+     * The task `set-raster-crs` for the paths. Resolves when the Registry took it, so the dialog closes; its refusal (the
+     * dataset is busy, a file that another task writes: 409, a limit: 429) rejects, for the dialog to show. The page follows
+     * the task after that: when it ends, ended well or not (the files before the failed one are changed), the entries are read
+     * again, so their type, coordinate system and outline show without a reload.
+     * @param {string[]} paths
+     * @param {string} crs
+     */
+    function submitRasterCrs(paths, crs) {
+        const label = countOf(paths.length, 'file');
+        return new Promise((taken, refused) => {
+            let submitted = false;
+            (async () => {
+                try {
+                    await runHeavyTask(dataset, SET_RASTER_CRS_TOOL, {
+                        params: { paths, crs }, notify: false,
+                        onSubmitted: () => {
+                            submitted = true;
+                            notify.info(`Setting the coordinate system of ${label}...`, { summary: 'Set Coordinate System', life: 'normal' });
+                            taken();
+                        }
+                    });
+                    notify.success(`The coordinate system of ${label} is set: the files are built again`, { summary: 'Set Coordinate System', life: 'normal' });
+                } catch (e) {
+                    if (!submitted) {
+                        refused(e);
+                        return;
+                    }
+                    notify.error(e.message, { summary: 'Set Coordinate System failed', life: 'long' });
+                }
+                await refreshEntries(paths);
+            })();
+        });
+    }
+
+    /** The entries of the paths read again, so that what the server changed (type, projection, outline, hash) shows. */
+    function refreshEntries(paths) {
+        return Promise.all(paths.map(path => listing.addEntry(path).catch(e => console.warn(`Could not refresh ${path} in the list:`, e))));
     }
 
     function extract(file) {
@@ -707,7 +765,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
                 onSubmitted: () => notify.info(`Rescan started for ${countOf(paths.length, 'item')}...`, { summary: 'Rescan', life: 'normal' })
             });
             if (selected.some(f => ddb.entry.isDirectory(f.entry))) await listing.reload();
-            else await Promise.all(paths.map(path => listing.addEntry(path).catch(e => console.warn(`Could not refresh ${path} in the list:`, e))));
+            else await refreshEntries(paths);
             notify.success(`Rescan finished for ${countOf(paths.length, 'item')}`, { summary: 'Rescan', life: 'normal' });
         } catch (e) {
             notify.error(e.message, { summary: 'Rescan failed', life: 'long' });

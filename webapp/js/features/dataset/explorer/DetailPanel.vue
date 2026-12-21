@@ -74,6 +74,8 @@
                     <Button v-if="!isDirectory" severity="secondary" icon="fa-solid fa-share-nodes" label="Share/Embed" @click="handleShare" />
                     <Button v-if="canBuild" severity="secondary"
                             icon="fa-solid fa-gear" label="Build" @click="handleBuild" />
+                    <Button v-if="canSetCrs" severity="secondary" icon="fa-solid fa-earth-europe" label="Set Coordinate System"
+                            @click="$emit('setCrs', file)" />
                     <Button v-if="isGeoraster" severity="secondary" :icon="COMPARE_ICON" label="Compare to"
                             title="Compare this georaster with others of the dataset" @click="handleCompareTo" />
                 </div>
@@ -122,6 +124,7 @@ import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import BuildManager from '@/libs/build/buildManager';
 import { isBuildableType, hasThumbnail } from '@/libs/entryTypeCapabilities';
 import { isGeoraster as isGeorasterEntry } from '@/libs/entryTypes';
+import { isAffectedEntry, canSetRasterCrs, noPositionText } from '@/libs/rasterCrs';
 import { openPresentation, resolveAction } from '@/libs/dataset/explorerActions';
 import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { describeSelection } from '@/libs/dataset/selection';
@@ -187,7 +190,7 @@ export default {
         }
     },
     // selectType: a bar of the folder's breakdown, with its key (libs/dataset/folderBreakdown breakdownKeyOf)
-    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems', 'selectType', 'selectAll', 'openModelSet'],
+    emits: ['close', 'open', 'share', 'buildStarted', 'buildError', 'downloadItems', 'deleteSelecteditems', 'selectType', 'selectAll', 'openModelSet', 'setCrs'],
     setup(props) {
         // Lengths, speeds and areas follow the measurement units preference as it changes; the bands of a raster are named
         // as Plant Health names them
@@ -280,8 +283,17 @@ export default {
         },
         // A user who may not build (a reader, a visitor of a public dataset) has no Build, whatever the file
         canBuild() {
-            if (!this.file || !this.dataset || !can('entry.build', this.permissions)) return false;
+            // A build of a file with no place on the map fails until its coordinate system is set: none is offered
+            if (!this.file || !this.dataset || this.hasNoPosition || !can('entry.build', this.permissions)) return false;
             return canBuildFile(this.dataset, this.file);
+        },
+        // The file is a georaster with no coordinate system, or a local one
+        hasNoPosition() {
+            return !!this.file && isAffectedEntry(this.file.entry);
+        },
+        // Who may edit gets the tool that sets it (a reader sees the cause, without the button)
+        canSetCrs() {
+            return this.hasNoPosition && canSetRasterCrs(this.permissions, [this.file.entry]);
         },
         // The build job of the file as the BuildManager has it now (reactive: a queued build that starts to run shows at
         // once, and a build just started is its "Enqueued" until the task list has its task), else the one the last
@@ -365,6 +377,7 @@ export default {
         // thumbnail so the user understands why the file isn't ready yet.
         buildExplanation() {
             if (!this.isBuildableFile) return null;
+            if (this.hasNoPosition) return { severity: 'warn', text: noPositionText() };
 
             switch (this.effectiveBuildStatus) {
                 case 'pending':

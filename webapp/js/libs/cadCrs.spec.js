@@ -60,21 +60,12 @@ describe('Tools › Set Coordinate System', () => {
     });
 });
 
-// The form of the value, checked before Apply; the server says whether it exists
+// Only an empty value is refused before a request: the server says whether any other text is a coordinate system
 describe('crsProblem', () => {
-    it.each(['EPSG:32632', 'epsg:2193', 'PROJCS["WGS 84 / UTM zone 32N",GEOGCS["WGS 84"]]', 'GEOGCS["WGS 84"]', 'PROJCRS["x"]', 'GEOGCRS["x"]', 'COMPD_CS["x"]', 'COMPD["x"]'])(
-        'accepts %s', value => {
+    it.each(['EPSG:32632', 'abc', 'ESRI:102100', '+proj=utm +zone=32 +datum=WGS84', 'PROJCS["x"]', 'EPSG:', crsRequest('system', ' 99999999 ')])(
+        'leaves %s to the server', value => {
             expect(crsProblem(value)).toBeNull();
         });
-
-    it('accepts a bare number once crsRequest has read it as an EPSG code', () => {
-        expect(crsProblem(crsRequest('system', '32632'))).toBeNull();
-        expect(crsProblem(crsRequest('system', ' 99999999 '))).toBeNull();
-    });
-
-    it.each(['abc', 'EPSG:', 'EPSG:abc', '32632x', 'PROJ["x"]', 'UTM 32N'])('refuses %s, saying what is expected', value => {
-        expect(crsProblem(crsRequest('system', value))).toBe('Enter an EPSG code (such as 32632 or EPSG:32632) or a WKT definition (starting with PROJCS or GEOGCS).');
-    });
 
     it('asks for a value when there is none', () => {
         expect(crsProblem(crsRequest('system', '   '))).toBe('Enter a coordinate system.');

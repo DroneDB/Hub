@@ -1,6 +1,7 @@
 import ddb from 'ddb';
 
 import { isCadDrawing } from '@/libs/cadCrs';
+import { canSetRasterCrs } from '@/libs/rasterCrs';
 import { isGeoraster, isPlantHealthCapable, isArchiveFile } from '@/libs/entryTypes';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { canAskForThumbnail } from '@/libs/build/entryBuild';
@@ -319,15 +320,23 @@ function extractItem(ctx) {
     };
 }
 
+/**
+ * Set Coordinate System: one CAD drawing (its .prj), or from one to the selection limit of rasters when the server offers the
+ * tool and the user may edit. A selection of both, or of anything else, has no such item.
+ */
 function setCoordinateSystemItem(ctx) {
+    const isDrawing = sel => sel.length === 1 && isCadDrawing(sel[0].entry);
     return {
         label: 'Set Coordinate System',
         icon: 'fa-solid fa-earth-europe',
         isVisible: () => {
             const sel = ctx.getSelectedEntries();
-            return allowed(ctx, 'entry.edit') && sel.length === 1 && isCadDrawing(sel[0].entry);
+            return allowed(ctx, 'entry.edit') && (isDrawing(sel) || canSetRasterCrs(ctx.permissions, sel.map(f => f.entry)));
         },
-        click: () => ctx.emit('setCrs', ctx.getSelectedEntries()[0])
+        click: () => {
+            const sel = ctx.getSelectedEntries();
+            ctx.emit('setCrs', isDrawing(sel) ? sel[0] : sel);
+        }
     };
 }
 

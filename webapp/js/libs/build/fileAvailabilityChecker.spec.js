@@ -17,7 +17,7 @@ const T = ddb.entry.type;
 
 const COG = { role: 'raster.cog', url: 'http://localhost:5000/orgs/o/ds/d/build/h/cog/cog.tif', mediaType: 'image/tiff' };
 const TILES = { role: 'model.3dtiles', url: '/orgs/o/ds/d/build/m/3dtiles/tileset.json', mediaType: 'application/json' };
-const raster = (extra = {}) => ({ path: 'ortho.tif', hash: 'h', type: T.GEORASTER, ...extra });
+const raster = (extra = {}) => ({ path: 'ortho.tif', hash: 'h', type: T.GEORASTER, properties: { projection: 'EPSG:32632' }, ...extra });
 const model = (extra = {}) => ({ path: 'house.obj', hash: 'm', type: T.MODEL, ...extra });
 
 /** A dataset whose listing answers `current`, and that fails the test on any probe. */
@@ -473,6 +473,36 @@ describe('which types need a build (the server decides)', () => {
         const result = await checker.check(datasetListing(tiles), tiles, 'unified', { current: true });
         expect(result).toMatchObject({ available: false, status: 'notBuilt' });
         reg.features.clear();
+    });
+});
+
+// A georaster with no coordinate system, or a local one, has no place on the map, and a build of it fails until one is set
+describe('a georaster that has no position on the map', () => {
+    const LOCAL = 'LOCAL_CS["Arbitrary",UNIT["metre",1]]';
+    const COMPOUND_LOCAL = 'COMPD_CS["x",LOCAL_CS["Arbitrary",UNIT["metre",1]],VERT_CS["h",VERT_DATUM["d",2005],UNIT["metre",1]]]';
+
+    it.each([
+        ['has no projection', raster({ properties: {} })],
+        ['has an empty one', raster({ properties: { projection: '' } })],
+        ['has a local one', raster({ properties: { projection: LOCAL } })],
+        ['has a compound one whose horizontal part is local', raster({ properties: { projection: COMPOUND_LOCAL } })]
+    ])('is told so, with no build to start, when it %s', async (_, entry) => {
+        const result = await checker.check(datasetListing(entry), entry, 'map');
+        expect(result).toMatchObject({ available: false, status: 'no-crs', title: 'No Coordinate System', actions: ['close', 'set-crs'] });
+        expect(result.message).toContain("The file 'ortho.tif' has a local coordinate system or none, so it has no position on the map.");
+    });
+
+    it('is told so before the failure of its build, which says nothing of the cause', async () => {
+        const entry = raster({ properties: {}, buildStatus: 'failed' });
+        buildManager.getBuildState.mockReturnValue({ path: 'ortho.tif', currentState: 'Failed' });
+        const result = await checker.check(datasetListing(entry), entry, 'map');
+        expect(result).toMatchObject({ status: 'no-crs', actions: ['close', 'set-crs'] });
+    });
+
+    it('is not told so for a georaster with a coordinate system: its failure is a failure', async () => {
+        const failed = raster({ buildStatus: 'failed' });
+        buildManager.getBuildState.mockReturnValue({ path: 'ortho.tif', currentState: 'Failed' });
+        expect(await checker.check(datasetListing(failed), failed, 'map')).toMatchObject({ status: 'failed' });
     });
 });
 

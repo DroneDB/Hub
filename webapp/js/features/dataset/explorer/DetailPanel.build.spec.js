@@ -13,6 +13,8 @@ import { markListed, nextReadMark } from '@/libs/ddb/readOrder';
 
 const buildManager = vi.hoisted(() => ({ getBuildState: vi.fn(() => null), hasActiveBuild: vi.fn(() => false), on: vi.fn(), off: vi.fn() }));
 vi.mock('@/libs/build/buildManager', () => ({ default: buildManager, BUILD_STATES: {} }));
+const taskToolOffered = vi.hoisted(() => vi.fn(() => true));
+vi.mock('@/libs/tasks/taskTools', () => ({ taskToolOffered }));
 
 const DetailPanel = (await import('./DetailPanel.vue')).default;
 
@@ -25,7 +27,7 @@ const WAITING = { buildStatus: 'pending', buildMissingDependencies: ['site/model
 // A raster: its preview box carries the badge of the build
 const ortho = build => ({
     path: 'ddb://h/org/ds/ortho.tif',
-    entry: { path: 'ortho.tif', type: ddb.entry.type.GEORASTER, size: 1, mtime: 1, hash: 'h', meta: {}, properties: {}, ...build }
+    entry: { path: 'ortho.tif', type: ddb.entry.type.GEORASTER, size: 1, mtime: 1, hash: 'h', meta: {}, properties: { projection: 'EPSG:32632' }, ...build }
 });
 
 // `level` is the organization level of the user: 0 Read Only, 1 Read/Write, 2 Read/Write/Delete, 3 Admin
@@ -216,5 +218,44 @@ describe('the details panel follows the builds of its dataset', () => {
 
         ended({ org: 'org', ds: 'ds' }, 'Failed');
         expect(w.vm.buildState).toEqual({ path: 'site/model.obj', currentState: 'Failed' });
+    });
+});
+
+// A georaster with no coordinate system, or a local one, has no place on the map and a build of it fails: the panel says so
+describe('the details panel of a georaster with no position on the map', () => {
+    const LOCAL = 'LOCAL_CS["Arbitrary",UNIT["metre",1]]';
+    const NOTE = 'This file has a local coordinate system or none, so it has no position on the map.';
+    const build = { buildStatus: 'failed' };
+
+    beforeEach(() => {
+        buildManager.hasActiveBuild.mockReturnValue(false);
+        taskToolOffered.mockReturnValue(true);
+    });
+
+    it.each([['no projection', {}], ['an empty one', { projection: '' }], ['a local one', { projection: LOCAL }]])(
+        'with %s says the cause, and offers Set Coordinate System and no Build to a user who may edit', async (_, properties) => {
+            const w = await panel(ortho({ ...build, properties }));
+            expect(w.find('.build-explanation-section').text()).toBe(NOTE);
+            expect(w.find('.build-explanation-section .p-message').classes()).toContain('p-message-warn');
+            expect(hasButton(w, 'Set Coordinate System')).toBe(true);
+            expect(hasButton(w, 'Build')).toBe(false);
+            await w.findAll('button').find(b => b.text() === 'Set Coordinate System').trigger('click');
+            expect(w.emitted('setCrs')).toHaveLength(1);
+        });
+
+    it('says the cause to a reader, with neither button', async () => {
+        const w = await panel(ortho({ ...build, properties: {} }), 0);
+        expect(w.find('.build-explanation-section').text()).toBe(NOTE);
+        expect(hasButton(w, 'Set Coordinate System')).toBe(false);
+        expect(hasButton(w, 'Build')).toBe(false);
+    });
+
+    it('offers no tool the server does not have, and keeps the plain build of a georaster that has a coordinate system', async () => {
+        taskToolOffered.mockReturnValue(false);
+        expect(hasButton(await panel(ortho({ ...build, properties: {} })), 'Set Coordinate System')).toBe(false);
+        const placed = await panel(ortho(build));
+        expect(placed.find('.build-explanation-section').exists()).toBe(false);
+        expect(hasButton(placed, 'Build')).toBe(true);
+        expect(hasButton(placed, 'Set Coordinate System')).toBe(false);
     });
 });

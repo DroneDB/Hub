@@ -17,6 +17,7 @@ import FileAvailabilityChecker from '@/libs/build/fileAvailabilityChecker';
 import { notGeneratedAlternative, viewerUrl } from '@/libs/views/viewLinks';
 import { openModelSet } from '@/libs/modelSet';
 import { can } from '@/libs/datasetPermissions';
+import { canSetRasterCrs } from '@/libs/rasterCrs';
 import { useNotify } from '@/composables/useNotify';
 import FileAvailabilityDialog from '@/features/dataset/dialogs/FileAvailabilityDialog.vue';
 
@@ -54,6 +55,12 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
             actions: availability.actions, buildState: availability.buildState, hint: availability.hint,
             // The build could not make what this viewer needs: the viewer that shows the file anyway (a model's model viewer)
             alternative: availability.status === 'not-generated' ? notGeneratedAlternative(route, node.entry) : null,
+            // A file with no place on the map: who may edit gets the tool that sets its coordinate system
+            canSetCrs: availability.status === 'no-crs' && canSetRasterCrs(permissions.value, [node.entry]),
+            onSetCrs: () => {
+                dialog.close();
+                actions.setCrs(node);
+            },
             onOpenAlternative: alternative => {
                 dialog.close();
                 openViewer(node.path, alternative.view);

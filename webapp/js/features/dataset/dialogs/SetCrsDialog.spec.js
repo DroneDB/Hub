@@ -1,7 +1,7 @@
 /**
- * The Set Coordinate System dialog: the form of the value (an EPSG code or WKT) is checked at the
- * field before Apply, and Apply stays enabled; a value of the right form that the server refuses gets the server's error under
- * the same field; a bare number is an EPSG code; the dialog does not point to itself.
+ * The Set Coordinate System dialog: only an empty value is refused at the field before Apply, and Apply stays enabled; any other
+ * value is sent, and the server's refusal of it shows under the same field; a bare number is an EPSG code; the dialog does
+ * not point to itself.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -58,17 +58,20 @@ describe('SetCrsDialog', () => {
         expect(input().attributes('aria-invalid')).toBe('true');
     });
 
-    it("marks 'abc' invalid at the field and sends no request", async () => {
+    it("sends 'abc' and shows the server's refusal of it at the field, which stays open", async () => {
+        setCadCrs.mockRejectedValue(new ApiError('Not a coordinate system: abc', 400));
         await render();
         await type('abc');
-        expect(error().text()).toBe('Enter an EPSG code (such as 32632 or EPSG:32632) or a WKT definition (starting with PROJCS or GEOGCS).');
-        expect(input().attributes('aria-describedby')).toBe('set-crs-error');
+        expect(error().exists()).toBe(false);
         await apply();
-        expect(setCadCrs).not.toHaveBeenCalled();
+        expect(setCadCrs).toHaveBeenCalledExactlyOnceWith('site/plan.dwg', 'abc');
+        expect(error().text()).toBe('Not a coordinate system: abc');
+        expect(input().attributes('aria-invalid')).toBe('true');
+        expect(input().attributes('aria-describedby')).toBe('set-crs-error');
         expect(wrapper.emitted('close')).toBeUndefined();
     });
 
-    it("accepts '32632' as an EPSG code, and WKT, and sends the request", async () => {
+    it("sends '32632' as an EPSG code, and WKT as it is", async () => {
         setCadCrs.mockResolvedValue({ path: 'site/plan.prj' });
         await render();
         await type('32632');

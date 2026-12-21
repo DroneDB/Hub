@@ -827,7 +827,7 @@ const detailEvents = {
     close: closeDetail, open: file => onOpenItem(file), share: actions.share,
     // The summary of a selection of several items: the registry's Download and Delete
     downloadItems, deleteSelecteditems: () => actions.remove(listing.selected.value),
-    buildStarted: handleBuildStarted, buildError: handleBuildError, selectAll, openModelSet,
+    buildStarted: handleBuildStarted, buildError: handleBuildError, selectAll, openModelSet, setCrs: actions.setCrs,
     // A bar of the folder's breakdown: its files are the selection of the list (which tells the page, as for a click), the
     // first in view
     selectType: key => explorer.value?.selectWhere?.(f => !!f.entry && !ddb.entry.isDirectory(f.entry) && breakdownKeyOf(f.entry) === key)

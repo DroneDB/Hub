@@ -496,6 +496,32 @@ describe('Dataset raster value calls', () => {
         });
     });
 
+    // The position of rasters under a coordinate system, and the coordinate systems found for them: reads sent as POST
+    describe('previewRasterCrs and suggestRasterCrs', () => {
+        const paths = ['a.tif', 'b folder/c.TIF'];
+
+        it('post the paths, and the text when there is one, as reads that carry the signal that can abort them', async () => {
+            const answer = { requested: null, files: [] };
+            const makeRequest = vi.fn(async () => answer);
+            const ds = new Dataset({ remote: 'h', secure: true, makeRequest }, 'my_org', 'my_ds');
+            const { signal } = new AbortController();
+            expect(await ds.previewRasterCrs(paths, undefined, { signal })).toBe(answer);
+            expect(makeRequest).toHaveBeenLastCalledWith('/orgs/my_org/ds/my_ds/raster-crs/preview', { method: 'POST', body: { paths }, readOnly: true, signal });
+            await ds.previewRasterCrs(paths, 'EPSG:2193');
+            expect(makeRequest).toHaveBeenLastCalledWith('/orgs/my_org/ds/my_ds/raster-crs/preview',
+                { method: 'POST', body: { paths, crs: 'EPSG:2193' }, readOnly: true, signal: undefined });
+            await ds.suggestRasterCrs(paths, { signal });
+            expect(makeRequest).toHaveBeenLastCalledWith('/orgs/my_org/ds/my_ds/raster-crs/suggestions', { method: 'POST', body: { paths }, readOnly: true, signal });
+        });
+
+        it('reject with the error of the request when the Registry refuses', async () => {
+            const refused = Object.assign(new Error('Not a coordinate system'), { status: 400 });
+            const ds = new Dataset({ remote: 'h', secure: true, makeRequest: vi.fn(async () => { throw refused; }) }, 'my_org', 'my_ds');
+            await expect(ds.previewRasterCrs(paths, 'abc')).rejects.toBe(refused);
+            await expect(ds.suggestRasterCrs(paths)).rejects.toBe(refused);
+        });
+    });
+
     // The contours of a thermal layer are in its unit (levels, limits, labels), and they skip its NoData value
     it('contours send the NoData value and the thermal formula of the layer in the body', async () => {
         const { ds, post } = datasetGetting();

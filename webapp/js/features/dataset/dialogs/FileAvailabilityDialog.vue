@@ -56,6 +56,9 @@
                 <Button v-if="hasAction('cancel')" severity="secondary" label="Cancel" @click="handleClose" />
                 <Button v-if="hasAction('details')" :label="showDetails ? 'Hide Details' : 'Show Details'"
                         @click="toggleDetails" />
+                <!-- A file with no place on the map: the tool that gives it one, for who may use it -->
+                <Button v-if="hasAction('set-crs') && canSetCrs" icon="fa-solid fa-earth-europe"
+                        label="Set Coordinate System" @click="$emit('set-crs', entry)" />
                 <Button v-if="hasAction('start-build')"
                         :disabled="processing" icon="fa-solid fa-play"
                         label="Start Processing" @click="handleStartBuild" />
@@ -130,9 +133,14 @@ export default {
         alternative: {
             type: Object,
             default: null
+        },
+        // The user may set the coordinate system of the file (the button of 'no-crs'): the dialog cannot tell, the page does
+        canSetCrs: {
+            type: Boolean,
+            default: false
         }
     },
-    emits: ['close', 'build-started', 'error', 'build-completed', 'build-failed', 'timeout', 'open-alternative'],
+    emits: ['close', 'build-started', 'error', 'build-completed', 'build-failed', 'timeout', 'open-alternative', 'set-crs'],
 
     data() {
         return {
@@ -250,10 +258,11 @@ export default {
                     return 'info';
                 case 'failed':
                     return 'error';
-                // On hold, unreadable by the server, or an output its build could not make (a rebuild fails the same way)
+                // On hold, unreadable by the server, an output its build could not make (a rebuild fails the same way), or no place on the map
                 case 'blocked':
                 case 'unsupported':
                 case 'not-generated':
+                case 'no-crs':
                     return 'warn';
                 case 'queued':
                 case 'notBuilt':

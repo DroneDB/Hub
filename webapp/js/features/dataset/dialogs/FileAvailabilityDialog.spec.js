@@ -66,6 +66,29 @@ describe('FileAvailabilityDialog of a model whose 3D Tiles could not be generate
     });
 });
 
+// A georaster with no coordinate system, or a local one, has no place on the map: the cause, and for who may edit, the tool
+describe('FileAvailabilityDialog of a file with no position on the map', () => {
+    const noCrs = {
+        title: 'No Coordinate System', status: 'no-crs', actions: ['close', 'set-crs'], hint: '', entry: { path: 'ortho.tif' },
+        message: "The file 'ortho.tif' has a local coordinate system or none, so it has no position on the map."
+    };
+
+    it('says the cause as a warning and offers Set Coordinate System, and no build, to a user who may set it', async () => {
+        await render({ ...noCrs, canSetCrs: true });
+        expect(wrapper.find('.p-message').classes()).toContain('p-message-warn');
+        expect(wrapper.text()).toContain('has a local coordinate system or none, so it has no position on the map');
+        expect(wrapper.findAll('button').map(b => b.text())).toEqual(['Close', 'Set Coordinate System']);
+        await wrapper.findAll('button').find(b => b.text() === 'Set Coordinate System').trigger('click');
+        expect(wrapper.emitted('set-crs')).toEqual([[{ path: 'ortho.tif' }]]);
+    });
+
+    it('says the cause without the button to a user who may not', async () => {
+        await render(noCrs);
+        expect(wrapper.text()).toContain('has no position on the map');
+        expect(wrapper.findAll('button').map(b => b.text())).toEqual(['Close']);
+    });
+});
+
 // A build that waits for its turn is a build under way: Wait and Open waits for it as for one that runs
 describe('FileAvailabilityDialog of a file whose build waits for its turn', () => {
     const queued = {

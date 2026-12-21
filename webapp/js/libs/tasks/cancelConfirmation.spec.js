@@ -50,6 +50,14 @@ describe('cancelConfirmation', () => {
         }
     });
 
+    it('says that a task that changes files one at a time keeps the files it already changed', () => {
+        const q = cancelConfirmation({ toolId: 'set-raster-crs', path: null, targetLabel: '3 files' }, 'Set Coordinate System');
+        expect(q.message).toBe('Are you sure you want to cancel this task?<br/><strong>Set Coordinate System</strong> (3 files) will be stopped.'
+            + '<br/>The files already changed stay changed, and the other files are not changed.');
+        expect(q.warningMessage).toBeUndefined();
+        expect(cancelConfirmation({ toolId: 'build' }, 'Build').message).not.toContain('stay changed');
+    });
+
     it('names the task by the label its tool gives it, before its path', () => {
         const q = cancelConfirmation({ toolId: 'photogrammetry', path: null, targetLabel: 'limit-1 · images/ → out (Fast Orthophoto)' }, 'Photogrammetry');
         expect(q.message).toBe('Are you sure you want to cancel this task?<br/><strong>Photogrammetry</strong> (limit-1 · images/ → out (Fast Orthophoto)) will be stopped.');

@@ -7,7 +7,8 @@
  * A cancelled task of a tool that adds files to a dataset rolls back: the Registry deletes the files
  * that the task added, and the dataset that the task created (an import of a dataset always creates
  * one, photogrammetry only when asked to put its results in a new dataset). The question says so,
- * since the user cannot get them back. The Hub deletes nothing itself.
+ * since the user cannot get them back. The Hub deletes nothing itself. A cancelled task that changes files one at a time
+ * (the coordinate system of rasters) keeps what it did, and the question says that: the files already changed stay changed.
  *
  *   confirm(cancelConfirmation(task, toolTitle(task.toolId, tools)))
  */
@@ -29,6 +30,13 @@ const ROLLED_BACK = Object.freeze({
 });
 
 /**
+ * What a cancel keeps, by tool id: the tools whose files are each changed in full before the next one is started
+ */
+const KEPT = Object.freeze({
+    'set-raster-crs': 'The files already changed stay changed, and the other files are not changed.'
+});
+
+/**
  * What a cancel of the task deletes, in plain text, or '' when the task keeps what it did.
  * @param {{ toolId?: string }} task
  */
@@ -46,9 +54,10 @@ export function cancelConfirmation(task, toolName) {
     const target = task.targetLabel ? ` (${escapeHtml(task.targetLabel)})` : task.path ? ` (path: ${escapeHtml(task.path)})` : '';
     const what = `<strong>${escapeHtml(toolName)}</strong>${target}`;
     const rollback = cancelRollbackNote(task);
+    const kept = task && task.toolId && Object.hasOwn(KEPT, task.toolId) ? `<br/>${KEPT[task.toolId]}` : '';
     return {
         title: 'Cancel Task',
-        message: `Are you sure you want to cancel this task?<br/>${what} will be stopped.`,
+        message: `Are you sure you want to cancel this task?<br/>${what} will be stopped.${kept}`,
         confirmText: 'Cancel Task',
         cancelText: "Don't Cancel",
         danger: true,
