@@ -418,9 +418,19 @@ export default {
             zones: shallowRef(null),
             // Stops fitting the columns of controls to the height of the map (fitControlZones), set when the map is built
             stopZoneFit: /** @type {(() => void) | null} */ (null),
+            // Whether the map is built (its layers, controls and zones), set once when it is
+            loaded: false,
+            // The layers of the files of the map (FileLayers), set when the map is built
+            fileLayers: /** @type {FileLayers | null} */ (null),
+            // Caps the zoom of the view at the deepest native zoom of the rasters, set when the map is built
+            viewZoomCap: /** @type {ViewZoomCap | null} */ (null),
             later: useTimerGroup(),
             // The coalesced rebuild of the file layers (scheduleFileLayers) alone: a new burst clears it, not a pending fit
             laterFileLayers: useTimerGroup(),
+            // Whether the burst scheduleFileLayers coalesces changed the files, not only their builds
+            filesChanged: false,
+            // The hash of each vector file on the map whose build is complete, by path (reloadFileLayers, refreshBuiltLayers)
+            builtVectorHashes: /** @type {Record<string, string>} */ ({}),
             listeners: useListenerBag()
         };
     },
@@ -813,7 +823,8 @@ export default {
         loadSplatFootprints: function () {
             if (!this.map || !this.fileLayers) return;
             const extent = this.map.getView().calculateExtent(this.map.getSize());
-            this.fileLayers.splats.loadInView(extent, this.dataset).catch(error => console.error('Error loading splat footprints:', error));
+            const dataset = /** @type {import('@/libs/ddb/dataset').default | null} */ (this.dataset);
+            this.fileLayers.splats.loadInView(extent, dataset).catch(error => console.error('Error loading splat footprints:', error));
         },
 
         addVectorLayer: async function (file, generation) {
