@@ -165,7 +165,7 @@ import SelectionControl from '@/libs/map/controls/selectionControl';
 import SettingsControl from '@/libs/map/controls/settingsControl';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
 import { createControlZones, moveToZone, fitControlZones } from '@/libs/map/controlZones';
-import { FileLayers, createVectorFileLayer, mercatorExtent } from '@/libs/map/fileLayers';
+import { FileLayers, createVectorFileLayer, mercatorExtent, drawnBuildsKey } from '@/libs/map/fileLayers';
 import { readsDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { featureAt, toggleSelectionAt, filesInPolygon } from '@/libs/map/fileSelection';
 import { ViewZoomCap, rasterFootprint } from '@/libs/map/rasterLayers';
@@ -451,14 +451,17 @@ export default {
         // Identity of the file set: a change (added, removed, reordered, replaced in place)
         // rebuilds the layers; anything else is a selection change. A placeholder is another file than the layer
         // drawn at its path, and than another placeholder: a raster whose build ends (or fails) keeps its path, and
-        // its row and its layer are made again. So is a file of the dataset map whose build ends (the listing reads its
-        // build fields again): its tiles and its vector exist from then on
+        // its row and its layer are made again
         filesKey: function () {
             return this.files.map(/** @param {any} f */ f => {
                 const path = f.path || (f.entry && f.entry.path);
-                if (f.placeholder && !f.entry) return `${path}\t${f.placeholder.kind}\t${f.placeholder.text}`;
-                return f.entry && !hasWhatItsBuildMakes(f.entry) ? `${path}\tnot built` : path;
+                return f.placeholder && !f.entry ? `${path}\t${f.placeholder.kind}\t${f.placeholder.text}` : path;
             }).join('\n');
+        },
+        // The builds of the files the map draws from them: a file of the dataset map whose build ends (the listing reads its
+        // build fields again, in place) has its tiles or its vector from then on, and only its layer is made again
+        buildsKey: function () {
+            return drawnBuildsKey(this.files);
         },
         // The entry of the base file of the view, when it is on the map (a missing one is a placeholder)
         baseEntry: function () {
@@ -506,9 +509,10 @@ export default {
             if (open) this.linkPanelOpen = false;
         },
         filesKey: function () {
-            // Coalesce bursts (the explorer replaces the array, then patches entries)
-            this.later.clear();
-            this.later(() => this.reloadFileLayers(), 5);
+            this.scheduleFileLayers(true);
+        },
+        buildsKey: function () {
+            this.scheduleFileLayers(false);
         },
         files: {
             deep: true,
@@ -694,6 +698,19 @@ export default {
             this.later(() => this.updateSize(), 1);
         },
 
+        // Coalesces bursts (the explorer replaces the array, then patches entries): other files reload every layer and fit the
+        // map as before; a build that ended or started again only makes the layers of its files again, and the view stays
+        scheduleFileLayers: function (filesChanged) {
+            this.filesChanged = this.filesChanged || filesChanged;
+            this.later.clear();
+            this.later(() => {
+                const reload = this.filesChanged;
+                this.filesChanged = false;
+                if (reload) this.reloadFileLayers();
+                else this.refreshBuiltLayers();
+            }, 5);
+        },
+
         reloadFileLayers: function () {
             if (!this.loaded) return;
             // Another folder: the popup and the footprint of a photo of the previous one go
@@ -701,7 +718,9 @@ export default {
             this.vectorLayers.forEach(layer => this.map.removeLayer(layer));
             this.vectorLayers = [];
             const generation = ++this.vectorGeneration;
-            const vectorFiles = this.fileLayers.build(this.files, { standalone: this.standalone, shotStyle: this.shotStyleKey() });
+            const vectorFiles = this.drawFileLayers();
+            // The vector files whose build is complete: one whose build ends later gets its layer then (refreshBuiltLayers)
+            this.builtVectorPaths = new Set(vectorFiles.filter(f => hasWhatItsBuildMakes(f.entry)).map(f => f.entry.path));
 
             // Zoom once every vector file's metadata is in (resolves at once without vectors). The layers of a build that
             // another build replaced meanwhile (another folder) are not added, and do not fit the map
@@ -711,10 +730,6 @@ export default {
                 // The first position is settled: the annotation the address asked for may frame the map now
                 this.onFilesFitted();
             });
-            // The dataset map keeps the order the user gave the layers; a view's order is its state's
-            this.syncRasterLayers(this.fileLayers.rasterSlots, { keepOrder: !this.view });
-            // New layers get the plant-health styling remembered for their file
-            this.refreshRasterLayers();
             this.loadSplatFootprints();
             this.updateRastersOpacity();
             // A tool target that left the map is replaced
@@ -723,6 +738,41 @@ export default {
             this.restorePlantHealthFromHash(this.files);
             // After the link's style: a raster without a style gets the default of its value info
             this.seedRasterDefaults();
+            this.viewZoomCap.schedule();
+        },
+
+        // Builds the layers of the files (FileLayers.build) and the rows of the rasters; returns the vector files to load
+        drawFileLayers: function () {
+            const vectorFiles = this.fileLayers.build(this.files, { standalone: this.standalone, shotStyle: this.shotStyleKey() });
+            // The dataset map keeps the order the user gave the layers; a view's order is its state's
+            this.syncRasterLayers(this.fileLayers.rasterSlots, { keepOrder: !this.view });
+            // New layers get the plant-health styling remembered for their file
+            this.refreshRasterLayers();
+            return vectorFiles;
+        },
+
+        // A build of files the map draws ended or started again: the layers of the rasters are made again where their build
+        // ended (FileLayers.build keeps the others, and the one of a file built again until that build ends), a vector file
+        // whose build ended gets its layer; the other vector layers and the view of the user stay
+        refreshBuiltLayers: function () {
+            if (!this.loaded) return;
+            const vectorFiles = this.drawFileLayers();
+            this.updateRastersOpacity();
+            this.reconcileAnalysisTarget();
+            this.seedRasterDefaults();
+            for (const f of vectorFiles) {
+                const path = f.entry.path;
+                if (!hasWhatItsBuildMakes(f.entry)) {
+                    this.builtVectorPaths.delete(path);
+                    continue;
+                }
+                if (this.builtVectorPaths.has(path)) continue;
+                this.builtVectorPaths.add(path);
+                const stale = this.vectorLayers.filter(layer => layer.file?.entry?.path === path);
+                stale.forEach(layer => this.map.removeLayer(layer));
+                this.vectorLayers = this.vectorLayers.filter(layer => !stale.includes(layer));
+                this.addVectorLayer(f, this.vectorGeneration);
+            }
             this.viewZoomCap.schedule();
         },
 

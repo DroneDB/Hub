@@ -1054,6 +1054,54 @@ describe('a raster of the dataset map whose build ends', () => {
         expect(after).not.toBe(before);
         expect(after.getSource()).not.toBe(before.getSource());
     });
+
+    // A build that ends anywhere in the folder must not move the map of the user nor load the other vector files again:
+    // only the layer of the file whose build ended is made again, and a file the map does not draw changes nothing
+    describe('the other layers and the view', () => {
+        afterEach(() => { vectorLayer.create = null; });
+        const BUILT = { artifacts: [{ role: 'build', path: 'build' }] };
+        const OTHER = { ...ADDED, ...BUILT };
+        const CLOUD = { path: 'cloud.laz', type: T.POINTCLOUD, hash: 'h-cloud', polygon_geom: POLYGON, properties: {} };
+        const VECTOR = { path: 'roads.geojson', type: T.VECTOR, hash: 'h-roads', polygon_geom: POLYGON, properties: {} };
+        const MODEL = { path: 'site.obj', type: T.MODEL, hash: 'h-site', properties: {} };
+
+        it.each([
+            ['a raster', MAIN, 'tiles'],
+            ['a point cloud (drawn with the tiles of its build)', CLOUD, 'tiles'],
+            ['a vector file (its layer is loaded, the other stays)', VECTOR, 'vector'],
+            ['a model (the map does not draw it)', MODEL, null]
+        ])('when the build of %s ends', async (_, entry, swapped) => {
+            const created = [];
+            vectorLayer.create = ({ file: f }) => {
+                created.push(f.entry.path);
+                return Promise.resolve(Object.assign(new VectorLayer({ source: new VectorSource() }), { file: f }));
+            };
+            const files = reactive([file({ ...entry, buildStatus: 'queued' }), file(OTHER), file({ ...ZONES, ...BUILT })]);
+            await mountMap(files, { standalone: false });
+            const rasters = () => wrapper.vm.rasterLayer.getLayers().getArray();
+            const rastersBefore = [...rasters()];
+            const zonesLayer = wrapper.vm.vectorLayers.find(l => l.file.entry.path === ZONES.path);
+            created.splice(0);
+            const zoom = vi.spyOn(wrapper.vm, 'zoomToFilesExtent');
+            const fit = vi.spyOn(wrapper.vm, 'fitFiles');
+            const build = vi.spyOn(wrapper.vm.fileLayers, 'build');
+
+            Object.assign(files[0].entry, BUILT);
+            delete files[0].entry.buildStatus;
+            await settle();
+
+            expect(zoom).not.toHaveBeenCalled();
+            expect(fit).not.toHaveBeenCalled();
+            expect(wrapper.vm.vectorLayers).toContain(zonesLayer);
+            expect(created).toEqual(swapped === 'vector' ? [VECTOR.path] : []);
+            expect(build).toHaveBeenCalledTimes(swapped ? 1 : 0);
+            const other = rastersBefore.find(l => l.file.entry.path === OTHER.path);
+            expect(rasters()).toContain(other);
+            const own = layers => layers.find(l => l.file.entry.path === entry.path);
+            if (swapped === 'tiles') expect(own(rasters())).not.toBe(own(rastersBefore));
+            else expect(rasters()).toEqual(rastersBefore);
+        });
+    });
 });
 
 describe('the order of the layers when the files change', () => {

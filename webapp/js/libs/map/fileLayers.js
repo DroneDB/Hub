@@ -37,6 +37,24 @@ const T = ddb.entry.type;
 /** A WGS84 GeoJSON geometry's bounding box in Web Mercator. */
 export const mercatorExtent = geom => bboxExtent(bbox(geom));
 
+/** Whether the map draws the entry as a tile layer (a raster, a point cloud, a photo of the single-file map). */
+const drawsTiles = entry => !!entry.polygon_geom &&
+    (entry.type === T.GEORASTER || entry.type === T.GEOIMAGE || entry.type === T.POINTCLOUD);
+
+/**
+ * The files the map draws from what their build makes (the tiles of a raster or a point cloud, a vector file), each with
+ * its hash and whether its build is complete. It changes when such a build ends or starts again, not when the build of a
+ * file the map draws without it, or does not draw (a model), does: the layers of those files only are made again
+ * (FileLayers.build), the others and the view stay.
+ * @param {any[]} files  the items of the map
+ * @returns {string}
+ */
+export function drawnBuildsKey(files) {
+    return files.filter(f => f.entry && (drawsTiles(f.entry) || (f.entry.type === T.VECTOR && drawnByMap(f))))
+        .map(f => `${f.path}\t${f.entry.hash || ''}\t${hasWhatItsBuildMakes(f.entry) ? 'built' : ''}`)
+        .join('\n');
+}
+
 export class FileLayers {
     /**
      * @param {{ waitsForStyle?: (entry: any) => boolean }} [options]  `waitsForStyle`: the rasters whose tiles wait for a
@@ -47,7 +65,8 @@ export class FileLayers {
         this.waitsForStyle = waitsForStyle;
         this.styles = createFileLayerStyles();
         this.rasters = new LayerGroup();
-        // Raster layers by file and content, reused by the next build so their tiles stay loaded
+        // Raster layers by file and content, reused by the next build so their tiles stay loaded: { olLayer, built }, built
+        // whether the build of the file was complete when it was listed last
         this.rasterCache = new Map();
         // The raster files in file order: { file, olLayer }, olLayer null for a placeholder file
         // (a layer a saved view keeps but the map cannot draw: missing, or not built)
@@ -113,17 +132,22 @@ export class FileLayers {
                 if (type !== T.GEOPANORAMA && props.captureTime) {
                     stops.push({ coords: lonLat, captureTime: props.captureTime, flightSpeed: props.flightSpeed, feature: feat });
                 }
-            } else if (f.entry.polygon_geom && (type === T.GEORASTER || type === T.GEOIMAGE || type === T.POINTCLOUD)) {
+            } else if (drawsTiles(f.entry)) {
                 const extent = mercatorExtent(f.entry.polygon_geom);
-                // A file whose build ended is another layer: the tiles asked for before were refused (404), and OpenLayers
-                // does not ask again for a tile that failed
-                const key = `${f.path}\n${f.entry.hash || ''}\n${hasWhatItsBuildMakes(f.entry) ? 'built' : ''}`;
+                const key = `${f.path}\n${f.entry.hash || ''}`;
                 // A file listed twice would put one layer twice in the group
                 if (rasterCache.has(key)) continue;
-                const olLayer = this.rasterCache.get(key) || createRasterTileLayer(f, extent, { held: this.waitsForStyle(f.entry) });
+                const built = hasWhatItsBuildMakes(f.entry);
+                const cached = this.rasterCache.get(key);
+                // A file whose build ended is another layer: the tiles asked for before were refused (404), and OpenLayers
+                // does not ask again for a tile that failed. A file built again (listed as not built, with the same hash)
+                // keeps the layer it has until that build ends
+                const olLayer = cached && (cached.built || !built)
+                    ? cached.olLayer
+                    : createRasterTileLayer(f, extent, { held: this.waitsForStyle(f.entry) });
                 // The same file listed again (the explorer re-lists): the layer follows its item
                 olLayer.file = f;
-                rasterCache.set(key, olLayer);
+                rasterCache.set(key, { olLayer, built });
                 slots.push({ file: f, olLayer });
                 // The layer's extent: where it draws (a point cloud draws a little past its footprint)
                 const extentFeat = new Feature(fromExtent(olLayer.getExtent()));

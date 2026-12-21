@@ -45,6 +45,13 @@ describe('FileLayers rasters', () => {
         expect(built).not.toBe(unbuilt);
         build(fl, [file]);
         expect(rasterLayers(fl)[0]).toBe(built);
+        // Built again with the same hash: the layer of the build stays while the new one runs, and is made again when it ends
+        file.entry.buildStatus = 'queued';
+        build(fl, [file]);
+        expect(rasterLayers(fl)[0]).toBe(built);
+        delete file.entry.buildStatus;
+        build(fl, [file]);
+        expect(rasterLayers(fl)[0]).not.toBe(built);
     });
 
     it('does not touch the group when nothing changed', () => {
