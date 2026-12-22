@@ -15,8 +15,7 @@
                        @row-click="onRowClick" @row-dblclick="onRowDblClick">
                 <Column header="" style="width: 3rem; text-align: center;">
                     <template #body="{ data }">
-                        <i class="icon" :class="data.icon"
-                           :style="!canSelect(data) ? 'opacity: 0.4;' : ''" />
+                        <i class="icon" :class="data.icon" />
                     </template>
                 </Column>
                 <Column field="label" style="min-width: min(12.5rem, 35vw);">
@@ -27,7 +26,7 @@
                         <!-- A click on a row chooses it: the disabled name is a button that cannot be pressed (a table row
                              cannot nest in its cell) -->
                         <DisabledReason :reason="disabledReason(data)" role="button">
-                            <span class="file-name" :style="!canSelect(data) ? 'opacity: 0.4;' : ''">{{ data.label }}</span>
+                            <span class="file-name" :title="rowHint(data)">{{ data.label }}</span>
                         </DisabledReason>
                     </template>
                 </Column>
@@ -36,7 +35,7 @@
                         <SortHeader label="Type" column="type" :sort-column="sortColumn" :direction="sortDirection" @sort="sortBy" />
                     </template>
                     <template #body="{ data }">
-                        <span class="file-type" :style="!canSelect(data) ? 'opacity: 0.4;' : ''">{{ getFileType(data) }}</span>
+                        <span class="file-type">{{ getFileType(data) }}</span>
                     </template>
                 </Column>
                 <Column style="width: 6.25rem;">
@@ -44,7 +43,7 @@
                         <SortHeader label="Size" column="size" :sort-column="sortColumn" :direction="sortDirection" @sort="sortBy" />
                     </template>
                     <template #body="{ data }">
-                        <span class="file-size" :style="!canSelect(data) ? 'opacity: 0.4;' : ''">{{ getFileSize(data) }}</span>
+                        <span class="file-size">{{ getFileSize(data) }}</span>
                     </template>
                 </Column>
                 <Column style="width: 12rem" v-bind="columnFrom('sm')">
@@ -52,7 +51,7 @@
                         <SortHeader label="Modified" column="modified" :sort-column="sortColumn" :direction="sortDirection" @sort="sortBy" />
                     </template>
                     <template #body="{ data }">
-                        <span class="file-date" :style="!canSelect(data) ? 'opacity: 0.4;' : ''">{{ getModifiedDate(data) }}</span>
+                        <span class="file-date">{{ getModifiedDate(data) }}</span>
                     </template>
                 </Column>
             </DataTable>
@@ -129,6 +128,7 @@ const { pathutils, entry } = ddb;
  *   exclude     - Dataset-relative paths that cannot be selected (default: none).
  *   excludeReason, rejectReason - what the disabled rows say: why an excluded path, and why a file that `accept`
  *                 rejects, cannot be selected. A disabled row stays focusable and gives it (DisabledReason).
+ *                 A folder is never disabled: a double click always opens it.
  *
  * Emits:
  *   close - Emitted on confirm with { path, entry } or on cancel with null.
@@ -399,20 +399,28 @@ export default {
             return false;
         },
 
-        // Why a row cannot be selected, in words; '' when it can
+        // A folder is never shown as disabled, even where it cannot be the choice: it can always be opened
+        isDisabled: function (file) {
+            return !!file && !entry.isDirectory(file.entry) && !this.canSelect(file);
+        },
+
+        // Why a row is disabled, in words; '' when it is not
         disabledReason: function (file) {
-            if (!file || this.canSelect(file)) return '';
+            if (!this.isDisabled(file)) return '';
             if (this.excludedPaths.has(this.normalizePath(file.entry.path))) return this.excludeReason;
             if (!this.isEntryAllowed(file.entry)) return this.rejectReason;
-            return entry.isDirectory(file.entry)
-                ? 'Open the folder to choose a file inside it'
-                : 'Only folders can be chosen here';
+            return 'Only folders can be chosen here';
+        },
+
+        // The tooltip of a folder says how to open it
+        rowHint: function (file) {
+            return entry.isDirectory(file.entry) ? `${file.label} (double-click to open)` : null;
         },
 
         rowClass: function (data) {
             const classes = [];
             if (data.selected) classes.push('row-selected');
-            if (!this.canSelect(data)) classes.push('row-disabled');
+            if (this.isDisabled(data)) classes.push('row-disabled');
             return classes.join(' ');
         },
 
@@ -521,9 +529,17 @@ export default {
     min-width: 0;
 }
 
-.row-disabled {
+.folder-picker-body :deep(tbody > tr:not(.row-disabled)) {
+    cursor: pointer;
+}
+
+.folder-picker-body :deep(tr.row-disabled) {
+    cursor: not-allowed;
+}
+
+/* The content is dimmed, not the row: its stripes, borders and the focus ring of the name stay as they are */
+.folder-picker-body :deep(tr.row-disabled :is(.icon, .file-name, .file-type, .file-size, .file-date)) {
     opacity: 0.4;
-    cursor: not-allowed !important;
 }
 
 /* Highlight the currently selected folder/file row. */

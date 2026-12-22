@@ -35,7 +35,7 @@ describe('FolderPicker selectability', () => {
         expect(w.vm.canSelect(row(w, 'notes.txt'))).toBe(true);
         expect(w.vm.canSelect(row(w, 'flights'))).toBe(false);
         expect(w.vm.rowClass(row(w, 'a.tif'))).toBe('');
-        expect(w.vm.rowClass(row(w, 'flights'))).toContain('row-disabled');
+        expect(w.vm.rowClass(row(w, 'flights'))).toBe('');
 
         const folders = await picker({ mode: 'folder' });
         expect(folders.vm.canSelect(row(folders, 'flights'))).toBe(true);

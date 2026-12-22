@@ -70,12 +70,18 @@ describe('FolderPicker disabled rows', () => {
         expect(document.activeElement).toBe(target.element);
     });
 
-    it('says why a folder or a file is not for this mode', async () => {
-        const w = await picker();
-        expect(reasonOf(rowOf(w, 'flights'))).toBe('Open the folder to choose a file inside it');
-        const folders = await picker({ mode: 'folder' });
-        expect(reasonOf(rowOf(folders, 'notes.txt'))).toBe('Only folders can be chosen here');
-        expect(reasonOf(rowOf(folders, 'flights'))).toBeNull();
+    it('says why a file is not for this mode', async () => {
+        const w = await picker({ mode: 'folder' });
+        expect(reasonOf(rowOf(w, 'notes.txt'))).toBe('Only folders can be chosen here');
+    });
+
+    it.each(['file', 'folder', 'any'])('never disables a folder and says how to open it (mode %s)', async (mode) => {
+        const w = await picker({ mode, accept: () => false });
+        const folder = rowOf(w, 'flights');
+        expect(folder.classes()).not.toContain('row-disabled');
+        expect(reasonOf(folder)).toBeNull();
+        expect(folder.find('.file-name').attributes('title')).toBe('flights (double-click to open)');
+        expect(rowOf(w, 'a.tif').classes()).toContain('row-disabled');
     });
 });
 
