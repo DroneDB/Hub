@@ -7,9 +7,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
 
-const h = vi.hoisted(() => ({ loggedIn: false, username: 'ann', logout: null }));
+const h = vi.hoisted(() => ({ loggedIn: false, username: 'ann', logout: null, getOrganizations: null }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
-    default: { isLoggedIn: () => h.loggedIn, getUsername: () => h.username }
+    default: { isLoggedIn: () => h.loggedIn, getUsername: () => h.username, orgs: { getOrganizations: (...args) => h.getOrganizations(...args) } }
 }));
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ logout: h.logout }) }));
 
@@ -43,6 +43,7 @@ beforeEach(() => {
     globalThis.HubOptions = {};
     h.loggedIn = false;
     h.logout = vi.fn();
+    h.getOrganizations = vi.fn(() => Promise.resolve([]));
 });
 afterEach(() => {
     wrapper?.unmount();
@@ -102,6 +103,14 @@ describe('ResourceState', () => {
         expect(links()).toEqual([['Go to my datasets', '/r/ann'], ['Go to Organizations', '/r']]);
         expect(buttons()).toContain('Sign in as another user');
         expect(wrapper.text()).not.toMatch(/Create|Import/);
+
+        // My datasets are those of the default organization, which is read on the click only
+        expect(h.getOrganizations).not.toHaveBeenCalled();
+        h.getOrganizations.mockResolvedValue([{ org: { slug: 'ann-mail-com', name: 'Ann', owner: 'ann' } }]);
+        const push = vi.spyOn(router, 'push');
+        await wrapper.find('a.primary').trigger('click');
+        await flushPromises();
+        expect(push).toHaveBeenCalledExactlyOnceWith({ name: 'Datasets', params: { org: 'ann-mail-com' } });
     });
 
     it('goes home: the datasets of a one-organization install, once (homeLocation)', async () => {
@@ -113,6 +122,10 @@ describe('ResourceState', () => {
         // No access: my datasets are home, not listed twice
         await render({ kind: 'no-access', resource: 'dataset', name: 'x' }, '/r/acme/x');
         expect(links()).toEqual([['Go to my datasets', '/r/acme']]);
+        await wrapper.find('a.primary').trigger('click');
+        await flushPromises();
+        expect(router.currentRoute.value.path).toBe('/r/acme');
+        expect(h.getOrganizations).not.toHaveBeenCalled();
     });
 
     it('Sign in as another user ends the session, then signs in coming back here', async () => {

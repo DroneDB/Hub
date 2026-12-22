@@ -131,7 +131,11 @@ export default class AuthSession {
             if (renewedElsewhere()) return;
 
             if (res.token) {
-                this.setCredentials(this._getUsernameFromStorage(), res.token, res.expires);
+                // The answer names the user as the server has it now: an administrator may have renamed them
+                const name = res.username || user;
+                this.setCredentials(name, res.token, res.expires);
+                // A new name is told as a sign-in is (the auth store reads it again); other tabs see the new token
+                if (name !== user) this.registry.emit("login", name);
             } else {
                 throwError(res.error || "Cannot refresh token: Invalid response", res.status || 400);
             }

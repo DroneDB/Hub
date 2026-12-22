@@ -11,6 +11,9 @@ describe('sign-in validators', () => {
         expect(usernameProblem('   ')).toBe('Enter your username.');
         expect(usernameProblem(undefined)).toBe('Enter your username.');
         expect(usernameProblem('admin')).toBeNull();
+        // A server that takes the e-mail address too says so
+        expect(usernameProblem('  ', { emailSignIn: true })).toBe('Enter your username or e-mail.');
+        expect(usernameProblem('ann@example.com', { emailSignIn: true })).toBeNull();
     });
 
     it('require a password, which is not trimmed or checked against the policy', () => {

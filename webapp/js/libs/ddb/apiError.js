@@ -48,6 +48,10 @@ export const isSessionEnded = e => !!e && typeof e === 'object' && endsSession(/
 export const isBadRequest = e => hasStatus(e, 400);
 /** The session is not accepted: a 401, or a session-ended refusal, which the Hub treats as one. @param {unknown} e */
 export const isUnauthorized = e => hasStatus(e, 401) || isSessionEnded(e);
+/** The account has no active plan or trial (402: its `message` says what to do). @param {unknown} e */
+export const isPaymentRequired = e => hasStatus(e, 402);
+/** The server cannot do this now (503: its `message` says why), a later try may work. @param {unknown} e */
+export const isServiceUnavailable = e => hasStatus(e, 503);
 /** A plain refusal: the session is fine, the user may not do this (a session-ended 403 is not one). @param {unknown} e */
 export const isForbidden = e => hasStatus(e, 403) && !isSessionEnded(e);
 /** Over a limit of the server (429): `retryAfter`, when the server sent it, is how many seconds to wait. @param {unknown} e */

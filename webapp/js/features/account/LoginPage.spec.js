@@ -2,7 +2,7 @@
  * LoginPage and its one-shot notice: an expired session says why, and
  * the landing after sign-in is the page that asked, or home, without the notice.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import PrimeVue from 'primevue/config';
@@ -95,10 +95,16 @@ describe('LoginPage after sign-in', () => {
 // ---- The sign-in form -------------------------------
 
 const login = vi.fn();
+// The feature flags of the server, reactive as the store's are
+const h = vi.hoisted(() => ({ flags: null }));
 // mapStores names the store by its $id
-vi.mock('@/stores/auth', () => ({
-    useAuthStore: Object.assign(() => ({ login, username: '', isLoggedIn: false }), { $id: 'auth' })
-}));
+vi.mock('@/stores/auth', async () => {
+    const { reactive } = await import('vue');
+    h.flags = reactive({});
+    return {
+        useAuthStore: Object.assign(() => ({ login, username: '', isLoggedIn: false, feature: name => h.flags[name] }), { $id: 'auth' })
+    };
+});
 
 async function renderForm() {
     const host = document.createElement('div');
@@ -130,7 +136,13 @@ const deferred = () => {
 };
 
 describe('LoginPage form', () => {
-    afterEach(() => { wrapper?.unmount(); wrapper = null; document.body.innerHTML = ''; login.mockReset(); });
+    afterEach(() => {
+        wrapper?.unmount();
+        wrapper = null;
+        document.body.innerHTML = '';
+        login.mockReset();
+        delete h.flags.emailSignIn;
+    });
 
     it('is a real form with the autocomplete values, and the focus starts in Username', async () => {
         await renderForm();
@@ -209,14 +221,52 @@ describe('LoginPage form', () => {
         expect(wrapper.find('.login-form [role="alert"]').exists()).toBe(false);
     });
 
-    it('keeps the message of a failure that is not a refusal of the credentials', async () => {
+    it.each([
+        ['Cannot login: network down', 0],
+        ['Your account has no active plan or trial.', 402],
+        ['The sign-in service is not available, try again later.', 503]
+    ])('keeps the message of a failure that is not a refusal of the credentials: "%s" (%i)', async (message, status) => {
         const { ApiError } = await import('@/libs/ddb/apiError');
-        login.mockRejectedValue(new ApiError('Cannot login: network down', 0));
+        login.mockRejectedValue(new ApiError(message, status));
         await renderForm();
         await fill('username', 'admin');
         await fill('password', 'x');
         await submit();
-        expect(wrapper.find('.login-form [role="alert"]').text()).toBe('Cannot login: network down');
+        expect(wrapper.find('.login-form [role="alert"]').text()).toBe(message);
+    });
+
+    it('names the e-mail address too once the flags, loaded after the page is shown, say the server takes it', async () => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        await renderForm();
+        const username = wrapper.find('input[name="username"]');
+        expect(username.attributes('placeholder')).toBe('Username');
+        expect(username.attributes('aria-label')).toBe('Username');
+
+        h.flags.emailSignIn = true;
+        await flushPromises();
+        expect(username.attributes('placeholder')).toBe('Username or e-mail');
+        expect(username.attributes('aria-label')).toBe('Username or e-mail');
+        await submit();
+        expect(wrapper.find('#login-username-error').text()).toBe('Enter your username or e-mail.');
+
+        await fill('username', 'ann@example.com');
+        for (const status of [401, 400]) {
+            login.mockRejectedValueOnce(new ApiError('Refused', status));
+            await fill('password', `wrong-${status}`);
+            await submit();
+            expect(wrapper.find('.login-form [role="alert"]').text()).toBe('Incorrect username, e-mail or password.');
+        }
+    });
+
+    it.each([
+        ['https://example.com/reset', 'https://example.com/reset'],
+        ['', null],
+        [undefined, null]
+    ])('links "Forgot password?" to the reset page of the server only when it has one (%s)', async (url, href) => {
+        globalThis.HubOptions = { passwordResetUrl: url };
+        await renderForm();
+        const link = wrapper.findAll('a').find(a => a.text() === 'Forgot password?');
+        expect(link?.attributes('href') ?? null).toBe(href);
     });
 
     it('shows the lockout of a user name and the limit of the address as the server words them, with the wait', async () => {
@@ -280,5 +330,37 @@ describe('LoginPage form', () => {
         expect(wrapper.find('input[name="username"]').attributes('aria-invalid')).toBeUndefined();
         expect(wrapper.find('input[name="password"]').attributes('aria-invalid')).toBeUndefined();
         expect(wrapper.text()).not.toContain('field is required');
+    });
+});
+
+describe('LoginPage with the token of the website', () => {
+    beforeEach(() => { document.cookie = 'xAuthToken=website-token;path=/'; });
+    afterEach(() => {
+        document.cookie = 'xAuthToken=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/';
+        wrapper?.unmount();
+        wrapper = null;
+        document.body.innerHTML = '';
+        login.mockReset();
+        vi.restoreAllMocks();
+    });
+
+    // A token works once and its cookie stays: a 401 is a normal visit, the user typed nothing
+    it.each([
+        [402, 'Your account has no active plan or trial.', 'Your account has no active plan or trial.'],
+        [503, 'The sign-in service is not available, try again later.', 'The sign-in service is not available, try again later.'],
+        [401, 'Unauthorized', null]
+    ])('after a %i shows the form, with the text of the server when the user must know it', async (status, message, shown) => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        vi.spyOn(console, 'error').mockImplementation(() => { });
+        login.mockRejectedValue(new ApiError(message, status));
+        await renderForm();
+        // What the form does while its fields register is over too
+        await new Promise(resolve => setTimeout(resolve, 50));
+        await flushPromises();
+
+        expect(login).toHaveBeenCalledWith(null, null, 'website-token');
+        expect(wrapper.find('form').exists()).toBe(true);
+        const alert = wrapper.find('.login-form [role="alert"]');
+        expect(alert.exists() ? alert.text() : null).toBe(shown);
     });
 });

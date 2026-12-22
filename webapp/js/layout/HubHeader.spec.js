@@ -21,6 +21,7 @@ vi.mock('@/libs/api/sharedRegistry', () => {
     h.reg = {
         isLoggedIn: () => true,
         getUsername: () => 'admin',
+        orgs: { getOrganizations: () => Promise.resolve([]) },
         features: { get: () => false, value: () => null },
         Organization: () => ({ readableInfo: () => Promise.resolve({ isPublic: true }) }),
         // The breadcrumb follows the changes of the organization it shows
@@ -1028,12 +1029,16 @@ describe('HubHeader: home and the session', () => {
     const logo = () => wrapper.findComponent(RouterLinkStub);
 
     let isLoggedIn;
+    let getOrganizations;
     beforeEach(() => {
         isLoggedIn = h.reg.isLoggedIn;
+        getOrganizations = h.reg.orgs.getOrganizations;
         h.auth.sync = vi.fn();
     });
     afterEach(() => {
         h.reg.isLoggedIn = isLoggedIn;
+        h.reg.orgs.getOrganizations = getOrganizations;
+        vi.restoreAllMocks();
         h.auth.username = 'admin';
         delete h.auth.sync;
     });
@@ -1073,15 +1078,47 @@ describe('HubHeader: home and the session', () => {
         await mountOn({ path: '/account', name: 'Account' });
         h.reg.isLoggedIn = () => false;
         h.auth.username = '';
-        expect(() => wrapper.vm.myDatasets()).not.toThrow();
+        await expect(wrapper.vm.myDatasets()).resolves.toBeUndefined();
         expect(h.auth.sync).toHaveBeenCalledOnce();
         // It may have ended by a sign-out in another tab: nothing says it expired
         expect(push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/account' } });
     });
 
-    it('My Datasets with a session: the datasets of the user', async () => {
+    // Which of several organizations is the default one: libs/defaultOrganization.spec.js
+    it.each([
+        ['the own one, found by the name of the user', () => Promise.resolve([{ org: { slug: 'admin-mail-com', name: 'Admin', owner: 'admin' } }]), 'admin-mail-com'],
+        ['the user name when the user is only a member of the others', () => Promise.resolve([{ org: { slug: 'admin', name: 'admin', owner: 'bob' } }, { org: { slug: 'admin-2', name: 'x', owner: 'bob' } }]), 'admin'],
+        ['the user name when there is none', () => Promise.resolve([]), 'admin'],
+        ['the user name when they cannot be read', () => Promise.reject(new Error('offline')), 'admin']
+    ])('My Datasets with a session: the datasets of the default organization (%s)', async (_, answer, org) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => { });
+        h.reg.orgs.getOrganizations = vi.fn(answer);
         await mountOn({ path: '/account', name: 'Account' });
-        wrapper.vm.myDatasets();
-        expect(push).toHaveBeenCalledWith({ name: 'Datasets', params: { org: 'admin' } });
+        await wrapper.vm.myDatasets();
+        expect(push).toHaveBeenCalledExactlyOnceWith({ name: 'Datasets', params: { org } });
+    });
+
+    it('My Datasets twice while the organizations are read goes there once, and works again after', async () => {
+        let answer;
+        h.reg.orgs.getOrganizations = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+        await mountOn({ path: '/account', name: 'Account' });
+        const first = wrapper.vm.myDatasets();
+        const second = wrapper.vm.myDatasets();
+        answer([]);
+        await Promise.all([first, second]);
+        expect(push).toHaveBeenCalledTimes(1);
+        expect(h.reg.orgs.getOrganizations).toHaveBeenCalledTimes(1);
+
+        const third = wrapper.vm.myDatasets();
+        answer([]);
+        await third;
+        expect(push).toHaveBeenCalledTimes(2);
+
+        // The user opened another page meanwhile: not pulled away from it
+        const late = wrapper.vm.myDatasets();
+        wrapper.vm.$route.fullPath = '/elsewhere';
+        answer([]);
+        await late;
+        expect(push).toHaveBeenCalledTimes(2);
     });
 });

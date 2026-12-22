@@ -8,10 +8,12 @@
             <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true" /> {{ busyLabel(busy) }}
         </p>
         <div class="resource-state-actions">
-            <!-- Embedded in another site (an iframe without the session cookie): the links open a new tab -->
+            <!-- Embedded in another site (an iframe without the session cookie): the links open a new tab.
+                 The capture listener runs before the link's own, which leaves a prevented click alone -->
             <RouterLink v-for="(link, i) in links" :key="link.label" :to="link.to"
                         :target="embed ? '_blank' : undefined" :rel="embed ? 'noopener' : undefined"
-                        class="resource-state-action" :class="{ primary: i === 0 }">
+                        class="resource-state-action" :class="{ primary: i === 0 }"
+                        @click.capture.left.exact="link.open?.($event)">
                 <i :class="link.icon" /> {{ link.label }}
             </RouterLink>
             <!-- The page's own actions on what it shows (a busy dataset: cancel its task) -->
@@ -48,6 +50,7 @@ import { computed, getCurrentInstance, inject, watch, useId } from 'vue';
 import reg from '@/libs/api/sharedRegistry';
 import { setTitle } from '@/libs/utils';
 import { homeLocation, loginLocation } from '@/libs/authRoutes';
+import { myOrganizationSlug } from '@/libs/defaultOrganization';
 import { currentPath } from '@/libs/routeQuery';
 import { LoadErrorKind } from '@/libs/ddb/apiError';
 import { busyLabel, busyPageText } from '@/libs/dataset/busyReason';
@@ -125,14 +128,34 @@ const icon = computed(() => ({
     [LoadErrorKind.BUSY]: 'fa-solid fa-hourglass-half'
 })[props.kind] ?? 'fa-solid fa-magnifying-glass');
 
-// The organization of the user's own datasets (one-organization installs: that one)
+// The organization the link to the user's own datasets names (one-organization installs: that one): the user name, as
+// finding the default organization takes a request, which waits for the click (openMyDatasets)
 function myOrganization() {
     if (!signedIn()) return null;
     const single = globalThis.HubOptions?.singleOrganization;
     return single !== undefined ? single : (reg.getUsername?.() || null);
 }
 
+/**
+ * A plain click on "Go to my datasets" opens the default organization of the user, as "My datasets" of the user menu
+ * does. A click that opens a new tab follows the address of the link.
+ * @param {MouseEvent} event
+ * @param {string} userName
+ */
+async function openMyDatasets(event, userName) {
+    if (!router) return;
+    event.preventDefault();
+    const from = router.currentRoute.value.fullPath;
+    const org = await myOrganizationSlug(userName);
+    // Gone elsewhere, or signed out, meanwhile: the user is not pulled away
+    if (router.currentRoute.value.fullPath !== from || !signedIn()) return;
+    router.push({ name: 'Datasets', params: { org } }).catch(() => { });
+}
+
+/** @typedef {{ to: import('vue-router').RouteLocationRaw, label: string, icon: string, open?: (event: MouseEvent) => void }} StateLink */
+
 const links = computed(() => {
+    /** @type {StateLink[]} */
     const list = [];
     const signIn = { to: loginLocation(currentPath()), label: 'Sign in', icon: 'fa-solid fa-right-to-bracket' };
     const back = props.backTo ? { to: props.backTo, label: props.backLabel, icon: 'fa-solid fa-arrow-left' } : null;
@@ -145,9 +168,14 @@ const links = computed(() => {
     }
     if (back) list.push(back);
     const mine = props.kind === LoadErrorKind.NO_ACCESS ? myOrganization() : null;
-    if (mine) list.push({ to: { name: 'Datasets', params: { org: mine } }, label: 'Go to my datasets', icon: 'fa-solid fa-database' });
     // Home: Organizations, or the datasets of a one-organization install (already there as mine)
     const home = homeLocation();
+    if (mine) {
+        list.push({
+            to: { name: 'Datasets', params: { org: mine } }, label: 'Go to my datasets', icon: 'fa-solid fa-database',
+            open: embed || home.name === 'Datasets' ? undefined : event => openMyDatasets(event, mine)
+        });
+    }
     if (home.name === 'Organizations') list.push({ to: home, label: 'Go to Organizations', icon: 'fa-solid fa-sitemap' });
     else if (!mine) list.push({ to: home, label: 'Go to datasets', icon: 'fa-solid fa-database' });
     return list;

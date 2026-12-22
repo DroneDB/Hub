@@ -249,9 +249,10 @@ describe('AuthSession: a refresh that answers after the session changed', () => 
         const outcome = refreshing.catch(e => e);
         await Promise.resolve();
         reg.logout();
-        release(answer({ token: 'x.e30.old', expires: Math.floor(Date.now() / 1000) + 3600 }));
+        release(answer({ token: 'x.e30.old', username: 'anna', expires: Math.floor(Date.now() / 1000) + 3600 }));
 
         expect((await outcome).message).toBe('logged out');
+        expect(onLogin).not.toHaveBeenCalled();
         expect(reg.getAuthToken()).toBe(null);
         expect(reg.getUsername()).toBe(null);
         expect(localStorage.getItem('http://refresh.test_jwt_token')).toBe(null);
@@ -265,7 +266,7 @@ describe('AuthSession: a refresh that answers after the session changed', () => 
         await Promise.resolve();
         reg.logout();
         await reg.login('bob', 'pw');
-        release(answer({ token: 'x.e30.ann-refreshed', expires: Math.floor(Date.now() / 1000) + 3600 }));
+        release(answer({ token: 'x.e30.ann-refreshed', username: 'anna', expires: Math.floor(Date.now() / 1000) + 3600 }));
 
         expect((await outcome).message).toBe('logged out');
         expect(reg.getUsername()).toBe('bob');
@@ -342,14 +343,21 @@ describe('AuthSession: a refresh that answers after the session changed', () => 
         }
     });
 
-    it('still renews the token of a session that did not change', async () => {
+    it.each([
+        ['an answer with no user name keeps the stored one', undefined, 'ann'],
+        ['the user name of the answer is stored (the user was renamed)', 'anna', 'anna']
+    ])('still renews the token of a session that did not change: %s', async (_, username, stored) => {
         const reg = signedIn('http://refresh.test');
         const release = holdRefresh();
+        const onLogin = vi.fn();
+        reg.addEventListener('login', onLogin);
         const refreshing = reg.refreshToken();
         await Promise.resolve();
-        release(answer({ token: 'x.e30.renewed', expires: Math.floor(Date.now() / 1000) + 7200 }));
+        release(answer({ token: 'x.e30.renewed', username, expires: Math.floor(Date.now() / 1000) + 7200 }));
         await refreshing;
         expect(reg.getAuthToken()).toBe('x.e30.renewed');
-        expect(reg.getUsername()).toBe('ann');
+        expect(reg.getUsername()).toBe(stored);
+        // The auth store reads the name again on this event: only a new name needs it
+        expect(onLogin).toHaveBeenCalledTimes(stored === 'ann' ? 0 : 1);
     });
 });

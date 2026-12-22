@@ -17,10 +17,12 @@ const blank = value => typeof value !== 'string' || value.trim() === '';
 /**
  * The user name of a sign-in: required (the server trims it, so does the form).
  * @param {string|null|undefined} value
+ * @param {{ emailSignIn?: boolean }} [ctx]  emailSignIn: the server takes the e-mail address too
  * @returns {string|null}
  */
-export function usernameProblem(value) {
-    return blank(value) ? 'Enter your username.' : null;
+export function usernameProblem(value, { emailSignIn = false } = {}) {
+    if (!blank(value)) return null;
+    return emailSignIn ? 'Enter your username or e-mail.' : 'Enter your username.';
 }
 
 /**

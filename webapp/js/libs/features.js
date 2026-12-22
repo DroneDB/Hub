@@ -5,6 +5,8 @@
 export const Features = {
     ORGANIZATION_MEMBER_MANAGEMENT: 'organizationMemberManagement',
     USER_MANAGEMENT: 'userManagement',
+    // Whether the server takes the e-mail address as well as the user name at sign-in: the login page says so
+    EMAIL_SIGN_IN: 'emailSignIn',
     // Whether the server sends e-mail: hide or disable what needs it when false
     EMAIL_ENABLED: 'emailEnabled',
     // Whether this server checks for new Registry releases: the update indicator and settings need it

@@ -18,7 +18,7 @@
                                 <div class="login-field">
                                     <IconField>
                                         <InputIcon class="fa-solid fa-user" />
-                                        <InputText ref="usernameInput" name="username" placeholder="Username" aria-label="Username"
+                                        <InputText ref="usernameInput" name="username" :placeholder="usernameLabel" :aria-label="usernameLabel"
                                                    autocomplete="username" autocorrect="off" autocapitalize="none" fluid
                                                    :readonly="busy" :invalid="!!errorOf($form, 'username')"
                                                    :aria-invalid="errorOf($form, 'username') ? 'true' : undefined"
@@ -40,6 +40,7 @@
                         </Form>
                     </template>
                 </Card>
+                <a v-if="passwordResetUrl" class="login-reset" :href="passwordResetUrl" target="_blank" rel="noopener">Forgot password?</a>
                 <div v-if="showRegistrationLink" style="margin-top:1rem">If you don't have an account, you can register for free on <a
                     class="d-inline-block py-1" target="_blank" href="https://dronedb.app/register/">dronedb.app</a></div>
             </div>
@@ -63,10 +64,11 @@ import FieldError from '@/components/FieldError.vue';
 import { createResolver } from '@/libs/forms/resolver';
 import { useHubForm } from '@/composables/useHubForm';
 import { usernameProblem, loginPasswordProblem } from '@/libs/accountProblems';
-import { isBadRequest, isUnauthorized, isTooManyRequests } from '@/libs/ddb/apiError';
+import { isBadRequest, isUnauthorized, isTooManyRequests, isPaymentRequired, isServiceUnavailable } from '@/libs/ddb/apiError';
 import { waitText } from '@/libs/http/retryAfter';
 import { mapStores } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
+import { Features } from '@/libs/features';
 import { NOTICE_QUERY, Notice, homeLocation, isAppPath, noticeText, parseNotice, withoutNotice } from '@/libs/authRoutes';
 
 /**
@@ -78,6 +80,24 @@ import { NOTICE_QUERY, Notice, homeLocation, isAppPath, noticeText, parseNotice,
 function tooManyAttemptsText(e) {
     if (e.detail) return e.detail;
     return `Too many sign-in attempts, try again ${e.retryAfter != null ? `in ${waitText(e.retryAfter)}` : 'later'}`;
+}
+
+/**
+ * Whether the server takes the e-mail address as well as the user name. Read at each use, never kept: after a sign-out
+ * the flags are loaded again while the page is already shown.
+ */
+const takesEmail = () => !!useAuthStore().feature(Features.EMAIL_SIGN_IN);
+
+/**
+ * The text of a sign-in that failed, for the card: of the form and of the website's token.
+ * @param {any} e  the error of the sign-in
+ */
+function signInMessage(e) {
+    if (isBadRequest(e) || isUnauthorized(e)) {
+        return takesEmail() ? 'Incorrect username, e-mail or password.' : 'Incorrect username or password.';
+    }
+    if (isTooManyRequests(e)) return tooManyAttemptsText(e);
+    return (e && e.message) || 'Cannot sign in.';
 }
 
 export default {
@@ -93,10 +113,12 @@ export default {
             // A refusal of the credentials says one thing, whichever of the two is wrong: an
             // `errors` member of the answer is not shown at a field either
             fieldErrors: false,
-            formMessage: e => (isBadRequest(e) || isUnauthorized(e) ? 'Incorrect username or password.'
-                : isTooManyRequests(e) ? tooManyAttemptsText(e) : (e && e.message) || 'Cannot sign in.')
+            formMessage: signInMessage
         });
-        const resolver = createResolver({ username: usernameProblem, password: loginPasswordProblem });
+        const resolver = createResolver({
+            username: value => usernameProblem(value, { emailSignIn: takesEmail() }),
+            password: loginPasswordProblem
+        });
         return { ...form, resolver };
     },
     data: function () {
@@ -106,6 +128,13 @@ export default {
     },
     computed: {
         ...mapStores(useAuthStore),
+        usernameLabel: function () {
+            return takesEmail() ? 'Username or e-mail' : 'Username';
+        },
+        // Where a forgotten password is reset; a server without such a page configures none
+        passwordResetUrl: function () {
+            return HubOptions.passwordResetUrl;
+        },
         showRegistrationLink: function() {
             return HubOptions.showRegistrationLink !== false;
         },
@@ -126,14 +155,20 @@ export default {
     mounted: async function () {
         if (!this.xAuthInProgress) this.focusUsername();
         if (this.xAuthInProgress) {
+            let failure;
             try {
                 await this.authStore.login(null, null, getXAuthToken());
                 this.redirectAfterLogin();
             } catch (e) {
                 console.error(e);
+                failure = e;
             }
             this.xAuthInProgress = false;
-            this.focusUsername();
+            await this.focusUsername();
+            // No plan, or no sign-in now: the card says so. Any other refusal shows the empty form (a token works once
+            // and its cookie stays, so that is a normal visit and the user typed nothing). Set once the form is there:
+            // its watcher clears the message while the fields register
+            if (isPaymentRequired(failure) || isServiceUnavailable(failure)) this.formError = signInMessage(failure);
         }
     },
     methods: {
@@ -200,6 +235,14 @@ export default {
 
     .login-notice {
         margin-bottom: 1rem;
+    }
+
+    /* A line of its own under the card, tall enough to tap */
+    .login-reset {
+        display: block;
+        width: fit-content;
+        margin: var(--ddb-spacing-sm) auto 0;
+        padding: 0.625rem var(--ddb-spacing-md);
     }
 }
 </style>

@@ -142,6 +142,19 @@ export function slugFromName(name) {
 }
 
 /**
+ * The slug the former rule of the Registry (`ToLegacySlug`) made of a user name, which kept a '-' or '_' at the end:
+ * "ops." gave "ops-", where `slugFromName` gives "ops". Only to find an organization made with it, never to make a new
+ * slug. A user name has only ASCII letters, digits and -._@+, so there are no accents to drop.
+ * @param {string} userName
+ * @returns {string}
+ */
+export function formerSlugFromName(userName) {
+    const { minLength, maxLength } = limits();
+    const slug = userName.toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^(?=[-_])/, '0');
+    return slug.slice(0, maxLength).padEnd(minLength, '0');
+}
+
+/**
  * The slug a form proposes for a name: `slugFromName`, or '' when the name has no Latin letter or
  * digit, so the user has to enter one.
  * @param {string|null|undefined} name

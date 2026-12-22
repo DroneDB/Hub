@@ -185,6 +185,7 @@ import { useChoicePreference } from '@/composables/usePreference';
 import { PREF } from '@/libs/preferences';
 import { APPEARANCES, stepAppearance } from '@/libs/colorScheme';
 import { headerLogos } from '@/libs/hubBranding';
+import { myOrganizationSlug } from '@/libs/defaultOrganization';
 
 // The dataset actions of the header, in the registry (libs/dataset/explorerActions.js)
 const HEADER_ACTIONS = Object.freeze(['download', 'share-embed', 'settings']);
@@ -245,6 +246,8 @@ export default {
             storageInfoDialogOpen: false,
             // The user menu is open (aria-expanded of its button)
             menuOpen: false,
+            // "My datasets" is reading the organizations
+            openingMyDatasets: false,
             // The theme switch of a visitor who is not signed in is open
             themeOpen: false,
             usersManagement: false,
@@ -496,7 +499,7 @@ export default {
         // The session may have gone since the menu was drawn (cleared storage, a sign-out
         // elsewhere): then the header catches up and the user signs in again, coming back here.
         // No notice: nothing says the session expired
-        myDatasets: function () {
+        myDatasets: async function () {
             if (!this.username || !reg.isLoggedIn()) {
                 useAuthStore().sync();
                 this.$router.push(loginLocation(currentPath())).catch(() => { });
@@ -504,8 +507,20 @@ export default {
             }
             // A one-organization install: its datasets are home
             const home = homeLocation();
-            const target = home.name === 'Datasets' ? home : { name: 'Datasets', params: { org: this.username } };
-            this.$router.push(target);
+            if (home.name === 'Datasets') {
+                this.$router.push(home);
+                return;
+            }
+            // A second click while the organizations are read does nothing
+            if (this.openingMyDatasets) return;
+            this.openingMyDatasets = true;
+            const userName = this.username;
+            const from = this.$route.fullPath;
+            const org = await myOrganizationSlug(userName);
+            this.openingMyDatasets = false;
+            // Gone elsewhere, or signed out, meanwhile: the user is not pulled away
+            if (this.$route.fullPath !== from || this.username !== userName) return;
+            this.$router.push({ name: 'Datasets', params: { org } });
         },
         manageUsers: function () {
             this.$router.push({ name: "Users" });
