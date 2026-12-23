@@ -17,6 +17,7 @@ import { createModelStage } from './modelStage';
 import { useViewerSettings } from '@/composables/useViewerSettings';
 import { loadResources } from '@/libs/lazy';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
+import { useChoicePreference } from '@/composables/usePreference';
 
 defineOptions({ name: 'LegacyNexusViewer' });
 
@@ -29,6 +30,8 @@ const props = defineProps({
 });
 
 const { settings, resetSettings } = useViewerSettings(PREF.MODEL_LIGHTING, PREF_DEFAULTS[PREF.MODEL_LIGHTING]);
+
+const leftDrag = useChoicePreference(PREF.VIEWER_LEFT_DRAG);
 
 const canvas = ref(null);
 const loading = ref(true);
@@ -45,7 +48,7 @@ function loadNexus() {
     if (typeof THREE === 'undefined') throw new Error('Error loading THREE.js library');
     if (typeof NexusObject === 'undefined') throw new Error('Error loading Nexus library');
 
-    stage = createModelStage({ THREE, ArcballControls: THREE.ArcballControls, canvas: canvas.value, settings });
+    stage = createModelStage({ THREE, ArcballControls: THREE.ArcballControls, canvas: canvas.value, settings, leftDrag });
 
     const model = props.dataset.Entry(props.entry).getModelArtifact();
     const nexusObj = new NexusObject(model, () => {

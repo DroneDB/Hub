@@ -82,26 +82,26 @@ const headingTurn = (before, after) => flat(before).angleTo(flat(after)) * 180 /
 // The pitch of the view above the scene's horizon, in degrees
 const pitch = (camera, target) => Math.asin(target.clone().sub(camera.position).normalize().dot(UP)) * 180 / Math.PI;
 
-describe('left-drag: the splat point grabbed stays under the pointer', () => {
+describe('right-drag: the splat point grabbed stays under the pointer', () => {
     it('holds a roof point under the pointer through the whole drag, the view direction kept', () => {
         const { camera, rig, canvas, pick } = makeEarth();
         const dir = rig.controls.target.clone().sub(camera.position).normalize();
         const grabbed = pick(300, 250).clone();
-        canvas.dispatchEvent(pointer('pointerdown', 300, 250));
+        canvas.dispatchEvent(pointer('pointerdown', 300, 250, { button: 2 }));
         for (let i = 1; i <= 20; i++) {
             const at = { x: 300 + (150 * i) / 20, y: 250 + (80 * i) / 20 };
-            canvas.dispatchEvent(pointer('pointermove', at.x, at.y));
+            canvas.dispatchEvent(pointer('pointermove', at.x, at.y, { button: 2 }));
             // The roof is 3 above the plane the navigation used to grab: that point slid off the pointer
             expect(pxApart(screenOf(camera, grabbed), at)).toBeLessThan(0.5);
         }
-        canvas.dispatchEvent(pointer('pointerup', 450, 330));
+        canvas.dispatchEvent(pointer('pointerup', 450, 330, { button: 2 }));
         expect(rig.controls.target.clone().sub(camera.position).normalize().distanceTo(dir)).toBeLessThan(1e-9);
     });
 
     it('turns about the depth it grabbed afterwards: the target is on the middle of the view at that depth', () => {
         const { camera, rig, canvas, pick } = makeEarth();
         const grabbed = pick(300, 250).clone();
-        drag(canvas, 300, 250, 150, 80);
+        drag(canvas, 300, 250, 150, 80, { button: 2 });
         const dir = rig.controls.target.clone().sub(camera.position).normalize();
         const depth = grabbed.clone().sub(camera.position).dot(dir);
         expect(camera.position.distanceTo(rig.controls.target)).toBeCloseTo(depth, 6);
@@ -111,13 +111,13 @@ describe('left-drag: the splat point grabbed stays under the pointer', () => {
         // Low over the ground, looking at the target 10 away just under the horizon; the press finds no splat
         const { camera, canvas } = makeEarth({ missRightOf: -1, camera: [0, -10, 0.1] });
         const start = camera.position.clone();
-        drag(canvas, 400, 297, 0, -4);
+        drag(canvas, 400, 297, 0, -4, { button: 2 });
         // 4 px of a 60° view 600 px high at the target's distance (10): 0.077. The ground under the
         // pointer was 21 to 57 away, and the camera moved by tens
         expect(camera.position.distanceTo(start)).toBeCloseTo(4 * 2 * 10 * Math.tan(Math.PI / 6) / 600, 2);
     });
 
-    it('pans on the level plane through the point grabbed with Shift: the camera keeps its height', () => {
+    it('pans on the level plane through the point grabbed with Shift + left drag: the camera keeps its height', () => {
         const { camera, canvas, pick } = makeEarth();
         const grabbed = pick(350, 330).clone();
         const height = camera.position.z;
@@ -138,13 +138,13 @@ describe('a level pan seen at the horizon', () => {
     });
 });
 
-describe('right-drag: the orbit turns about the splat point at the middle of the view', () => {
+describe('left-drag: the orbit turns about the splat point at the middle of the view', () => {
     it('keeps that point in the middle and at its distance, wherever the drag starts', () => {
         for (const [x, y] of [[400, 300], [150, 480], [690, 90]]) {
             const { camera, canvas, pick, rig } = makeEarth();
             const centre = pick(W / 2, H / 2).clone();
             const distance = camera.position.distanceTo(centre);
-            drag(canvas, x, y, 120, 50, { button: 2 });
+            drag(canvas, x, y, 120, 50);
             // Turned about the roof point in the middle, not about the ground under the pointer
             expect(pxApart(screenOf(camera, centre), { x: W / 2, y: H / 2 })).toBeLessThan(0.5);
             expect(camera.position.distanceTo(centre)).toBeCloseTo(distance, 6);
@@ -156,7 +156,7 @@ describe('right-drag: the orbit turns about the splat point at the middle of the
         const { camera, canvas, rig } = makeEarth({ missRightOf: -1 });
         const target = rig.controls.target.clone();
         const distance = camera.position.distanceTo(target);
-        drag(canvas, 200, 200, 80, 0, { button: 2 });
+        drag(canvas, 200, 200, 80, 0);
         expect(rig.controls.target.distanceTo(target)).toBeLessThan(1e-9);
         expect(camera.position.distanceTo(target)).toBeCloseTo(distance, 9);
     });
@@ -166,7 +166,7 @@ describe('right-drag: the orbit turns about the splat point at the middle of the
             const { camera, canvas, rig } = makeEarth({ width, missRightOf: -1 });
             const before = camera.position.clone().sub(rig.controls.target);
             const pitchBefore = pitch(camera, rig.controls.target);
-            drag(canvas, width / 2, H / 2, dx, dy, { button: 2 });
+            drag(canvas, width / 2, H / 2, dx, dy);
             return { heading: headingTurn(before, camera.position.clone().sub(rig.controls.target)), pitch: pitch(camera, rig.controls.target) - pitchBefore };
         };
         // 100 px of an 800 px canvas: 36°; of a 1600 px canvas: 18° (the old fixed rate turned 28.6° on both)
@@ -176,25 +176,31 @@ describe('right-drag: the orbit turns about the splat point at the middle of the
         expect(turned(800, 0, 30).pitch).toBeCloseTo(-14.4, 6);
     });
 
-    it('orbits on Ctrl+left-drag and on one finger as on a right-drag', () => {
-        for (const options of [{ button: 0, ctrlKey: true }, { pointerType: 'touch' }]) {
-            const { camera, canvas, pick } = makeEarth();
-            const centre = pick(W / 2, H / 2).clone();
-            const before = camera.position.clone().sub(centre);
+    // What each drag does, with the left button as the user prefers it: one finger orbits either way
+    it.each([
+        ['rotate', { left: 'orbit', ctrlLeft: 'pan', right: 'pan', finger: 'orbit' }],
+        ['pan', { left: 'pan', ctrlLeft: 'orbit', right: 'orbit', finger: 'orbit' }]
+    ])('left drag set to "%s"', (leftDrag, expected) => {
+        const inputs = { left: {}, ctrlLeft: { ctrlKey: true }, right: { button: 2 }, finger: { pointerType: 'touch' } };
+        const done = Object.fromEntries(Object.entries(inputs).map(([name, options]) => {
+            const { earth, camera, rig, canvas } = makeEarth();
+            earth.setLeftDrag(leftDrag);
+            const direction = () => rig.controls.target.clone().sub(camera.position).normalize();
+            const before = direction();
             drag(canvas, 300, 300, 100, 0, options);
-            expect(pxApart(screenOf(camera, centre), { x: W / 2, y: H / 2 })).toBeLessThan(0.5);
-            expect(headingTurn(before, camera.position.clone().sub(centre))).toBeCloseTo(36, 6);
-        }
+            return [name, direction().distanceTo(before) < 1e-9 ? 'pan' : 'orbit'];
+        }));
+        expect(done).toEqual(expected);
     });
 
     it('stops short of the pole, and can still look up from below the ground', () => {
         const { earth, camera, rig, canvas } = makeEarth({ missRightOf: -1 });
         expect(earth.orbit.tiltRange.pole).toBe(SPLAT_EARTH.tilt.pole);
         expect(pitch(camera, rig.controls.target)).toBeCloseTo(-45, 9);
-        drag(canvas, 400, 300, 0, 300, { button: 2 });
+        drag(canvas, 400, 300, 0, 300);
         expect(Math.abs(Math.sin(pitch(camera, rig.controls.target) * Math.PI / 180))).toBeLessThanOrEqual(SPLAT_EARTH.tilt.pole);
         const below = makeEarth({ missRightOf: -1 });
-        drag(below.canvas, 400, 300, 0, -260, { button: 2 });
+        drag(below.canvas, 400, 300, 0, -260);
         expect(pitch(below.camera, below.rig.controls.target)).toBeGreaterThan(60);
         expect(below.camera.position.z).toBeLessThan(0);
     });

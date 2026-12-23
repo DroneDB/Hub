@@ -51,6 +51,8 @@ const detail = useChoicePreference(PREF.MODEL_DETAIL);
 // the preference is not changed). A change of either sets it on the open viewer
 const recovery = useDetailRecovery({ preference: detail, apply: () => applyDetail() });
 
+const leftDrag = useChoicePreference(PREF.VIEWER_LEFT_DRAG);
+
 const canvas = ref(null);
 const loading = ref(true);
 const error = ref('');
@@ -124,7 +126,7 @@ async function loadBm3d() {
 
     modelUrl = props.dataset.Entry(props.entry).getModelArtifact();
     stage = createModelStage({
-        THREE, ArcballControls, canvas: canvas.value, settings,
+        THREE, ArcballControls, canvas: canvas.value, settings, leftDrag,
         onContextLost: contextLost,
         onContextRestored: contextRestored
     });

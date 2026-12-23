@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { reactive, nextTick } from 'vue';
+import { reactive, ref, nextTick } from 'vue';
 import * as THREE_BUILD from 'three';
 import { createModelStage, legacyLook, homeViewOf, DEFAULT_HOME_VIEW } from './modelStage';
 import { fitDistance } from '@/features/viewers/unified/sceneUtils';
@@ -13,7 +13,7 @@ let frames;
 let stage;
 
 function makeStage(callbacks = {}) {
-    stage = createModelStage({ THREE, ArcballControls: FakeControls, canvas, settings, ...callbacks });
+    stage = createModelStage({ THREE, ArcballControls: FakeControls, canvas, settings, leftDrag: ref('rotate'), ...callbacks });
     return stage;
 }
 /** Sets the size the canvas has on the page (happy-dom has no layout). */
@@ -116,9 +116,26 @@ describe('the look of the Nexus viewer on a modern three.js', () => {
 
 describe('the legacy three.js (r124)', () => {
     it('is left as it was: the settings are the intensities, the output colour space is not touched', () => {
-        stage = createModelStage({ THREE: LEGACY_THREE, ArcballControls: FakeControls, canvas, settings });
+        stage = createModelStage({ THREE: LEGACY_THREE, ArcballControls: FakeControls, canvas, settings, leftDrag: ref('rotate') });
         expect(intensitiesOf(stage)).toEqual({ ambient: 0.4, hemisphere: 0.4, directional: [0.7, 0.7] });
         expect(stage.renderer.outputColorSpace).toBe(LEGACY_COLOR_SPACE);
+    });
+});
+
+describe('the mouse drags', () => {
+    it('follow the preference of the user while the stage lives', async () => {
+        const leftDrag = ref('rotate');
+        const { controls, dispose } = makeStage({ leftDrag });
+        expect(controls.setMouseAction).toHaveBeenCalledWith('ROTATE', 0);
+        leftDrag.value = 'pan';
+        await nextTick();
+        expect(controls.setMouseAction).toHaveBeenCalledWith('PAN', 0);
+        dispose();
+        controls.setMouseAction.mockClear();
+        leftDrag.value = 'rotate';
+        await nextTick();
+        expect(controls.setMouseAction).not.toHaveBeenCalled();
+        stage = null;
     });
 });
 

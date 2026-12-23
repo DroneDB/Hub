@@ -8,9 +8,11 @@
  *  - Shift + the arrow keys pan (the camera goes the way of the arrow), 5 % of the view height a press;
  *  - + and - (also = and _, PageUp and PageDown) zoom to the pivot, x1.1 a press as the wheel.
  *
- * Home, H and 0 are the shell's (ViewerShell). `NAV_GESTURES` is the list the Controls help of the
+ * Home, H and 0 are the shell's (ViewerShell). `navGestures` is the list the Controls help of the
  * ViewerShell toolbar shows, and `showNavHintOnce` the hint that points to it the first time.
  */
+
+import { dragGestures } from '@/libs/views/leftDrag';
 
 /** Radians an arrow key turns the camera around the pivot. */
 export const KEY_ORBIT_STEP = 5 * Math.PI / 180;
@@ -52,10 +54,12 @@ export function navigateByKey(controls, event, beforeMove) {
     return true;
 }
 
-/** What the navigation does, for the Controls help of the toolbar (the gestures prop of ViewerShell). */
-export const NAV_GESTURES = Object.freeze([
-    { input: 'Left drag', action: 'Rotate' },
-    { input: 'Right drag or Ctrl + left drag', action: 'Pan' },
+/**
+ * What the navigation does, for the Controls help of the toolbar (the gestures prop of ViewerShell).
+ * @param {string} leftDrag  a value of PREF.VIEWER_LEFT_DRAG
+ */
+export const navGestures = leftDrag => [
+    ...dragGestures(leftDrag),
     { input: 'Wheel', action: 'Zoom to the cursor' },
     { input: 'Shift + wheel', action: 'Field of view' },
     { input: 'Double click', action: 'Focus on the point' },
@@ -63,10 +67,10 @@ export const NAV_GESTURES = Object.freeze([
     { input: 'Arrow keys', action: 'Rotate (the view focused)' },
     { input: 'Shift + arrow keys', action: 'Pan' },
     { input: '+ and -', action: 'Zoom' }
-]);
+];
 
-/** The text of the one-time hint. */
-export const NAV_HINT = 'Drag to rotate, right-drag to pan, scroll to zoom, or click the view and use the arrow keys. The ? button lists every control.';
+/** The text of the one-time hint. @param {string} leftDrag */
+export const navHint = leftDrag => `Drag to ${leftDrag === 'pan' ? 'pan, right-drag to rotate' : 'rotate, right-drag to pan'}, scroll to zoom, or click the view and use the arrow keys. The ? button lists every control.`;
 
 /**
  * Tells the user how to move in the view, once: when `seen` (a ref, a stored preference) is not
@@ -74,10 +78,11 @@ export const NAV_HINT = 'Drag to rotate, right-drag to pan, scroll to zoom, or c
  *
  * @param {{ info: Function }} notify
  * @param {{ value: boolean }} seen
+ * @param {string} leftDrag  a value of PREF.VIEWER_LEFT_DRAG
  */
-export function showNavHintOnce(notify, seen) {
+export function showNavHintOnce(notify, seen, leftDrag) {
     if (seen.value) return false;
     seen.value = true;
-    notify.info(NAV_HINT, { summary: '3D view controls', life: 'long' });
+    notify.info(navHint(leftDrag), { summary: '3D view controls', life: 'long' });
     return true;
 }

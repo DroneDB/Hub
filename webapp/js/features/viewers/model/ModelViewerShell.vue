@@ -1,7 +1,7 @@
 <template>
     <ViewerShell id="model" v-model:error="error" v-model:settings-open="settingsOpen" title-place="overlay" dark :loading="loading"
                  loading-text="Loading model..." :ready="loaded" settings-button="bottom-left" settings-title="Lighting"
-                 settings-id="model-lighting" nav-toolbar :gestures="GESTURES" @home="$emit('home')">
+                 settings-id="model-lighting" nav-toolbar :gestures="gestures" @home="$emit('home')">
         <slot />
         <ViewerNotice v-if="notice" v-bind="notice" />
         <template #settings>
@@ -23,18 +23,22 @@
  * when the viewer has something to tell (`notice`).
  */
 import Button from 'primevue/button';
+import { computed } from 'vue';
 import ViewerShell from '@/components/ViewerShell.vue';
 import RangeSetting from '@/components/RangeSetting.vue';
 import ViewerNotice from '@/components/ViewerNotice.vue';
+import { useChoicePreference } from '@/composables/usePreference';
+import { PREF } from '@/libs/preferences';
+import { dragGestures } from '@/libs/views/leftDrag';
 
 // The arcball controls of both model viewers (three.js ArcballControls with their defaults)
-const GESTURES = [
-    { input: 'Left drag', action: 'Rotate' },
-    { input: 'Right drag or Ctrl + left drag', action: 'Pan' },
+const leftDrag = useChoicePreference(PREF.VIEWER_LEFT_DRAG);
+const gestures = computed(() => [
+    ...dragGestures(leftDrag.value),
     { input: 'Wheel or middle drag', action: 'Zoom' },
     { input: 'Shift + wheel', action: 'Field of view' },
     { input: 'One finger / two fingers', action: 'Rotate / pan and pinch to zoom' }
-];
+]);
 
 const props = defineProps({
     /** The lighting from useViewerSettings: the sliders edit this reactive object, which saves itself */

@@ -9,7 +9,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import PrimeVue from 'primevue/config';
 import ViewerShell from '@/components/ViewerShell.vue';
-import { navigateByKey, NAV_GESTURES, NAV_HINT, KEY_ORBIT_STEP, KEY_PAN_STEP, showNavHintOnce } from './navKeys';
+import { navigateByKey, navGestures, navHint, KEY_ORBIT_STEP, KEY_PAN_STEP, showNavHintOnce } from './navKeys';
 
 // The interface of a strategy, recorded
 function controls(scaleFactor = 1.1) {
@@ -91,7 +91,7 @@ describe('navigateByKey', () => {
 
 describe('the help of the controls', () => {
     it('lists the pointer gestures and the keys, for the Controls help of the toolbar', () => {
-        expect(NAV_GESTURES).toEqual([
+        expect(navGestures('rotate')).toEqual([
             { input: 'Left drag', action: 'Rotate' },
             { input: 'Right drag or Ctrl + left drag', action: 'Pan' },
             { input: 'Wheel', action: 'Zoom to the cursor' },
@@ -102,6 +102,14 @@ describe('the help of the controls', () => {
             { input: 'Shift + arrow keys', action: 'Pan' },
             { input: '+ and -', action: 'Zoom' }
         ]);
+    });
+
+    it('says what the buttons do when the left one pans', () => {
+        expect(navGestures('pan').slice(0, 2)).toEqual([
+            { input: 'Left drag', action: 'Pan' },
+            { input: 'Right drag or Ctrl + left drag', action: 'Rotate' }
+        ]);
+        expect(navHint('pan')).toContain('Drag to pan, right-drag to rotate');
     });
 });
 
@@ -118,7 +126,7 @@ describe('the "?" button of the toolbar', () => {
         const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: Page }] });
         await router.push('/');
         wrapper = mount(ViewerShell, {
-            props: { navToolbar: true, ready: true, gestures: NAV_GESTURES },
+            props: { navToolbar: true, ready: true, gestures: navGestures('rotate') },
             slots: { default: '<div />' },
             global: { plugins: [router, PrimeVue], provide: { embed: false } },
             attachTo: document.body
@@ -130,7 +138,7 @@ describe('the "?" button of the toolbar', () => {
         expect(help.attributes('aria-expanded')).toBe('true');
         const rows = wrapper.findAll('.viewer-help-list dt').map((dt, i) => [dt.text(), wrapper.findAll('.viewer-help-list dd')[i].text()]);
         expect(rows).toEqual([
-            ...NAV_GESTURES.map(g => [g.input, g.action]),
+            ...navGestures('rotate').map(g => [g.input, g.action]),
             ['Home, H or 0', 'Back to the framed view']
         ]);
         expect(rows).toContainEqual(['Arrow keys', 'Rotate (the view focused)']);
@@ -142,15 +150,15 @@ describe('showNavHintOnce', () => {
     it('tells the user once, and keeps it from being told again', () => {
         const notify = { info: vi.fn() };
         const seen = ref(false);
-        expect(showNavHintOnce(notify, seen)).toBe(true);
+        expect(showNavHintOnce(notify, seen, 'rotate')).toBe(true);
         expect(seen.value).toBe(true);
-        expect(notify.info).toHaveBeenCalledWith(NAV_HINT, { summary: '3D view controls', life: 'long' });
-        expect(showNavHintOnce(notify, seen)).toBe(false);
+        expect(notify.info).toHaveBeenCalledWith(navHint('rotate'), { summary: '3D view controls', life: 'long' });
+        expect(showNavHintOnce(notify, seen, 'rotate')).toBe(false);
         expect(notify.info).toHaveBeenCalledTimes(1);
     });
 
     it('says where the keys and the help are', () => {
-        expect(NAV_HINT).toContain('arrow keys');
-        expect(NAV_HINT).toContain('? button');
+        expect(navHint('rotate')).toContain('arrow keys');
+        expect(navHint('rotate')).toContain('? button');
     });
 });

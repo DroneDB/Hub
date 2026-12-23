@@ -16,6 +16,7 @@
  *   stage.frameShape(shape);       // a flat model: Home looks at its plane, not along it
  */
 import { watch } from 'vue';
+import { setArcballDrag } from '@/libs/views/leftDrag';
 import { fitDistance, canvasNeedsResize } from '@/features/viewers/unified/sceneUtils';
 import { tokenHex } from '@/libs/colorScheme';
 import { appliedPixelRatio, watchPixelRatio } from '@/libs/pixelRatio';
@@ -92,10 +93,11 @@ export function homeViewOf(shape) {
  * @param {any} options.ArcballControls   the arcball controls class of that build
  * @param {HTMLCanvasElement} options.canvas
  * @param {Lighting} options.settings     the lighting (a reactive object: a change is applied to the lights)
+ * @param {import('vue').Ref<string>} options.leftDrag   what a left drag does (PREF.VIEWER_LEFT_DRAG): a change is applied to the controls
  * @param {() => void} [options.onContextLost]      the browser took the WebGL context away: nothing is drawn until it is back
  * @param {() => void} [options.onContextRestored]  it is back, and the renderer is ready again: what the viewer put on the GPU itself is gone
  */
-export function createModelStage({ THREE, ArcballControls, canvas, settings, onContextLost, onContextRestored }) {
+export function createModelStage({ THREE, ArcballControls, canvas, settings, leftDrag, onContextLost, onContextRestored }) {
     const { lightScale, colourManaged } = legacyLook(THREE);
     // A colour of the stage from its hex code, as the build without colour management reads it
     // (the colour space is not a parameter there)
@@ -141,6 +143,7 @@ export function createModelStage({ THREE, ArcballControls, canvas, settings, onC
 
     const controls = new ArcballControls(camera, renderer.domElement, scene);
     controls.setGizmosVisible(false);
+    const stopLeftDrag = watch(leftDrag, value => setArcballDrag(controls, value), { immediate: true });
     // The view of Home, and whether the user has moved the camera since the stage framed the model
     let homeView = DEFAULT_HOME_VIEW;
     let moved = false;
@@ -261,6 +264,7 @@ export function createModelStage({ THREE, ArcballControls, canvas, settings, onC
     function dispose() {
         running = false;
         stopWatching();
+        stopLeftDrag();
         stopPixelRatio();
         contextWatch.stop();
         cancelAnimationFrame(frame);

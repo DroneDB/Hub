@@ -106,6 +106,7 @@ import { isPageSize } from '@/libs/pageSize';
 import { STOCKPILE_ICON } from '@/libs/glyphs';
 import { QUALITY_CHOICES } from '@/features/viewers/splat/qualityPresets';
 import { DETAIL_CHOICES } from '@/features/viewers/model/detailPresets';
+import { LEFT_DRAG_CHOICES } from '@/libs/views/leftDrag';
 import { useAuthStore } from '@/stores/auth';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -333,6 +334,13 @@ const TABS = [
     {
         value: 'viewers', label: 'Viewers', icon: 'fa-solid fa-cube', sections: ['viewers'],
         groups: [
+            {
+                title: 'Mouse',
+                controls: [
+                    select('viewer-left-drag', 'Left drag', useChoicePreference(PREF.VIEWER_LEFT_DRAG), LEFT_DRAG_CHOICES,
+                        { hint: ref('What the left mouse button does in the point cloud, 3D model, splat and 3D viewers: the right button does the other. In the Fly navigation of a splat, the left button always looks around.') })
+                ]
+            },
             {
                 title: 'Gaussian splats',
                 controls: [

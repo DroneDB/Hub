@@ -72,7 +72,7 @@ import PotreeClipTools from './PotreeClipTools.vue';
 import PotreeDisplayBar from './PotreeDisplayBar.vue';
 import { useViewerEntry } from '@/composables/useViewerEntry';
 import { useDialogs } from '@/composables/useDialogs';
-import { usePreference } from '@/composables/usePreference';
+import { useChoicePreference, usePreference } from '@/composables/usePreference';
 import { usePotreeMeasurements } from '@/composables/usePotreeMeasurements';
 import { useClipExport } from '@/composables/useClipExport';
 import { useTimerGroup } from '@/composables/useTimers';
@@ -83,6 +83,7 @@ import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { PotreeSession } from '@/libs/potree/potreeSession';
 import { POTREE_RESOURCES, versioned, potreeVersion, fixPotreePaths } from '@/libs/potree/potreeResources';
 import { labelPotreeControls } from '@/libs/potree/potreeControls';
+import { followLeftDrag } from '@/libs/potree/leftDrag';
 import { localiseMoveSpeed } from '@/libs/potree/moveSpeedLabel';
 import { attachPotreeScale } from '@/libs/potree/potreeScale';
 import { keepAreaLabelsClear } from '@/libs/potree/measureLabels';
@@ -139,6 +140,8 @@ const container = ref(null);
 const sidebar = ref(null);
 const loaded = ref(false);
 const sidebarOpen = ref(false);
+// What a left drag does: the orbit navigation reads it at every drag
+const leftDrag = useChoicePreference(PREF.VIEWER_LEFT_DRAG);
 // The viewer once its point cloud is loaded: the clip volume and the display bar (views, colours, unit) need it
 const toolsViewer = shallowRef(null);
 // The WKT of the COPC the viewer reads, which the export names the coordinate system of its file from
@@ -292,6 +295,7 @@ async function loadViewer() {
 
     // The layout of the open menu (beside the view, or over it on phones) is the stylesheet's
     viewer.toggleSidebar = () => { sidebarOpen.value = !sidebarOpen.value; };
+    followLeftDrag(viewer, session, () => leftDrag.value);
     viewer.setEDLEnabled(false);
     viewer.setFOV(60);
     // A clip box shows the points inside it (Potree opens on highlighting them), before the menu reads the task

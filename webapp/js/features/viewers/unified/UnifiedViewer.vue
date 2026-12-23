@@ -1,7 +1,7 @@
 <template>
     <ViewerShell id="unified-viewer" v-model:error="error" v-model:settings-open="showSettings" :name="entry?.label" title-place="overlay" dark :loading="loading" :load-error="loadError"
                  :ready="ready" settings-button="bottom-right" settings-title="Display settings" settings-id="unified-settings"
-                 nav-toolbar :gestures="GESTURES" :build="buildNotice" @home="goHome" @build="startBuild">
+                 nav-toolbar :gestures="gestures" :build="buildNotice" @home="goHome" @build="startBuild">
         <DialogHost :dialogs="dialogs" />
 
         <template #loading>
@@ -81,7 +81,7 @@ import DeleteSavedMeasurementsDialog from '@/components/measurements/DeleteSaved
 import { useViewerEntry } from '@/composables/useViewerEntry';
 import { useViewerBuild, isBuildWait } from '@/composables/useViewerBuild';
 import { useViewerSettings } from '@/composables/useViewerSettings';
-import { usePreference } from '@/composables/usePreference';
+import { useChoicePreference, usePreference } from '@/composables/usePreference';
 import { useNotify } from '@/composables/useNotify';
 import { useDialogs } from '@/composables/useDialogs';
 import { useLeaveGuard } from '@/composables/useLeaveGuard';
@@ -95,7 +95,7 @@ import { loadGiro3dLibs } from './giro3dLibs';
 import { UnifiedScene } from './unifiedScene';
 import { LOADERS, viewableEntry } from './loaders';
 import { MeasureTool } from './measureTool';
-import { NAV_GESTURES, showNavHintOnce } from './navKeys';
+import { navGestures, showNavHintOnce } from './navKeys';
 
 defineOptions({ name: 'UnifiedViewer' });
 
@@ -164,7 +164,9 @@ const measureUnit = usePreference(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_
 watch(measureUnit, () => { if (measureTool) measureTool.relabel(); });
 
 // What the navigation does (the help of the toolbar of ViewerShell, which also takes Home, H and 0)
-const GESTURES = NAV_GESTURES;
+const leftDrag = useChoicePreference(PREF.VIEWER_LEFT_DRAG);
+const gestures = computed(() => navGestures(leftDrag.value));
+watch(leftDrag, value => scene?.setLeftDrag(value));
 // The hint that points to the keys and to that help is shown once on this device
 const navHintSeen = usePreference(PREF.UNIFIED_NAV_HINT, false);
 
@@ -221,7 +223,7 @@ async function load() {
 
         const libs = await loadGiro3dLibs();
         if (unmounted) return;
-        scene = new UnifiedScene(libs, viewEl.value, { settings, view, notify });
+        scene = new UnifiedScene(libs, viewEl.value, { settings, view, notify, leftDrag: leftDrag.value });
         measureTool = new MeasureTool(scene, count => {
             measureCount.value = count;
             measurements.onCount(count);
@@ -232,7 +234,7 @@ async function load() {
         // The scene went with the component while its data loaded
         if (unmounted) return;
         ready.value = true;
-        showNavHintOnce(notify, navHintSeen);
+        showNavHintOnce(notify, navHintSeen, leftDrag.value);
     } catch (e) {
         // A loader can fail after the instance exists (an empty tileset): no render loop left behind
         dispose();

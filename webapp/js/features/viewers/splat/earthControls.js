@@ -1,10 +1,11 @@
 /**
  * Orbit navigation of the splat viewer (the preference value 'earth'), as photogrammetry viewers
  * navigate a splat:
- *  - a left-drag grabs the splat point under the pointer and pans: that point stays under the
- *    pointer, whatever its depth; Shift+left-drag pans on the level plane through it;
- *  - a right-drag, a Ctrl+left-drag or one finger orbits about the point at the middle of the view,
- *    on the splats there, by a share of the canvas size;
+ *  - a left-drag or one finger orbits about the point at the middle of the view, on the splats
+ *    there, by a share of the canvas size;
+ *  - a right-drag or a Ctrl+left-drag grabs the splat point under the pointer and pans: that point
+ *    stays under the pointer, whatever its depth; Shift+left-drag pans on the level plane through it.
+ *    The user may have the two buttons the other way round (setLeftDrag);
  *  - the wheel steps toward the splat point under the pointer, eased, one step per notch;
  *  - a double-click glides to the point clicked;
  *  - two fingers pan with the point between them and pinch toward it; a middle-drag zooms toward
@@ -31,7 +32,7 @@ const WHEEL_FLOOR = 0.005;
 export const SPLAT_EARTH = Object.freeze({
     tilt: Object.freeze({ pole: POLE }),
     buttons: Object.freeze({
-        left: 'pan', ctrlLeft: 'orbit', shiftLeft: 'groundPan', middle: 'zoom', right: 'orbit', touch: 'orbit',
+        left: 'orbit', ctrlLeft: 'pan', shiftLeft: 'groundPan', middle: 'zoom', right: 'pan', touch: 'orbit',
         twoFinger: 'pan', twist: false, wheel: 'step', shiftWheel: 'step'
     }),
     pivot: 'centre',
@@ -69,6 +70,9 @@ export class EarthControls {
         // lifetime: owner (the orbit goes with these controls). A press, a wheel step or a double-click takes over
         this.orbit.addEventListener('start', () => onInteract());
     }
+
+    /** What the mouse drags do (a value of PREF.VIEWER_LEFT_DRAG). @param {string} leftDrag */
+    setLeftDrag(leftDrag) { this.orbit.setLeftDrag(leftDrag); }
 
     /** The marker of the pivot. */
     get marker() { return this.orbit.marker; }

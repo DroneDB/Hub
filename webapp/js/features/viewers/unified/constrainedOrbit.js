@@ -30,6 +30,7 @@
  * interface methods (orbit, pan, zoomAt, setFov, setPose) fire 'change' only.
  */
 import { PRIMARY } from '@/libs/palette';
+import { dragActions } from '@/libs/views/leftDrag';
 import { groundPlaneHit, wheelNotches } from './navControls';
 
 const DEG = Math.PI / 180;
@@ -54,7 +55,7 @@ export const GEO_TILT = Object.freeze({ min: 5, max: 89 });
 
 /**
  * The button map of the unified viewer's geo scenes: left-drag (and one finger) orbits, right-
- * and Ctrl+left-drag pan, two fingers pan, pinch and twist, the wheel zooms at the pointer and
+ * and Ctrl+left-drag pan (setLeftDrag swaps the two for the mouse), two fingers pan, pinch and twist, the wheel zooms at the pointer and
  * Shift+wheel changes the field of view. An action is 'orbit' or 'pan'; `twoFinger` is what the
  * middle of two fingers does ('pan', or 'orbit' as the splat viewer); `wheel` is 'zoom' (zoomAt)
  * or 'dolly' (the splat viewer's step toward the pointer); `shiftWheel` is 'fov' or a wheel action.
@@ -408,6 +409,11 @@ export class ConstrainedOrbit {
 
     _active() {
         return this._enabled && !!this.canNavigate();
+    }
+
+    /** What the mouse drags do (a value of PREF.VIEWER_LEFT_DRAG), from the next press on; the touch and the other buttons keep theirs. */
+    setLeftDrag(leftDrag) {
+        Object.assign(this.buttons, dragActions(leftDrag));
     }
 
     // 'orbit' or 'pan', from the button map

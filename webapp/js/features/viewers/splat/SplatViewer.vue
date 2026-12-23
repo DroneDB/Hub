@@ -43,7 +43,7 @@
                 <i class="fa-solid fa-plane" />
             </button>
             <button class="btn-overlay" :class="{ active: navMode === 'earth' }"
-                    title="Orbit navigation: drag to pan, right-drag to orbit, wheel to zoom, double-click to focus" aria-label="Orbit navigation"
+                    :title="orbitTitle" aria-label="Orbit navigation"
                     @click="navMode = 'earth'">
                 <i class="fa-solid fa-arrows-spin" />
             </button>
@@ -190,6 +190,10 @@ const tiltRoll = ref(VIEW_DEFAULTS.tiltRoll);
 const tiltPitch = ref(VIEW_DEFAULTS.tiltPitch);
 const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const navMode = usePreference(PREF.SPLAT_NAV_MODE, PREF_DEFAULTS[PREF.SPLAT_NAV_MODE]);
+// What a left drag does in orbit navigation, as in the other 3D viewers
+const leftDrag = useChoicePreference(PREF.VIEWER_LEFT_DRAG);
+const orbitTitle = computed(() => `Orbit navigation: drag to ${leftDrag.value === 'pan' ? 'pan, right-drag to rotate' : 'rotate, right-drag to pan'}, wheel to zoom, double-click to focus`);
+watch(leftDrag, value => earth?.setLeftDrag(value));
 // The quality: the stored choice ('auto' or a preset; one that is not a choice is auto) and the preset in force
 const qualitySetting = useChoicePreference(PREF.SPLAT_QUALITY);
 const qualityLevel = ref('high');
@@ -419,6 +423,7 @@ async function loadSplat() {
     fly = new FlyControls(rig, hooks('fly'));
     fly.attach(el, (t, type, fn, opts) => listeners.add(t, type, fn, opts));
     earth = new EarthControls(rig, el, stage.scene, { ...hooks('earth'), pick: (x, y) => stage?.pickAt(x, y) ?? null });
+    earth.setLeftDrag(leftDrag.value);
     earth.attach((t, type, fn, opts) => listeners.add(t, type, fn, opts));
     presentation = new Presentation(rig, {
         cameras: () => cameras.value,

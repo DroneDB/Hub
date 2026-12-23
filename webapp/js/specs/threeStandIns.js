@@ -30,6 +30,7 @@ export class FakeControls extends EventDispatcher {
         this.update = vi.fn();
         this.dispose = vi.fn();
         this.setGizmosVisible = vi.fn();
+        this.setMouseAction = vi.fn();
         this.saveState = vi.fn();
         this.reset = vi.fn();
     }

@@ -26,6 +26,7 @@ export const PREF = Object.freeze({
     TILE_SIZE: 'explorerTileSize', // 's' | 'm' | 'l': the thumbnails of the grid view; device only (a size follows the screen), M from a 4K screen until chosen
     SORT_DESCENDING: 'sortDescending',
     LOCATIONS_MAP_NAMES: 'locationsMapNames', // true: the map of dataset locations shows the names of its pins
+    VIEWER_LEFT_DRAG: 'ddb.viewers.leftDrag', // 'rotate' | 'pan': what a left drag does in the point cloud, 3D model, splat and 3D viewers (the right button does the other)
     SPLAT_NAV_MODE: 'ddb.splat.navMode',
     SPLAT_QUALITY: 'ddb.splat.quality', // 'auto' | 'low' | 'medium' | 'high': how much detail the splat viewer draws
     SPLAT_VIEW_SETTINGS: 'ddb.splat.viewSettings', // [[remote URI, { upAxis, tiltRoll, tiltPitch, pointScale }], ...] of the splats opened, oldest first; device only (a list that grows with use)
@@ -178,6 +179,7 @@ export const ACCOUNT_SECTIONS = Object.freeze({
     [PREF.ORG_PAGE]: ['orgs', 'list'],
     [PREF.ADMIN_USERS]: ['admin', 'users'],
     [PREF.ADMIN_TASKS]: ['admin', 'tasks'],
+    [PREF.VIEWER_LEFT_DRAG]: ['viewers', 'leftDrag'],
     [PREF.SPLAT_NAV_MODE]: ['viewers', 'splatNavMode'],
     [PREF.SPLAT_QUALITY]: ['viewers', 'splatQuality'],
     [PREF.MODEL_LIGHTING]: ['viewers', 'modelLighting'],
@@ -224,6 +226,7 @@ export const PREF_DEFAULTS = frozen({
     [PREF.ORG_PAGE]: frozen({ itemsPerPage: /** @type {number|null} */ (null), pageSizeChosen: false, ownedOnly: true, sortColumn: 'name', sortDirection: /** @type {'asc'|'desc'} */ ('asc'), view: DEFAULT_LIST_VIEW }),
     [PREF.ADMIN_USERS]: frozen({ itemsPerPage: /** @type {number|null} */ (null), pageSizeChosen: false }),
     [PREF.ADMIN_TASKS]: frozen({ itemsPerPage: /** @type {number|null} */ (null), pageSizeChosen: false }),
+    [PREF.VIEWER_LEFT_DRAG]: 'rotate',
     [PREF.SPLAT_NAV_MODE]: 'earth',
     [PREF.SPLAT_QUALITY]: 'auto',
     [PREF.MODEL_DETAIL]: 'high',
@@ -258,6 +261,7 @@ export const DEVICE_PREF_DEFAULTS = frozen({
  * as the default instead of letting a view act on a value it does not know.
  */
 export const PREF_CHOICES = frozen({
+    [PREF.VIEWER_LEFT_DRAG]: frozen(['rotate', 'pan']),
     [PREF.SPLAT_NAV_MODE]: frozen(['fly', 'earth']),
     [PREF.SPLAT_QUALITY]: frozen(['auto', 'low', 'medium', 'high']),
     [PREF.MODEL_DETAIL]: frozen(['high', 'balanced', 'saver']),

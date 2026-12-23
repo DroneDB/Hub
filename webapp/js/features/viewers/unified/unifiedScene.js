@@ -64,12 +64,14 @@ export class UnifiedScene {
      * @param {Record<string, any>} ctx.view
      * @param {{ info: Function, error?: Function }} ctx.notify
      */
-    constructor(libs, container, { settings, view, notify }) {
+    constructor(libs, container, { settings, view, notify, leftDrag }) {
         this.libs = libs;
         this.container = container;
         this.settings = settings;
         this.view = view;
         this.notify = notify;
+        // What a left drag does (a value of PREF.VIEWER_LEFT_DRAG), kept for the controls a scene is given again
+        this.leftDrag = leftDrag;
         this.instance = null;
         this.map = null;
         this.controls = null;
@@ -283,6 +285,7 @@ export class UnifiedScene {
         }
         const controls = createNavControls(this.libs, camera, instance.domElement, instance.scene,
             { strategy, getUp: () => this.sceneUp });
+        controls.setLeftDrag(this.leftDrag);
         // Giro3D then updates it every frame and relays its changes (what keeps 3D Tiles streaming)
         instance.view.setControls(controls);
         this.controls = controls;
@@ -307,6 +310,12 @@ export class UnifiedScene {
         // Navigation is disabled while a measurement is drawn; the focus is too
         this.dblClickDispose = createDoubleClickRecenter(this.libs, instance, camera, controls,
             () => !this.view.activeTool && controls.enabled, point => this.flyTo(point), () => this.sceneUp);
+    }
+
+    /** The user prefers the mouse drags the other way round, or no longer. */
+    setLeftDrag(leftDrag) {
+        this.leftDrag = leftDrag;
+        this.controls?.setLeftDrag(leftDrag);
     }
 
     /** Ambient, hemisphere (sky/ground fill: 3D Tiles are dark without it), sun and fill lights. */

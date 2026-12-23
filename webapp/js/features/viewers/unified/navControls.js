@@ -7,7 +7,8 @@
  * (modelStage), three.js ArcballControls with their defaults and hidden gizmos:
  *
  *  - left-drag rotates freely around the pivot (a trackball, with inertia);
- *  - right-drag or Ctrl+left-drag pans in the screen plane, the pivot with it;
+ *  - right-drag or Ctrl+left-drag pans in the screen plane, the pivot with it (setLeftDrag swaps the
+ *    two mouse drags, for a user who prefers to pan with the left button);
  *  - the wheel zooms toward the point under the cursor (x1.1 a notch: the point stays under the
  *    cursor, the pivot moves toward it), middle-drag zooms to the pivot; Shift+wheel changes the
  *    field of view;
@@ -33,6 +34,7 @@
  * the wheel and touch; the interface methods fire 'change' only.
  */
 import { ConstrainedOrbit } from './constrainedOrbit';
+import { setArcballDrag } from '@/libs/views/leftDrag';
 
 const NAV = {
     // Fractions of the framed scene size (see applySceneMetrics).
@@ -152,6 +154,11 @@ export class FreeTrackball {
     /** Where the camera turns around: the target only until a pan moves the pivot. */
     pivot() {
         return this.arcball._gizmos.position;
+    }
+
+    /** What the mouse drags do (a value of PREF.VIEWER_LEFT_DRAG). */
+    setLeftDrag(leftDrag) {
+        setArcballDrag(this.arcball, leftDrag);
     }
 
     /** Stops the inertia (before a flight of the viewer's own). */

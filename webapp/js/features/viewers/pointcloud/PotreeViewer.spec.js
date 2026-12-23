@@ -105,6 +105,7 @@ function stubPotree() {
     });
     viewer = Object.assign(new Dispatcher(), {
         scene, measuringTool, renderer: { domElement: canvas, setPixelRatio: vi.fn() },
+        orbitControls: new Dispatcher(),
         inputHandler: { drag: null, startDragging: vi.fn() },
         volumeTool: { startInsertion: vi.fn() },
         setTopView: vi.fn(), setFrontView: vi.fn(), setLeftView: vi.fn(), setRightView: vi.fn(),
