@@ -1,6 +1,6 @@
 <template>
-    <ViewerShell id="splat" v-model:error="error" v-model:settings-open="showSettings" dark :loading="loading" :load-error="loadError"
-                 settings-title="View settings" settings-id="splat-settings" fullscreen-button
+    <ViewerShell id="splat" ref="shell" v-model:error="error" v-model:settings-open="showSettings" title-place="overlay" dark :loading="loading"
+                 :load-error="loadError" settings-title="View settings" settings-id="splat-settings" own-fullscreen
                  :build="buildNotice" @build="startBuild">
         <template #loading>
             <LoadingSpinner label="Loading Gaussian Splat..." />
@@ -12,16 +12,9 @@
         <div ref="labelLayer" class="label-layer" :class="{ drawing: !!measureKind }" />
         <DialogHost :dialogs="dialogs" />
 
-        <div class="top-right-stack">
-            <div v-if="loaded && activeCameraName" class="camera-hud" title="Current camera view">
-                <i class="fa-solid fa-camera" /> {{ activeCameraName }}
-            </div>
-            <PinCard v-if="loaded && shownPin" :pin="shownPin" :image-url="shownPinImage" :coordinates="shownPinCoordinates" :can-write="canWrite"
-                     @close="activePin = null" @edit="showPins = true" />
-        </div>
-
-        <div v-if="loaded" class="top-left-stack">
-            <MeasureToolbar :active-kind="measureKind" :count="measureCount" :metric="measureScale.metric"
+        <!-- Beside the title of the shell (top left): the measuring tools; at the right end of its row the camera and the pin -->
+        <template #tools>
+            <MeasureToolbar v-if="loaded" :active-kind="measureKind" :count="measureCount" :metric="measureScale.metric"
                             :can-set-scale="canWrite && !georeferenced" :coordinate-mode="coordToggle" @toggle-coordinates="toggleCoordinates" @measure="startMeasure"
                             @clear="clearMeasurements" @finish="finishMeasure" @cancel="cancelMeasure">
                 <!-- Paged .rad: level-of-detail streaming, a state of the view after the tools -->
@@ -34,7 +27,15 @@
                     </div>
                 </template>
             </MeasureToolbar>
-        </div>
+
+            <div class="top-right-stack">
+                <div v-if="loaded && activeCameraName" class="camera-hud" title="Current camera view">
+                    <i class="fa-solid fa-camera" /> {{ activeCameraName }}
+                </div>
+                <PinCard v-if="loaded && shownPin" :pin="shownPin" :image-url="shownPinImage" :coordinates="shownPinCoordinates" :can-write="canWrite"
+                         @close="activePin = null" @edit="showPins = true" />
+            </div>
+        </template>
 
         <div v-if="loaded" class="btn-stack">
             <button class="btn-overlay" :class="{ active: navMode === 'fly' }" title="Fly navigation: drag to look around, WASD/QE to move"
@@ -58,6 +59,9 @@
             </button>
             <button class="btn-overlay" title="Pins" aria-label="Pins" @click="showPins = !showPins">
                 <i class="fa-solid fa-map-pin" />
+            </button>
+            <button v-if="shell?.fullscreen" type="button" class="btn-overlay" :aria-label="shell.fullscreen.label" v-bind="shell.fullscreen.attrs">
+                <i :class="shell.fullscreen.icon" />
             </button>
         </div>
 
@@ -158,6 +162,7 @@ const notify = useNotify();
 const dialogs = useDialogs();
 const listeners = useListenerBag();
 
+const shell = ref(null);
 const canvas = ref(null);
 const labelLayer = ref(null);
 const loaded = ref(false);

@@ -263,10 +263,11 @@ export function coordinateToImagePixel(coordinate, { center, resolution, rotatio
 }
 
 /**
- * Draws the labels of the measurements (their name or number, their value) above their position, in a halo so that
- * they read on any background. A label that falls outside the image is not drawn.
+ * Draws the labels of the measurements (their name or number, their value), in a halo so that they read on any
+ * background: centred on their position, with the edge of the text a label names there, or a little above it when it
+ * names none. A label whose position falls outside the image is not drawn.
  * @param {CanvasRenderingContext2D} ctx
- * @param {{ coordinate: number[], text: string }[]} labels  coordinates in EPSG:3857
+ * @param {{ coordinate: number[], text: string, edge?: 'top' | 'bottom' }[]} labels  coordinates in EPSG:3857
  * @param {{ center: number[], resolution: number, rotation: number, width: number, height: number }} frame
  */
 export function drawMeasurementLabels(ctx, labels, frame) {
@@ -275,14 +276,14 @@ export function drawMeasurementLabels(ctx, labels, frame) {
     ctx.save();
     ctx.font = `bold ${size}px ${FONT_FAMILY}`;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
     ctx.lineJoin = 'round';
     ctx.lineWidth = Math.max(3, Math.round(size / 3));
-    labels.forEach(({ coordinate, text }) => {
+    labels.forEach(({ coordinate, text, edge }) => {
         if (!text) return;
         const [x, y] = coordinateToImagePixel(coordinate, frame);
         if (!(x >= 0 && x <= frame.width && y >= 0 && y <= frame.height)) return;
-        const at = y - size * 0.4;
+        const at = edge ? y : y - size * 0.4;
+        ctx.textBaseline = edge ?? 'bottom';
         ctx.strokeStyle = HALO;
         ctx.strokeText(text, x, at);
         ctx.fillStyle = TEXT;

@@ -58,6 +58,15 @@ describe('PotreeDisplayBar', () => {
         expect(wrapper.findAll('button').map(b => b.attributes('data-testid'))).toEqual(['view-top', 'view-front', 'view-left', 'view-right']);
     });
 
+    it('ends with the fullscreen button it is given', async () => {
+        const onClick = vi.fn();
+        make({ props: { fullscreen: { icon: 'fa-expand', attrs: { 'aria-label': 'Fullscreen', onClick } } } });
+        const last = wrapper.findAll('button').at(-1);
+        expect(last.attributes('aria-label')).toBe('Fullscreen');
+        await last.trigger('click');
+        expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
     it('each view button calls the viewer method of its Potree icon', async () => {
         make();
         await byId('view-top').trigger('click');

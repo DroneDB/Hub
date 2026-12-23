@@ -32,7 +32,7 @@ const blobOf = result => ({ text: async () => JSON.stringify(result) });
 function setup({ result = resultOf(), vizParams = {} } = {}) {
     const dataset = { submitTask: vi.fn(), taskResult: vi.fn(async () => blobOf(result)) };
     const measureControls = {
-        source: { getFeatures: () => [] }, importFromGeoJSON: vi.fn(), refreshButtons: vi.fn()
+        source: { getFeatures: () => [] }, importFromGeoJSON: vi.fn(), refreshButtons: vi.fn(), setAnnotationsHidden: vi.fn()
     };
     const showAlert = vi.fn();
     const showFlash = vi.fn();
@@ -88,6 +88,8 @@ describe('useContourLines as a task', () => {
         const imported = measureControls.importFromGeoJSON.mock.calls[0][0];
         expect(imported.features.map(f => [f.properties.elev, f.properties.measurementType, f.properties.unsaved]))
             .toEqual([[10, 'contour', true], [20, 'contour', true]]);
+        // Hidden measurements are shown with the new lines
+        expect(measureControls.setAnnotationsHidden).toHaveBeenCalledWith(false);
         expect(contours.contourDialogVisible.value).toBe(false);
         expect(contours.contourLoading.value).toBe(false);
         expect(showFlash).toHaveBeenCalledWith('Generated 2 contour lines.', 'positive');

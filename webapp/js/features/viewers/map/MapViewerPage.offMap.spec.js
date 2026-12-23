@@ -29,7 +29,7 @@ vi.mock('./MapCore.vue', () => ({ default: { name: 'MapCore', render: () => null
 const { default: MapViewerPage } = await import('./MapViewerPage.vue');
 
 const cloud = extra => ({ path: 'clouds/K_Libusza_ext_28.laz', type: ddb.entry.type.POINTCLOUD, ...extra });
-const render = () => mount(MapViewerPage, { global: { stubs: { ViewerShell: { template: '<div><slot /></div>' }, ViewBar: true, DialogHost: true } } });
+const render = () => mount(MapViewerPage, { global: { stubs: { ViewerShell: { template: '<div><slot /></div>' }, DialogHost: true } } });
 
 afterEach(() => { h.warn.mockReset(); h.push.mockReset(); });
 

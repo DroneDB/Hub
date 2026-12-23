@@ -5,6 +5,7 @@ import 'bootstrap/dist/css/bootstrap-utilities.min.css';
 
 import '../css/app.scss';
 import '../css/ol-controls.css';
+import '../css/map-labels.css';
 
 // Font Awesome 6 icons
 import '@fortawesome/fontawesome-free/css/all.min.css';

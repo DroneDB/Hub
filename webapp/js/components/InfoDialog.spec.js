@@ -20,10 +20,8 @@ describe('InfoDialog', () => {
         const refs = w.findAll('.ui-ref');
         const save = refs.find(r => r.text() === 'Save view');
         expect(save.find('strong').text()).toBe('Save view');
-        expect(save.find('i').classes()).toEqual(expect.arrayContaining(['fa-solid', 'fa-floppy-disk']));
+        expect(save.find('i').classes()).toEqual(expect.arrayContaining(['fa-solid', 'fa-bookmark']));
         expect(save.find('i').attributes('aria-hidden')).toBe('true');
-        // A button with no icon is its label alone
-        expect(refs.find(r => r.text() === 'Save as new view').find('i').exists()).toBe(false);
         expect(w.text()).toContain('Deleting a view does not delete its files');
         expect(w.find('a').attributes('href')).toBe(SAVED_VIEWS_INFO.docsUrl);
     });
@@ -33,6 +31,8 @@ describe('InfoDialog', () => {
         expect(w.find('b').exists()).toBe(false);
         expect(w.text()).toContain('<b>s</b>');
         expect(w.find('.ui-ref strong').text()).toBe('<b>B</b>');
+        // A button with no icon is its label alone
+        expect(w.find('.ui-ref i').exists()).toBe(false);
         const close = w.findAll('button').find(b => b.text() === 'Close');
         await close.trigger('click');
         expect(w.emitted('close')).toHaveLength(1);

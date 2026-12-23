@@ -1,13 +1,11 @@
 <template>
-    <ViewerShell id="potree" v-model:error="error" dark fullscreen-button fullscreen-corner="bottom-right" :fullscreen-key="fullscreenKeyFree"
+    <ViewerShell id="potree" ref="shell" v-model:error="error" title-place="overlay" dark own-fullscreen :fullscreen-key="fullscreenKeyFree"
                  :loading="loading" :load-error="loadError" loading-text="Loading point cloud...">
-        <DialogHost :dialogs="dialogs" />
-
-        <div class="potree-container" :class="{ loading, 'sidebar-open': sidebarOpen }">
-            <!-- What the user does to the cloud, top left: the one MeasureToolbar of the 3D, splat and point-cloud viewers, whose
-                 tools start the measures of Potree's own icons; after them, once the cloud is there, its clip volume, and once
-                 there are measurements, their undo and Save -->
-            <div v-if="loaded" class="tools-top">
+        <!-- What the user does to the cloud, beside the title at the top left: the one MeasureToolbar of the 3D, splat and
+             point-cloud viewers, whose tools start the measures of Potree's own icons; after them, once the cloud is there, its
+             clip volume, and once there are measurements, their undo and Save. Hidden while the cloud loads, as the view is -->
+        <template #tools>
+            <div v-if="loaded" v-show="!loading" class="tools-top">
                 <MeasureToolbar :active-kind="measureKind" :show-clear="false" labelled @measure="startMeasure" @finish="finishMeasure" @cancel="cancelMeasure">
                     <template #extra>
                         <PotreeClipTools v-if="toolsViewer" :viewer="toolsViewer" :exporter="clipExport" @before-clip="endMeasure" />
@@ -40,9 +38,13 @@
                                      @cancel="clipExport.cancel" @dismiss="clipExport.dismiss" />
                 </div>
             </div>
+        </template>
+        <DialogHost :dialogs="dialogs" />
 
+        <div class="potree-container" :class="{ loading, 'sidebar-open': sidebarOpen }">
             <!-- How the cloud is shown, bottom left: the views, the colour of the points and the unit -->
-            <PotreeDisplayBar v-if="toolsViewer" v-model:unit="unitPref" class="tools-bottom" :viewer="toolsViewer" :units-locked-reason="unitsLockedReason" />
+            <PotreeDisplayBar v-if="toolsViewer" v-model:unit="unitPref" class="tools-bottom" :viewer="toolsViewer" :units-locked-reason="unitsLockedReason"
+                              :fullscreen="shell?.fullscreen" />
 
             <div id="potree_sidebar_container" ref="sidebar" />
             <div id="potree_render_area" ref="container" />
@@ -55,7 +57,8 @@
 <script setup>
 /**
  * PotreeViewer - a point cloud (COPC) in Potree 1.8 with its measuring tools (the measurements live in usePotreeMeasurements and libs/potree/*; the viewer and everything it creates belong to a PotreeSession, released on leave).
- * Its controls are two bars of one look (OverlayToolbar): what the user does to the cloud at the top left, how the cloud is shown at the bottom left.
+ * Its controls are two bars of one look (OverlayToolbar): what the user does to the cloud at the top left, beside the title of the shell, how the cloud is
+ * shown (and fullscreen) at the bottom left.
  */
 import { ref, shallowRef, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import ddb from 'ddb';
@@ -131,6 +134,7 @@ const savedActions = computed(() => savedMeasurementActions({
 }));
 const onSavedAction = key => (key === 'delete-unplaced' ? requestDeleteUnplaced() : requestDelete());
 
+const shell = ref(null);
 const container = ref(null);
 const sidebar = ref(null);
 const loaded = ref(false);

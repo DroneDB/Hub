@@ -1,8 +1,8 @@
 /**
- * A point annotation has one popup, with its edit, copy and delete buttons, whether the point was drawn or read
- * from a saved file, and after its annotation is edited, the point moved or the move undone. The callouts toggle
- * shows these popups always (the default) or only while their point is hovered or tapped; the labels of the other
- * measurements show on hover either way.
+ * Every measurement has one label, whether it was drawn or read from a saved file, and after its annotation is
+ * edited, a point moved or the move undone: a point's has its move, edit, copy and delete buttons. The labels toggle
+ * shows them always (the default) or only while their annotation is hovered or tapped, and the hide toggle takes every
+ * annotation and measurement off the map.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import OlMap from 'ol/Map';
@@ -18,6 +18,7 @@ import MeasurementPropertiesDialog from '@/components/measurements/MeasurementPr
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { PREF, getPref, setPref, _resetPrefListenersForTests } from '@/libs/preferences';
 import { readSource, ruleOf } from '@/specs/cssSource';
+import { isLabelShown, LABEL_OPEN_CLASS, LABELS_ON_HOVER_CLASS, LABELS_INERT_CLASS, ANNOTATIONS_HIDDEN_CLASS } from '../measureLabel';
 import { EPSG_32632_WKT } from '../surveyCrs.fixtures';
 
 let control;
@@ -65,9 +66,11 @@ const CONTOUR = {
     properties: { measurementType: 'contour', level: 10 }
 };
 
-/** The popups of the points on the map */
-const popups = () => map.getOverlays().getArray().map(o => o.getElement()).filter(el => el.classList.contains('ol-point-popup'));
-const button = (popup, action) => /** @type {HTMLElement} */ (popup.querySelector(`.ol-point-popup-${action}`));
+/** The labels on the map */
+const popups = () => map.getOverlays().getArray().map(o => o.getElement()).filter(el => el.classList.contains('ol-label'));
+const button = (popup, action) => /** @type {HTMLElement} */ (popup.querySelector(`.ol-label-${action}`));
+/** Whether the map shows a label now */
+const shown = label => isLabelShown(label, map.getViewport());
 /** Lets the answer of a question reach the code that awaited it */
 const settled = () => new Promise(resolve => setTimeout(resolve));
 const importSaved = (...features) => control.importFromGeoJSON({ type: 'FeatureCollection', features }).features;
@@ -142,7 +145,7 @@ describe('the popup of a saved point annotation', () => {
         const [point] = importSaved(SAVED_POINT);
         control.saveToUndoStack(point);
         point.getGeometry().setCoordinates(fromLonLat([31.14, -23.94]));
-        control.showPointPopup(point);
+        control.showLabel(point);
         expect(popups()).toHaveLength(1);
         expect(popups()[0].textContent).toContain('-23.940000, 31.140000');
 
@@ -178,64 +181,117 @@ describe('the popup of a drawn point annotation', () => {
     });
 });
 
-describe('hovering a measurement', () => {
-    it('leaves the popup of a point on show after the pointer leaves it', () => {
-        const [point] = importSaved(SAVED_POINT);
-        control._setHoveredFeature(point);
-        control._setHoveredFeature(null);
-        expect(popups()[0].classList.contains('ol-tooltip-hidden')).toBe(false);
-    });
+const AREA = {
+    type: 'Feature',
+    geometry: { type: 'Polygon', coordinates: [[[31.1361, -23.9395], [31.1371, -23.9395], [31.1371, -23.9385], [31.1361, -23.9395]]] },
+    properties: { measurementType: 'area', ref: 3 }
+};
 
-    // A loaded length or area shows its value as it did when it was drawn, hovered or not; the contours (made by a tool, by
-    // the hundred) and the analysis overlays show theirs while hovered only
-    it('shows the value of a loaded length and area at all times, as when they were drawn', () => {
-        const AREA = {
-            type: 'Feature',
-            geometry: { type: 'Polygon', coordinates: [[[31.1361, -23.9395], [31.1371, -23.9395], [31.1371, -23.9385], [31.1361, -23.9395]]] },
-            properties: { measurementType: 'area', ref: 3 }
-        };
-        for (const feature of importSaved(LINE, AREA)) {
+describe('hovering a measurement', () => {
+    // A contour (made by a tool, by the hundred) and the analysis overlays show their label while hovered only
+    it('opens the label of the hovered measurement and closes it again, whatever its kind', () => {
+        for (const feature of importSaved(SAVED_POINT, LINE, AREA, CONTOUR)) {
             const label = feature.get('measureTooltipElement');
-            expect(label.classList.contains('ol-tooltip-hidden')).toBe(false);
+            expect(shown(label)).toBe(feature.get('measurementType') !== 'contour');
             control._setHoveredFeature(feature);
+            expect(label.classList.contains(LABEL_OPEN_CLASS)).toBe(true);
+            expect(shown(label)).toBe(true);
             control._setHoveredFeature(null);
-            expect(label.classList.contains('ol-tooltip-hidden')).toBe(false);
+            expect(label.classList.contains(LABEL_OPEN_CLASS)).toBe(false);
         }
     });
 
-    it('still shows the label of a contour only while it is hovered', () => {
-        const [line] = importSaved(CONTOUR);
-        const label = line.get('measureTooltipElement');
-        expect(label.classList.contains('ol-tooltip-hidden')).toBe(true);
+    it('places the label it opens or closes, and no other', () => {
+        const [point, line] = importSaved(SAVED_POINT, LINE);
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(24);
+        const read = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function () {
+            measured.push(this);
+            opened.push(this.classList.contains(LABEL_OPEN_CLASS));
+            return 120;
+        });
+        const measured = [];
+        const opened = [];
+        map.getPixelFromCoordinate = () => [100, 100];
+        map.getSize = () => [400, 300];
+        control._setHoveredFeature(point);
+        expect(measured).toEqual([point.get('measureTooltipElement')]);
         control._setHoveredFeature(line);
-        expect(label.classList.contains('ol-tooltip-hidden')).toBe(false);
+        expect(measured.slice(1)).toEqual([point, line].map(f => f.get('measureTooltipElement')));
+
+        // All were placed around the open one: they are placed again when it closes, before the next one opens
+        map.dispatchEvent('moveend');
+        measured.length = 0;
+        opened.length = 0;
+        control._setHoveredFeature(point);
+        expect(measured).toHaveLength(3);
+        expect(measured[2]).toBe(point.get('measureTooltipElement'));
+        expect(opened).toEqual([false, false, true]);
+        read.mockRestore();
+        vi.restoreAllMocks();
+    });
+
+    it('keeps the label of a selected measurement open', () => {
+        const [line] = importSaved(LINE);
+        control.setListSelection([line]);
+        control._setHoveredFeature(line);
         control._setHoveredFeature(null);
-        expect(label.classList.contains('ol-tooltip-hidden')).toBe(true);
+        expect(line.get('measureTooltipElement').classList.contains(LABEL_OPEN_CLASS)).toBe(true);
+        control.setListSelection([]);
+        expect(line.get('measureTooltipElement').classList.contains(LABEL_OPEN_CLASS)).toBe(false);
+    });
+
+    it('opens the label of a measurement tapped on its label, and edits it from a double click on the label', () => {
+        const [line] = importSaved(LINE);
+        const label = line.get('measureTooltipElement');
+        const originalEvent = { target: label.querySelector('.ol-label-value') };
+        map.dispatchEvent({ type: 'singleclick', pixel: [10, 10], originalEvent });
+        expect(label.classList.contains(LABEL_OPEN_CLASS)).toBe(true);
+        map.dispatchEvent({ type: 'dblclick', pixel: [10, 10], originalEvent, stopPropagation: () => {}, preventDefault: () => {} });
+        expect(dialogs.at(-1).feature).toBe(line);
+    });
+
+    it('deletes a line from the button of its label once the user confirms', async () => {
+        const [line] = importSaved(LINE);
+        button(line.get('measureTooltipElement'), 'delete').click();
+        expect(dialogs.at(-1).component).toBe(ConfirmDialog);
+        dialogs.at(-1).answer('confirm');
+        await settled();
+        expect(control.source.getFeatures()).toHaveLength(0);
+        expect(popups()).toHaveLength(0);
+    });
+
+    it('keeps the buttons of a label while a vertex of its line is dragged', () => {
+        const [line] = importSaved(LINE);
+        const label = line.get('measureTooltipElement');
+        const edit = button(label, 'edit');
+        const before = label.querySelector('.ol-label-value').textContent;
+        line.getGeometry().appendCoordinate(fromLonLat([31.139, -23.9395]));
+        control.updateMeasurementValue(line);
+        expect(label.querySelector('.ol-label-value').textContent).not.toBe(before);
+        expect(button(label, 'edit')).toBe(edit);
     });
 });
 
-describe('the callouts toggle', () => {
+describe('the labels toggle', () => {
     const toggle = () => control.btnCallouts;
-    const onHover = () => map.getViewport().classList.contains('ol-point-callouts-hover');
-    // Shown: always, or (on hover) with the class the CSS shows it by (the rule is checked below)
-    const shown = popup => !onHover() || popup.classList.contains('ol-point-popup-shown');
+    const onHover = () => map.getViewport().classList.contains(LABELS_ON_HOVER_CLASS);
 
-    it('hides, on hover, the popups of the points that are not hovered: a rule of the map CSS', () => {
-        const css = readSource(__dirname, '../../../../css/ol-controls.css');
-        expect(ruleOf(css, '.ol-point-callouts-hover .ol-point-popup:not(.ol-point-popup-shown)')).toMatch(/display:\s*none/);
+    it('hides, on hover, the labels that are not open: a rule of the map CSS', () => {
+        const css = readSource(__dirname, '../../../../css/map-labels.css');
+        expect(css).toContain('.ol-labels-on-hover .ol-label:not(.ol-label-open),');
+        expect(ruleOf(css, '.ol-annotations-hidden .ol-label')).toMatch(/display:\s*none/);
     });
 
-    it('is shown while the map has a point annotation, pressed: callouts always shown', () => {
-        importSaved(LINE);
+    it('is shown while the map has a measurement, pressed: labels always shown', () => {
         expect(toggle().style.display).toBe('none');
-        importSaved(SAVED_POINT);
+        importSaved(LINE);
         expect(toggle().style.display).toBe('block');
         expect(toggle().getAttribute('aria-pressed')).toBe('true');
         expect(toggle().classList.contains('active')).toBe(true);
         expect(onHover()).toBe(false);
     });
 
-    it('switches to callouts on hover and back, and keeps the choice as the preference', () => {
+    it('switches to labels on hover and back, and keeps the choice as the preference', () => {
         importSaved(SAVED_POINT);
         toggle().click();
         expect(onHover()).toBe(true);
@@ -259,18 +315,16 @@ describe('the callouts toggle', () => {
         expect(control.btnCallouts.getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('on hover: a callout shows while its point is hovered, and the labels of the other measurements as before', () => {
-        const [point, line] = importSaved(SAVED_POINT, CONTOUR);
+    it('on hover: the label of a point, a line or an area shows while its annotation is hovered', () => {
+        const features = importSaved(SAVED_POINT, LINE, AREA);
         toggle().click();
-        const [popup] = popups();
-        expect(shown(popup)).toBe(false);
-        control._setHoveredFeature(point);
-        expect(shown(popup)).toBe(true);
-        control._setHoveredFeature(line);
-        expect(shown(popup)).toBe(false);
-        expect(line.get('measureTooltipElement').classList.contains('ol-tooltip-hidden')).toBe(false);
+        expect(popups().map(shown)).toEqual([false, false, false]);
+        control._setHoveredFeature(features[1]);
+        expect(popups().map(shown)).toEqual([false, true, false]);
+        control._setHoveredFeature(features[2]);
+        expect(popups().map(shown)).toEqual([false, false, true]);
         control._setHoveredFeature(null);
-        expect(line.get('measureTooltipElement').classList.contains('ol-tooltip-hidden')).toBe(true);
+        expect(popups().map(shown)).toEqual([false, false, false]);
     });
 
     it('on hover: the callout stays on show while the pointer moves from its point onto it, and goes when it leaves', () => {
@@ -281,7 +335,7 @@ describe('the callouts toggle', () => {
         move(map.getViewport());
         const [popup] = popups();
         expect(shown(popup)).toBe(true);
-        // Over the popup there is no measurement under the pointer, but the popup is the hovered point's
+        // Over the label there is no measurement under the pointer, but the label is the hovered point's
         at.mockReturnValue(null);
         move(button(popup, 'edit'));
         expect(shown(popup)).toBe(true);
@@ -319,11 +373,92 @@ describe('the callouts toggle', () => {
         expect(shown(popups()[0])).toBe(true);
     });
 
-    it('leaves the map showing every popup once the control is off it', () => {
+    it('leaves the map showing every label once the control is off it', () => {
         importSaved(SAVED_POINT);
         toggle().click();
         control.setMap(null);
         expect(onHover()).toBe(false);
+    });
+});
+
+describe('the hide toggle', () => {
+    const toggle = () => control.btnHide;
+    const hidden = () => map.getViewport().classList.contains(ANNOTATIONS_HIDDEN_CLASS);
+
+    it('hides the layer and the labels, keeps the hidden groups hidden when shown again, and stores nothing', () => {
+        const [point, line] = importSaved({ ...SAVED_POINT, properties: { ...SAVED_POINT.properties, groupId: 'g1' } }, LINE);
+        control.setGroupVisibility('g1', false);
+        expect(toggle().getAttribute('aria-label')).toBe('Hide annotations and measurements');
+        const stored = localStorage.length;
+
+        toggle().click();
+
+        expect(hidden()).toBe(true);
+        expect(control.getLayer().getVisible()).toBe(false);
+        expect(popups().map(shown)).toEqual([false, false]);
+        expect(toggle().getAttribute('aria-pressed')).toBe('true');
+        expect(toggle().getAttribute('aria-label')).toBe('Show annotations and measurements');
+        expect(localStorage).toHaveLength(stored);
+
+        toggle().click();
+
+        expect(hidden()).toBe(false);
+        expect(control.getLayer().getVisible()).toBe(true);
+        expect(control.isFeatureVisible(point)).toBe(false);
+        expect([shown(point.get('measureTooltipElement')), shown(line.get('measureTooltipElement'))]).toEqual([false, true]);
+    });
+
+    it('ends the tool in use, and nothing hidden is hovered, tapped or erased', () => {
+        const [line] = importSaved(LINE);
+        map.forEachFeatureAtPixel = (pixel, callback) => callback(line, control.getLayer());
+        control.onSelect('erase');
+
+        toggle().click();
+
+        expect(control.selectedTool).toBeNull();
+        expect(control.eraseAt(map, [0, 0])).toBeNull();
+        map.dispatchEvent({ type: 'singleclick', pixel: [10, 10] });
+        expect(line.get('measureTooltipElement').classList.contains(LABEL_OPEN_CLASS)).toBe(false);
+        expect(control.source.getFeatures()).toHaveLength(1);
+    });
+
+    it('stays on when a file is loaded', () => {
+        toggle().click();
+        importSaved(LINE);
+        expect(hidden()).toBe(true);
+        expect(popups().map(shown)).toEqual([false]);
+    });
+
+    it.each([
+        ['a tool is selected', () => control.onSelect('length')],
+        ['the edit mode starts', () => control.toggleEditMode()],
+        ['another drawing takes the tools', () => control.setToolsDisabled(true)],
+        ['the properties of a measurement open', () => control.openPropertiesDialog(control.source.getFeatures()[0])],
+        ['a measurement is shown on the map', () => control.fitFeatures(control.source.getFeatures())],
+        ['a link frames its annotation', () => control.focusItem('a1')]
+    ])('shows everything again when %s', (_, act) => {
+        importSaved({ ...LINE, properties: { ...LINE.properties, id: 'a1' } });
+        toggle().click();
+        act();
+        expect(hidden()).toBe(false);
+        expect(control.getLayer().getVisible()).toBe(true);
+        expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    });
+});
+
+describe('the labels while something else has the pointer', () => {
+    const inert = () => map.getViewport().classList.contains(LABELS_INERT_CLASS);
+
+    it.each([
+        ['a tool', () => control.onSelect('area'), () => control.handleStop()],
+        ['the edit mode', () => control.toggleEditMode(), () => control.toggleEditMode()],
+        ['another drawing', () => control.setToolsDisabled(true), () => control.setToolsDisabled(false)]
+    ])('take no event while %s is active', (_, start, stop) => {
+        expect(inert()).toBe(false);
+        start();
+        expect(inert()).toBe(true);
+        stop();
+        expect(inert()).toBe(false);
     });
 });
 
@@ -526,7 +661,7 @@ describe('the popup of a point for a user who cannot write the dataset', () => {
         expect(button(popup, 'copy')).not.toBeNull();
 
         writable = true;
-        control.refreshPointPopups();
+        control.refreshLabels();
         expect(popups()).toHaveLength(1);
         expect(['move', 'edit', 'copy', 'delete'].every(action => button(popups()[0], action))).toBe(true);
     });

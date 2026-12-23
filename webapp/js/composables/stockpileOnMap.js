@@ -17,7 +17,7 @@ import { unByKey } from 'ol/Observable';
 import { pathutils } from 'ddb';
 import { computeMaterialEstimate, materialOfSavedPile } from '@/libs/stockpileMaterials';
 import { stockpileLabel } from '@/libs/format';
-import { updateFeatureTooltip } from '@/libs/map/olMeasurementConverter';
+import { labelAt, labelFeatureAt, updateLabel } from '@/libs/map/measureLabel';
 import {
     COMPARISON_PROPERTIES, RESULT_PROPERTIES, comparisonOfProperties, propertiesOfComparison, propertiesOfResult, resultOfProperties,
     stockpilePolygonOf
@@ -64,13 +64,19 @@ export const onMapState = () => ({
 export const onMapMethods = {
     /**
      * A click on the map while the panel is open and no tool draws chooses what is under it: a pile of the
-     * list (its row is chosen and scrolled into view), else a pile on the map, which the panel then works on.
+     * list (its row is chosen and scrolled into view), else a pile on the map, which the panel then works on. A click on
+     * a label is on its measurement, not on what is under the label.
      */
     _onStockpileMapClick(evt) {
         const mc = this.measureControls;
         if (!this.stockpilePanelVisible || this.stockpileMode || !this.map) return;
         // A measure tool or the edit of the outlines uses the click for itself
         if (mc && (mc.selectedTool || mc.isEditMode)) return;
+        if (labelAt(evt)) {
+            // Nothing for the label of a measurement that is no pile
+            if (mc) this.selectStockpileFeature(labelFeatureAt(evt, toRaw(mc).source));
+            return;
+        }
         const map = toRaw(this.map);
         const rank = this._stockpilePreview ? this._stockpilePreview.pileAt(map, evt.pixel) : null;
         const listed = rank === null ? null : (this.stockpilePiles ?? []).find(pile => pile.id === rank);
@@ -247,7 +253,7 @@ export const onMapMethods = {
         applyProperties(feature, RESULT_PROPERTIES, propertiesOfResult({ ...volume, confidence: p.confidence, ...estimate }));
         this._storeComparison(feature, comparison);
         feature.set('tooltipText', stockpileLabel(feature.getProperties(), this.currentUnitPref));
-        updateFeatureTooltip(feature);
+        updateLabel(feature);
         // Its row in the list of the found piles has its volume and its outline
         this._syncPileRowOf(feature);
         if (feature.get('id') !== this._chosenStockpileFeatureId) return;
@@ -323,7 +329,7 @@ export const onMapMethods = {
     _markNotRecalculated(feature) {
         if (!this._stockpileFeatureById(feature.get('id'))) return;
         feature.set('tooltipText', `${stockpileLabel(feature.getProperties(), this.currentUnitPref)} (not recalculated)`);
-        updateFeatureTooltip(feature);
+        updateLabel(feature);
         if (typeof this.showFlash !== 'function') return;
         this.showFlash(isBaseMethod(feature.get('basePlaneMethod'))
             ? 'The volume of the pile could not be calculated for its new outline: the figures shown are those of the previous one.'

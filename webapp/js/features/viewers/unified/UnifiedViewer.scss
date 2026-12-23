@@ -1,9 +1,12 @@
 // The 3D viewer's overlays: toolbars, layer panel, badges.
 
-// The row of the measure toolbar at the top left: a 2.25rem button, the padding of the bar (0.25rem each side) and its border.
-// The badge of local coordinates goes below it on a phone
+// The widest the Layers panel gets; the row of the title and the tools (ViewerShell) stops before it
 #unified-viewer {
-    --unified-toolbar-height: calc(2.25rem + 2 * 0.25rem + 2 * var(--ddb-border-width));
+    --unified-layers-width: 16rem;
+}
+
+#unified-viewer:has(.layer-panel) {
+    --viewer-row-room-right: calc(var(--unified-layers-width) + 2 * var(--ddb-spacing-md));
 }
 
 #unified-viewer .giro3d-view {
@@ -18,14 +21,6 @@
     touch-action: none;
 }
 
-// The measurement toolbar (components/MeasureToolbar), top left
-#unified-viewer .measure-stack {
-    position: absolute;
-    top: var(--ddb-spacing-md);
-    left: var(--ddb-spacing-md);
-    z-index: 100;
-}
-
 #unified-viewer .layer-panel {
     position: absolute;
     top: var(--ddb-spacing-md);
@@ -37,7 +32,7 @@
     padding: 0.5rem 0.75rem;
     color: var(--ddb-text-on-dark);
     min-width: 10rem;
-    max-width: 16rem;
+    max-width: var(--unified-layers-width);
 }
 
 #unified-viewer .layer-panel-title {
@@ -62,12 +57,9 @@
     white-space: nowrap;
 }
 
+// In the row of the title and the tools: centred in the room they leave, and on a line under them when that is too little
 #unified-viewer .local-coords-badge {
-    position: absolute;
-    top: var(--ddb-spacing-md);
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 100;
+    margin: 0 auto;
     display: flex;
     align-items: center;
     gap: 0.4rem;
@@ -80,12 +72,13 @@
     pointer-events: none;
 }
 
-// A phone: the badge is no longer between the toolbar (left) and the Layers panel (right) at the top centre, where it
-// covers both; it goes under the toolbar row, at the left edge
+// A phone: a narrower Layers panel leaves the row its room, and the badge is at the left edge, under the toolbar
 @media (max-width: 575.98px) {
+    #unified-viewer {
+        --unified-layers-width: 10rem;
+    }
+
     #unified-viewer .local-coords-badge {
-        top: calc(var(--ddb-spacing-md) + var(--unified-toolbar-height) + var(--ddb-spacing-sm));
-        left: var(--ddb-spacing-md);
-        transform: none;
+        margin: 0;
     }
 }

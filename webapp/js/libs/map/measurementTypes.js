@@ -66,7 +66,7 @@ export const measurementDeleteName = item => item.name || descriptionFirstLine(i
 
 /**
  * The question asked before measurements are deleted, as libs/deleteConfirmation options: the same from the
- * measurement list, the delete button of a point's callout and the Delete of a properties dialog, on the map and in the
+ * measurement list, the delete button of a label and the Delete of a properties dialog, on the map and in the
  * 3D viewers. Each item is named by measurementDeleteName, with its value after it; one point is an "annotation",
  * anything else a "measurement" (several items are "<n> items" either way).
  * @param {{ name?: string, description?: string, type?: string, value?: string }[]} items

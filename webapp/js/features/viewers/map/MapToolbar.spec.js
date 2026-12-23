@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
+import PrimeVue from 'primevue/config';
 import MapToolbar from './MapToolbar.vue';
 
 const COMPARE = 'button[aria-label^="Compare"]';
@@ -179,22 +180,17 @@ describe('MapToolbar analysis buttons', () => {
     });
 });
 
-describe('MapToolbar back and copy link', () => {
-    const back = () => zones.topRight.querySelector('button[aria-label="Back to Dataset"]');
+describe('MapToolbar copy link', () => {
     const copyLink = () => zones.topRight.querySelector('button[aria-label="Copy link"]');
     const mountWith = (props, embed) => {
         wrapper = mount(MapToolbar, { props: { zones, ...props }, global: embed === undefined ? {} : { provide: { embed } } });
     };
 
-    it('shows Back when asked, and Copy link on the map viewer', () => {
-        mountWith({ showBack: true, copyLink: true });
-        expect(back()).not.toBeNull();
-        expect(copyLink()).not.toBeNull();
+    it('has Copy link on the map viewer, and not unless asked (the dataset map)', () => {
+        mountWith({ copyLink: true });
         expect(copyLink().title).toBe('Copy link');
-    });
-
-    it('has no Copy link unless asked (the dataset map)', () => {
-        mountWith({ showBack: true });
+        wrapper.unmount();
+        mountWith({});
         expect(copyLink()).toBeNull();
     });
 
@@ -210,44 +206,113 @@ describe('MapToolbar back and copy link', () => {
         expect(zones.topRight.querySelectorAll('[data-map-link-toggle]')).toHaveLength(1);
     });
 
-    it('has neither Back nor Copy link on an embedded map', () => {
-        mountWith({ showBack: true, copyLink: true }, true);
-        expect(back()).toBeNull();
+    it('has no Copy link on an embedded map, and keeps it when the app says the map is not embedded', () => {
+        mountWith({ copyLink: true }, true);
         expect(copyLink()).toBeNull();
         expect(zones.topRight.querySelector('button[aria-label="Reset View"]')).not.toBeNull();
-    });
-
-    it('keeps both when the app says the map is not embedded', () => {
-        mountWith({ showBack: true, copyLink: true }, false);
-        expect(back()).not.toBeNull();
+        wrapper.unmount();
+        mountWith({ copyLink: true }, false);
         expect(copyLink()).not.toBeNull();
     });
 });
 
-describe('MapToolbar on a map narrower than sm', () => {
-    const labels = () => [...zones.topRight.querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
-    const mountOn = (mapSize, props) => {
-        wrapper = mount(MapToolbar, {
-            props: { zones, showBack: true, copyLink: true, analysisEntry: { path: 'dsm.tif' }, rasterCount: 1, ...props },
-            global: { provide: { mapSize } }
-        });
+const labels = () => [...zones.topRight.querySelectorAll('button')].map(b => b.getAttribute('aria-label'));
+const railButton = label => zones.topRight.querySelector(`button[aria-label="${label}"]`);
+
+describe('MapToolbar save buttons', () => {
+    const mountWith = props => {
+        wrapper = mount(MapToolbar, { props: { zones, canSaveView: true, ...props } });
     };
 
-    it('leaves the Back button out of the rail, as the bar of the viewer has the way back', () => {
-        mountOn({ narrow: true });
-        expect(labels()).not.toContain('Back to Dataset');
+    it.each([
+        ['a map with no view to save (a reader, the dataset map)', { canSaveView: false, savedView: true }, []],
+        ['a new view', {}, ['Save view']],
+        ['a saved view', { savedView: true }, ['Save view', 'Save as new view']]
+    ])('are, for %s, %o', (_, props, expected) => {
+        mountWith(props);
+        expect(labels().filter(label => label.startsWith('Save'))).toEqual(expected);
     });
 
-    it('keeps the rail of a map viewer at 6 buttons with the Measure toggle: Reset, Fullscreen, Copy link and the two analysis tools', () => {
-        mountOn({ narrow: true });
-        // Fullscreen shows where the browser supports it (jsdom: not); the other four are always there
-        expect(labels().filter(l => l !== 'Fullscreen')).toEqual(['Reset View', 'Copy link', 'Raster Analysis', 'Stockpile Volume']);
+    it('ask to save, and to save as new, and say what they do', () => {
+        mountWith({ savedView: true });
+        expect(railButton('Save view').title).toBe('Save the changes to this view');
+        railButton('Save view').click();
+        railButton('Save as new view').click();
+        expect(wrapper.emitted('save')).toHaveLength(1);
+        expect(wrapper.emitted('save-as-new')).toHaveLength(1);
+    });
+
+    it('highlight Save view only while there is something to save', async () => {
+        mountWith({ savedView: true });
+        expect(railButton('Save view').classList).not.toContain('active');
+        await wrapper.setProps({ unsaved: true });
+        expect(railButton('Save view').classList).toContain('active');
+        expect(railButton('Save as new view').classList).not.toContain('active');
+    });
+
+    it('are off and busy while a save runs, and ask for nothing', () => {
+        mountWith({ savedView: true, saving: true });
+        for (const label of ['Save view', 'Save as new view']) {
+            expect(railButton(label).disabled).toBe(true);
+            expect(railButton(label).getAttribute('aria-busy')).toBe('true');
+            railButton(label).click();
+        }
+        expect(wrapper.emitted('save')).toBeUndefined();
+        expect(wrapper.emitted('save-as-new')).toBeUndefined();
+    });
+});
+
+describe('MapToolbar on a map narrower than sm', () => {
+    // A writer on the map viewer with everything on: the analysis tools and the report
+    const mountOn = props => {
+        wrapper = mount(MapToolbar, {
+            props: { zones, copyLink: true, report: true, canSaveView: true, savedView: true, analysisEntry: { path: 'dsm.tif' }, rasterCount: 1, ...props },
+            global: { plugins: [PrimeVue], provide: { mapSize: { narrow: true } } },
+            attachTo: document.body
+        });
+    };
+    const more = () => railButton('View actions');
+    const items = () => [...document.body.querySelectorAll('[role="menuitem"]')];
+    const openMenu = async () => {
+        more().click();
+        await flushPromises();
+    };
+
+    it('keeps the rail at 6 buttons with the Measure toggle: the saves, Report and Copy link are in one menu', () => {
+        // Fullscreen is offered where the browser has it, as here
+        HTMLElement.prototype.requestFullScreen = () => {};
+        mountOn();
+        delete HTMLElement.prototype.requestFullScreen;
+        expect(labels()).toEqual(['View actions', 'Reset View', 'Fullscreen', 'Raster Analysis', 'Stockpile Volume']);
         expect(labels().length + 1).toBeLessThanOrEqual(6);
+        expect(more().getAttribute('aria-haspopup')).toBe('true');
+        expect(more().getAttribute('aria-expanded')).toBe('false');
     });
 
-    it('keeps Back on a wider map', () => {
-        mountOn({ narrow: false });
-        expect(labels()).toContain('Back to Dataset');
+    it('has in the menu the saves, Report and Copy link, which ask for what their buttons do', async () => {
+        mountOn();
+        for (const at of [0, 1, 2, 3]) {
+            await openMenu();
+            expect(items().map(i => i.textContent.trim())).toEqual(['Save view', 'Save as new view', 'Report', 'Copy link']);
+            items()[at].querySelector('.p-menu-item-link').click();
+            await flushPromises();
+        }
+        for (const event of ['save', 'save-as-new', 'report', 'copy-link']) expect(wrapper.emitted(event), event).toHaveLength(1);
+    });
+
+    it('highlights the menu button while there is something to save, and shows it busy while a save runs', async () => {
+        mountOn({ unsaved: true });
+        expect(more().classList).toContain('active');
+        await wrapper.setProps({ saving: true });
+        expect(more().getAttribute('aria-busy')).toBe('true');
+        await openMenu();
+        expect(items().slice(0, 2).map(i => i.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
+    });
+
+    it('has no menu for a reader, whose Copy link stays in the rail', () => {
+        mountOn({ canSaveView: false, report: false });
+        expect(more()).toBeNull();
+        expect(railButton('Copy link')).not.toBeNull();
     });
 });
 
@@ -294,7 +359,7 @@ describe('MapToolbar glyphs', () => {
     it('are one glyph of the set per button, each for its meaning', async () => {
         const icons = await import('@/libs/glyphs');
         wrapper = mount(MapToolbar, {
-            props: { zones, showBack: true, copyLink: true, analysisEntry: { path: 'odm_dem/dsm.tif' }, rasterCount: 2, canCompare: true }
+            props: { zones, canSaveView: true, savedView: true, copyLink: true, analysisEntry: { path: 'odm_dem/dsm.tif' }, rasterCount: 2, canCompare: true }
         });
         const shown = zone => Object.fromEntries([...zone.querySelectorAll('button')].map(b => [b.getAttribute('aria-label'), b.querySelector('i').className]));
         const topRight = shown(zones.topRight);
@@ -302,7 +367,8 @@ describe('MapToolbar glyphs', () => {
         const { Fullscreen: fullscreen, ...others } = topRight;
         if (fullscreen !== undefined) expect(fullscreen).toBe(icons.FULLSCREEN_ICON);
         expect(others).toEqual({
-            'Back to Dataset': icons.BACK_ICON,
+            'Save view': icons.VIEWS_ICON,
+            'Save as new view': icons.SAVE_NEW_VIEW_ICON,
             'Reset View': icons.RESET_VIEW_ICON,
             'Copy link': icons.COPY_LINK_ICON,
             'Raster Analysis': icons.RASTER_ANALYSIS_ICON,

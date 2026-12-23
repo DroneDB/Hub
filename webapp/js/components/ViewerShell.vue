@@ -1,6 +1,6 @@
 <template>
-    <div ref="shellEl" class="viewer-shell" :class="{ dark, 'has-fullscreen-overlay': fullscreenOverlay }">
-        <div v-if="!embed" class="viewer-bar">
+    <div ref="shellEl" class="viewer-shell" :class="{ dark, 'has-overlay-title': titleOverView }">
+        <div v-if="!embed && titlePlace === 'bar'" class="viewer-bar">
             <RouterLink v-if="backLocation" :to="backLocation" class="viewer-back"
                         :title="backLabel" :aria-label="backLabel">
                 <i class="fa-solid fa-arrow-left" />
@@ -8,11 +8,13 @@
             <slot name="bar">
                 <span class="viewer-name" :title="shownName">{{ shownName }}</span>
             </slot>
-            <!-- A viewer without the navigation toolbar (the point cloud and the splat) has its fullscreen button here -->
-            <button v-if="fullscreenButton && canFullscreen" type="button" class="viewer-fullscreen" :title="fullscreenTitle"
-                    :aria-label="fullscreenLabel" :aria-pressed="isFullscreen" @click="toggleFullscreen">
-                <i :class="fullscreenIcon" />
-            </button>
+        </div>
+
+        <!-- In place of the bar: the title and the viewer's tools over the view. It stays where it is from the first moment,
+             over the loading, the errors, the page states and the build state -->
+        <div v-if="titlePlace === 'overlay'" class="viewer-overlay-row" :class="{ 'in-flow': rowInFlow }">
+            <ViewerTitle v-if="!embed" :back-to="backLocation" :back-label="backLabel" :name="shownName" />
+            <slot name="tools" />
         </div>
 
         <!-- The file or its dataset did not load: not found, no access, sign in, a link that cannot be read, a busy dataset -->
@@ -48,11 +50,6 @@
                     <Button v-if="build.link" as="router-link" :to="build.link.to" :label="build.link.label" :icon="build.link.icon"
                             severity="secondary" size="small" class="viewer-build-link" />
                 </div>
-                <!-- Embedded there is no view bar: the same button stands over the view, in the corner the viewer leaves free -->
-                <button v-if="fullscreenOverlay" type="button" class="viewer-fullscreen-overlay" :class="fullscreenCorner"
-                        :title="fullscreenTitle" :aria-label="fullscreenLabel" :aria-pressed="isFullscreen" @click="toggleFullscreen">
-                    <i :class="fullscreenIcon" />
-                </button>
                 <button v-if="settingsButton && ready" class="btn-settings" :class="settingsButton" :title="settingsTitle"
                         :aria-label="settingsTitle" :aria-expanded="settingsOpen" :aria-controls="panelId" @click="settingsOpen = !settingsOpen">
                     <i class="fa-solid fa-gear" />
@@ -109,23 +106,31 @@
 <script setup>
 /**
  * ViewerShell - the frame every file viewer shares: the view bar (the way back to the dataset
- * and the file name, or the viewer's own content in its `bar` slot; none when embedded), the
- * error message, the page state of a file that did not load (ResourceState, from `load-error`),
- * the loading indicator, the viewer area, an optional settings button with its panel, and an
- * optional navigation toolbar. A viewer whose file waits for its build passes the state in `build`
+ * and the file name, or the viewer's own content in its `bar` slot; none when embedded) or, in its
+ * place, the title over the view (below), the error message, the page state of a file that did not
+ * load (ResourceState, from `load-error`), the loading indicator, the viewer area, an optional
+ * settings button with its panel, and an optional navigation toolbar. A viewer whose file waits for its build passes the state in `build`
  * (useViewerBuild): the shell shows it, with the Build / Rebuild button (the `build` event), over the view.
  *
  * The settings open in a panel docked inside the viewer area, on the side of the settings button
  * (a default side when there is none, as in the splat viewer, which has its own button and sets
  * `settings-open`): not modal, Escape closes it, and it leaves the centre of the view clear.
  *
+ * A viewer that shows a scene or an image has no view bar (`title-place="overlay"`): ViewerTitle (the way back and the
+ * name; none when embedded) stands over the view at the top left, with what the viewer puts in the `tools` slot beside
+ * it, on a phone below it. While the shell shows the loading, an error or a page state, that row is in the flow and they
+ * start below it. A viewer sets on its shell `--viewer-row-inset` (the distance from the top and the left) and
+ * `--viewer-row-room-right` (what the row leaves free at the right edge); the shell sets `--viewer-title-room`, the
+ * height a title takes from the top of the view, for what a viewer stands under it. With `title-place="viewer"` the
+ * shell shows no bar and no title: the viewer draws its own ViewerTitle.
+ *
  * The navigation toolbar (`nav-toolbar`, once `ready`) has Home (the `home` event, also on the keys
  * Home, H and 0 unless a field has the focus), fullscreen of the shell and a "?" help that lists
  * the `gestures` the viewer passes in. A viewer adds its own buttons in the `nav` slot.
  *
  * Fullscreen of the shell is on the toolbar, and on the F key unless a field has the focus. A viewer
- * that has no navigation toolbar (`fullscreen-button`) has the same button, at the end of its view bar, and the F key;
- * embedded (no view bar) the button stands over the view, in its `fullscreen-corner`. The F key is not taken while a
+ * that has no navigation toolbar (`own-fullscreen`) has the F key too, and draws the button in a bar of its own from the
+ * exposed `fullscreen` ({ icon, label, attrs }: its glyph, its accessible name and what to bind on it; null where the browser cannot). The F key is not taken while a
  * modal dialog has the focus, when a handler before the shell has taken the key, or when the viewer's
  * `fullscreen-key` says the key is its own (it returns false: Potree's fly mode flies down on F).
  *
@@ -144,6 +149,7 @@ import { useDialogs } from '@/composables/useDialogs';
 import { useDatasetBusy } from '@/composables/useDatasetBusy';
 import ddb from 'ddb';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
+import ViewerTitle from '@/components/ViewerTitle.vue';
 import Message from '@/components/HubMessage.vue';
 import Button from 'primevue/button';
 import ResourceState from '@/components/ResourceState.vue';
@@ -163,7 +169,7 @@ const props = defineProps({
     loading: { type: Boolean, default: false },
     /** The error the file did not load with (useViewerEntry's `loadError`): its page state, or the message and the way back */
     loadError: { type: null, default: null },
-    /** The name in the view bar; the file the address names by default */
+    /** The name in the view bar or the title; the file the address names by default */
     name: { type: String, default: null },
     /** Dark viewer background (3D and panorama viewers) */
     dark: { type: Boolean, default: false },
@@ -176,14 +182,17 @@ const props = defineProps({
     settingsId: { type: String, default: undefined },
     /** Show the navigation toolbar (Home, fullscreen, help) once `ready`, and take the keys Home, H and 0 */
     navToolbar: { type: Boolean, default: false },
-    /** Show a fullscreen button in the view bar, and take the key F, for a viewer that has no navigation toolbar */
-    fullscreenButton: { type: Boolean, default: false },
-    /** Embedded, the corner of the view where the fullscreen button of `fullscreen-button` stands: the one the viewer leaves free */
-    fullscreenCorner: {
+    /**
+     * Where the way back and the name are: 'bar', a view bar above the view; 'overlay', over the view at the top left
+     * with the `tools` slot beside them; 'viewer', nowhere in the shell (the viewer draws them)
+     */
+    titlePlace: {
         type: String,
-        default: 'top-right',
-        validator: corner => ['top-right', 'bottom-right'].includes(String(corner))
+        default: 'bar',
+        validator: place => ['bar', 'overlay', 'viewer'].includes(String(place))
     },
+    /** The viewer has a fullscreen button of its own (the exposed `fullscreen`): take the key F, without a navigation toolbar */
+    ownFullscreen: { type: Boolean, default: false },
     /** Asked on the key F: false leaves the key to the viewer (a key of its own mode), anything else toggles fullscreen */
     fullscreenKey: { type: Function, default: null },
     /** The gestures the viewer understands, listed in the help of the toolbar: [{ input: 'Left drag', action: 'Rotate' }] */
@@ -202,7 +211,7 @@ const DEFAULT_PANEL_SIDE = 'right';
 const HOME_KEYS = ['Home', 'h', 'H', '0'];
 const FULLSCREEN_KEYS = ['f', 'F'];
 
-// Provided by the app: true on a page embedded in another one, which has no view bar
+// Provided by the app: true on a page embedded in another one, which has no view bar and no title
 const embed = inject('embed', false);
 const route = useRoute();
 const uid = useId();
@@ -243,8 +252,10 @@ const navSide = computed(() => (props.settingsButton === 'bottom-left' ? 'bottom
 const helpRows = computed(() => [...props.gestures, { input: 'Home, H or 0', action: 'Back to the framed view' }]);
 const canFullscreen = supportsFullScreen();
 const fullscreenTitle = computed(() => `${fullscreenLabel.value} (F)`);
-// Embedded, the fullscreen button of the view bar has no bar: it stands over the view (the frame of ShareEmbed allows fullscreen)
-const fullscreenOverlay = computed(() => !!embed && props.fullscreenButton && canFullscreen);
+
+const titleOverView = computed(() => props.titlePlace === 'overlay' && !embed);
+// What the shell shows at the top of the view starts below the title and the tools: their row takes its room meanwhile
+const rowInFlow = computed(() => titleOverView.value && (props.loading || !!error.value || !!props.loadError));
 
 // Escape closes the panel and the help, the topmost first (and returns the focus to what opened it)
 useOverlay({
@@ -269,6 +280,14 @@ function toggleFullscreen() {
     toggleFullScreenOf(fullscreenRoot());
 }
 
+// The button of a viewer's own bar: the name, the state and the glyph of the toolbar's button
+const fullscreen = computed(() => (props.ownFullscreen && canFullscreen ? {
+    icon: fullscreenIcon.value,
+    label: fullscreenLabel.value,
+    attrs: { title: fullscreenTitle.value, 'aria-pressed': isFullscreen.value, onClick: toggleFullscreen }
+} : null));
+defineExpose({ fullscreen });
+
 /** Typing in a field: the keys belong to it (a slider's Home goes to its start) */
 function isTyping(target) {
     return isTypingTarget(target) || (target instanceof Element && !!target.closest('[role="combobox"]'));
@@ -285,7 +304,7 @@ function onNavKey(e) {
     if (props.navToolbar && props.ready && HOME_KEYS.includes(e.key)) {
         e.preventDefault();
         goHome();
-    } else if (canFullscreen && FULLSCREEN_KEYS.includes(e.key) && ((props.navToolbar && props.ready) || props.fullscreenButton)
+    } else if (canFullscreen && FULLSCREEN_KEYS.includes(e.key) && ((props.navToolbar && props.ready) || props.ownFullscreen)
         && !e.defaultPrevented && !inModalDialog(e.target) && fullscreenKeyFree(e)) {
         e.preventDefault();
         // A held key repeats: one toggle per press
@@ -350,6 +369,7 @@ const stateMessage = computed(() => (loadKind.value === LoadErrorKind.INVALID_LI
 @use '../../css/overlay-button' as *;
 
 .viewer-shell {
+    position: relative;
     width: 100%;
     height: 100%;
     display: flex;
@@ -399,28 +419,9 @@ html:fullscreen .viewer-shell {
 }
 
 /* The name, or the viewer's own bar content, takes the rest of the line */
-.viewer-bar > :deep(:not(.viewer-back, .viewer-fullscreen)) {
+.viewer-bar > :deep(:not(.viewer-back)) {
     flex: 1 1 0;
     min-width: 0;
-}
-
-.viewer-fullscreen {
-    display: inline-flex;
-    flex-shrink: 0;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
-    margin-left: auto;
-    border: none;
-    border-radius: var(--ddb-radius-sm);
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-}
-
-.viewer-fullscreen:hover {
-    background: var(--ddb-bg-hover);
 }
 
 .viewer-name {
@@ -428,6 +429,48 @@ html:fullscreen .viewer-shell {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+// A title and a gap below it: a button, the padding of the surface on both sides and its border
+.viewer-shell.has-overlay-title {
+    --viewer-title-room: calc(2.25rem + 2 * 0.25rem + 2 * var(--ddb-border-width) + var(--ddb-spacing-sm));
+}
+
+$row-inset: var(--viewer-row-inset, var(--ddb-spacing-md));
+$row-room-right: var(--viewer-row-room-right, var(--ddb-spacing-md));
+
+// The title and the tools over the view: a line at the top left that wraps when the tools do not fit beside the title.
+// The view under its empty parts stays usable; what stands in it takes the pointer itself
+.viewer-overlay-row {
+    position: absolute;
+    top: $row-inset;
+    left: $row-inset;
+    right: $row-room-right;
+    z-index: 100;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ddb-spacing-sm);
+    pointer-events: none;
+}
+
+.viewer-overlay-row > :deep(*) {
+    min-width: 0;
+}
+
+.viewer-overlay-row.in-flow {
+    position: relative;
+    inset: auto;
+    flex-shrink: 0;
+    margin: $row-inset $row-room-right 0 $row-inset;
+}
+
+// A phone: the title has the first line, the tools are below it
+@media (max-width: 575.98px) {
+    .viewer-overlay-row {
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
 }
 
 .viewer-failed {
@@ -499,32 +542,6 @@ html:fullscreen .viewer-shell {
 /* A link that looks like the button next to it */
 .viewer-build-link {
     text-decoration: none;
-}
-
-/* Embedded: the fullscreen button over the view, in the corner the viewer leaves free (`fullscreen-corner`) */
-.viewer-fullscreen-overlay {
-    @include toolbar-button;
-
-    position: absolute;
-    z-index: 100;
-    background: var(--ddb-overlay-bg);
-    border: var(--ddb-border-width) solid rgba(var(--ddb-glass-rgb), 0.25);
-}
-
-.viewer-fullscreen-overlay.top-right {
-    top: var(--ddb-spacing-md);
-    right: var(--ddb-spacing-md);
-}
-
-.viewer-fullscreen-overlay.bottom-right {
-    bottom: var(--ddb-spacing-md);
-    right: var(--ddb-spacing-md);
-}
-
-/* The settings panel docked at the top right starts below the button (2.25rem), not over it */
-.viewer-fullscreen-overlay.top-right ~ .viewer-settings-panel.from-top.side-right {
-    top: calc(2 * var(--ddb-spacing-md) + 2.25rem);
-    max-height: calc(100% - 3 * var(--ddb-spacing-md) - 2.25rem);
 }
 
 .btn-settings {

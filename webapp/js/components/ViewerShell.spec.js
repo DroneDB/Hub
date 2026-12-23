@@ -1,6 +1,6 @@
 /**
  * ViewerShell, the frame of every viewer: the view bar
- * with the way back to the dataset and the file name (none when embedded), the page state of a
+ * with the way back to the dataset and the file name, or the title over the view (none when embedded), the page state of a
  * file that did not load, from its `load-error`, the navigation toolbar (Home, fullscreen, help)
  * and the docked settings panel.
  */
@@ -431,6 +431,62 @@ describe('ViewerShell settings panel', () => {
     });
 });
 
+describe('ViewerShell title over the view', () => {
+    const row = () => wrapper.find('.viewer-overlay-row');
+    const title = () => row().find('.viewer-title');
+    const tools = { tools: '<div class="own-tools">Tools</div>' };
+    const overlay = { titlePlace: 'overlay' };
+
+    it('replaces the bar by the way back and the name, with the tools of the viewer beside them', async () => {
+        await render(overlay, { slots: tools });
+        expect(bar().exists()).toBe(false);
+        expect(title().find('a.viewer-back').attributes('aria-label')).toBe('Back to the dataset');
+        expect(title().find('a.viewer-back').attributes('href')).toBe('/r/acme/site/files/odm/report');
+        expect(title().find('.viewer-name').text()).toBe('README.md');
+        expect(title().find('.viewer-name').attributes('title')).toBe('README.md');
+        expect(row().find('.own-tools').exists()).toBe(true);
+    });
+
+    it('stays the same element over the loading, a build state, a failure and a page state', async () => {
+        await render({ ...overlay, loading: true }, { path: viewerPath('images/x.tif') });
+        const element = title().element;
+        const inFlow = () => row().classes().includes('in-flow');
+        const steps = [
+            [{ loading: false }, false],
+            [{ build: { status: 'building', title: 'Building', text: '', error: '' } }, false],
+            [{ build: null, error: 'Save failed' }, true],
+            [{ error: '', loadError: new ApiError('Forbidden', 403) }, true]
+        ];
+        // What the shell shows at the top starts below the row: it takes its room meanwhile
+        expect(inFlow()).toBe(true);
+        for (const [props, expected] of steps) {
+            await wrapper.setProps(props);
+            expect(title().element, JSON.stringify(props)).toBe(element);
+            expect(inFlow(), JSON.stringify(props)).toBe(expected);
+        }
+        expect(wrapper.find('.resource-state').exists()).toBe(true);
+    });
+
+    it('while the dataset is busy the way back is the datasets list', async () => {
+        await render({ ...overlay, loadError: new ApiError('busy', 409, { datasetBusy: 'importing', taskId: 't', noRetry: true }) });
+        expect(title().find('a.viewer-back').attributes('href')).toBe('/r/acme');
+    });
+
+    it('embedded has no title, and the tools are still there', async () => {
+        await render({ ...overlay, loading: true }, { embed: true, slots: tools });
+        expect(title().exists()).toBe(false);
+        expect(row().find('.own-tools').exists()).toBe(true);
+        expect(row().classes()).not.toContain('in-flow');
+        expect(wrapper.element.classList.contains('has-overlay-title')).toBe(false);
+    });
+
+    it('a viewer that draws its own title has neither the bar nor the title of the shell', async () => {
+        await render({ titlePlace: 'viewer' }, { slots: tools });
+        expect(bar().exists()).toBe(false);
+        expect(row().exists()).toBe(false);
+    });
+});
+
 describe('ViewerShell fullscreen', () => {
     const request = vi.fn();
     const exit = vi.fn();
@@ -441,74 +497,75 @@ describe('ViewerShell fullscreen', () => {
         HTMLElement.prototype.requestFullScreen = request;
         document.exitFullscreen = exit;
     };
-    const barButton = () => wrapper.find('.viewer-bar .viewer-fullscreen');
     const setFullscreenElement = async element => {
         Object.defineProperty(document, 'fullscreenElement', { value: element, configurable: true });
         document.dispatchEvent(new Event('fullscreenchange'));
         await flushPromises();
     };
 
-    it('a viewer without the toolbar has the button in its view bar, which asks the page for fullscreen', async () => {
+    it.each([false, true])('gives a viewer with its own button what to show on it, and asks the page for fullscreen (embedded: %s)', async embed => {
         supportFullscreen();
-        await render({ fullscreenButton: true });
+        await render({ ownFullscreen: true }, { embed });
         expect(nav().exists()).toBe(false);
-        expect(barButton().attributes('aria-label')).toBe('Fullscreen');
-        expect(barButton().attributes('title')).toBe('Fullscreen (F)');
-        await barButton().trigger('click');
+        expect(wrapper.findAll('button')).toHaveLength(0);
+        const { label, attrs } = wrapper.vm.fullscreen;
+        expect(label).toBe('Fullscreen');
+        expect(attrs).toMatchObject({ title: 'Fullscreen (F)', 'aria-pressed': false });
+        attrs.onClick();
         expect(request).toHaveBeenCalledTimes(1);
         expect(request.mock.contexts[0]).toBe(document.documentElement);
-        expect(wrapper.element.classList.contains('viewer-shell')).toBe(true);
     });
 
     it('shows the way out and the compress icon while the browser is in fullscreen, and leaves it again', async () => {
         supportFullscreen();
-        await render({ fullscreenButton: true });
-        expect(barButton().find('i').classes()).toContain('fa-expand');
+        await render({ ownFullscreen: true });
+        expect(wrapper.vm.fullscreen.icon).toContain('fa-expand');
         await setFullscreenElement(wrapper.element);
-        expect(barButton().attributes('aria-label')).toBe('Exit fullscreen');
-        expect(barButton().attributes('aria-pressed')).toBe('true');
-        expect(barButton().find('i').classes()).toContain('fa-compress');
-        await barButton().trigger('click');
+        expect(wrapper.vm.fullscreen).toMatchObject({ label: 'Exit fullscreen', attrs: { 'aria-pressed': true } });
+        expect(wrapper.vm.fullscreen.icon).toContain('fa-compress');
+        wrapper.vm.fullscreen.attrs.onClick();
         expect(exit).toHaveBeenCalledTimes(1);
         await setFullscreenElement(null);
-        expect(barButton().attributes('aria-label')).toBe('Fullscreen');
+        expect(wrapper.vm.fullscreen.label).toBe('Fullscreen');
     });
 
-    it('has no button of the bar unless the viewer asks, where the browser cannot, or when the toolbar has it', async () => {
+    it('has no button for a viewer that did not ask, or where the browser cannot', async () => {
         supportFullscreen();
         await render({});
-        expect(barButton().exists()).toBe(false);
+        expect(wrapper.vm.fullscreen).toBeNull();
         wrapper.unmount();
         delete HTMLElement.prototype.requestFullScreen;
-        await render({ fullscreenButton: true });
-        expect(barButton().exists()).toBe(false);
+        await render({ ownFullscreen: true });
+        expect(wrapper.vm.fullscreen).toBeNull();
     });
 
-    it('the key F toggles fullscreen of the shell, with the toolbar or with the button of the bar', async () => {
+    it('the key F toggles fullscreen of the shell, with the toolbar or with the button of the viewer, embedded too', async () => {
         supportFullscreen();
         await render({ navToolbar: true, ready: true });
         expect(press('f').defaultPrevented).toBe(true);
         expect(press('F').defaultPrevented).toBe(true);
         expect(request).toHaveBeenCalledTimes(2);
         expect(request.mock.contexts[0]).toBe(document.documentElement);
-        wrapper.unmount();
-        request.mockClear();
-        await render({ fullscreenButton: true });
-        press('f');
-        expect(request).toHaveBeenCalledTimes(1);
-        expect(nav().exists()).toBe(false);
+        for (const embed of [false, true]) {
+            wrapper.unmount();
+            request.mockClear();
+            await render({ ownFullscreen: true }, { embed });
+            press('f');
+            expect(request).toHaveBeenCalledTimes(1);
+            expect(nav().exists()).toBe(false);
+        }
     });
 
     it('the key F leaves fullscreen when the browser is in it', async () => {
         supportFullscreen();
-        await render({ fullscreenButton: true });
+        await render({ ownFullscreen: true });
         await setFullscreenElement(wrapper.element);
         press('f');
         expect(exit).toHaveBeenCalledTimes(1);
         expect(request).not.toHaveBeenCalled();
     });
 
-    it('the key F is not taken while typing, with a modifier (Ctrl+F finds), on a held key, before ready or without the button', async () => {
+    it('the key F is not taken while typing, with a modifier (Ctrl+F finds), on a held key, before ready or without a button', async () => {
         supportFullscreen();
         await render({ navToolbar: true, ready: true });
         for (const tag of ['input', 'textarea', 'select']) {
@@ -531,84 +588,16 @@ describe('ViewerShell fullscreen', () => {
     });
 
     it('does not take the key F where the browser has no fullscreen, or after the shell is gone', async () => {
-        await render({ fullscreenButton: true });
+        await render({ ownFullscreen: true });
         expect(press('f').defaultPrevented).toBe(false);
         wrapper.unmount();
         supportFullscreen();
-        await render({ fullscreenButton: true });
+        await render({ ownFullscreen: true });
         const gone = wrapper;
-        await render({ fullscreenButton: true });
+        await render({ ownFullscreen: true });
         gone.unmount();
         press('f');
         expect(request).toHaveBeenCalledTimes(1);
-    });
-});
-
-describe('ViewerShell fullscreen when embedded', () => {
-    const request = vi.fn();
-    const exit = vi.fn();
-    const supportFullscreen = () => {
-        request.mockClear();
-        exit.mockClear();
-        HTMLElement.prototype.requestFullScreen = request;
-        document.exitFullscreen = exit;
-    };
-    const overlay = () => wrapper.find('.container-wrapper > button.viewer-fullscreen-overlay');
-
-    it('has no view bar, and the same button stands over the view, where it toggles fullscreen of the shell', async () => {
-        supportFullscreen();
-        await render({ fullscreenButton: true }, { embed: true });
-        expect(bar().exists()).toBe(false);
-        expect(wrapper.findAll('button.viewer-fullscreen')).toHaveLength(0);
-        expect(overlay().exists()).toBe(true);
-        expect(overlay().attributes('aria-label')).toBe('Fullscreen');
-        expect(overlay().attributes('title')).toBe('Fullscreen (F)');
-        expect(overlay().attributes('aria-pressed')).toBe('false');
-        expect(overlay().find('i').classes()).toContain('fa-expand');
-        await overlay().trigger('click');
-        expect(request).toHaveBeenCalledTimes(1);
-        expect(request.mock.contexts[0]).toBe(document.documentElement);
-
-        Object.defineProperty(document, 'fullscreenElement', { value: wrapper.element, configurable: true });
-        document.dispatchEvent(new Event('fullscreenchange'));
-        await flushPromises();
-        expect(overlay().attributes('aria-label')).toBe('Exit fullscreen');
-        expect(overlay().attributes('aria-pressed')).toBe('true');
-        expect(overlay().find('i').classes()).toContain('fa-compress');
-        await overlay().trigger('click');
-        expect(exit).toHaveBeenCalledTimes(1);
-    });
-
-    it('stands in the top right corner by default, or in the corner the viewer names, and marks the shell', async () => {
-        supportFullscreen();
-        await render({ fullscreenButton: true }, { embed: true });
-        expect(overlay().classes()).toContain('top-right');
-        expect(wrapper.element.classList.contains('has-fullscreen-overlay')).toBe(true);
-        wrapper.unmount();
-        await render({ fullscreenButton: true, fullscreenCorner: 'bottom-right' }, { embed: true });
-        expect(overlay().classes()).toContain('bottom-right');
-        expect(overlay().classes()).not.toContain('top-right');
-    });
-
-    it('the key F toggles it embedded too', async () => {
-        supportFullscreen();
-        await render({ fullscreenButton: true }, { embed: true });
-        expect(press('f').defaultPrevented).toBe(true);
-        expect(request).toHaveBeenCalledTimes(1);
-    });
-
-    it('is not over the view of a page that is not embedded, of a viewer that did not ask, or where the browser cannot', async () => {
-        supportFullscreen();
-        await render({ fullscreenButton: true });
-        expect(overlay().exists()).toBe(false);
-        expect(wrapper.element.classList.contains('has-fullscreen-overlay')).toBe(false);
-        wrapper.unmount();
-        await render({}, { embed: true });
-        expect(overlay().exists()).toBe(false);
-        wrapper.unmount();
-        delete HTMLElement.prototype.requestFullScreen;
-        await render({ fullscreenButton: true }, { embed: true });
-        expect(overlay().exists()).toBe(false);
     });
 });
 
@@ -623,7 +612,7 @@ describe('ViewerShell key F and the keys of others', () => {
         supportFullscreen();
         let flying = true;
         const fullscreenKey = vi.fn(() => !flying);
-        await render({ fullscreenButton: true, fullscreenKey });
+        await render({ ownFullscreen: true, fullscreenKey });
         const first = press('f');
         expect(first.defaultPrevented).toBe(false);
         expect(fullscreenKey).toHaveBeenCalledTimes(1);
@@ -643,7 +632,7 @@ describe('ViewerShell key F and the keys of others', () => {
 
     it('does not take F that a handler before it has taken', async () => {
         supportFullscreen();
-        await render({ fullscreenButton: true });
+        await render({ ownFullscreen: true });
         const canvas = document.createElement('div');
         document.body.append(canvas);
         canvas.addEventListener('keydown', e => e.preventDefault());
@@ -653,7 +642,7 @@ describe('ViewerShell key F and the keys of others', () => {
 
     it('does not take F while a modal dialog or a PrimeVue dialog has the focus, and takes it in a non-modal popup', async () => {
         supportFullscreen();
-        await render({ fullscreenButton: true });
+        await render({ ownFullscreen: true });
         const modal = document.createElement('div');
         modal.setAttribute('role', 'dialog');
         modal.setAttribute('aria-modal', 'true');

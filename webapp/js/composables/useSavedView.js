@@ -310,7 +310,7 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
     const canSave = () => canWrite.value && !embed && !busy.value && !!state.value;
 
     // One save at a time, from the click to the end of the write: the name prompt and the
-    // question about another writer's save are part of it, so a second click (on the view bar or
+    // question about another writer's save are part of it, so a second click (on the map toolbar or
     // the Copy link panel) while one of them is open does nothing. `busy` is the write alone.
     let saving = false;
 
@@ -467,7 +467,7 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
 
     // ---- Leave -----------------------------------------------------------------------------
 
-    // The changes the view bar calls unsaved, and the measurements of the map; a save that does not save (a
+    // The changes the map calls unsaved, and the measurements of the map; a save that does not save (a
     // cancelled name, a refused write) leaves them dirty, so the page stays
     const measurementsDirty = () => canWrite.value && measurements.isDirty();
     useLeaveGuard({

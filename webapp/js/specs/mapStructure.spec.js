@@ -25,7 +25,7 @@ describe('map family structure', () => {
         for (const f of ['MapViewer.vue', 'MapViewerPage.vue']) {
             expect(lines(f)).toBeLessThanOrEqual(200);
         }
-        for (const f of ['DatasetMap.vue', 'MapViewer.vue', 'MapViewerPage.vue', 'ViewBar.vue']) {
+        for (const f of ['DatasetMap.vue', 'MapViewer.vue', 'MapViewerPage.vue']) {
             expect(read(f)).not.toMatch(/\bmixins\s*:/);
         }
     });

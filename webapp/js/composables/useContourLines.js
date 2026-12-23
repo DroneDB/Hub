@@ -279,6 +279,8 @@ const definition = {
             };
             try {
                 this.measureControls.importFromGeoJSON(measurementsFc);
+                // New lines are seen
+                this.measureControls.setAnnotationsHidden?.(false);
                 this.measureControls.refreshButtons();
             } catch (e) {
                 console.warn('Could not import contours into measurement layer:', e);

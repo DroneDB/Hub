@@ -115,16 +115,16 @@ describe('controlOverlaps', () => {
         expect(report.blocked).toEqual([{ name: 'Polygon Selection', by: 'Map Settings', clipped: false }]);
     });
 
-    it('finds a control under the popup of a point: the popups are not controls, but what they cover is found', () => {
+    it('finds a control under the label of a point: the labels are not controls, but what they cover is found', () => {
         screen();
         const container = add(document.body, 'div', { class: 'map-container' }, [0, 100, 740, 360]);
         add(container, 'button', { 'aria-label': 'Zoom in' }, [16, 148, 48, 180]);
         const overlay = add(container, 'div', { class: 'ol-overlay-container' }, [0, 137, 318, 221]);
-        const popup = add(overlay, 'div', { class: 'ol-point-popup' }, [0, 137, 318, 221]);
-        add(popup, 'button', { 'aria-label': 'Copy' }, [280, 180, 310, 210]);
+        const label = add(overlay, 'div', { class: 'ol-label' }, [0, 137, 318, 221]);
+        add(label, 'button', { 'aria-label': 'Copy' }, [280, 180, 310, 210]);
         const report = controlOverlaps(container, { elementFromPoint: hitTest });
         expect(report.controls.map(c => c.name)).toEqual(['Zoom in']);
-        expect(report.blocked).toEqual([{ name: 'Zoom in', by: 'div.ol-point-popup', clipped: false }]);
+        expect(report.blocked).toEqual([{ name: 'Zoom in', by: 'div.ol-label', clipped: false }]);
     });
 
     it('checks the innermost control and leaves out what is not drawn', () => {

@@ -83,6 +83,7 @@ function start(controls) {
         },
         refreshButtons() {},
         setToolsDisabled: vi.fn(),
+        setAnnotationsHidden: vi.fn(),
         // The layer of the measurements (what a click on a pile of the map is looked for in)
         vector: { measurements: true },
         // As the measure control does: in the saved file, whatever else changed on the map
@@ -190,6 +191,24 @@ describe('the label of a measured pile in imperial', () => {
         expect(draft().get('tooltipText')).toBe('10,590.72 yd³ - Gravel - 1.416 ST/yd³');
         expect(draft().get('netVolume')).toBe(8097.19);
         expect(draft().get('materialDensity')).toBe(1.68);
+    });
+});
+
+describe('hidden measurements', () => {
+    it('are shown with a pile the user measures or chooses, not with the saved one the panel reads as it opens', async () => {
+        await measure('gravel');
+        expect(toolbar.setAnnotationsHidden).toHaveBeenCalledWith(false);
+        const feature = draft();
+        feature.set('id', 'p1');
+        savedFile = savedPile({});
+        toolbar.setAnnotationsHidden.mockClear();
+
+        pile.openStockpileVolume('dsm.tif');
+        await flushPromises();
+        expect(toolbar.setAnnotationsHidden).not.toHaveBeenCalled();
+
+        pile.selectStockpileFeature(feature);
+        expect(toolbar.setAnnotationsHidden).toHaveBeenCalledWith(false);
     });
 });
 
@@ -2597,7 +2616,7 @@ describe('a click on the map while the panel is open', () => {
     const previewLayer = () => olMap.value.getLayers().getArray().find(l => l.getZIndex() === 1500);
     const previewOf = id => previewLayer().getSource().getFeatures().find(f => f.get('pileId') === id);
     let hits;
-    const click = () => olMap.value.dispatchEvent({ type: 'singleclick', pixel: [10, 10] });
+    const click = target => olMap.value.dispatchEvent({ type: 'singleclick', pixel: [10, 10], originalEvent: { target } });
     const FOUND = {
         stockpiles: [
             { id: 0, polygon: POLYGON, estimatedVolume: 1, confidence: 0.9, areaM2: 50 },
@@ -2654,6 +2673,27 @@ describe('a click on the map while the panel is open', () => {
         click();
         expect(pile.stockpileChosenPile.value).toBeNull();
         expect(pile.stockpileResult.value).toBeNull();
+    });
+
+    it('on a label chooses the pile of the label, or nothing, not the pile under it', () => {
+        const labelOf = feature => {
+            const element = document.createElement('div');
+            element.className = 'ol-label';
+            feature.set('measureTooltipElement', element);
+            return element.appendChild(document.createElement('span'));
+        };
+        const length = new Feature({ measurementType: 'length', id: 'l1' });
+        source.addFeature(length);
+        const labelled = addPile({ title: 'Of the label' });
+        hits = [[previewLayer(), previewOf(1)], [toolbar.vector, addPile({ title: 'Under it' })]];
+
+        click(labelOf(length));
+        expect(pile.stockpileChosenPile.value).toBeNull();
+        expect(pile.stockpileTitle.value).toBe('');
+
+        click(labelOf(labelled));
+        expect(pile.stockpileChosenPile.value).toBeNull();
+        expect(pile.stockpileTitle.value).toBe('Of the label');
     });
 
     it('is not a choice while Click map or Draw runs, a measure tool is selected or the outlines are being edited', () => {

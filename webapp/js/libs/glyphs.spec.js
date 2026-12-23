@@ -105,10 +105,11 @@ describe('the glyphs drawn for the Hub', () => {
 describe('the files that show a meaning', () => {
     it.each([
         ['the map toolbar', '../features/viewers/map/MapToolbar.vue',
-            ['BACK_ICON', 'RESET_VIEW_ICON', 'useFullscreen', 'COPY_LINK_ICON', 'RASTER_ANALYSIS_ICON', 'STOCKPILE_ICON', 'DIRECTION_ICON',
+            ['VIEWS_ICON', 'SAVE_NEW_VIEW_ICON', 'VIEW_ACTIONS_ICON', 'RESET_VIEW_ICON', 'useFullscreen', 'COPY_LINK_ICON', 'RASTER_ANALYSIS_ICON', 'STOCKPILE_ICON', 'DIRECTION_ICON',
                 'FLIGHT_PATH_ICON', 'COMPARE_ICON', 'REPORT_ICON']],
         ['the measure tools of the map', './map/controls/measureControl.js',
             ['POINT_ICON', 'LENGTH_ICON', 'AREA_ICON', 'ERASE_ICON', 'EDIT_VERTICES_ICON', 'STOP_ICON', 'MEASUREMENT_LIST_ICON', 'CALLOUTS_ICON',
+                'ANNOTATIONS_SHOWN_ICON', 'ANNOTATIONS_HIDDEN_ICON',
                 'SAVE_ICON', 'CLEAR_ALL_ICON', 'EXPORT_ICON', 'DELETE_ICON', 'MEASURE_ICON', 'REFERENCES_ICON']],
         ['the export menus of the measurements', './map/measurementExportFormats.js',
             ['EXPORT_GEOJSON_ICON', 'EXPORT_CSV_ICON', 'EXPORT_KML_ICON', 'EXPORT_DXF_ICON']],

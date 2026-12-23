@@ -963,7 +963,7 @@ describe('useMapMeasurements', () => {
             controls.setMap(map);
             try {
                 await m.loadSavedMeasurements();
-                /** @type {HTMLElement} */ (document.querySelector('.ol-point-popup-edit')).click();
+                /** @type {HTMLElement} */ (document.querySelector('.ol-label-edit')).click();
 
                 const dialog = opened.at(-1);
                 expect(dialog.feature.get('name')).toBe('Gate');

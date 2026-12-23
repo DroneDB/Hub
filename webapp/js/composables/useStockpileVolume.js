@@ -61,6 +61,7 @@ import { EPSG } from '@/libs/constants';
 import { BASE_METHOD, PILE_OUTLINE, baseMethodFor, isBaseMethod } from '@/libs/stockpileBase';
 import { createFeatureScope } from '@/composables/featureScope';
 import { startDrawingSession } from '@/libs/map/drawingSession';
+import { updateLabel } from '@/libs/map/measureLabel';
 
 function stockpileStyle() {
     return analysisStyles({ width: 2, fill: ANALYSIS_FILL });
@@ -257,7 +258,7 @@ const definition = {
                 // with its polygon in the overlay.
                 const feature = this._stockpileFeatureById(saved.properties.id);
                 if (feature) {
-                    this.selectStockpileFeature(feature);
+                    this.selectStockpileFeature(feature, { reveal: false });
                 } else {
                     this._renderStockpilePolygon(saved.polygon);
                     this._showStockpile(saved.polygon, saved.properties, null);
@@ -301,11 +302,15 @@ const definition = {
          * Choose a pile that is on the map, saved or not: the panel shows it and works on it from now on (the
          * base, the material, the title and the description are its own, and Edit outline edits it).
          * @param {import('ol/Feature').default} feature  a feature of `measurementType` 'stockpile'
+         * @param {{ reveal?: boolean }} [options]  reveal: false when the panel takes the pile on its own (the saved one,
+         *   as it opens): hidden measurements stay hidden
          */
-        selectStockpileFeature(feature) {
+        selectStockpileFeature(feature, { reveal = true } = {}) {
             if (!feature || !feature.get || feature.get('measurementType') !== 'stockpile') return;
             const polygon = stockpilePolygonOf(feature, this._mapProjection());
             if (!polygon) return;
+            // A pile the user chose is seen
+            if (reveal) this.measureControls?.setAnnotationsHidden?.(false);
             const p = { ...feature.getProperties() };
             if (this._chosenStockpileFeatureId !== p.id) this._endStockpileEdit();
             this._stopStockpileInteractions();
@@ -943,6 +948,8 @@ const definition = {
                 metadata: { application: 'DroneDB Registry', kind: 'measurements' },
                 features
             });
+            // A new pile is seen
+            mc.setAnnotationsHidden?.(false);
             mc.refreshButtons();
             return features.map(f => f.properties.id);
         },
@@ -979,6 +986,7 @@ const definition = {
                 if (props[k] !== undefined) feature.set(k, props[k]);
                 else feature.unset && feature.unset(k);
             });
+            updateLabel(feature);
             feature.changed();
         },
 

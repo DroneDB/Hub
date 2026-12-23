@@ -199,7 +199,7 @@ test('the timeline shows one raster at a time and moving its slider is not a cha
     await page.goto(`${URL_}/r/${USER}/${DS}/view/${b64('2026-01-10_a.tif')}/map?add=${b64u('2026-02-10_b.tif')}`);
     await appReady(page);
     await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
-    const dirty = page.locator('.view-dirty:has-text("Unsaved changes")');
+    const dirty = page.locator('.map-view-state:has-text("Unsaved changes")');
     const saveView = async () => {
         await page.getByRole('button', { name: 'Save view', exact: true }).click();
         const dialog = page.locator('[role="dialog"]');

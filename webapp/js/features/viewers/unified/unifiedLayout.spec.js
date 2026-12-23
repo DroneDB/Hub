@@ -3,24 +3,20 @@ import { readSource, ruleOf, mediaBlock } from '@/specs/cssSource';
 
 // The overlays of the 3D viewer are CSS: the rules are read from the source
 const scss = readSource(__dirname, './UnifiedViewer.scss');
+const phone = mediaBlock(scss, 'max-width: 575.98px');
 
-describe('the local coordinates badge of the 3D viewer on a phone', () => {
-    it('is at the top centre from sm up, as it was', () => {
+describe('the row of the title and the tools of the 3D viewer', () => {
+    it('stops before the Layers panel, which is narrower on a phone', () => {
+        expect(ruleOf(scss, '#unified-viewer:has(.layer-panel)')).toMatch(
+            /--viewer-row-room-right:\s*calc\(var\(--unified-layers-width\) \+ 2 \* var\(--ddb-spacing-md\)\)/);
+        expect(ruleOf(scss, '#unified-viewer .layer-panel')).toMatch(/max-width:\s*var\(--unified-layers-width\)/);
+        expect(ruleOf(phone, '#unified-viewer')).toMatch(/--unified-layers-width:\s*10rem/);
+    });
+
+    it('holds the local coordinates badge in its flow: centred in what the tools leave, at the left edge on a phone', () => {
         const badge = ruleOf(scss, '#unified-viewer .local-coords-badge');
-        expect(badge).toMatch(/top:\s*var\(--ddb-spacing-md\)/);
-        expect(badge).toMatch(/left:\s*50%/);
-        expect(badge).toMatch(/transform:\s*translateX\(-50%\)/);
-    });
-
-    it('goes below the toolbar row, at the left edge, below sm: no longer over the toolbar and the Layers panel', () => {
-        const badge = ruleOf(mediaBlock(scss, 'max-width: 575.98px'), '#unified-viewer .local-coords-badge');
-        expect(badge).toMatch(/top:\s*calc\(var\(--ddb-spacing-md\) \+ var\(--unified-toolbar-height\) \+ var\(--ddb-spacing-sm\)\)/);
-        expect(badge).toMatch(/left:\s*var\(--ddb-spacing-md\)/);
-        expect(badge).toMatch(/transform:\s*none/);
-    });
-
-    it('measures the toolbar row from its parts: a 2.25rem button, 0.25rem of padding on each side and the border', () => {
-        expect(ruleOf(scss, '#unified-viewer')).toMatch(
-            /--unified-toolbar-height:\s*calc\(2\.25rem \+ 2 \* 0\.25rem \+ 2 \* var\(--ddb-border-width\)\)/);
+        expect(badge).toMatch(/margin:\s*0 auto/);
+        expect(badge).not.toMatch(/position:/);
+        expect(ruleOf(phone, '#unified-viewer .local-coords-badge')).toMatch(/margin:\s*0;/);
     });
 });

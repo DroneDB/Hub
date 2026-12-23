@@ -115,7 +115,7 @@
  * colours, the width of a line, the fill of an area) and Inspection (AnnotationFields: category, severity, status,
  * due date, assignee, in reports); and, when it is given a `photoContext`, its photos (AnnotationTabs). The parts stay
  * as the user left them (useFoldedSections); Inspection opens by itself when it has values or a field to fix. The one
- * dialog of a measurement, however it is opened (a double click, the edit button of a point's callout, the
+ * dialog of a measurement, however it is opened (a double click, the edit button of its label, the
  * measurement list, a point just placed).
  *
  * Emits `save` with the properties that apply to the geometry (a point has no width or fill; `coordinates`, its new

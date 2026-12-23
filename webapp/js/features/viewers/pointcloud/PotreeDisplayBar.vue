@@ -27,6 +27,11 @@
                 </select>
             </span>
         </div>
+        <div v-if="fullscreen" class="tool-group">
+            <button type="button" data-testid="display-fullscreen" :aria-label="fullscreen.label" v-bind="fullscreen.attrs">
+                <i :class="fullscreen.icon" />
+            </button>
+        </div>
     </OverlayToolbar>
 </template>
 
@@ -38,7 +43,7 @@
  * and follows what is done here (libs/potree/potreeTools). The colours offered follow the ranges that the loading of
  * the cloud fills. The unit is the viewer's (a preference of the user): the bar shows and changes it, and shows it
  * locked, with the reason, on a cloud whose lengths cannot be converted. Below sm (useStackedLayout) the views are one
- * choice and the colour has no name before it.
+ * choice and the colour has no name before it. Fullscreen, the shell's, is its last button.
  */
 import { ref, shallowRef, computed, watch, onBeforeUnmount } from 'vue';
 import OverlayToolbar from '@/components/OverlayToolbar.vue';
@@ -55,7 +60,9 @@ const props = defineProps({
     /** The Potree viewer, with its point cloud loaded */
     viewer: { type: Object, required: true },
     /** Why the unit cannot be chosen on this cloud; empty when it can */
-    unitsLockedReason: { type: String, default: '' }
+    unitsLockedReason: { type: String, default: '' },
+    /** The fullscreen button of the shell (ViewerShell's `fullscreen`); none when null */
+    fullscreen: { type: Object, default: null }
 });
 /** The unit of the measurements: 'metric' | 'imperial' */
 const unit = defineModel('unit', { type: String, required: true });

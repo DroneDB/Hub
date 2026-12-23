@@ -5,7 +5,7 @@
  * embedded frame. Its breakpoint is `sm` of libs/responsiveColumns.js.
  *
  *   narrow  - the map is narrower than `sm`: the layer panel starts folded, the stockpile settings
- *             fold when a mode is active, the Back button leaves the rail (the viewer bar has it);
+ *             fold when a mode is active, the saves of a view and its other actions share one button of the rail;
  *   short   - the map is lower than SHORT_MAP_PX, the height the toolbar rail needs to show its
  *             tools in full (6 buttons of the map, 5 measure tools and their gaps);
  *   compact - narrow or short: the measure tools go behind one 'Measure' toggle.

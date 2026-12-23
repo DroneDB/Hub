@@ -3,6 +3,19 @@
 @use '../../../../css/overlay-button' as *;
 
 #potree {
+    // The row of the title and the tools (ViewerShell): as far from the edges as the bar at the bottom, clear of the menu
+    // button of Potree at the top right, and over what Potree draws in the view
+    --viewer-row-inset: var(--ddb-spacing-sm);
+    --viewer-row-room-right: 4.5rem;
+
+    &:has(.potree-container.sidebar-open) {
+        --viewer-row-room-right: calc(var(--ddb-sidebar-width) + 4.5rem);
+    }
+
+    .viewer-overlay-row {
+        z-index: 1001;
+    }
+
     #potree_quick_buttons {
         left: auto !important;
         right: 3rem !important;
@@ -35,11 +48,6 @@
         // The sidebar lies under the view and shows where the open menu takes the room from it
         &.sidebar-open #potree_render_area {
             right: var(--ddb-sidebar-width);
-        }
-
-        // Embedded, the fullscreen button of the shell (bottom right) stays in the view, not over the open menu
-        &.sidebar-open ~ .viewer-fullscreen-overlay {
-            right: calc(var(--ddb-sidebar-width) + var(--ddb-spacing-md));
         }
 
         #potree_render_area>canvas {
@@ -207,23 +215,18 @@
         z-index: 999999999999 !important;
     }
 
-    // The two bars of the viewer, of one look (OverlayToolbar) and at one distance from the edges. Top left, what the
-    // user does to the cloud: the measuring tools, the clip volume, undo and Save. Bottom left, how the cloud is shown:
-    // the views, the colour of the points and the unit. Neither reaches the right edge of the view, where Potree has
-    // its menu button (top) and the shell its fullscreen button (bottom), nor lies over the open menu beside the view.
-    .tools-top,
+    // The two bars of the viewer, of one look (OverlayToolbar) and at one distance from the edges. Top left, in the row of
+    // the title, what the user does to the cloud: the measuring tools, the clip volume, undo and Save. Bottom left, how
+    // the cloud is shown: the views, the colour of the points, the unit and fullscreen; it does not lie over the open
+    // menu beside the view.
     .tools-bottom {
-        // The room of a button at the right edge of the view
-        --tools-room-right: 4.5rem;
+        --tools-room-right: var(--ddb-spacing-sm);
 
         position: absolute;
+        bottom: var(--ddb-spacing-sm);
         left: var(--ddb-spacing-sm);
         max-width: calc(100% - var(--ddb-spacing-sm) - var(--tools-room-right));
         z-index: 1001;
-    }
-
-    .tools-top {
-        top: var(--ddb-spacing-sm);
     }
 
     // The status of the export of the clipped points: a strip under the toolbar, an overlay of the dark view as the hints
@@ -234,6 +237,9 @@
 
         .heavy-task-status {
             @include overlay-surface;
+
+            // The row of the title and the tools takes no pointer: the strip has buttons
+            pointer-events: auto;
 
             --heavy-task-text: var(--ddb-text-on-dark);
             --heavy-task-text-soft: rgba(var(--ddb-glass-rgb), 0.8);
@@ -251,15 +257,8 @@
         }
     }
 
-    .tools-bottom {
-        bottom: var(--ddb-spacing-sm);
-    }
-
-    .potree-container.sidebar-open {
-        .tools-top,
-        .tools-bottom {
-            --tools-room-right: calc(var(--ddb-sidebar-width) + 4.5rem);
-        }
+    .potree-container.sidebar-open .tools-bottom {
+        --tools-room-right: calc(var(--ddb-sidebar-width) + var(--ddb-spacing-sm));
     }
 
     // The description of an annotation is the Hub's tooltip (updateAnnotationTooltip in libs/potree/measureLabels.js):
@@ -317,17 +316,18 @@
             &.sidebar-open #potree_sidebar_container {
                 visibility: visible;
             }
-
-            // The menu covers the view: the fullscreen button of the shell waits for it to close
-            &.sidebar-open ~ .viewer-fullscreen-overlay {
-                visibility: hidden;
-            }
         }
 
-        // The menu covers the view: the bars, which would lie over it, wait for it to close as the fullscreen button does
-        .potree-container.sidebar-open {
-            .tools-top,
-            .tools-bottom {
+        // The menu covers the view below its button: the bars, which would lie over it, wait for it to close. The title is
+        // above the menu and stays
+        .potree-container.sidebar-open .tools-bottom {
+            visibility: hidden;
+        }
+
+        &:has(.potree-container.sidebar-open) {
+            --viewer-row-room-right: 4.5rem;
+
+            .tools-top {
                 visibility: hidden;
             }
         }

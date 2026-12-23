@@ -1,7 +1,7 @@
 /**
  * Every immersive viewer has the fullscreen control of the ViewerShell: the 3D, model and Nexus viewers
- * through the navigation toolbar, the point cloud and the splat viewers through the button of the view bar,
- * which stands over the view when the viewer is embedded (ShareEmbed: a frame that allows fullscreen).
+ * through the navigation toolbar, the point cloud and the splat viewers through a button in a bar of their own,
+ * there when the viewer is embedded too (ShareEmbed: a frame that allows fullscreen).
  *
  * The attributes each viewer gives its <ViewerShell> are read from its template (the viewers themselves need WebGL), and
  * the real shell is mounted with them, embedded, as the frame of ShareEmbed shows it.
@@ -42,7 +42,7 @@ function shellOf(file) {
 
 /** The props of the shell that a viewer sets statically, camelCased */
 const staticProps = attributes => Object.fromEntries(Object.entries(attributes)
-    .filter(([name]) => name.startsWith('fullscreen-') || name === 'nav-toolbar')
+    .filter(([name]) => name === 'own-fullscreen' || name === 'nav-toolbar')
     .map(([name, value]) => [name.replace(/-(\w)/g, (_, c) => c.toUpperCase()), value]));
 
 let wrapper;
@@ -75,20 +75,17 @@ describe('the viewers of the Hub and their fullscreen control', () => {
     });
 
     it.each([
-        ['the point cloud viewer', '../features/viewers/pointcloud/PotreeViewer.vue', 'bottom-right'],
-        ['the splat viewer', '../features/viewers/splat/SplatViewer.vue', 'top-right']
-    ])('%s, embedded, has the fullscreen button over its view, in the %s corner, and it toggles the page fullscreen', async (_name, file, corner) => {
+        ['the point cloud viewer', '../features/viewers/pointcloud/PotreeViewer.vue'],
+        ['the splat viewer', '../features/viewers/splat/SplatViewer.vue']
+    ])('%s, embedded, gets the button of its own bar from its shell, and it toggles the page fullscreen', async (_name, file) => {
         const { attributes } = shellOf(file);
-        expect(attributes['fullscreen-button']).toBe(true);
+        expect(attributes['own-fullscreen']).toBe(true);
         HTMLElement.prototype.requestFullScreen = request;
         await mountEmbedded(staticProps(attributes));
-        expect(wrapper.find('.viewer-bar').exists()).toBe(false);
-        const button = wrapper.find('.container-wrapper > button.viewer-fullscreen-overlay');
-        expect(button.exists()).toBe(true);
-        expect(button.classes()).toContain(corner);
-        expect(button.attributes('aria-label')).toBe('Fullscreen');
-        expect(button.attributes('aria-pressed')).toBe('false');
-        await button.trigger('click');
+        const { label, attrs } = wrapper.vm.fullscreen;
+        expect(label).toBe('Fullscreen');
+        expect(attrs).toMatchObject({ 'aria-pressed': false });
+        attrs.onClick();
         expect(request).toHaveBeenCalledTimes(1);
         // The page goes fullscreen, not the shell: the dialogs, toasts and lists of PrimeVue are outside the shell
         expect(request.mock.contexts[0]).toBe(document.documentElement);
@@ -96,11 +93,6 @@ describe('the viewers of the Hub and their fullscreen control', () => {
 
     it('the point cloud viewer tells its shell when F is its own (PotreeViewer.spec has the rule)', () => {
         expect(shellOf('../features/viewers/pointcloud/PotreeViewer.vue').bound).toContain('fullscreen-key');
-    });
-
-    it('the splat viewer keeps its top right badges beside the button of the shell', () => {
-        const scss = readSource(__dirname, '../features/viewers/splat/Splat.scss');
-        expect(scss).toMatch(/#splat\.has-fullscreen-overlay \.top-right-stack \{\s*right: calc\(2 \* var\(--ddb-spacing-md\) \+ 2\.25rem\);/);
     });
 
     it('the map has its own Fullscreen button in its toolbar, named by the same state as the button of the viewers', () => {

@@ -90,6 +90,26 @@ describe('placeOverlay: a popup above its point (bottom-center, 12 px up)', () =
     });
 });
 
+describe('placeOverlay: a centred overlay moved sideways no further than its arrow follows (maxShift)', () => {
+    // 200 x 40, its arrow up to 88 px from its middle: above its anchor at 400, 300 it spans 300 to 500 and 248 to 288
+    const above = { left: 380, top: 240, right: 480, bottom: 290 };
+    const wide = { ...above, left: 250, right: 600 };
+    const below = { ...wide, top: 310, bottom: 360 };
+    it.each([
+        ['a control it is clear of within the limit', [400, 300], [{ ...above, left: 460 }], { positioning: 'bottom-center', offset: [-48, -12], shift: -48 }],
+        ['a control it is clear of only past the limit: below', [400, 300], [wide], { positioning: 'top-center', offset: [0, 12] }],
+        ['controls above and below past the limit: left out', [400, 300], [wide, below], { positioning: 'bottom-center', offset: [0, -12], covers: true }],
+        ['the left edge of the map within the limit', [12, 300], [], { positioning: 'bottom-center', offset: [88, -12], shift: 88 }],
+        ['the left edge of the map past the limit: left out', [11, 300], [], { positioning: 'bottom-center', offset: [89, -12], shift: 89, covers: true }],
+        ['the rail past the limit: left out', [725, 300], [wide], { positioning: 'bottom-center', offset: [-89, -12], shift: -89, covers: true }]
+    ])('%s', (_, pixel, controls, expected) => {
+        const input = { pixel, size: [200, 40], mapSize: MAP, railReserve: 64, base: POPUP, controls };
+        expect(placeOverlay({ ...input, maxShift: 88 })).toEqual(expected);
+        // No limit by default: whatever it takes
+        expect(placeOverlay(input).covers).toBeUndefined();
+    });
+});
+
 describe('keepOverlayInView', () => {
     afterEach(() => {
         vi.restoreAllMocks();
@@ -259,9 +279,11 @@ describe('mapControlBoxes', () => {
     });
 
     // On a phone the popups of points were drawn over the open panel of layers, its sliders and buttons under them
-    it('counts a panel over the bottom of the map that holds controls (the layers) as a control', () => {
-        const panel = boxed('raster-opacity-panel map-bottom-panel', [158, 560, 240, 150]);
-        const map = mapWith(panel);
+    it.each([
+        ['a panel over the bottom of the map that holds controls (the layers)', 'raster-opacity-panel map-bottom-panel'],
+        ['the way back and the name of the map viewer', 'viewer-title map-title']
+    ])('counts %s as a control', (_, className) => {
+        const map = mapWith(boxed(className, [158, 560, 240, 150]));
         expect(mapControlBoxes(/** @type {any} */ (map))).toEqual([{ left: 58, top: 360, right: 298, bottom: 510 }]);
     });
 

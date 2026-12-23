@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Keeps an overlay of the map (the label of a feature, the popup of a point) inside the visible
+ * Keeps an overlay of the map (the label of a feature, the popup of a photo) inside the visible
  * map: not under the toolbar rail on the right (the `--map-rail-reserve`
  * token of the map, css/ol-controls.css), not above its top edge, not below its bottom edge, and, when asked, a popup
  * off the controls of the map (the zoom buttons). The edges are those of the part of the map on the screen
@@ -24,7 +24,8 @@ const CONTROL_CLEARANCE_PX = 8;
  * @typedef {{ positioning: string, offset: number[], shift?: number, covers?: boolean }} Placement  an OpenLayers
  *   overlay's positioning and offset; `shift`: how far a centred overlay was moved sideways to stay in the map or clear
  *   of a control (px, + to the right), which the overlay takes back for what points at its anchor (the arrow of a
- *   popup); `covers`: no place beside its anchor keeps the popup off every control given (the map has to move)
+ *   popup); `covers`: no place beside its anchor keeps the popup off every control given (the map has to move), or
+ *   inside the map with a move sideways of at most `maxShift`
  */
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box  a box in the pixels of the map */
@@ -44,25 +45,31 @@ const CONTROL_CLEARANCE_PX = 8;
  *   ('center-right', offset x mirrored);
  * - centred (a popup): when it would cross the left edge of the map or reach into the rail it is moved sideways until it
  *   does not (`shift`); one wider than the room keeps its left edge in the map;
- * - above (a popup): when there is no room above the anchor it goes below it ('top-center', offset y mirrored);
+ * - above (a popup): when there is no room above the anchor it goes below it ('top-center', offset y mirrored, or the
+ *   `oppositeOffsetY` of the base when what stands below its anchor differs from what stands above);
  * - beside (a label): when it would cross the top or the bottom edge it is aligned to that edge;
  * - centred, over a control of the map (`controls`, the zoom buttons for one): it is moved sideways just past the
  *   control, or put on the other side of its anchor, whichever keeps it in the map and off every control with the least
- *   move (the same side first); when none does, it stays where the rules above put it, with `covers`.
+ *   move (the same side first); when none does, it stays where the rules above put it, with `covers`;
+ * - centred, with a limit of the move sideways (`maxShift`: how far the arrow of a label follows its anchor): no place
+ *   past the limit is taken, to stay in the map or off a control; when only such places are left, it `covers`.
  * The edges are those of `visible`, the part of the map on the screen (visibleMapBox), when it is given, else the map's;
  * the rail is still kept on the right.
- * @param {{ pixel: number[], size: number[], mapSize: number[], railReserve?: number, base: Placement, controls?: Box[],
- *   visible?: Box | null }} input
+ * @param {{ pixel: number[], size: number[], mapSize: number[], railReserve?: number, base: Placement & { oppositeOffsetY?: number }, controls?: Box[],
+ *   visible?: Box | null, maxShift?: number }} input
  *   `pixel` the anchor in the map, `size` the overlay's width and height, `mapSize` the map's, `controls` the boxes of
- *   the controls of the map (mapControlBoxes), `visible` the part of the map on the screen.
+ *   the controls of the map (mapControlBoxes), `visible` the part of the map on the screen, `maxShift` the most a centred
+ *   overlay may be moved sideways (px; no limit by default).
  * @returns {Placement}
  */
-export function placeOverlay({ pixel, size, mapSize, railReserve = FALLBACK_RAIL_PX, base, controls = [], visible = null }) {
+export function placeOverlay({ pixel, size, mapSize, railReserve = FALLBACK_RAIL_PX, base, controls = [], visible = null, maxShift = Infinity }) {
     const [x, y] = pixel;
     const [width, height] = size;
     const area = placementArea(mapSize, railReserve, visible);
     const [vertical, horizontal] = base.positioning.split('-');
     let [offsetX, offsetY] = base.offset;
+    // The offset on the other side of the anchor
+    let otherY = base.oppositeOffsetY ?? -offsetY;
     let v = vertical;
     let h = horizontal;
 
@@ -85,7 +92,7 @@ export function placeOverlay({ pixel, size, mapSize, railReserve = FALLBACK_RAIL
         // Above the anchor: its top is at y + offsetY - height
         if (y + offsetY - height < area.top) {
             v = 'top';
-            offsetY = -offsetY;
+            [offsetY, otherY] = [otherY, offsetY];
         }
     } else if (v === 'top') {
         if (y + offsetY + height > area.bottom) {
@@ -98,8 +105,9 @@ export function placeOverlay({ pixel, size, mapSize, railReserve = FALLBACK_RAIL
     }
 
     const placement = { positioning: `${v}-${h}`, offset: [offsetX, offsetY], ...(shift ? { shift } : {}) };
+    if (Math.abs(shift) > maxShift) return { ...placement, covers: true };
     if (h !== 'center' || (v !== 'top' && v !== 'bottom') || controls.length === 0) return placement;
-    return clearOfControls({ x, y, width, height, area, controls, v, offsetX, offsetY, shift, placement });
+    return clearOfControls({ x, y, width, height, area, controls, v, offsetX, offsetY, otherY, shift, maxShift, placement });
 }
 
 /**
@@ -109,7 +117,7 @@ export function placeOverlay({ pixel, size, mapSize, railReserve = FALLBACK_RAIL
  * @param {Box | null} visible
  * @returns {Box}
  */
-function placementArea([mapWidth, mapHeight], railReserve, visible) {
+export function placementArea([mapWidth, mapHeight], railReserve, visible) {
     const shown = visible ?? { left: 0, top: 0, right: mapWidth, bottom: mapHeight };
     return { ...shown, right: Math.min(shown.right, mapWidth - railReserve) };
 }
@@ -137,20 +145,24 @@ const popupBox = (/** @type {number} */ x, /** @type {number} */ y, /** @type {n
 /** Whether two boxes share some area (touching edges do not). */
 const overlaps = (/** @type {Box} */ a, /** @type {Box} */ b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
+/** Whether a box shares some area with one of `boxes`. @param {Box} box @param {Box[]} boxes */
+export const overlapsAny = (box, boxes) => boxes.some(other => overlaps(box, other));
+
 /**
  * The placement of a centred popup that covers no control: the one placeOverlay chose when it covers none, else a move
  * sideways that ends just past a control (the smallest first) on the side of the anchor placeOverlay chose, then on the
  * other side; each out of the rail and inside the map across. On the chosen side it may still reach past the top or the
  * bottom of a map lower than it (a phone turned): the map is moved to show it whole, and a move sideways keeps it off
- * the control it passed whatever that move is. The other side is taken only where it fits whole. None: the chosen
- * placement, with `covers`.
+ * the control it passed whatever that move is. The other side is taken only where it fits whole. None, or none within
+ * `maxShift` of its anchor: the chosen placement, with `covers`.
  * @param {{ x: number, y: number, width: number, height: number, area: Box, controls: Box[],
- *   v: string, offsetX: number, offsetY: number, shift: number, placement: Placement }} input  `area` where the popup may
- *   be (placementArea); `offsetX`, `offsetY`, `shift` and `placement` what placeOverlay chose
+ *   v: string, offsetX: number, offsetY: number, otherY: number, shift: number, maxShift: number, placement: Placement }} input
+ *   `area` where the popup may be (placementArea); `offsetX`, `offsetY`, `shift` and `placement` what placeOverlay chose,
+ *   `otherY` the offset on the other side of the anchor, `maxShift` the most it may be moved sideways
  * @returns {Placement}
  */
-function clearOfControls({ x, y, width, height, area, controls, v, offsetX, offsetY, shift, placement }) {
-    const coversNone = (/** @type {Box} */ box) => !controls.some(control => overlaps(box, control));
+function clearOfControls({ x, y, width, height, area, controls, v, offsetX, offsetY, otherY, shift, maxShift, placement }) {
+    const coversNone = (/** @type {Box} */ box) => !overlapsAny(box, controls);
     if (coversNone(popupBox(x, y, width, height, v, offsetX, offsetY))) return placement;
     // The offset before any move sideways, and the left edge of the popup there
     const unshifted = offsetX - shift;
@@ -158,8 +170,8 @@ function clearOfControls({ x, y, width, height, area, controls, v, offsetX, offs
     const moves = [shift, ...controls.flatMap(control => [
         control.right + CONTROL_CLEARANCE_PX - centredLeft,
         control.left - CONTROL_CLEARANCE_PX - width - centredLeft
-    ])].sort((a, b) => Math.abs(a - shift) - Math.abs(b - shift));
-    const sides = [{ v, offsetY, whole: false }, { v: v === 'bottom' ? 'top' : 'bottom', offsetY: -offsetY, whole: true }];
+    ])].filter(move => Math.abs(move) <= maxShift).sort((a, b) => Math.abs(a - shift) - Math.abs(b - shift));
+    const sides = [{ v, offsetY, whole: false }, { v: v === 'bottom' ? 'top' : 'bottom', offsetY: otherY, whole: true }];
     for (const side of sides) {
         for (const move of moves) {
             const box = popupBox(x, y, width, height, side.v, unshifted + move, side.offsetY);
@@ -210,10 +222,10 @@ export function mapBottomReserve(map) {
 
 /**
  * The controls over a map: those of OpenLayers (zoom, rotation, attribution) and the Hub's buttons, all `.ol-control`,
- * and the panels over the bottom of the map that hold controls (the layers with their opacity sliders,
+ * the way back and name of the map viewer (`.map-title`), and the panels over the bottom of the map that hold controls (the layers with their opacity sliders,
  * `.map-bottom-panel`): a popup over them would hide what the user opened them for
  */
-const MAP_CONTROL_SELECTOR = '.ol-control, .map-bottom-panel';
+export const MAP_CONTROL_SELECTOR = '.ol-control, .map-bottom-panel, .map-title';
 
 /**
  * The boxes of the controls shown over a map, in the pixels of the map (those of getPixelFromCoordinate): the controls
@@ -247,7 +259,7 @@ const controlScope = (/** @type {import('ol/Map').default} */ map) => map.getTar
 
 /**
  * Calls `onChange` when the controls over a map change: a panel over it appears, goes or changes size (the layers
- * panel unfolded, a layer added to it), so that what keeps off the controls (the popups of the points) is placed again;
+ * panel unfolded, a layer added to it), so that what keeps off the controls (the labels of the annotations) is placed again;
  * a move of the view is told by the map itself (moveend). The controls are those of mapControlBoxes in the map's
  * `.map-container`; one the page adds or takes away there is found when it does. Nothing without such a container.
  * @param {import('ol/Map').default} map
@@ -474,12 +486,12 @@ export function shiftOverlayIntoView(overlay, placed, { margin = 20 } = {}) {
  */
 export function clearSpotMove({ box, visible, controls = [], margin = 0 }) {
     const inside = box.left >= visible.left && box.right <= visible.right && box.top >= visible.top && box.bottom <= visible.bottom;
-    if (inside && !controls.some(control => overlaps(box, control))) return [0, 0];
+    if (inside && !overlapsAny(box, controls)) return [0, 0];
     // A place it is moved to keeps the clearance from every control
     const kept = controls.map(({ left, top, right, bottom }) => ({
         left: left - CONTROL_CLEARANCE_PX, top: top - CONTROL_CLEARANCE_PX, right: right + CONTROL_CLEARANCE_PX, bottom: bottom + CONTROL_CLEARANCE_PX
     }));
-    const coversNone = (/** @type {Box} */ candidate) => !kept.some(control => overlaps(candidate, control));
+    const coversNone = (/** @type {Box} */ candidate) => !overlapsAny(candidate, kept);
     const width = box.right - box.left;
     const height = box.bottom - box.top;
     const [lowX, highX] = [visible.left + margin, visible.right - margin - width];

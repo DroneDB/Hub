@@ -41,7 +41,7 @@ vi.mock('./measureTool', () => ({ MeasureTool: class { dispose() {} } }));
 
 const { default: UnifiedViewer } = await import('./UnifiedViewer.vue');
 
-const stubs = { ViewerShell: { template: '<div><slot /></div>' } };
+const stubs = { ViewerShell: { template: '<div><slot name="tools" /><slot /></div>' } };
 let wrapper;
 afterEach(() => { wrapper?.unmount(); wrapper = null; gate.buildOptions = null; });
 

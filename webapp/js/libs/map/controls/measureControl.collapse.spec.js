@@ -102,7 +102,7 @@ describe('the Measure toggle of the measure control', () => {
             'Point Annotation', 'Measure Length', 'Measure Area', 'Erase Measurement', 'Edit/Move Measurements', 'Stop Measuring'
         ]);
         expect(names('Manage Measurements')).toEqual([
-            'Measurement List', 'Always Show Point Callouts', 'Show References', 'Save Measurements', 'Clear All Measurements', 'Export Measurements',
+            'Measurement List', 'Hide annotations and measurements', 'Always show labels', 'Show References', 'Save Measurements', 'Clear All Measurements', 'Export Measurements',
             'Delete Saved Measurements'
         ]);
     });

@@ -22,7 +22,7 @@ import { readDatasetName } from '@/libs/api/registryUtils';
 import { downloadBlob } from '@/libs/download';
 import { notify } from '@/libs/notify';
 import { localDateStamp } from '@/libs/reports/pdf/pdfFileName';
-import { CALLOUTS_ON_HOVER_CLASS, POPUP_COVERS_CLASS, POPUP_SHOWN_CLASS } from '@/libs/map/pointPopup';
+import { isLabelShown, LABEL_BELOW_CLASS, LABEL_LEFT_OUT_CLASS } from '@/libs/map/measureLabel';
 
 /**
  * The raster layers on show, bottom first, as the engine draws them. What the screen draws is what a layer says (its
@@ -69,33 +69,28 @@ export function overlayLayersOf(map) {
 const textIn = (element, selector) => element.querySelector(selector)?.textContent?.trim() ?? '';
 
 /**
- * The text a measurement shows on the map, from its label: the name of a point (its reference is the badge the style of
- * the measurements draws), the name and the value of a length or an area. '' for a label that does not show now: a label
- * on hover that the pointer is not on, a popup left out because it would cover a control or another popup.
- * @param {Element} element  the element of the label
- * @param {boolean} onHover  the popups of the map show on hover only
+ * The text a measurement shows on the map, from its label: its name and its value (the reference of an annotation is the
+ * badge the style of the measurements draws). '' for a label that does not show now: one that shows while hovered and is
+ * not, one left out because it would cover a control or another label, and any while the measurements are hidden.
+ * @param {HTMLElement} element  the element of the label
+ * @param {Element | null | undefined} viewport  the viewport of the map
  */
-function labelText(element, onHover) {
-    if (element.classList.contains('ol-point-popup')) {
-        const hidden = element.classList.contains(POPUP_COVERS_CLASS) || (onHover && !element.classList.contains(POPUP_SHOWN_CLASS));
-        return hidden ? '' : textIn(element, '.ol-point-popup-title');
-    }
-    if (element.classList.contains('ol-tooltip-hidden')) return '';
-    const name = textIn(element, '.ol-tooltip-name');
-    const value = textIn(element, '.ol-tooltip-value');
-    if (!name && !value) return element.textContent?.trim() ?? '';
-    return name && value ? `${name}: ${value}` : name || value;
+function labelText(element, viewport) {
+    if (!isLabelShown(element, viewport) || element.classList.contains(LABEL_LEFT_OUT_CLASS)) return '';
+    return [textIn(element, '.ol-label-name'), textIn(element, '.ol-label-value')].filter(Boolean).join(': ');
 }
 
 /**
- * The labels of the measurements that are on the map now, at the place they are at.
+ * The labels of the measurements that are on the map now, where they are on the screen: the point of the map at the middle
+ * of the edge of the label that faces its anchor, so that the picture has them at the same place at any number of pixels.
  * @param {any} map
  * @param {any} measureControls
- * @returns {{ coordinate: number[], text: string }[]}
+ * @returns {{ coordinate: number[], text: string, edge: 'top' | 'bottom' }[]}  edge: which edge is at `coordinate`
  */
 export function measurementLabels(map, measureControls) {
     if (!measureControls) return [];
-    const onHover = !!map.getViewport()?.classList?.contains(CALLOUTS_ON_HOVER_CLASS);
+    const viewport = map.getViewport();
+    /** @type {{ coordinate: number[], text: string, edge: 'top' | 'bottom' }[]} */
     const labels = [];
     for (const feature of measureControls.getLayer().getSource().getFeatures()) {
         const overlay = feature.get('measureTooltip');
@@ -103,9 +98,15 @@ export function measurementLabels(map, measureControls) {
         const coordinate = overlay?.getPosition();
         // A measurement of a group that is hidden has neither its shape nor its label on the map
         if (!feature.get('measurementType') || !element || !coordinate || !measureControls.isFeatureVisible(feature)) continue;
-        if (element.style.display === 'none') continue;
-        const text = labelText(element, onHover);
-        if (text) labels.push({ coordinate, text });
+        const text = labelText(element, viewport);
+        if (!text) continue;
+        const [x, y] = map.getPixelFromCoordinate(coordinate);
+        const [dx, dy] = overlay.getOffset();
+        labels.push({
+            coordinate: map.getCoordinateFromPixel([x + dx, y + dy]),
+            text,
+            edge: element.classList.contains(LABEL_BELOW_CLASS) ? 'top' : 'bottom'
+        });
     }
     return labels;
 }

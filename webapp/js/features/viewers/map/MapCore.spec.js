@@ -5,7 +5,7 @@
  * OpenLayers is real.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mount, flushPromises } from '@vue/test-utils';
+import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import { defineComponent, h, nextTick, reactive } from 'vue';
 import { fromLonLat } from 'ol/proj';
 import ddb from 'ddb';
@@ -34,14 +34,15 @@ const file = entry => ({ path: `ddb://acme/site/${entry.path}`, entry, selected:
 const Toolbar = defineComponent({
     name: 'MapToolbar',
     props: {
-        showBack: Boolean, copyLink: Boolean, report: Boolean, saveView: Boolean, saveViewDisabled: Boolean, analysisEntry: { type: Object, default: null }, splitToggle: Boolean,
+        canSaveView: Boolean, savedView: Boolean, unsaved: Boolean, saving: Boolean, copyLink: Boolean, report: Boolean, saveView: Boolean, saveViewDisabled: Boolean, analysisEntry: { type: Object, default: null }, splitToggle: Boolean,
         displayOptions: Boolean, splitMode: Boolean, canCompare: Boolean, rasterCount: { type: Number, default: 0 }, saveImage: Boolean, imageBusy: Boolean,
         pickToCompare: { type: Boolean, default: true }, timelineToggle: Boolean, timelineOn: Boolean, splitUnavailableReason: { type: String, default: '' }
     },
-    emits: ['back', 'copy-link', 'report', 'save-view', 'save-image', 'analysis', 'toggle-split', 'compare-to', 'toggle-timeline'],
+    emits: ['save', 'save-as-new', 'copy-link', 'report', 'save-view', 'save-image', 'analysis', 'toggle-split', 'compare-to', 'toggle-timeline'],
     setup(props, { emit }) {
         return () => h('div', { 'data-stub': 'toolbar' }, [
-            h('button', { 'data-back': '', onClick: () => emit('back') }),
+            h('button', { 'data-save': '', onClick: () => emit('save') }),
+            h('button', { 'data-save-new': '', onClick: () => emit('save-as-new') }),
             h('button', { 'data-copy': '', onClick: () => emit('copy-link') }),
             props.report ? h('button', { 'data-report': '', onClick: () => emit('report') }) : null,
             props.saveView ? h('button', { 'data-save-view': '', onClick: () => emit('save-view') }) : null,
@@ -197,6 +198,15 @@ async function mountView(entries, { base = entries[0], state = {}, extra = {}, p
 
 afterEach(() => { wrapper?.unmount(); wrapper = null; });
 
+/** The container of the map has this size (jsdom has no layout: its elements have none), until `unsized` */
+const sized = (width, height) => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => height });
+};
+const unsized = () => {
+    delete HTMLElement.prototype.clientWidth;
+    delete HTMLElement.prototype.clientHeight;
+};
 const toolbar = () => wrapper.findComponent(Toolbar);
 const layerPanel = () => wrapper.findComponent(LayerPanel);
 const linkPanel = () => wrapper.findComponent(LinkPanel);
@@ -1453,15 +1463,7 @@ describe('the photo popup', () => {
 });
 
 describe('the size class of the map', () => {
-    /** The container of the map has this size (jsdom has no layout: its elements have none) */
-    const sized = (width, height) => {
-        Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width });
-        Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => height });
-    };
-    afterEach(() => {
-        delete HTMLElement.prototype.clientWidth;
-        delete HTMLElement.prototype.clientHeight;
-    });
+    afterEach(unsized);
     const classes = () => wrapper.find('.map-container').classes();
 
     it('is narrow and compact on a phone, whatever the window is', async () => {
@@ -1778,38 +1780,114 @@ describe('the item a link asks for (focusItem)', () => {
     });
 });
 
-describe('the Back button of the toolbar', () => {
-    const mountAt = async route => {
-        const push = vi.fn();
+describe('the title over the map viewer', () => {
+    const fileRoute = path => ({ name: 'MapViewer', params: { org: 'acme', ds: 'site', encodedPath: b64encode(path) }, query: {} });
+    const info = extra => ({ uid: 'v_1', name: 'Ortho over DSM', dirty: false, data: null, ...extra });
+    const mountViewer = async ({ embed = false, route = fileRoute(MAIN.path), ...props } = {}) => {
         wrapper = mount(MapCore, {
-            props: { files: [file(MAIN)], dataset, standalone: true, view: viewOf(MAIN, [MAIN]) },
-            global: { stubs, mocks: { $router: { push }, $route: route } },
+            props: { files: [file(MAIN)], dataset, standalone: true, view: viewOf(MAIN, [MAIN]), viewInfo: info(), canSave: true, ...props },
+            global: { stubs: { ...stubs, RouterLink: RouterLinkStub }, mocks: { $route: route }, provide: { embed } },
             attachTo: document.body
         });
         await settle();
-        await toolbar().find('[data-back]').trigger('click');
-        return push;
     };
-    const fileRoute = path => ({ name: 'MapViewer', params: { org: 'acme', ds: 'site', encodedPath: b64encode(path) }, query: {} });
+    const title = () => wrapper.find('.map-container > .map-title');
+    const state = () => wrapper.find('.map-view-state');
+    const toolbarProps = () => wrapper.findComponent(Toolbar).props();
 
-    it('goes to the folder of the file, which is selected, as the back arrow of the view bar does', async () => {
-        const push = await mountAt(fileRoute('flights/2024/dsm.tif'));
-        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site/files/flights/2024', state: { reveal: 'flights/2024/dsm.tif' } });
+    it('is in the map, with the way back and the name, on the map viewer alone: not on the dataset map nor embedded', async () => {
+        await mountViewer();
+        expect(title().find('.viewer-name').text()).toBe('Ortho over DSM');
+        expect(wrapper.find('.map-container').classes()).toContain('has-title');
+        for (const options of [{ standalone: false, view: null }, { embed: true }]) {
+            wrapper.unmount();
+            await mountViewer(options);
+            expect(title().exists()).toBe(false);
+            expect(wrapper.find('.map-container').classes()).not.toContain('has-title');
+        }
     });
 
-    it('goes to the root address for a file at the root', async () => {
-        const push = await mountAt(fileRoute('dsm.tif'));
-        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site', state: { reveal: 'dsm.tif' } });
+    it.each([
+        ['flights/2024/dsm.tif', { path: '/r/acme/site/files/flights/2024', state: { reveal: 'flights/2024/dsm.tif' } }],
+        ['dsm.tif', { path: '/r/acme/site', state: { reveal: 'dsm.tif' } }]
+    ])('goes back from %s to its folder, where it is selected', async (path, location) => {
+        await mountViewer({ route: fileRoute(path) });
+        expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual(location);
     });
 
     it('goes to the root address when the file path of the address cannot be read', async () => {
-        const push = await mountAt({ name: 'MapViewer', params: { org: 'acme', ds: 'site', encodedPath: '%%%' }, query: {} });
-        expect(push).toHaveBeenCalledWith({ path: '/r/acme/site' });
+        await mountViewer({ route: { name: 'MapViewer', params: { org: 'acme', ds: 'site', encodedPath: '%%%' }, query: {} } });
+        expect(wrapper.findComponent(RouterLinkStub).props('to')).toEqual({ path: '/r/acme/site' });
     });
 
-    it('takes the dataset from the address, not from the dataset it shows', async () => {
-        const push = await mountAt(fileRoute('flights/dsm.tif'));
-        expect(push.mock.calls[0][0].path).toBe('/r/acme/site/files/flights');
+    it('shows a name as text, never as markup', async () => {
+        const name = '<img src=x onerror=alert(1)>';
+        await mountViewer({ viewInfo: info({ name }) });
+        expect(title().find('.viewer-name').text()).toBe(name);
+        expect(title().find('img').exists()).toBe(false);
+    });
+
+    it.each([
+        ['a new view', { uid: '' }, 'Not saved'],
+        ['a changed view', { dirty: true }, 'Unsaved changes'],
+        ['a saved view as it is', {}, '']
+    ])('says what a user who can save has yet to save of %s, and has the toolbar highlight it', async (_, extra, text) => {
+        await mountViewer({ viewInfo: info(extra) });
+        expect(state().exists() ? state().text() : '').toBe(text);
+        expect(toolbarProps()).toMatchObject({ canSaveView: true, savedView: extra.uid !== '', unsaved: !!text });
+    });
+
+    it('has the name alone for a reader, whose toolbar saves nothing', async () => {
+        await mountViewer({ canSave: false, viewInfo: info({ uid: '', dirty: true }) });
+        expect(title().find('.viewer-name').exists()).toBe(true);
+        expect(state().exists()).toBe(false);
+        expect(toolbarProps()).toMatchObject({ canSaveView: false, unsaved: false });
+    });
+
+    it('shows the state of a narrow map as a dot with its text for a screen reader and a pointer', async () => {
+        sized(360, 640);
+        try {
+            await mountViewer({ viewInfo: info({ dirty: true }) });
+        } finally {
+            unsized();
+        }
+        expect(state().text()).toBe('');
+        expect(state().attributes()).toMatchObject({ role: 'img', 'aria-label': 'Unsaved changes', title: 'Unsaved changes' });
+    });
+
+    it('passes on the saves of the toolbar, and tells it while one runs', async () => {
+        await mountViewer({ saving: true });
+        expect(toolbarProps().saving).toBe(true);
+        await toolbar().find('[data-save]').trigger('click');
+        await toolbar().find('[data-save-new]').trigger('click');
+        expect(wrapper.emitted('save')).toHaveLength(1);
+        expect(wrapper.emitted('saveAsNew')).toHaveLength(1);
+    });
+});
+
+describe('a press on the label of a measurement', () => {
+    it('does not reach the photo under it: no popup, no selection, no tooltip', async () => {
+        await mountView([MAIN]);
+        const closed = vi.spyOn(wrapper.vm.$refs.filePopup, 'close');
+        const select = vi.spyOn(wrapper.vm, 'selectAt').mockImplementation(() => {});
+        const label = document.createElement('div');
+        label.className = 'ol-label';
+        const event = { pixel: [0, 0], coordinate: [0, 0], originalEvent: { target: label.appendChild(document.createElement('span')) } };
+        wrapper.vm.tooltipElement.style.display = 'block';
+
+        wrapper.vm.selectSingle = true;
+        wrapper.vm.onMapClick(event);
+        expect(select).not.toHaveBeenCalled();
+        wrapper.vm.selectSingle = false;
+        wrapper.vm.onMapClick(event);
+        wrapper.vm.onMapDoubleClick(event);
+        expect(closed).not.toHaveBeenCalled();
+        wrapper.vm.onPointerMove(event);
+        expect(wrapper.vm.tooltipElement.style.display).toBe('none');
+
+        // The contrast: the same press beside the label closes the popup of the photo before it
+        wrapper.vm.onMapClick({ ...event, originalEvent: { target: document.body } });
+        expect(closed).toHaveBeenCalledTimes(1);
     });
 });
 

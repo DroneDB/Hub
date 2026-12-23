@@ -112,7 +112,7 @@ test('at 390x844: a map with two layers has no panel over it on load, and a rail
     // The layer panel is folded to its header: no row, no slider
     assert.equal(await page.locator('.raster-opacity-panel.is-folded').count(), 1);
     assert.equal(await page.locator('.raster-opacity-row:visible').count(), 0, 'the layer panel is open on load');
-    // The rail: Reset, Fullscreen, Copy link, two analysis tools and the Measure toggle
+    // The rail: View actions, Reset, Fullscreen, two analysis tools and the Measure toggle
     assert.ok(await railButtons(page).count() <= 6, 'the rail has more than 6 buttons on load');
     assert.equal(await page.locator('.ol-measure-toggle button:visible').count(), 1);
     assert.equal(await page.locator('.ol-measure-control [aria-label="Measure Length"]:visible').count(), 0);
@@ -122,15 +122,16 @@ test('at 390x844: a map with two layers has no panel over it on load, and a rail
     assert.ok(!intersects(rail, panel), 'the layer panel is under the rail');
 });
 
-test('at 390x844: the Measure toggle opens the tools, and the saves of the view bar are in a menu', async () => {
+test('at 390x844: the Measure toggle opens the tools, and the saves of the view are in a menu', async () => {
     const page = await newPage(PHONE, { touch: true });
     await openMap(page, ORTHO);
     await page.locator('.ol-measure-toggle button').click();
     await page.locator('.ol-measure-control [aria-label="Measure Length"]').waitFor({ state: 'visible' });
-    // The bar of the viewer: the way back, the name and one menu button, not two Save buttons
-    const bar = page.locator('.viewer-bar');
-    assert.equal(await bar.locator('button:has-text("Save")').count(), 0);
-    await bar.locator('button[aria-label="View actions"]').click();
+    // No band over the map: the way back and the name are on it, the saves behind one button of the rail, not two
+    assert.equal(await page.locator('.viewer-bar').count(), 0);
+    assert.equal(await page.locator('.map-title a.viewer-back').count(), 1);
+    assert.equal(await page.locator('.ol-map-buttons button[aria-label^="Save"]').count(), 0);
+    await page.locator('.ol-map-buttons button[aria-label="View actions"]').click();
     await page.locator('[role="menuitem"]:has-text("Save")').first().waitFor({ state: 'visible' });
 });
 
@@ -190,7 +191,7 @@ test('at 390x844: the Local coordinates badge, the measure toolbar and the Layer
     await appReady(page);
     await page.waitForSelector('#unified-viewer .local-coords-badge', { timeout: 60000 });
     const badge = await page.locator('#unified-viewer .local-coords-badge').boundingBox();
-    const toolbar = await page.locator('#unified-viewer .toolbar-buttons').boundingBox();
+    const toolbar = await page.locator('#unified-viewer [aria-label="Measure"]').boundingBox();
     assert.ok(!intersects(badge, toolbar), 'the badge overlaps the measure toolbar');
     if (await page.locator('#unified-viewer .layer-panel').count()) {
         assert.ok(!intersects(badge, await page.locator('#unified-viewer .layer-panel').boundingBox()), 'the badge overlaps the Layers panel');

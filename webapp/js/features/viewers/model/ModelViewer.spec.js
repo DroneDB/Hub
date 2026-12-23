@@ -27,7 +27,8 @@ vi.mock('@/libs/tasks/taskMonitor', () => ({
 const checker = vi.hoisted(() => ({ check: vi.fn() }));
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ __esModule: true, default: checker }));
 // The viewers are tested on their own: here they only say which one was opened
-vi.mock('./Bm3dViewer.vue', () => ({ __esModule: true, default: { name: 'Bm3dViewer', props: ['entry', 'dataset'], template: '<div class="bm3d" />' } }));
+const bm3dViewer = vi.hoisted(() => ({ __esModule: true, default: { name: 'Bm3dViewer', props: ['entry', 'dataset'], template: '<div class="bm3d" />' } }));
+vi.mock('./Bm3dViewer.vue', () => bm3dViewer);
 vi.mock('./LegacyNexusViewer.vue', () => ({ __esModule: true, default: { name: 'LegacyNexusViewer', props: ['entry', 'dataset'], template: '<div class="legacy" />' } }));
 
 const { default: ModelViewer } = await import('./ModelViewer.vue');
@@ -129,5 +130,42 @@ describe('ModelViewer: a model whose build did not make it', () => {
         await open(entry(undefined));
         expect(wrapper.find('.shell').text()).toContain('An error occurred while checking file availability');
         expect(wrapper.find('.bm3d').exists()).toBe(false);
+    });
+});
+
+describe('ModelViewer: while the code of the viewer loads', () => {
+    const shell = () => wrapper.findComponent(ViewerShell);
+    // The page and its viewer from fresh modules: the import of the viewer waits for `loaded`
+    async function openWith(loaded) {
+        vi.resetModules();
+        vi.doMock('./Bm3dViewer.vue', async () => {
+            await loaded;
+            return bm3dViewer;
+        });
+        source.entry = entry([BM3D]);
+        const { default: Page } = await import('./ModelViewer.vue');
+        wrapper = mount(Page, { global: { stubs: { ViewerShell } } });
+        await vi.waitFor(() => expect(checker.check).toHaveBeenCalled());
+        await flushPromises();
+    }
+    afterEach(() => { vi.doMock('./Bm3dViewer.vue', () => bm3dViewer); vi.resetModules(); });
+
+    it('keeps the shell, with its way back, loading until the viewer is there', async () => {
+        let arrive;
+        await openWith(new Promise(resolve => { arrive = resolve; }));
+        expect(shell().props('loading')).toBe(true);
+        arrive();
+        await vi.waitFor(() => expect(wrapper.find('.bm3d').exists()).toBe(true));
+        expect(shell().exists()).toBe(false);
+    });
+
+    it('says in the shell that the viewer did not load', async () => {
+        const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const lost = Promise.reject(new Error('Loading chunk model-bm3d failed'));
+        lost.catch(() => {});
+        await openWith(lost);
+        await vi.waitFor(() => expect(shell().props('error')).toContain('The model viewer could not be loaded'));
+        expect(shell().props('loading')).toBe(false);
+        log.mockRestore();
     });
 });

@@ -1,0 +1,186 @@
+/**
+ * The labels of the measurements and point annotations on the map (libs/map/measureLabel.js): small and dark in both
+ * themes, as the panels over the map, with the colour of the annotation as their accent. At rest the name and the value;
+ * open (hovered, tapped or selected), also the description and the buttons.
+ */
+.ol-label {
+    --ol-label-background: rgba(var(--ddb-shade-rgb), 0.85);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    /* Never wider than a phone: the description wraps (the placement then keeps the label in the map) */
+    max-width: calc(100vw - 1rem);
+    background: var(--ol-label-background);
+    color: var(--ddb-text-on-dark);
+    border-left: 0.25rem solid var(--ol-label-accent, var(--ddb-measure-color));
+    border-radius: 0.25rem;
+    box-shadow: 0 0.125rem 0.5rem rgba(var(--ddb-shade-rgb), 0.25);
+    font-size: 0.75rem;
+    white-space: nowrap;
+    /* A drag on a label moves the map: it selects no text */
+    user-select: none;
+    cursor: pointer;
+    /* Dark in both themes: the ring of the dark surfaces */
+    --ddb-focus-ring-color: var(--ddb-focus-ring-on-dark);
+}
+
+.ol-label::after {
+    content: "";
+    position: absolute;
+    bottom: -0.5rem;
+    /* Over its anchor: the middle, unless the label was moved sideways to stay in the map (measureLabel.js), never past
+       the rounded corners */
+    left: clamp(0.75rem, calc(50% + var(--ol-label-arrow-shift, 0px)), calc(100% - 0.75rem));
+    margin-left: -0.5rem;
+    border-left: 0.5rem solid transparent;
+    border-right: 0.5rem solid transparent;
+    border-top: 0.5rem solid var(--ol-label-background);
+}
+
+/* Below its anchor (no room above it): the arrow points up */
+.ol-label-below::after {
+    bottom: auto;
+    top: -0.5rem;
+    border-top: 0;
+    border-bottom: 0.5rem solid var(--ol-label-background);
+}
+
+.ol-label-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.2rem 0.5rem;
+}
+
+.ol-label-name {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 14rem;
+}
+
+.ol-label-value {
+    font-variant-numeric: tabular-nums;
+}
+
+.ol-label-name:empty,
+.ol-label-value:empty,
+.ol-label-description:empty,
+.ol-label:not(.ol-label-open) .ol-label-description,
+.ol-label:not(.ol-label-open) .ol-label-actions {
+    display: none;
+}
+
+/* Shown while open only: every label of a map whose labels are on hover, and those of the tools' measurements */
+.ol-labels-on-hover .ol-label:not(.ol-label-open),
+.ol-label-hover-only:not(.ol-label-open),
+.ol-annotations-hidden .ol-label {
+    display: none;
+}
+
+/* An open label is over the others, and the one under the pointer over them all */
+.ol-overlay-container:has(> .ol-label-open) {
+    z-index: 1;
+}
+
+.ol-overlay-container:has(> .ol-label-hovered) {
+    z-index: 2;
+}
+
+/* Left out (measureLabel.js): hidden, not removed, so it keeps the size it is placed by */
+.ol-label.ol-label-left-out {
+    visibility: hidden;
+}
+
+/* The box OpenLayers wraps a label in lets the pointer through to what is under it when its label is left out, while a
+   tool, the edit mode or a drawing has the pointer, and while a selection is drawn (OpenLayers writes pointer-events:
+   auto inline on that box, which only !important outranks) */
+.ol-overlay-container:has(> .ol-label-left-out),
+.ol-labels-inert .ol-overlay-container:has(> .ol-label),
+.map-container:has(.ol-selection button.active) .ol-overlay-container:has(> .ol-label) {
+    pointer-events: none !important;
+}
+
+/* What the user wrote about the annotation (Markdown, rendered) */
+.ol-label-description {
+    padding: 0 0.5rem 0.25rem;
+    max-width: 16rem;
+    /* Wraps in its width: the name and the buttons stay on one line, not the text */
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* The blocks of the text close together, with no space above the first or below the last */
+.ol-label-description p,
+.ol-label-description ul,
+.ol-label-description ol {
+    margin: 0 0 0.25rem;
+}
+
+.ol-label-description ul,
+.ol-label-description ol {
+    padding-left: 1.1rem;
+}
+
+.ol-label-description > :last-child {
+    margin-bottom: 0;
+}
+
+.ol-label-description a {
+    color: var(--ddb-focus-ring-on-dark);
+}
+
+.ol-label-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.25rem;
+    padding: 0 0.25rem 0.25rem;
+}
+
+.ol-label-actions button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.75rem;
+    min-height: 1.75rem;
+    padding: 0.3rem 0.5rem;
+    background: none;
+    border: none;
+    border-radius: 0.25rem;
+    color: var(--ddb-text-on-dark);
+    font-size: var(--ddb-font-size-base);
+    cursor: pointer;
+    transition: background-color 0.12s ease;
+}
+
+.ol-label-actions button:hover {
+    background: rgba(var(--ddb-glass-rgb), 0.2);
+}
+
+.ol-label-actions .ol-label-delete:hover {
+    background: var(--ddb-danger);
+}
+
+/* Fingers: the buttons are as large as the map buttons */
+@media (pointer: coarse) {
+    .ol-label-actions button {
+        min-width: 2rem;
+        min-height: 2rem;
+    }
+}
+
+/* The move handle: a drag, not a click; touch drags it instead of moving the map */
+.ol-label-actions .ol-label-move {
+    cursor: grab;
+    touch-action: none;
+}
+
+.ol-label-moving,
+.ol-label-moving .ol-label-actions .ol-label-move {
+    cursor: grabbing;
+}
+
+.ol-label-moving {
+    opacity: 0.85;
+}

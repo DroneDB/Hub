@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SAVED_VIEWS_INFO, REPORTS_INFO, BUTTON_ICONS, GROUP_ACTION_ICONS } from './datasetGroupInfo';
-import { SAVE_ICON } from './glyphs';
+import { SAVE_NEW_VIEW_ICON } from './glyphs';
 
 const source = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
 
@@ -26,11 +26,12 @@ describe('the dialogs about views and reports', () => {
 
     it('show the icons the buttons of the map viewer and the report page have', () => {
         expect(source('features/viewers/map/AddLayerButton.vue')).toMatch(new RegExp(`<i class="${BUTTON_ICONS.addLayer}" /> Add layer`));
-        const viewBar = source('features/viewers/map/ViewBar.vue');
-        expect(viewBar).toContain(`icon="${SAVE_ICON}" label="Save view"`);
-        expect(viewBar).toContain(`label: 'Save as new view', icon: '${BUTTON_ICONS.saveAsNewView}'`);
-        expect(viewBar).toContain('icon="fa-solid fa-ellipsis-vertical" aria-label="View actions"');
         const toolbar = source('features/viewers/map/MapToolbar.vue');
+        // Save view and Save as new view are buttons of the toolbar, or items of its View actions menu on a narrow map
+        expect(toolbar).toMatch(/aria-label="Save view"[^>]*>\s*<i :class="saving \? BUSY_ICON : VIEWS_ICON"/);
+        expect(toolbar).toMatch(/aria-label="Save as new view"[^>]*>\s*<i :class="saving \? BUSY_ICON : SAVE_NEW_VIEW_ICON"/);
+        expect(BUTTON_ICONS.saveAsNewView).toBe(SAVE_NEW_VIEW_ICON);
+        expect(toolbar).toContain('aria-label="View actions"');
         expect(toolbar).toMatch(/aria-label="Report"[^>]*>\s*<i :class="REPORT_ICON" \/>/);
         expect(toolbar).toMatch(/aria-label="Save as view"[^>]*>\s*<i :class="VIEWS_ICON" \/>/);
         const exportButtons = source('features/reports/ReportExport.vue');

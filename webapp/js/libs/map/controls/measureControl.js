@@ -23,12 +23,15 @@ import { startDrawingSession } from '@/libs/map/drawingSession';
 import { LineString, Polygon, Point } from 'ol/geom';
 import { toLonLat, fromLonLat } from 'ol/proj';
 import { containsCoordinate, createEmpty, extend, getHeight, getWidth } from 'ol/extent';
-import { exportMeasurements, importMeasurements, labelShowsOnHover, measurementSizeText, updateFeatureTooltip } from '@/libs/map/olMeasurementConverter';
+import { exportMeasurements, importMeasurements, measurementSizeText } from '@/libs/map/olMeasurementConverter';
 import MeasurementPropertiesDialog from '@/components/measurements/MeasurementPropertiesDialog.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { deleteConfirmation } from '@/libs/deleteConfirmation';
 import { measurementDeleteQuestion } from '@/libs/map/measurementTypes';
-import { showPointPopup, removeMeasureTooltip, setPointPopupShown, pickPointPopups, CALLOUTS_ON_HOVER_CLASS } from '@/libs/map/pointPopup';
+import {
+    showLabel, updateLabel, removeLabel, setLabelOpen, pickLabels, placeLabels, placeHoveredLabel, requestLabelPlacement, isFeatureShown,
+    labelFeatureAt, LABELS_ON_HOVER_CLASS, LABELS_INERT_CLASS, ANNOTATIONS_HIDDEN_CLASS
+} from '@/libs/map/measureLabel';
 import { MEASURE_COLOR, FILE_FIT_OPTIONS, POINT_FIT_MIN_RESOLUTION } from '@/libs/map/mapUtils';
 import { mapFeatureGeometry } from '@/libs/reports/annotationPhotos';
 import { latLonText, stockpileLabel } from '@/libs/format';
@@ -36,8 +39,8 @@ import { createPointElevation } from '@/libs/map/pointElevation';
 import { colorToken, tokenRgba } from '@/libs/colorScheme';
 import { getPref, setPref, onPrefChange, PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import {
-    AREA_ICON, CALLOUTS_ICON, CLEAR_ALL_ICON, DELETE_ICON, EDIT_VERTICES_ICON, ERASE_ICON, EXPORT_ICON, LENGTH_ICON,
-    MEASUREMENT_LIST_ICON, MEASURE_ICON, POINT_ICON, REFERENCES_ICON, SAVE_ICON, STOP_ICON
+    ANNOTATIONS_HIDDEN_ICON, ANNOTATIONS_SHOWN_ICON, AREA_ICON, CALLOUTS_ICON, CLEAR_ALL_ICON, DELETE_ICON, EDIT_VERTICES_ICON,
+    ERASE_ICON, EXPORT_ICON, LENGTH_ICON, MEASUREMENT_LIST_ICON, MEASURE_ICON, POINT_ICON, REFERENCES_ICON, SAVE_ICON, STOP_ICON
 } from '@/libs/glyphs';
 
 // Cursor shown over a measurement while the eraser tool is active: an eraser,
@@ -69,21 +72,12 @@ export function isDegenerateMeasurement(geometry) {
  */
 const stockpileText = (props, unitPref) => (typeof props.netVolume === 'number' ? stockpileLabel(props, unitPref) : null);
 
-/**
- * The label of a measurement that shows only while its feature is hovered (`ol-tooltip` of a measurement that
- * labelShowsOnHover), or null: the label of a length or an area and the popup of a point annotation (`ol-point-popup`)
- * are always on show, so hovering their feature neither reveals nor hides them.
- * @param {any} feature
- * @returns {HTMLElement | null}
- */
-function hoverLabelOf(feature) {
-    const element = feature.get && feature.get('measureTooltipElement');
-    if (!labelShowsOnHover(feature.get('measurementType'))) return null;
-    return element && element.classList && element.classList.contains('ol-tooltip') ? element : null;
-}
+/** The name of the button that switches the labels between always and on hover */
+const CALLOUTS_LABEL = 'Always show labels';
 
-/** The name of the button that switches the callouts of the point annotations between always and on hover */
-const CALLOUTS_LABEL = 'Always Show Point Callouts';
+/** The names of the button that hides every annotation and measurement, and shows them again */
+const HIDE_NAME = 'Hide annotations and measurements';
+const SHOW_NAME = 'Show annotations and measurements';
 
 /** The button that shows or hides the reference (`ref`) of each annotation on the map */
 const REFERENCES_LABEL = 'Show References';
@@ -118,12 +112,14 @@ class MeasureControls extends Control {
         });
         const btnDelete = controlButton('Delete Saved Measurements', null, DELETE_ICON);
         const btnList = controlButton('Measurement List', null, MEASUREMENT_LIST_ICON);
-        // Pressed: the callouts of the point annotations are always shown; released: each one shows while its point is
-        // hovered (or tapped). Shown while the map has a point annotation; the account keeps the choice
+        // Pressed: every annotation and measurement is hidden (not kept: they are shown again when the page is reloaded)
+        const btnHide = controlButton(HIDE_NAME, '', ANNOTATIONS_SHOWN_ICON);
+        // Pressed: the labels are always shown; released: each one shows while its annotation is hovered (or tapped).
+        // The account keeps the choice
         const btnCallouts = controlButton(CALLOUTS_LABEL, '', CALLOUTS_ICON);
         // Pressed: the reference of each annotation is drawn next to it (on by default)
         const btnReferences = controlButton(REFERENCES_LABEL, '', REFERENCES_ICON);
-        [btnSave, btnClear, exportMenu.element, btnDelete, btnList, btnCallouts, btnReferences].forEach(el => { el.style.display = 'none'; });
+        [btnSave, btnClear, exportMenu.element, btnDelete, btnList, btnHide, btnCallouts, btnReferences].forEach(el => { el.style.display = 'none'; });
 
         // The 'Measure' toggle: on a compact map (css/ol-controls.css: a phone, a small frame) it is the one button of the
         // measure tools in the rail, and the toolbars below open from it. Elsewhere it is not shown
@@ -145,6 +141,7 @@ class MeasureControls extends Control {
         const toolbar2 = controlGroup('Manage Measurements');
         toolbar2.style.display = 'none';
         toolbar2.appendChild(btnList);
+        toolbar2.appendChild(btnHide);
         toolbar2.appendChild(btnCallouts);
         toolbar2.appendChild(btnReferences);
         toolbar2.appendChild(btnSave);
@@ -165,7 +162,7 @@ class MeasureControls extends Control {
         // Never a reactive proxy, nor are the features of its source (see the addfeature listener): the map's features
         // (feature scopes, components) hold the control and lists of its features in reactive state, where a proxy would
         // stand for each. The control compares features by identity (the one a properties dialog edits is not counted
-        // among the others), and a proxy is not the feature: a saved point edited from its callout or from the
+        // among the others), and a proxy is not the feature: a saved point edited from its label or from the
         // measurement list found its own reference taken
         markRaw(this);
 
@@ -181,6 +178,7 @@ class MeasureControls extends Control {
         btnClear.addEventListener('click', this.handleClearAll.bind(this), false);
         btnDelete.addEventListener('click', this.handleDeleteSaved.bind(this), false);
         btnList.addEventListener('click', this.handleListOpen.bind(this), false);
+        btnHide.addEventListener('click', () => this.setAnnotationsHidden(!this.annotationsHidden), false);
         btnCallouts.addEventListener('click', () => this.setPointCallouts(!this.showPointCallouts), false);
         btnReferences.addEventListener('click', () => this.setShowReferences(!this.showReferences), false);
 
@@ -193,8 +191,8 @@ class MeasureControls extends Control {
         // What the page decided with can(): Save is for whoever may edit the dataset's files (entry.edit), and deleting the saved
         // measurements, which deletes their file, for whoever may delete (entry.delete). Both are on when the page says nothing
         this.canSave = options.canSave !== undefined ? options.canSave : true;
-        // Whether the user may change the annotations (move, edit, delete in the popup of a point), asked when a popup is
-        // made: the page's can(); yes when the page says nothing
+        // Whether the user may change the annotations (move, edit, delete in a label), asked when a label is made: the
+        // page's can(); yes when the page says nothing
         this.canEdit = options.canEdit || (() => true);
         this.canDeleteSaved = options.canDeleteSaved !== undefined ? options.canDeleteSaved : true;
         this.onSave = options.onSave || (() => { });
@@ -241,6 +239,11 @@ class MeasureControls extends Control {
             source: this.source,
             style: (feature) => this.createFeatureStyle(feature),
         });
+
+        // Every annotation and measurement hidden from the map, until shown again
+        this.annotationsHidden = false;
+        this.btnHide = btnHide;
+        this._syncHideButton();
 
         // The references of the annotations are drawn on the map unless the user turns them off
         this.showReferences = true;
@@ -334,10 +337,14 @@ class MeasureControls extends Control {
             // An elevation that is still being read is not for a map that is gone
             this._pointElevation.release();
         }
-        // The map the control leaves shows its point popups as it did before the control
+        // The map the control leaves shows its labels as it did before the control
         const previous = this.getMap();
-        if (previous && previous !== map) previous.getViewport().classList.remove(CALLOUTS_ON_HOVER_CLASS);
+        if (previous && previous !== map) previous.getViewport().classList.remove(LABELS_ON_HOVER_CLASS, LABELS_INERT_CLASS, ANNOTATIONS_HIDDEN_CLASS);
         super.setMap(map);
+        if (map) {
+            map.getViewport().classList.toggle(ANNOTATIONS_HIDDEN_CLASS, this.annotationsHidden);
+            this._syncLabelPointer();
+        }
 
         // The unit follows the Preferences page, other tabs and the account while on a map
         if (this._unsubscribeUnitPref) {
@@ -364,7 +371,7 @@ class MeasureControls extends Control {
             // native DoubleClickZoom interaction still zooms the map.
             this._detailDblClickKey = map.on('dblclick', (evt) => {
                 if (this.isEditMode || this.selectedTool) return;
-                const feature = this._measurementAt(map, evt.pixel);
+                const feature = this._annotationUnder(map, evt);
                 if (feature) {
                     evt.stopPropagation();
                     if (evt.preventDefault) evt.preventDefault();
@@ -384,15 +391,15 @@ class MeasureControls extends Control {
                 if (evt.dragging || this.isEditMode) return;
                 const tool = this.selectedTool;
                 if (tool && tool !== 'erase') return;
-                // The pointer on the callout of a point hovers that point, not what is under the callout: the map
-                // still gets the moves over a popup (and the moves of a drag of its handle), and the buttons of a
-                // callout shown on hover are reached by moving from the point onto it
-                const callout = this._calloutPointAt(evt.originalEvent && evt.originalEvent.target);
-                if (callout) {
-                    this._setHoveredFeature(callout);
+                // The pointer on a label hovers its annotation, not what is under the label: the label opens, and the
+                // buttons of a label shown on hover are reached by moving from the annotation onto it
+                const labelled = labelFeatureAt(evt, this.source);
+                if (labelled) {
+                    this._setHoveredFeature(labelled);
                     return;
                 }
-                const hit = this._measurementAt(map, evt.pixel);
+                // Nothing is opened under a drawing of another tool (an analysis of the raster)
+                const hit = this._disableLockCount ? null : this._measurementAt(map, evt.pixel);
                 this._setHoveredFeature(hit);
                 const target = map.getTargetElement();
                 if (!target) return;
@@ -413,14 +420,14 @@ class MeasureControls extends Control {
                 target.style.cursor = next;
                 this._currentManagedCursor = next;
             });
-            // A touch screen has no hover: a tap on a measurement is the hover (it shows the callout of a point while
-            // callouts show on hover), and a tap elsewhere ends it. A tap or a click on a point selects it: its callout
-            // comes first where callouts would cover each other
+            // A touch screen has no hover: a tap on a measurement or on its label is the hover (it opens the label),
+            // and a tap elsewhere ends it. A tap or a click selects the annotation: its label comes first where labels
+            // would cover each other
             this._tapKey = map.on('singleclick', (evt) => {
-                if (this.isEditMode || this.selectedTool) return;
-                const hit = this._measurementAt(map, evt.pixel);
+                if (this.isEditMode || this.selectedTool || this._disableLockCount) return;
+                const hit = this._annotationUnder(map, evt);
                 this._setHoveredFeature(hit);
-                if (hit && hit.get('measurementType') === 'point') pickPointPopups(map, [hit]);
+                if (hit) pickLabels(map, [hit]);
             });
         } else {
             if (this._detailDblClickKey) {
@@ -451,19 +458,26 @@ class MeasureControls extends Control {
         if (previous) {
             previous._hovered = false;
             try { previous.changed(); } catch { /* noop */ }
-            // Re-hide the persistent tooltip label that was revealed on hover.
-            const prevTip = hoverLabelOf(previous);
-            if (prevTip) prevTip.classList.add('ol-tooltip-hidden');
-            setPointPopupShown(this.getMap(), previous, false);
         }
         if (feature) {
             feature._hovered = true;
             try { feature.changed(); } catch { /* noop */ }
-            // Reveal the persistent tooltip label only for the hovered feature.
-            const tip = hoverLabelOf(feature);
-            if (tip) tip.classList.remove('ol-tooltip-hidden');
-            setPointPopupShown(this.getMap(), feature, true);
         }
+        // The label that closes is placed before the other opens, so the other labels are not placed around the new one
+        for (const f of [previous, feature]) {
+            if (!f) continue;
+            this._applyLabelOpen(f);
+            placeHoveredLabel(this.getMap(), f);
+        }
+    }
+
+    /**
+     * Opens the label of a measurement that is hovered or selected, and closes it otherwise (the labels are not placed).
+     * @param {ol.Feature} feature
+     * @returns {boolean} whether it changed
+     */
+    _applyLabelOpen(feature) {
+        return setLabelOpen(feature, !!(feature._hovered || feature._listSelected), !!feature._hovered);
     }
 
     /**
@@ -479,6 +493,9 @@ class MeasureControls extends Control {
      */
     setToolsDisabled(disabled) {
         if (disabled) {
+            // What is about to be drawn is seen with what is there already
+            this.setAnnotationsHidden(false);
+            this._setHoveredFeature(null);
             this._disableLockCount++;
             if (this._disableLockCount > 1) return; // already suspended
             try { this.deselectCurrent && this.deselectCurrent(); } catch { /* noop */ }
@@ -488,6 +505,7 @@ class MeasureControls extends Control {
             this._disableLockCount--;
             if (this._disableLockCount > 0) return; // still held by another caller
         }
+        this._syncLabelPointer();
         const buttons = [this.btnPoint, this.btnLength, this.btnArea, this.btnErase, this.btnEdit];
         const isOff = this._disableLockCount === 0;
         buttons.forEach(btn => {
@@ -539,7 +557,7 @@ class MeasureControls extends Control {
     showUnit(unit) {
         this.unitPref = unit;
 
-        // Recalculate all existing measurement tooltips
+        // Recalculate all existing measurement labels
         const features = this.source.getFeatures();
         features.forEach(feature => {
             this.updateMeasurementValue(feature);
@@ -598,7 +616,8 @@ class MeasureControls extends Control {
         // The group, shown, takes the display of its style: in the rail a grid of the rows the rail holds (css/ol-controls.css)
         this.toolbar2.style.display = hasMeasurements || this.hasSaved ? '' : 'none';
         this.btnList.style.display = show(hasMeasurements);
-        this.btnCallouts.style.display = show(this.source.getFeatures().some(f => f.get('measurementType') === 'point'));
+        this.btnHide.style.display = show(hasMeasurements);
+        this.btnCallouts.style.display = show(hasMeasurements);
         this.btnReferences.style.display = show(hasMeasurements);
         this.btnSave.style.display = show((hasMeasurements || this.hasSaved) && this.canSave);
         this.btnClear.style.display = show(hasMeasurements);
@@ -698,7 +717,7 @@ class MeasureControls extends Control {
 
     /**
      * Deletes a measurement once the user confirmed the question the Hub asks before every delete (the delete button
-     * of a point's callout). Cancel, Esc or the close button keep it.
+     * of a label). Cancel, Esc or the close button keep it.
      * @param {ol.Feature} feature
      * @returns {Promise<boolean>} whether it was deleted
      */
@@ -742,8 +761,7 @@ class MeasureControls extends Control {
      * @returns {boolean}
      */
     isFeatureVisible(feature) {
-        const style = feature.getStyle();
-        return !(Array.isArray(style) && style.length === 0);
+        return isFeatureShown(feature);
     }
 
     /**
@@ -756,6 +774,7 @@ class MeasureControls extends Control {
         feature.setStyle(visible ? undefined : []);
         const tooltip = feature.get('measureTooltip');
         if (tooltip) tooltip.getElement().style.display = visible ? '' : 'none';
+        requestLabelPlacement(this.getMap());
     }
 
     /**
@@ -785,7 +804,7 @@ class MeasureControls extends Control {
         if (this._hoveredFeature === feature) {
             this._setHoveredFeature(null);
         }
-        removeMeasureTooltip(this.getMap(), feature);
+        removeLabel(this.getMap(), feature);
         this.source.removeFeature(feature);
         this.refreshButtons();
     }
@@ -861,8 +880,8 @@ class MeasureControls extends Control {
     }
 
     /**
-     * The badge with the reference of an annotation, below its label (the size of an area or a line, the callout of
-     * a point are above it): the text on the tooltip colours, with the colour of the measurement as its border.
+     * The badge with the reference of an annotation, below its anchor (its label stands above it): the text on the
+     * tooltip colours, with the colour of the measurement as its border.
      * @param {ol.Feature} feature
      * @param {string} colour  the colour of the measurement
      * @returns {Style | null} null when references are hidden, the annotation has none or the measurement is no
@@ -904,8 +923,8 @@ class MeasureControls extends Control {
         const map = this.getMap();
         const features = this.source.getFeatures();
 
-        // Remove the labels and popups from the map
-        features.forEach(feature => removeMeasureTooltip(map, feature));
+        // Remove the labels from the map
+        features.forEach(feature => removeLabel(map, feature));
 
         // Clear all features
         this.source.clear();
@@ -927,7 +946,7 @@ class MeasureControls extends Control {
     importFromGeoJSON(geojson) {
         const map = this.getMap();
 
-        const result = importMeasurements(geojson, this.source, this.unitPref, map, this.pointPopupActions());
+        const result = importMeasurements(geojson, this.source, this.unitPref, map, this.labelActions());
         if (result.carried) this.carried.push(...result.carried);
 
         // Update button visibility after import
@@ -974,6 +993,7 @@ class MeasureControls extends Control {
     enableEditMode(map, { features, onExit } = {}) {
         if (!map) return;
 
+        this.setAnnotationsHidden(false);
         this.isEditMode = true;
         this._onEditModeExit = onExit || null;
         // Modify takes a source or a collection, never both; Translate takes layers or the collection
@@ -1024,15 +1044,14 @@ class MeasureControls extends Control {
             });
         });
 
-        // Update tooltip in real-time during modification
+        // Update the label in real-time during modification
         // lifetime: owner (the interaction is created here and dropped with its listeners when the tool stops)
         this.modifyInteraction.on('modifyend', (evt) => {
             evt.features.forEach(feature => {
                 this.updateMeasurementValue(feature);
-                this.updateTooltipPosition(feature);
-                // Rebuild point popup to reflect new coordinates
+                // A point moved is the user's own act: its label comes first
                 if (feature.get('measurementType') === 'point') {
-                    this.showPointPopup(feature);
+                    this.showLabel(feature);
                     this.readPointElevation(feature);
                 }
                 this.onFeatureModified(feature);
@@ -1042,10 +1061,9 @@ class MeasureControls extends Control {
         // lifetime: owner (the interaction is created here and dropped with its listeners when the tool stops)
         this.translateInteraction.on('translateend', (evt) => {
             evt.features.forEach(feature => {
-                this.updateTooltipPosition(feature);
-                // Rebuild point popup to reflect new coordinates
+                updateLabel(feature);
                 if (feature.get('measurementType') === 'point') {
-                    this.showPointPopup(feature);
+                    this.showLabel(feature);
                     this.readPointElevation(feature);
                 }
                 this.onFeatureModified(feature);
@@ -1193,19 +1211,17 @@ class MeasureControls extends Control {
             feature.set('tooltipText', state.tooltipText);
         }
 
-        // Update tooltip display and position
+        // Update the label's text and place
         this.updateMeasurementValue(feature);
-        this.updateTooltipPosition(feature);
-        // Rebuild point popup to reflect restored coordinates
         if (feature.get('measurementType') === 'point') {
-            this.showPointPopup(feature);
+            this.showLabel(feature);
             this.readPointElevation(feature);
         }
         this.onFeatureModified(feature);
     }
 
     /**
-     * Update measurement value and tooltip text after geometry change
+     * Update measurement value and label after geometry change
      */
     updateMeasurementValue(feature) {
         const geometry = feature.getGeometry();
@@ -1219,12 +1235,8 @@ class MeasureControls extends Control {
             ? stockpileText(feature.getProperties(), this.unitPref)
             : measurementSizeText(geometry, measurementType, this.unitPref);
 
-        if (output) {
-            feature.set('tooltipText', output);
-
-            // Update tooltip element (the name and the text escaped: they may come from a saved file)
-            updateFeatureTooltip(feature);
-        }
+        if (output) feature.set('tooltipText', output);
+        updateLabel(feature);
     }
 
     /**
@@ -1234,43 +1246,19 @@ class MeasureControls extends Control {
         // Throttle updates to avoid performance issues
         if (this._updateTimeout) return;
 
-        // lifetime: defer (50 ms throttle of the tooltip text; touches only OpenLayers objects)
+        // lifetime: defer (50 ms throttle of the label; touches only OpenLayers objects)
         this._updateTimeout = setTimeout(() => {
             this.updateMeasurementValue(feature);
-            this.updateTooltipPosition(feature);
             this._updateTimeout = null;
         }, 50); // Update every 50ms max
     }
 
     /**
-     * Update tooltip position after geometry modification
+     * The handlers of the buttons of a label: the properties dialog of the measurement, its deletion (once the
+     * user confirmed it), and the end of a drag of a point's move handle.
+     * @returns {import('@/libs/map/measureLabel').LabelActions}
      */
-    updateTooltipPosition(feature) {
-        const geometry = feature.getGeometry();
-        const tooltip = feature.get('measureTooltip');
-
-        if (!tooltip || !geometry) return;
-
-        let position;
-        if (geometry instanceof Polygon) {
-            position = geometry.getInteriorPoint().getCoordinates();
-        } else if (geometry instanceof LineString) {
-            position = geometry.getLastCoordinate();
-        } else if (geometry instanceof Point) {
-            position = geometry.getCoordinates();
-        }
-
-        if (position) {
-            tooltip.setPosition(position);
-        }
-    }
-
-    /**
-     * The handlers of the buttons of a point's popup: the properties dialog of the point, the deletion
-     * of a measurement (once the user confirmed it), and the end of a drag of its move handle.
-     * @returns {import('@/libs/map/pointPopup').PointPopupActions}
-     */
-    pointPopupActions() {
+    labelActions() {
         return {
             // Move, edit and delete for whoever may write the dataset; copy for everyone
             editable: this.canEdit(),
@@ -1281,7 +1269,7 @@ class MeasureControls extends Control {
     }
 
     /**
-     * A point moved by the handle of its popup: its popup is shown again at the new place (its coordinates, and
+     * A point moved by the handle of its label: its label is made again at the new place (its coordinates, and
      * above or below the point). In edit mode Ctrl+Z puts it back, as after a move of the point itself (the undo
      * stack lives as long as edit mode).
      * @param {ol.Feature} feature - The point feature, at its new place
@@ -1289,7 +1277,7 @@ class MeasureControls extends Control {
      */
     pointMoved(feature, from) {
         this._recordPointMove(feature, from);
-        this.showPointPopup(feature);
+        this.showLabel(feature);
         this.readPointElevation(feature);
     }
 
@@ -1331,39 +1319,39 @@ class MeasureControls extends Control {
     }
 
     /**
-     * Shows the popup of a point annotation, with its buttons, in place of the popup it had (after
-     * it was drawn, or its annotation edited, or the point moved: the user's own act, so its popup comes first where
-     * popups would cover each other, unless `picked` is false).
-     * @param {ol.Feature} feature - The point feature
-     * @param {ol.Map} [map] - OpenLayers map instance (the map of the control by default)
-     * @param {{ picked?: boolean }} [options]
+     * Makes the label of a measurement, with its buttons, in place of the one it had (after it was drawn, its
+     * annotation edited, or its point moved: the user's own act, so its label comes first where labels would cover
+     * each other, unless `picked` is false).
+     * @param {ol.Feature} feature
+     * @param {{ picked?: boolean, place?: boolean }} [options]  place: false when the caller places the labels itself
      */
-    showPointPopup(feature, map = this.getMap(), { picked = true } = {}) {
-        showPointPopup(map, feature, this.pointPopupActions(), { picked });
-        // The point under the pointer keeps its callout on show while callouts show on hover
-        if (feature === this._hoveredFeature) setPointPopupShown(map, feature, true);
-    }
-
-    /**
-     * Makes the popups of the points again: what the user may do with them changed (the permissions of the dataset came).
-     */
-    refreshPointPopups() {
+    showLabel(feature, { picked = true, place = true } = {}) {
         const map = this.getMap();
         if (!map) return;
-        this.source.getFeatures().forEach(feature => {
-            if (feature.get('measurementType') === 'point' && feature.get('measureTooltipElement')) this.showPointPopup(feature, map, { picked: false });
-        });
+        showLabel(map, feature, this.labelActions(), { picked, place: false });
+        // The measurement under the pointer, or selected, keeps its label open
+        this._applyLabelOpen(feature);
+        if (place) placeLabels(map);
     }
 
     /**
-     * The point whose callout holds an element (the target of a pointer event), or null.
-     * @param {EventTarget | null | undefined} target
+     * Makes the labels again: what the user may do with the measurements changed (the permissions of the dataset came).
+     */
+    refreshLabels() {
+        this.source.getFeatures().forEach(feature => {
+            if (feature.get('measureTooltipElement')) this.showLabel(feature, { picked: false, place: false });
+        });
+        placeLabels(this.getMap());
+    }
+
+    /**
+     * The measurement a click is on: the one of the label under it, else the one drawn at its pixel.
+     * @param {ol.Map} map
+     * @param {{ pixel: number[], originalEvent?: Event }} event
      * @returns {ol.Feature | null}
      */
-    _calloutPointAt(target) {
-        const callout = target instanceof Element ? target.closest('.ol-point-popup') : null;
-        if (!callout) return null;
-        return this.source.getFeatures().find(f => f.get('measureTooltipElement') === callout) || null;
+    _annotationUnder(map, event) {
+        return labelFeatureAt(event, this.source) || this._measurementAt(map, event.pixel);
     }
 
     /**
@@ -1390,6 +1378,7 @@ class MeasureControls extends Control {
         const map = this.getMap();
         const geometries = features.map(f => f && f.getGeometry()).filter(Boolean);
         if (!map || !geometries.length) return false;
+        this.setAnnotationsHidden(false);
         const extent = geometries.reduce((acc, g) => extend(acc, g.getExtent()), createEmpty());
         const isPoint = getWidth(extent) === 0 && getHeight(extent) === 0;
         map.getView().fit(extent, isPoint ? { ...FILE_FIT_OPTIONS, minResolution: POINT_FIT_MIN_RESOLUTION } : FILE_FIT_OPTIONS);
@@ -1397,15 +1386,16 @@ class MeasureControls extends Control {
     }
 
     /**
-     * Marks the measurements selected in the measurement list: they are drawn as a hovered one is, until the next call
-     * (an empty list clears the marks). The mark is a flag on the feature, never one of its properties, so it is not
-     * saved. The points newly selected have their callouts come first where callouts would cover each other.
+     * Marks the measurements selected in the measurement list: they are drawn as a hovered one is, their labels open,
+     * until the next call (an empty list clears the marks). The mark is a flag on the feature, never one of its
+     * properties, so it is not saved. The labels of the measurements newly selected come first where labels would
+     * cover each other.
      * @param {ol.Feature[]} features
      */
     setListSelection(features) {
         const next = new Set(features);
-        const picked = features.filter(f => !f._listSelected && f.get?.('measurementType') === 'point');
-        if (picked.length) pickPointPopups(this.getMap(), picked);
+        const picked = features.filter(f => !f._listSelected);
+        const marked = new Set([...(this._listSelection || []), ...next]);
         for (const f of this._listSelection || []) {
             if (next.has(f)) continue;
             f._listSelected = false;
@@ -1417,21 +1407,26 @@ class MeasureControls extends Control {
             try { f.changed(); } catch { /* noop */ }
         }
         this._listSelection = next;
+        let reopened = false;
+        for (const f of marked) reopened = this._applyLabelOpen(f) || reopened;
+        if (picked.length) pickLabels(this.getMap(), picked);
+        else if (reopened) placeLabels(this.getMap());
     }
 
     /**
-     * The measurement at a pixel of the map (within a few pixels), or null.
+     * The measurement at a pixel of the map (within a few pixels), or null; none while they are hidden.
      * @param {ol.Map} map
      * @param {number[]} pixel
      * @returns {ol.Feature | null}
      */
     _measurementAt(map, pixel) {
+        if (this.annotationsHidden) return null;
         return map.forEachFeatureAtPixel(pixel, (f, layer) => (layer === this.vector && f.get('measurementType') ? f : null), { hitTolerance: 5 }) || null;
     }
 
     /**
-     * Shows the callouts of the point annotations always (true) or only while their point is hovered or
-     * tapped (false), and keeps the choice as the user's preference.
+     * Shows the labels always (true) or only while their annotation is hovered or tapped (false), and keeps the
+     * choice as the user's preference.
      * @param {boolean} always
      */
     setPointCallouts(always) {
@@ -1440,15 +1435,17 @@ class MeasureControls extends Control {
     }
 
     /**
-     * Shows the callouts of the point annotations always (true) or on hover (false), without storing it
-     * (the preference changed elsewhere: the Preferences page, another tab, the account).
+     * Shows the labels always (true) or on hover (false), without storing it (the preference changed elsewhere: the
+     * Preferences page, another tab, the account).
      * @param {boolean} always
      */
     showCallouts(always) {
         this.showPointCallouts = always !== false;
         this._syncCalloutsButton();
         const map = this.getMap();
-        if (map) map.getViewport().classList.toggle(CALLOUTS_ON_HOVER_CLASS, !this.showPointCallouts);
+        if (!map) return;
+        map.getViewport().classList.toggle(LABELS_ON_HOVER_CLASS, !this.showPointCallouts);
+        placeLabels(map);
     }
 
     _syncCalloutsButton() {
@@ -1456,8 +1453,41 @@ class MeasureControls extends Control {
         this.btnCallouts.classList.toggle('active', always);
         this.btnCallouts.setAttribute('aria-pressed', String(always));
         this.btnCallouts.title = `${CALLOUTS_LABEL} - ${always
-            ? 'The callouts of the point annotations are always shown. Click to show each one only while the pointer is over its point.'
-            : 'Each callout shows while the pointer is over its point, or after a tap on it. Click to always show them.'}`;
+            ? 'The labels of the annotations are always shown. Click to show each one only while the pointer is over its annotation.'
+            : 'Each label shows while the pointer is over its annotation, or after a tap on it. Click to always show them.'}`;
+    }
+
+    /**
+     * Hides every annotation and measurement (shapes, labels, references), or shows them again. The layer and a class
+     * of the map hide them, never the style of a feature: a hidden group stays hidden when the rest is shown. Hidden
+     * measurements cannot be hovered, opened or erased; the file, exports and reports keep them all.
+     * @param {boolean} hidden
+     */
+    setAnnotationsHidden(hidden) {
+        if (this.annotationsHidden === !!hidden) return;
+        if (hidden) {
+            // A tool or the edit mode would work on what cannot be seen
+            this.deselectCurrent();
+            if (this.isEditMode) this.disableEditMode();
+            this._setHoveredFeature(null);
+        }
+        this.annotationsHidden = !!hidden;
+        this.vector.setVisible(!hidden);
+        this._syncHideButton();
+        const map = this.getMap();
+        if (!map) return;
+        map.getViewport().classList.toggle(ANNOTATIONS_HIDDEN_CLASS, this.annotationsHidden);
+        placeLabels(map);
+    }
+
+    _syncHideButton() {
+        const hidden = this.annotationsHidden;
+        const name = hidden ? SHOW_NAME : HIDE_NAME;
+        this.btnHide.classList.toggle('active', hidden);
+        this.btnHide.setAttribute('aria-pressed', String(hidden));
+        this.btnHide.setAttribute('aria-label', name);
+        this.btnHide.title = name;
+        this.btnHide.firstElementChild.className = hidden ? ANNOTATIONS_HIDDEN_ICON : ANNOTATIONS_SHOWN_ICON;
     }
 
     /**
@@ -1560,13 +1590,14 @@ class MeasureControls extends Control {
 
     /**
      * The properties dialog of a measurement or a point annotation: the one dialog of a measurement, however it is
-     * opened (a double click, the edit button of a point's callout, the measurement list, a point just placed). A
+     * opened (a double click, the edit button of a label, the measurement list, a point just placed). A
      * measurement that exists has a Delete button; a point just placed has Discard, which removes it, as any other
      * close of its dialog does (closePropertiesDialog).
      * @param {ol.Feature} feature - The measurement feature to edit.
      * @param {{ isNew?: boolean }} [options] isNew: a point just placed
      */
     openPropertiesDialog(feature, { isNew = false } = {}) {
+        this.setAnnotationsHidden(false);
         this.closePropertiesDialog();
         if (isNew) this._unkeptPoint = feature;
         const settle = () => { if (this._unkeptPoint === feature) this._unkeptPoint = null; };
@@ -1592,9 +1623,8 @@ class MeasureControls extends Control {
                 // Coordinates typed in the dialog move the point
                 if (coordinates) this._relocatePoint(feature, fromLonLat(coordinates));
 
-                // The label with the new name; a point annotation has its popup instead, shown again with its buttons
-                if (isPoint) this.showPointPopup(feature);
-                else updateFeatureTooltip(feature);
+                // The label with what was saved; the annotation edited comes first
+                this.showLabel(feature);
 
                 // Trigger re-render for style changes. We invalidate both the
                 // feature and the vector layer: setting the same value via
@@ -1707,6 +1737,7 @@ class MeasureControls extends Control {
         };
         if (!this.selectedTool || this.selectedTool !== tool) {
             if (this.selectedTool !== tool) removeHandlers();
+            this.setAnnotationsHidden(false);
 
             const types = {
                 'point': 'Point',
@@ -1841,14 +1872,7 @@ class MeasureControls extends Control {
                         // Remove degenerate measurement: OpenLayers adds the feature to the source after
                         // this event, so it goes just after (it has no measurementType to be kept for)
                         queueMicrotask(() => { try { self.source.removeFeature(feat); } catch { /* already gone */ } });
-                        if (self.measureTooltipElement && self.measureTooltipElement.parentNode) {
-                            self.measureTooltipElement.parentNode.removeChild(self.measureTooltipElement);
-                        }
-                        if (self.measureTooltip) {
-                            map.removeOverlay(self.measureTooltip);
-                        }
-                        self.measureTooltipElement = null;
-                        self.createMeasureTooltipElement(map);
+                        self.resetSketchTooltip();
                         sketch = null;
                         unByKey(listener);
                         return;
@@ -1860,13 +1884,9 @@ class MeasureControls extends Control {
                     feat.set('measurementType', tool);
                     self.identify(feat);
 
-                    // Create new measurement tooltip, save ref to existing one
-                    self.measureTooltipElement.className = 'ol-tooltip ol-tooltip-static';
-                    self.measureTooltip.setOffset([0, -7]);
-                    feat.set('measureTooltipElement', self.measureTooltipElement);
-                    feat.set('measureTooltip', self.measureTooltip);
-                    self.measureTooltipElement = null;
-                    self.createMeasureTooltipElement(map);
+                    // The text that followed the pointer goes: the measurement has its label
+                    self.resetSketchTooltip();
+                    self.showLabel(feat);
 
                     // Update button visibility after a short delay to allow OpenLayers to add the feature to the source
                     // lifetime: defer
@@ -1881,8 +1901,7 @@ class MeasureControls extends Control {
             const onDrawAbort = function () {
                 sketch = null;
                 unByKey(listener);
-                if (self.measureTooltipElement) self.measureTooltipElement.innerHTML = '';
-                if (self.measureTooltip) self.measureTooltip.setPosition(undefined);
+                self.resetSketchTooltip();
             };
 
             // The shared drawing session: double click, Enter and right click finish the
@@ -1949,6 +1968,19 @@ class MeasureControls extends Control {
     /** The Measure toggle looks pressed while the tools are open or a tool (or edit mode) is in use */
     _syncToggle() {
         this.btnToggle.classList.toggle('active', this.toolsOpen || !!this.selectedTool || !!this.isEditMode);
+        // Every change of the tool and of the edit mode comes through here
+        this._syncLabelPointer();
+    }
+
+    /** While a tool, the edit mode or another drawing has the pointer, the labels take no event at all. */
+    _syncLabelPointer() {
+        this.getMap()?.getViewport().classList.toggle(LABELS_INERT_CLASS, !!this.selectedTool || !!this.isEditMode || this._disableLockCount > 0);
+    }
+
+    /** Empties the text that follows the pointer while drawing and takes it off the view. */
+    resetSketchTooltip() {
+        if (this.measureTooltipElement) this.measureTooltipElement.innerHTML = '';
+        if (this.measureTooltip) this.measureTooltip.setPosition(undefined);
     }
 
     createMeasureTooltipElement(map) {

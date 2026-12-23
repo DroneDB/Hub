@@ -1,8 +1,22 @@
 <template>
     <Teleport :to="zones.topRight">
         <div class="ol-map-buttons ol-unselectable ol-control" style="order: -1">
-            <button v-if="showBack && !embed && !mapSize.narrow" title="Back to Dataset" aria-label="Back to Dataset" @click="emit('back')">
-                <i :class="BACK_ICON" />
+            <!-- The saves of the view on show (the map viewer, for a user who can save); on a narrow map they are in the menu
+                 of View actions, with Report and Copy link -->
+            <template v-if="canSaveView && !actionsInMenu">
+                <button :title="savedView ? 'Save the changes to this view' : SAVE_HELP" aria-label="Save view" :class="{ active: unsaved }"
+                        :disabled="saving" :aria-busy="saving ? 'true' : undefined" data-testid="view-save-toolbar-btn" @click="emit('save')">
+                    <i :class="saving ? BUSY_ICON : VIEWS_ICON" aria-hidden="true" />
+                </button>
+                <button v-if="savedView" title="Save as a new view" aria-label="Save as new view" :disabled="saving"
+                        :aria-busy="saving ? 'true' : undefined" data-testid="view-save-new-toolbar-btn" @click="emit('save-as-new')">
+                    <i :class="saving ? BUSY_ICON : SAVE_NEW_VIEW_ICON" aria-hidden="true" />
+                </button>
+            </template>
+            <button v-else-if="canSaveView" title="View actions" aria-label="View actions" aria-haspopup="true" :aria-controls="menuId"
+                    :aria-expanded="menuOpen ? 'true' : 'false'" :class="{ active: unsaved }" :aria-busy="saving ? 'true' : undefined"
+                    data-testid="view-actions-toolbar-btn" @click="menu?.toggle($event)">
+                <i :class="saving ? BUSY_ICON : VIEW_ACTIONS_ICON" aria-hidden="true" />
             </button>
             <button title="Reset View (H)" aria-label="Reset View" @click="emit('reset')">
                 <i :class="RESET_VIEW_ICON" />
@@ -12,12 +26,12 @@
                 <i :class="fullscreen.icon.value" />
             </button>
             <!-- data-map-link-toggle: the map link panel leaves a press on this button to the button -->
-            <button v-if="copyLink && !embed" title="Copy link" aria-label="Copy link" data-map-link-toggle
+            <button v-if="showCopyLink && !actionsInMenu" title="Copy link" aria-label="Copy link" data-map-link-toggle
                     data-testid="copy-link-toolbar-btn" @click="emit('copy-link')">
                 <i :class="COPY_LINK_ICON" />
             </button>
             <!-- A report of the measurements on this map (writers: a report is stored in the dataset) -->
-            <button v-if="report" title="Report" aria-label="Report" data-testid="report-toolbar-btn" @click="emit('report')">
+            <button v-if="report && !actionsInMenu" title="Report" aria-label="Report" data-testid="report-toolbar-btn" @click="emit('report')">
                 <i :class="REPORT_ICON" />
             </button>
             <!-- The georasters of the dataset map as a saved view (writers); a map with none has nothing a view can open on -->
@@ -29,7 +43,7 @@
             <button v-if="saveImage && !embed && !mapSize.narrow" :title="mapImageTitle" aria-label="Save map image"
                     :aria-disabled="splitMode ? 'true' : undefined" :aria-busy="imageBusy ? 'true' : undefined"
                     :class="{ disabled: splitMode }" data-testid="save-map-image-toolbar-btn" @click="!splitMode && !imageBusy && emit('save-image')">
-                <i :class="imageBusy ? 'fa-solid fa-spinner fa-spin' : MAP_IMAGE_ICON" aria-hidden="true" />
+                <i :class="imageBusy ? BUSY_ICON : MAP_IMAGE_ICON" aria-hidden="true" />
             </button>
             <template v-if="analysisEntry">
                 <button :title="analysisTitle('Raster Analysis')" aria-label="Raster Analysis"
@@ -42,6 +56,7 @@
                 </button>
             </template>
         </div>
+        <Menu v-if="actionsInMenu" :id="menuId" ref="menu" :model="viewActions" popup @show="menuOpen = true" @hide="menuOpen = false" />
     </Teleport>
     <Teleport v-if="displayOptions || showCompare || timelineToggle" :to="zones.topCenter">
         <div class="ol-map-display-buttons ol-unselectable ol-control">
@@ -72,25 +87,39 @@
 /**
  * The dataset map's own buttons,
  * teleported into the map's toolbar zones (libs/map/controlZones):
- * - top right: Back and Copy link (single-file map; an embedded map has neither: it has no Hub
- *   to go back to and its address is the host page's; a map narrower than `sm` has no Back, its viewer bar does), Reset view, Fullscreen, Report (writers), Save as view (writers, dataset map), Save map image (not on an embedded map or one narrower than `sm`), Raster Analysis, Stockpile;
+ * - top right: Save view and, for a saved view, Save as new view (map viewer, a user who can save), Reset view, Fullscreen,
+ *   Copy link (single-file map; not on an embedded map, whose address is the host page's), Report (writers), Save as view
+ *   (writers, dataset map), Save map image (not on an embedded map or one narrower than `sm`), Raster Analysis, Stockpile.
+ *   On a map viewer narrower than `sm` the saves, Report and Copy link are the items of one View actions menu, so the rail
+ *   of a writer has at most 6 buttons with the Measure toggle;
  * - top center: direction indicators and flight path (display options), compare: with two
  *   georasters or more it splits the map between them, with one (where `pickToCompare`) it asks
  *   for another to compare to, with more than the split takes it is off and says why; timeline (a view with two
  *   visible layers or more): shows the layers one at a time.
  */
-import { computed, inject } from 'vue';
+import { computed, inject, ref, useId } from 'vue';
+import Menu from 'primevue/menu';
 import { supportsFullScreen } from '@/libs/utils';
 import { useFullscreen } from '@/composables/useFullscreen';
 import {
-    BACK_ICON, COMPARE_ICON, COPY_LINK_ICON, DIRECTION_ICON, FLIGHT_PATH_ICON, MAP_IMAGE_ICON, RASTER_ANALYSIS_ICON, REPORT_ICON, RESET_VIEW_ICON,
-    STOCKPILE_ICON, TIMELINE_ICON, VIEWS_ICON
+    COMPARE_ICON, COPY_LINK_ICON, DIRECTION_ICON, FLIGHT_PATH_ICON, MAP_IMAGE_ICON, RASTER_ANALYSIS_ICON, REPORT_ICON, RESET_VIEW_ICON,
+    SAVE_NEW_VIEW_ICON, STOCKPILE_ICON, TIMELINE_ICON, VIEW_ACTIONS_ICON, VIEWS_ICON
 } from '@/libs/glyphs';
+import { SAVE_HELP } from './viewSaveTexts';
+
+const BUSY_ICON = 'fa-solid fa-spinner fa-spin';
 
 const props = defineProps({
     /** Zones from createControlZones */
     zones: { type: Object, required: true },
-    showBack: { type: Boolean, default: false },
+    /** The saves of the view on show (the map viewer, for a user who can save) */
+    canSaveView: { type: Boolean, default: false },
+    /** The view on show is a saved one: Save view replaces it, and Save as new view is offered */
+    savedView: { type: Boolean, default: false },
+    /** The view on show has something to save (a new view, or unsaved changes): its button is highlighted */
+    unsaved: { type: Boolean, default: false },
+    /** A save of the view is running */
+    saving: { type: Boolean, default: false },
     /** The Copy link button (single-file map) */
     copyLink: { type: Boolean, default: false },
     /** The Report button: a report of the measurements on the map (offered to those who can write) */
@@ -127,16 +156,26 @@ const props = defineProps({
     timelineToggle: { type: Boolean, default: false },
     timelineOn: { type: Boolean, default: false }
 });
-const emit = defineEmits(['back', 'reset', 'fullscreen', 'copy-link', 'report', 'save-view', 'save-image', 'analysis', 'update:directionIndicators', 'update:flightPath', 'toggle-split', 'compare-to', 'toggle-timeline']);
+const emit = defineEmits(['save', 'save-as-new', 'reset', 'fullscreen', 'copy-link', 'report', 'save-view', 'save-image', 'analysis', 'update:directionIndicators', 'update:flightPath', 'toggle-split', 'compare-to', 'toggle-timeline']);
 
 const canFullscreen = supportsFullScreen();
 // The button says what it does next: Fullscreen, then Exit fullscreen (Esc and the browser's controls leave it too)
 const fullscreen = useFullscreen();
 // Provided by the app: true on a map embedded in another page
 const embed = inject('embed', false);
-// The size class of the map (MapCore provides it): a map narrower than `sm` leaves its Back button out of the rail,
-// which keeps 6 buttons with the Measure toggle; the bar of the viewer has the way back to the dataset
+// The size class of the map (MapCore provides it)
 const mapSize = inject('mapSize', { narrow: false });
+const showCopyLink = computed(() => props.copyLink && !embed);
+const actionsInMenu = computed(() => props.canSaveView && mapSize.narrow);
+const menu = ref(null);
+const menuId = useId();
+const menuOpen = ref(false);
+const viewActions = computed(() => [
+    { label: 'Save view', icon: VIEWS_ICON, disabled: props.saving, command: () => emit('save') },
+    ...(props.savedView ? [{ label: 'Save as new view', icon: SAVE_NEW_VIEW_ICON, disabled: props.saving, command: () => emit('save-as-new') }] : []),
+    ...(props.report ? [{ label: 'Report', icon: REPORT_ICON, command: () => emit('report') }] : []),
+    ...(showCopyLink.value ? [{ label: 'Copy link', icon: COPY_LINK_ICON, command: () => emit('copy-link') }] : [])
+]);
 // No georaster: nothing to compare, no button. An embedded map only views what it was given:
 // it splits the georasters it has, but does not pick another one to compare to.
 const showCompare = computed(() => props.splitToggle && props.rasterCount > 0
@@ -165,7 +204,8 @@ const analysisTitle = name => {
 <style scoped>
 /* A button that cannot act now keeps its tooltip, which says why: it is dimmed, not disabled */
 .ol-map-buttons button.disabled,
-.ol-map-display-buttons button.disabled {
+.ol-map-display-buttons button.disabled,
+.ol-map-buttons button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }

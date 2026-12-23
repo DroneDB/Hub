@@ -1,19 +1,15 @@
 <template>
+    <!-- The shell has the title while the map loads or fails; then the map draws it, so it is there in full screen too -->
     <ViewerShell v-model:error="error" class="map-viewer" :loading="loading || preparing" :load-error="loadError"
-                 :name="name || null">
-        <!-- The view bar of the shell: the name of the view, its unsaved mark and Save -->
-        <template v-if="shown" #bar>
-            <ViewBar :name="name" :dirty="dirty" :saved="!!saved" :can-write="canWrite" :busy="busy"
-                     @save="save" @save-as-new="saveAsNew" />
-        </template>
-        <div v-if="shown" class="viewer-layout">
+                 :name="name || null" :title-place="mapShown ? 'viewer' : 'overlay'">
+        <div v-if="mapShown" class="viewer-layout">
             <div class="viewer-map-area">
                 <MapCore ref="mapCore" :files="layers.files.value" :view="state" :view-info="viewInfo" :changed-paths="layers.changedPaths.value" :saved-layers="savedLayers" :dataset="dataset"
                          standalone :can-write="canWrite" :can-delete="canDelete"
                          can-add-layers :add-layer-disabled="layers.atLimit.value" :add-layer-title="layers.addTitle.value"
-                         :link-target="linkTarget" :share-note="shareNote" :can-save="canWrite && !embed" :focus-item="itemOnLoad"
+                         :link-target="linkTarget" :share-note="shareNote" :can-save="canWrite && !embed" :saving="busy" :focus-item="itemOnLoad"
                          @update:view="onMapUpdate" @add-layer="layers.add"
-                         @remove-layer="layers.remove" @repick="layers.repick" @save="save" @vue:mounted="pickOnMount" />
+                         @remove-layer="layers.remove" @repick="layers.repick" @save="save" @save-as-new="saveAsNew" @vue:mounted="pickOnMount" />
             </div>
         </div>
         <DialogHost :dialogs="dialogs" />
@@ -41,7 +37,6 @@ import { notify } from '@/libs/notify';
 import { notOnTheMap, tellNotOnTheMap } from '@/libs/map/notOnTheMap';
 import { viewerUrl } from '@/libs/views/viewLinks';
 import MapCore from './MapCore.vue';
-import ViewBar from './ViewBar.vue';
 
 const emit = defineEmits(['identity']);
 
@@ -93,6 +88,8 @@ watch(baseEntry, entry => {
 const shown = ref(false);
 watch(() => !!state.value && !layers.pending.value, ready => { if (ready) shown.value = true; }, { immediate: true });
 const preparing = computed(() => !!state.value && !shown.value);
+// A page that failed to load keeps the shell's title and way back: no map, so no second one
+const mapShown = computed(() => shown.value && !loadError.value);
 
 // The title is the view's name; the router sets the route's own on a change of path, so it is set
 // again after every route change. A page that failed to load keeps the route's title.

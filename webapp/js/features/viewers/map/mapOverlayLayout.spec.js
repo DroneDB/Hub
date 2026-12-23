@@ -32,6 +32,12 @@ describe('the panels over the bottom of the map', () => {
             .toMatch(/bottom:\s*calc\(var\(--map-bottom-reserve\) \+ var\(--map-sheet-peek\) \+ 0\.5rem\)/);
     });
 
+    // Where it fits (libs/map/controlZones.js measures it), over the rule of its class, and under that of a folded sheet,
+    // whose :has() weighs more
+    it('put the bottom panel on the bottom row while the map says it fits there', () => {
+        expect(ruleOf(css, '.map-container[data-panel-low] > .map-bottom-panel')).toMatch(/bottom:\s*0\.5rem/);
+    });
+
     it('keep the bottom panel out of the rail at any width', () => {
         expect(ruleOf(css, '.map-bottom-panel')).toMatch(/max-width:\s*calc\(100% - 2 \* var\(--map-rail-reserve\)\)/);
     });
@@ -217,6 +223,30 @@ describe('the layers of the map', () => {
     });
 });
 
+// The map viewer draws the way back and the name at the top left of the map; the other maps have none
+describe('the layout of a map with a title', () => {
+    const titled = name => ruleOf(css, `.map-container.has-title${name}`);
+    // The title: 0.5rem from the top, as tall as a control of the map (3rem)
+    const title = ruleOf(css, '.map-container > .viewer-title.map-title');
+    const titleEnd = rem(title, /top:\s*([\d.]+)rem/) + 3;
+
+    it('starts the zoom control, the column under it and the labels of the split below the title', () => {
+        const zoomTop = rem(titled(' .ol-zoom'), /top:\s*([\d.]+)rem/);
+        expect(zoomTop).toBeGreaterThanOrEqual(titleEnd);
+        // The zoom control is 5.5rem high, as on a map without a title, and the air under it is the same
+        const shift = zoomTop - 0.5;
+        expect(rem(titled(''), /--map-zoom-reserve:\s*([\d.]+)rem/)).toBe(rem(ruleOf(css, '.map-container'), /--map-zoom-reserve:\s*([\d.]+)rem/) + shift);
+        expect(titled(' .ol-zone-top-left')).toMatch(/top:\s*var\(--map-zoom-reserve\)/);
+    });
+
+    it('cuts the title short of the rail, and of the buttons at the top centre when the map has any', () => {
+        expect(title).toMatch(/max-width:\s*min\(22rem, calc\(100% - var\(--map-rail-reserve\) - 0\.5rem\)\)/);
+        const centred = ruleOf(css, '.map-container:has(.ol-map-display-buttons) > .viewer-title.map-title');
+        // Two buttons at most in the map viewer (compare, timeline): a row of 5.5rem, half of it left of the middle
+        expect(rem(centred, /calc\(50% - ([\d.]+)rem\)/)).toBeGreaterThanOrEqual(rem(title, /left:\s*([\d.]+)rem/) + 2.75);
+    });
+});
+
 describe('the toolbar rail of a compact map', () => {
     // MapCore puts .is-compact on the map from the size of the map itself; the same rules serve a phone and a 600 x 400 frame
     it('shows the Measure toggle only on a compact map, and nowhere else', () => {
@@ -267,10 +297,10 @@ describe('the toolbar rail of a compact map', () => {
         expect(left).toMatch(/flex-wrap:\s*wrap;/);
     });
 
-    it('turns the arrow of a popup below its point up', () => {
-        const arrow = ruleOf(css, '.ol-point-popup-below::after');
+    it('turns the arrow of a label below its anchor up', () => {
+        const arrow = ruleOf(readSource(__dirname, '../../../../css/map-labels.css'), '.ol-label-below::after');
         expect(arrow).toMatch(/top:\s*-0\.5rem/);
-        expect(arrow).toMatch(/border-bottom:\s*0\.5rem solid var\(--ddb-bg-surface\)/);
+        expect(arrow).toMatch(/border-bottom:\s*0\.5rem solid var\(--ol-label-background\)/);
     });
 });
 

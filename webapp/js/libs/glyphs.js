@@ -21,7 +21,6 @@ const drawn = name => `ddb-icon ddb-icon-${name}`;
  * Analysis had too, and not the stacked layers of a raster layer or a merge).
  */
 // The view
-export const BACK_ICON = 'fa-solid fa-arrow-left';
 export const RESET_VIEW_ICON = 'fa-solid fa-house';
 export const FULLSCREEN_ICON = 'fa-solid fa-expand';
 export const EXIT_FULLSCREEN_ICON = 'fa-solid fa-compress';
@@ -39,6 +38,9 @@ export const COMPARE_ICON = drawn('compare');
 // The timeline of a view: its layers one at a time, in the order of their dates
 export const TIMELINE_ICON = 'fa-solid fa-timeline';
 export const CALLOUTS_ICON = drawn('callouts');
+// Every annotation and measurement of a map, on show or hidden
+export const ANNOTATIONS_SHOWN_ICON = 'fa-solid fa-eye';
+export const ANNOTATIONS_HIDDEN_ICON = 'fa-solid fa-eye-slash';
 // The reference (`ref`) each annotation shows on the map, and the report made from the annotations of a map
 export const REFERENCES_ICON = 'fa-solid fa-hashtag';
 export const REPORT_ICON = 'fa-solid fa-file-lines';
@@ -47,8 +49,12 @@ export const MAP_IMAGE_ICON = 'fa-solid fa-camera';
 // The reports of a dataset as a group (the heading above them in the explorer): a clipboard with its list, so the
 // heading is not one more report under it, as the bookmark of the saved views is not the map of each view
 export const REPORTS_ICON = 'fa-solid fa-clipboard-list';
-// The saved views of a dataset: a bookmark (not the split of "Compare")
+// The saved views of a dataset, and Save view on the map: a bookmark (not the split of "Compare")
 export const VIEWS_ICON = 'fa-solid fa-bookmark';
+// Keep what a saved view shows as another view
+export const SAVE_NEW_VIEW_ICON = drawn('bookmark-plus');
+// The menu of the actions of a view, where the map is too narrow for their buttons
+export const VIEW_ACTIONS_ICON = 'fa-solid fa-ellipsis-vertical';
 // The analysis tools
 export const RASTER_ANALYSIS_ICON = drawn('raster-analysis');
 export const STOCKPILE_ICON = drawn('stockpile');

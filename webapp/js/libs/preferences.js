@@ -20,7 +20,7 @@ export const PREF = Object.freeze({
     CUSTOM_BASEMAP: 'customBasemap',
     SHOW_DIRECTION_INDICATORS: 'showDirectionIndicators',
     SHOW_FLIGHT_PATH: 'showFlightPath',
-    SHOW_POINT_CALLOUTS: 'showPointCallouts', // true: the callouts of the point annotations are always shown; false: only while their point is hovered
+    SHOW_POINT_CALLOUTS: 'showPointCallouts', // true: the labels of the annotations on the map are always shown; false: only while their annotation is hovered
     FILE_VIEW_MODE: 'fileViewMode',
     TABLE_EXPANDED_GRID: 'tableExpandedGrid',
     TILE_SIZE: 'explorerTileSize', // 's' | 'm' | 'l': the thumbnails of the grid view; device only (a size follows the screen), M from a 4K screen until chosen

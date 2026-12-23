@@ -18,7 +18,6 @@ import { createFeatureScope } from '@/composables/featureScope';
 import { rasterValueUnit, rasterValueParts, thermalUnitOfFormula, layerValueOptions } from '@/libs/map/rasterUnit';
 import { rasterLayerPath } from '@/libs/map/rasterLayers';
 import { lengthParts } from '@/libs/format';
-import { measurementTooltipHtml } from '@/libs/map/olMeasurementConverter';
 
 // The server answers an area without any value with an error of its own
 const AREA_NO_DATA_MESSAGE = 'No statistics for this area: it may hold only pixels without data.';
@@ -536,9 +535,9 @@ const definition = {
             this._currentProfileFeature = markRaw(feature);
             this._setupRasterProfileMeasurementWatcher();
 
-            // Floating tooltip on the line (matches length/area). Hidden
-            // by default; revealed on hover by the measure control's hover handler.
-            this._createProfileStaticTooltip(feature);
+            // Its label, as of every measurement (on hover only, as the analysis overlays); the line is seen
+            this.measureControls.setAnnotationsHidden?.(false);
+            this.measureControls.showLabel(feature);
 
             this.measureControls.refreshButtons();
 
@@ -574,35 +573,6 @@ const definition = {
             // Drops the line being drawn (it never reaches the measurement source), the keys, the
             // crosshair, and gives the measurement toolbar back
             if (session) session.end('abort');
-        },
-
-        /**
-         * Build a static, hover-revealed tooltip overlay for a finalized
-         * profile feature. Mirrors the format used by length/area
-         * measurements in the measure control (libs/map/controls/measureControl.js) and `createStaticTooltip` in
-         * olMeasurementConverter.js so the visual style stays consistent.
-         */
-        _createProfileStaticTooltip(feature) {
-            if (!this.map || !feature) return;
-            const geom = feature.getGeometry();
-            if (!geom) return;
-            const tooltipText = feature.get('tooltipText') || '';
-            const name = feature.get('name');
-            const el = document.createElement('div');
-            el.className = 'ol-tooltip ol-tooltip-static ol-tooltip-hidden';
-            // The name and the text are escaped (a saved name is user input)
-            el.innerHTML = measurementTooltipHtml(name, tooltipText);
-            const overlay = new Overlay({
-                element: el,
-                offset: [0, -7],
-                positioning: 'bottom-center',
-                stopEvent: false,
-                insertFirst: false
-            });
-            overlay.setPosition(geom.getLastCoordinate());
-            this.map.addOverlay(overlay);
-            feature.set('measureTooltipElement', el);
-            feature.set('measureTooltip', overlay);
         },
 
         /**

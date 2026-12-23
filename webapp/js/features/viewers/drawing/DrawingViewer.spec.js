@@ -69,7 +69,7 @@ const { default: DrawingViewer } = await import('./DrawingViewer.vue');
 
 const ShellStub = {
     props: ['error'],
-    template: '<div class="shell"><p class="shell-error">{{ error }}</p><slot /></div>'
+    template: '<div class="shell"><p class="shell-error">{{ error }}</p><slot name="tools" /><slot /></div>'
 };
 const ButtonStub = { props: ['to', 'label'], template: '<a class="alternative" :href="to">{{ label }}</a>' };
 // Attached to the page: the focus and the keys of the page need it

@@ -10,7 +10,8 @@ import { fromLonLat } from 'ol/proj';
 import Feature from 'ol/Feature';
 import { LineString, Polygon } from 'ol/geom';
 import OlMap from 'ol/Map';
-import { exportMeasurements, importMeasurements, measurementSizeText, updateFeatureTooltip } from './olMeasurementConverter';
+import { exportMeasurements, importMeasurements, measurementSizeText } from './olMeasurementConverter';
+import { updateLabel } from './measureLabel';
 import { ANALYSIS_COLOR } from './mapUtils';
 import { ANALYSIS_FILL } from './analysisStyles';
 
@@ -115,8 +116,8 @@ describe('the labels of measurements from a saved file are text, not HTML', () =
     it('shows the name of an imported measurement as written', () => {
         const f = importOnMap(featureOf('Polygon', ROOF, { measurementType: 'profile', name: NAME, tooltipText: 'Profile: 11.1 m' }));
         expect(label(f).querySelector('img')).toBeNull();
-        expect(label(f).querySelector('.ol-tooltip-name').textContent).toBe(NAME);
-        expect(label(f).querySelector('.ol-tooltip-value').textContent).toBe('Profile: 11.1 m');
+        expect(label(f).querySelector('.ol-label-name').textContent).toBe(NAME);
+        expect(label(f).querySelector('.ol-label-value').textContent).toBe('Profile: 11.1 m');
     });
 
     it('shows the material of a stockpile in its label as written', () => {
@@ -124,21 +125,21 @@ describe('the labels of measurements from a saved file are text, not HTML', () =
         const f = importOnMap(featureOf('Polygon', ROOF, { measurementType: 'stockpile', id: 'p1', netVolume: 8097.19,
             materialName: NAME, materialDensity: 1.68, unitSystem: 'metric' }));
         expect(label(f).querySelector('img')).toBeNull();
-        expect(label(f).querySelector('.ol-tooltip-value').textContent).toBe('8,097.19 m³ - <img src=x onerror=alert(1)> - 1.68 t/m³');
+        expect(label(f).querySelector('.ol-label-value').textContent).toBe('8,097.19 m³ - <img src=x onerror=alert(1)> - 1.68 t/m³');
     });
 
     it('shows saved label text as written', () => {
         const f = importOnMap(featureOf('LineString', LINE, { measurementType: 'profile', tooltipText: `Profile ${NAME}` }));
         expect(label(f).querySelector('img')).toBeNull();
-        expect(label(f).querySelector('.ol-tooltip-value').textContent).toBe('Profile <img src=x onerror=alert(1)>');
+        expect(label(f).querySelector('.ol-label-value').textContent).toBe('Profile <img src=x onerror=alert(1)>');
     });
 
-    it('keeps the name as text when the label is written again (updateFeatureTooltip)', () => {
+    it('keeps the name as text when the label is written again (updateLabel)', () => {
         const f = importOnMap(featureOf('LineString', LINE, { measurementType: 'length', name: 'Fence' }));
         f.set('name', NAME);
-        updateFeatureTooltip(f);
+        updateLabel(f);
         expect(label(f).querySelector('img')).toBeNull();
-        expect(label(f).querySelector('.ol-tooltip-name').textContent).toBe(NAME);
+        expect(label(f).querySelector('.ol-label-name').textContent).toBe(NAME);
     });
 });
 

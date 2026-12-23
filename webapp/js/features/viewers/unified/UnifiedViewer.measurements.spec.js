@@ -81,7 +81,7 @@ const PATH = 'odm/model_measurements.geojson';
 let stored;
 let wrapper;
 const stubs = {
-    ViewerShell: { template: '<div><slot /></div>' },
+    ViewerShell: { template: '<div><slot name="tools" /><slot /></div>' },
     DeleteSavedMeasurementsDialog: { emits: ['close'], template: '<button data-testid="confirm-delete" @click="$emit(\'close\', \'confirm\')" />' }
 };
 const savedFeature = {

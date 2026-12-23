@@ -5,7 +5,7 @@
  * button it tells the user to press with the icon and the label of that button, so the user knows what to look for.
  */
 import { DOCS } from './docsLinks';
-import { VIEWS_ICON, REPORT_ICON, REPORTS_ICON, SAVE_ICON, COPY_LINK_ICON, DELETE_ICON } from './glyphs';
+import { VIEWS_ICON, REPORT_ICON, REPORTS_ICON, SAVE_NEW_VIEW_ICON, COPY_LINK_ICON, DELETE_ICON } from './glyphs';
 import { MAX_LAYERS, MAX_SPLIT_LAYERS } from './views/viewLimits';
 
 /**
@@ -34,7 +34,7 @@ export const SAVED_VIEW_ICON = 'fa-regular fa-map';
  */
 export const BUTTON_ICONS = Object.freeze({
     addLayer: 'fa-solid fa-plus',
-    saveAsNewView: 'fa-solid fa-copy',
+    saveAsNewView: SAVE_NEW_VIEW_ICON,
     downloadPdf: 'fa-solid fa-file-pdf',
     publishPdf: 'fa-solid fa-cloud-arrow-up'
 });
@@ -75,7 +75,7 @@ export const SAVED_VIEWS_INFO = Object.freeze({
             heading: 'Make a view',
             items: [
                 ['Open a georaster on the map, add layers with ', ui('Add layer', B.addLayer), ' in the layer panel, then click ',
-                    ui('Save view', SAVE_ICON), ' in the bar above the map and type a name.'],
+                    ui('Save view', VIEWS_ICON), ' in the map toolbar and type a name.'],
                 ['On the Map tab of the dataset, click ', ui('Save as view', VIEWS_ICON), ' in the map toolbar to save the georasters it shows.'],
                 'A new report can save the map as it is now as a view.',
                 'Saving, renaming and deleting views needs write access.'
@@ -87,7 +87,7 @@ export const SAVED_VIEWS_INFO = Object.freeze({
                 'Double-click a view, or select it and press Enter, to open it in a new tab.',
                 ['Right-click a view for ', ui('Open', I.open), ', ', ui('Copy Link', I.copyLink), ', ', ui('Rename', I.rename), ' and ',
                     ui('Delete', I.delete), '.'],
-                ['After a change on the map, ', ui('Save view', SAVE_ICON), ' replaces the view and ', ui('Save as new view'),
+                ['After a change on the map, ', ui('Save view', VIEWS_ICON), ' replaces the view and ', ui('Save as new view', B.saveAsNewView),
                     ' keeps it and saves a copy (on a phone both are in the ', ui('View actions', 'fa-solid fa-ellipsis-vertical'), ' menu).'],
                 'Deleting a view does not delete its files; its links stop working.'
             ]

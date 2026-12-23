@@ -273,7 +273,7 @@ async function measureLength() {
     const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
     await page.mouse.click(cx - 80, cy);
     await page.mouse.dblclick(cx + 80, cy);
-    const text = await page.locator('.ol-tooltip-static').last().textContent({ timeout: 10000 });
+    const text = await page.locator('.ol-label .ol-label-value').last().textContent({ timeout: 10000 });
     assert.match(text, /\d+(\.\d+)? (m|km)/);
     await page.keyboard.press('Escape');
 }
@@ -382,7 +382,7 @@ test('map viewer: a file with another georaster added opens split, saved as a vi
         assert.equal(await split.getAttribute('aria-pressed'), 'true');
         // `add` is read once: the address names the file, not the view
         assert.equal(new URL(page.url()).searchParams.has('add'), false);
-        await page.click('.view-bar button:has-text("Save")');
+        await page.getByRole('button', { name: 'Save view', exact: true }).click();
         await page.fill('.p-dialog input', 'Smoke view');
         await Promise.all([page.waitForURL(/\/views\/[^/?#]+/, { timeout: 15000 }), page.click('.p-dialog button[data-confirm]')]);
         await page.goto(`${URL_}/r/${USER}/${DS}`);

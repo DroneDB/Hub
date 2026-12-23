@@ -11,8 +11,16 @@
             // The size class of the map itself (not of the window): the rules of ol-controls.css and the panels read it
             'is-narrow': mapSize.narrow,
             'is-short': mapSize.short,
-            'is-compact': mapSize.compact
+            'is-compact': mapSize.compact,
+            // The zoom buttons and what follows them stand under the title (ol-controls.css)
+            'has-title': showTitle
         }">
+            <!-- The way back and the name of the view, in the map: in full screen the map covers the page around it -->
+            <ViewerTitle v-if="showTitle" class="map-title" :back-to="backLocation" :name="viewInfo?.name ?? ''">
+                <!-- A narrow map keeps the name its room: the state is a dot with a text alternative -->
+                <span v-if="viewStateText" class="map-view-state" :class="{ 'is-dot': mapSize.narrow }" :title="viewStateTitle"
+                      :role="mapSize.narrow ? 'img' : undefined" :aria-label="mapSize.narrow ? viewStateText : undefined">{{ mapSize.narrow ? '' : viewStateText }}</span>
+            </ViewerTitle>
             <!-- A view always has the layer panel (a row has its eye, badge and Pick another; with no georaster yet, a view of
                  another file, it is the Add layer); the dataset map has the one opacity control up to one raster -->
             <OpacityControl v-if="!view && rasterLayerList.length <= 1 && !splitMode" v-model="rasterOpacity" :visible="hasRasters"
@@ -123,7 +131,8 @@
                            :unit-pref="currentUnitPref" @close="mapSettingsDialogOpen = false"
                            @basemap-changed="handleBasemapChanged" @units-changed="handleUnitsChanged" />
         <MapFilePopup ref="filePopup" :map="map" @open-item="file => $emit('openItem', file)" @dismiss="onFilePopupDismissed" />
-        <MapToolbar v-if="zones" :zones="zones" :show-back="standalone && !!dataset" :copy-link="!!linkTarget && !!dataset"
+        <MapToolbar v-if="zones" :zones="zones" :can-save-view="standalone && canSave" :saved-view="!!viewInfo?.uid"
+                    :unsaved="!!viewStateText" :saving="saving" :copy-link="!!linkTarget && !!dataset"
                     :report="canWrite && !embed && !!dataset"
                     :save-view="!view && canWrite && !embed && !!dataset" :save-view-disabled="!rasterLayerList.length"
                     save-image :image-busy="mapImageBusy"
@@ -133,7 +142,7 @@
                     :direction-indicators="showDirectionIndicators" :flight-path="showFlightPath"
                     :split-mode="splitMode" :can-compare="canCompare" :pick-to-compare="!view" :split-unavailable-reason="splitUnavailableReason"
                     :timeline-toggle="!!view && timelineAvailable" :timeline-on="timelineOn"
-                    @back="goBack" @reset="resetToInitialView" @fullscreen="toggleFullscreen" @copy-link="toggleLinkPanel" @report="startReport" @save-view="saveMapAsView" @save-image="saveMapImage"
+                    @save="$emit('save')" @save-as-new="$emit('saveAsNew')" @reset="resetToInitialView" @fullscreen="toggleFullscreen" @copy-link="toggleLinkPanel" @report="startReport" @save-view="saveMapAsView" @save-image="saveMapImage"
                     @analysis="toggleAnalysisPanel"
                     @update:direction-indicators="setDirectionIndicators" @update:flight-path="setFlightPath"
                     @toggle-split="toggleSplit" @compare-to="compareTo" @toggle-timeline="toggleTimeline" />
@@ -145,8 +154,10 @@
  * MapCore - the map shared by the dataset Map tab (DatasetMap.vue) and the map viewer
  * (MapViewer.vue: `standalone`, showing a `view`). It wires OpenLayers to the map features
  * (composables), the file layers (libs/map/fileLayers) and its child components
- * (toolbar, popup, panels, dialogs).
+ * (title, toolbar, popup, panels, dialogs).
  */
+// First, as the page of the map viewer loads it: the styles of the two map chunks keep one order
+import ViewerTitle from '@/components/ViewerTitle.vue';
 import 'ol/ol.css';
 import { Map, View } from 'ol';
 import { ScaleLine } from 'ol/control';
@@ -164,7 +175,8 @@ import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import SelectionControl from '@/libs/map/controls/selectionControl';
 import SettingsControl from '@/libs/map/controls/settingsControl';
 import { defaultMapControls } from '@/libs/map/controls/defaultControls';
-import { createControlZones, moveToZone, fitControlZones } from '@/libs/map/controlZones';
+import { createControlZones, moveToZone, fitControlZones, fitBottomPanel } from '@/libs/map/controlZones';
+import { labelAt, requestLabelPlacement } from '@/libs/map/measureLabel';
 import { FileLayers, createVectorFileLayer, mercatorExtent, drawnBuildsKey } from '@/libs/map/fileLayers';
 import { readsDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { featureAt, toggleSelectionAt, filesInPolygon } from '@/libs/map/fileSelection';
@@ -192,6 +204,7 @@ import { fileViewUrl, openInNewTab } from '@/libs/views/viewLinks';
 import { returnLocationOf } from '@/libs/dataset/datasetLinks';
 
 import DialogHost from '@/components/DialogHost.vue';
+import { SAVE_HELP } from './viewSaveTexts';
 import MapToolbar from './MapToolbar.vue';
 import MapFilePopup from './MapFilePopup.vue';
 import OpacityControl from './OpacityControl.vue';
@@ -237,7 +250,7 @@ const MAP_CONTROLS = '.ol-map-display-buttons, .ol-map-buttons, .ol-measure-cont
 export default {
     name: 'MapCore',
     components: {
-        DialogHost, MapToolbar, MapFilePopup, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, MapTimelineBar, RasterLegend, PlantHealthPanel, MapStatusChip,
+        DialogHost, ViewerTitle, MapToolbar, MapFilePopup, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, MapTimelineBar, RasterLegend, PlantHealthPanel, MapStatusChip,
         RasterAnalysisControls, ContourOptionsDialog, StockpileVolumePanel, MapDialogs, ChangeUnitsDialog, MapSettingsDialog,
         MeasurementListDialog, MeasurementGroupDialog, MapLinkPanel
     },
@@ -263,7 +276,7 @@ export default {
             type: Boolean,
             default: true
         },
-        // The map viewer route (MapViewer): a Back button, no selection tools, and a photo with a
+        // The map viewer route (MapViewer): the way back and the name over the map, no selection tools, and a photo with a
         // footprint is drawn as a raster instead of a camera marker
         standalone: {
             type: Boolean,
@@ -314,7 +327,7 @@ export default {
         },
         // What the Copy link panel links to: { uid } for a saved view, { path } for a file; null
         // has no panel. `shareNote`: the link does not show what the map shows, so the panel says
-        // to save; `canSave` offers the save there
+        // to save; `canSave`: the user can save the view, offered there, in the toolbar and by the mark beside its name
         linkTarget: {
             type: Object,
             default: null
@@ -327,6 +340,11 @@ export default {
             type: Boolean,
             default: false
         },
+        // A save of the view is running
+        saving: {
+            type: Boolean,
+            default: false
+        },
         // The id of the annotation the map frames and selects once it has read its measurements (the `item` of the address
         // of the viewer); one that no annotation has is told with a notice. The page reads it once: it is not the view's
         focusItem: {
@@ -334,7 +352,7 @@ export default {
             default: ''
         }
     },
-    emits: ['scrollTo', 'openItem', 'update:view', 'removeLayer', 'repick', 'addLayer', 'save', 'fileWritten', 'fileRemoved', 'viewSaved'],
+    emits: ['scrollTo', 'openItem', 'update:view', 'removeLayer', 'repick', 'addLayer', 'save', 'saveAsNew', 'fileWritten', 'fileRemoved', 'viewSaved'],
     setup(props, { emit }) {
         // The size class of the map's container: the panels over the map inject it
         const { size: mapSize, observe: observeMapSize } = useMapSize();
@@ -418,6 +436,8 @@ export default {
             zones: shallowRef(null),
             // Stops fitting the columns of controls to the height of the map (fitControlZones), set when the map is built
             stopZoneFit: /** @type {(() => void) | null} */ (null),
+            // Stops keeping the bottom panel as low as it fits (fitBottomPanel), set when the map is built
+            stopPanelFit: /** @type {(() => void) | null} */ (null),
             // Whether the map is built (its layers, controls and zones), set once when it is
             loaded: false,
             // The layers of the files of the map (FileLayers), set when the map is built
@@ -455,6 +475,25 @@ export default {
         };
     },
     computed: {
+        // The map viewer has no view bar: the way back and the name are over the map. An embedded map has neither
+        showTitle: function () {
+            return this.standalone && !this.embed;
+        },
+        // The dataset page the viewer goes back to: the folder of the file, with the file selected
+        backLocation: function () {
+            return returnLocationOf(this.$route);
+        },
+        // What a user who can save has yet to save, as said after the name; '' for nothing, and for a reader
+        viewStateText: function () {
+            if (!this.canSave || !this.viewInfo) return '';
+            if (this.viewInfo.dirty) return 'Unsaved changes';
+            return this.viewInfo.uid ? '' : 'Not saved';
+        },
+        // A new view says what a saved view is for, as the mark alone does not
+        viewStateTitle: function () {
+            if (this.viewInfo?.uid) return this.viewStateText;
+            return this.mapSize.narrow ? `${this.viewStateText}. ${SAVE_HELP}` : SAVE_HELP;
+        },
         // A viewer-only map is locked to its layers: they can be hidden, faded and reordered
         // (that changes the view only), not added, removed or picked again
         layersEditable: function () {
@@ -512,9 +551,9 @@ export default {
                 if (this.scaleLine) this.scaleLine.setUnits(scaleLineUnits(unit));
             }
         },
-        // The permissions of the dataset came or changed: the popups of the points offer what the user may do now
+        // The permissions of the dataset came or changed: the labels offer what the user may do now
         canWrite: function () {
-            if (this.measureControls) this.measureControls.refreshPointPopups();
+            if (this.measureControls) this.measureControls.refreshLabels();
         },
         // One panel at a time in that corner: an analysis panel replaces the link panel
         analysisPanelOpen: function (open) {
@@ -548,6 +587,8 @@ export default {
         this.stopPixelRatio = null;
         if (this.stopZoneFit) this.stopZoneFit();
         this.stopZoneFit = null;
+        if (this.stopPanelFit) this.stopPanelFit();
+        this.stopPanelFit = null;
         Keyboard.offKeyDown(this.handleKeyDown);
         Keyboard.offKeyUp(this.handleKeyUp);
         if (this.viewZoomCap) this.viewZoomCap.dispose();
@@ -702,6 +743,8 @@ export default {
             this.zones = zones;
             // The columns of controls hold their tools in the height of the map, in more columns when it is low
             this.stopZoneFit = fitControlZones(this.map, zones);
+            // The layers or opacity panel goes down to the bottom row where it fits; the labels keep off where it is
+            this.stopPanelFit = fitBottomPanel(this.map, () => requestLabelPlacement(this.map));
 
             Keyboard.onKeyDown(this.handleKeyDown);
             Keyboard.onKeyUp(this.handleKeyUp);
@@ -850,7 +893,7 @@ export default {
         // Tooltip over vector features and shots; pointer cursor over anything clickable
         onPointerMove: function (e) {
             const target = e.originalEvent && e.originalEvent.target;
-            if (e.dragging || this.measuring || (target instanceof Element && target.closest(MAP_CONTROLS))) {
+            if (e.dragging || this.measuring || labelAt(e) || (target instanceof Element && target.closest(MAP_CONTROLS))) {
                 this.hideFeatureTooltip();
                 return;
             }
@@ -883,7 +926,7 @@ export default {
         },
 
         onMapClick: function (e) {
-            if (this.measuring || this.isSelecting()) return;
+            if (this.measuring || this.isSelecting() || labelAt(e)) return;
             if (this.selectSingle) {
                 this.selectAt(e.pixel);
                 return;
@@ -919,7 +962,7 @@ export default {
 
         // Double click: a vector feature's properties, or play a video
         onMapDoubleClick: function (e) {
-            if (this.measuring) return;
+            if (this.measuring || labelAt(e)) return;
             const vectorHit = featureAt(this.map, e.pixel, l => this.vectorLayers.includes(l));
             if (vectorHit) {
                 e.stopPropagation();
@@ -955,7 +998,8 @@ export default {
                 e.preventDefault();
                 return false;
             }
-            if (this.standalone) return undefined;
+            // A label is not the file under it
+            if (this.standalone || labelAt(e)) return undefined;
             this.selectAt(e.pixel);
             e.stopPropagation();
             e.preventDefault();
@@ -1098,12 +1142,6 @@ export default {
             this.linkPanelOpen = !this.linkPanelOpen;
         },
 
-        // The same dataset page as the back arrow of the view bar (ViewerShell): the folder of the file, with the file selected
-        goBack: function () {
-            const location = returnLocationOf(this.$route);
-            if (location) this.$router.push(location);
-        },
-
         // The compare button of the dataset map with one georaster opens a view of it, with the
         // picker, in a new tab. A view has no such button: it adds a layer in its layer panel, and
         // only a view that starts from several files turns split on by itself
@@ -1158,6 +1196,25 @@ html:fullscreen #map {
     width: auto;
     height: auto;
     z-index: 900;
+}
+
+/* The state of the view after its name, on the dark surface of the title: the warning fill is legible there in both
+   themes, its text colour (made for the page) is not */
+.map-view-state {
+    flex-shrink: 0;
+    padding-right: 0.25rem;
+    color: var(--ddb-warning);
+    font-size: var(--ddb-font-size-sm);
+    white-space: nowrap;
+
+    &.is-dot {
+        width: 0.6rem;
+        height: 0.6rem;
+        margin-right: 0.25rem;
+        padding: 0;
+        border-radius: 50%;
+        background: currentColor;
+    }
 }
 
 .map-container {

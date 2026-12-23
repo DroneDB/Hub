@@ -86,9 +86,9 @@ const MapCoreStub = defineComponent({
         savedLayers: { type: Array, default: () => [] },
         dataset: { type: Object, default: null }, standalone: Boolean, canWrite: Boolean, canDelete: Boolean, canAddLayers: Boolean,
         addLayerDisabled: Boolean, addLayerTitle: { type: String, default: '' }, linkTarget: { type: Object, default: null },
-        shareNote: Boolean, canSave: Boolean
+        shareNote: Boolean, canSave: Boolean, saving: Boolean, viewInfo: { type: Object, default: null }
     },
-    emits: ['update:view', 'addLayer', 'removeLayer', 'repick', 'save'],
+    emits: ['update:view', 'addLayer', 'removeLayer', 'repick', 'save', 'saveAsNew'],
     setup() {
         onMounted(() => { ctx.mapMounts++; });
         return () => h('div', { 'data-stub': 'map' });
@@ -115,8 +115,13 @@ const settle = async () => {
 };
 const map = () => wrapper.findComponent(MapCoreStub);
 const mapProps = () => map().props();
-const viewBar = () => wrapper.find('[role="toolbar"][aria-label="View"]');
-const barButton = label => viewBar().findAll('button').find(b => b.text() === label);
+// The title and the save buttons are the map's: the viewer gives it the view's name and whether it is a saved one, and
+// saves when it asks
+const viewInfo = () => mapProps().viewInfo;
+/** The map asks for Save view ('save') or Save as new view ('saveAsNew') */
+const ask = event => map().vm.$emit(event);
+// The title of the shell, there while the map loads or when it fails
+const shellTitle = () => wrapper.find('.viewer-overlay-row .viewer-title');
 const held = () => window.history.state.mapView;
 const titles = () => ctx.setTitle.mock.calls.map(c => c[0]);
 /** Answers the next dialog the viewer opens (a name, a picked file) */
@@ -157,7 +162,7 @@ describe('the routes', () => {
 // ---- A new view of a file ----------------------------------------------------------------------
 
 describe('MapViewer on a file', () => {
-    it('opens a new view of the file: its layer, the bar with its name and Save, and the title', async () => {
+    it('opens a new view of the file: its layer, its name, not saved, and the title', async () => {
         await open(fileUrl('f/a.tif'));
         expect(mapProps().view).toEqual(defaultState(base('f/a.tif'), { baseIsGeoraster: true }));
         expect(mapProps().files.map(f => f.entry.path)).toEqual(['f/a.tif']);
@@ -167,9 +172,11 @@ describe('MapViewer on a file', () => {
         expect(mapProps().shareNote).toBe(false);
         // A new view records no style: the map gives its rasters their default
         expect(mapProps().savedLayers).toEqual([]);
-        expect(viewBar().text()).toContain('a.tif');
-        expect(barButton('Save view')).toBeDefined();
-        expect(barButton('Save as new view')).toBeUndefined();
+        expect(viewInfo()).toMatchObject({ name: 'a.tif', uid: '', dirty: false });
+        expect(mapProps().canSave).toBe(true);
+        // The map draws the title: the shell has neither a band nor a second one
+        expect(shellTitle().exists()).toBe(false);
+        expect(wrapper.find('.viewer-bar').exists()).toBe(false);
         expect(titles().at(-1)).toBe('a.tif - Map');
     });
 
@@ -179,8 +186,6 @@ describe('MapViewer on a file', () => {
         wrapper.unmount();
         await open(fileUrl('f/a.tif'), { dataset: fakeDataset({ canWrite: false }) });
         expect(mapProps()).toMatchObject({ canWrite: false, canDelete: false, canSave: false });
-        expect(viewBar().exists()).toBe(true);
-        expect(viewBar().findAll('button')).toHaveLength(0);
     });
 
     it.each([
@@ -193,7 +198,6 @@ describe('MapViewer on a file', () => {
         const granted = permissionsOfLevel(level);
         expect(mapProps()).toMatchObject({ canWrite: can('entry.edit', granted), canDelete: can('entry.delete', granted), canSave: can('entry.edit', granted) });
         expect([mapProps().canWrite, mapProps().canDelete]).toEqual([level >= 1, level >= 2]);
-        expect(!!barButton('Save view')).toBe(can('entry.edit', granted));
     });
 
     it('starts from the add values in order, split, and takes add off the address', async () => {
@@ -223,6 +227,8 @@ describe('MapViewer on a file', () => {
         dataset.listOne.mockImplementation(path => (path === 'f/b.tif' ? new Promise(resolve => { release = () => resolve(rasterEntry(path)); }) : listOne(path)));
         await open(fileUrl('f/a.tif', `?add=${enc('f/b.tif')}`), { dataset });
         expect(map().exists()).toBe(false);
+        // The way back is there while the map is not
+        expect(shellTitle().find('a.viewer-back').attributes('href')).toBe('/r/acme/site/files/f');
         release();
         await settle();
         expect(mapProps().files).toHaveLength(2);
@@ -235,21 +241,18 @@ describe('MapViewer on a file', () => {
 describe('MapViewer on a saved view', () => {
     const saved = () => fakeDataset({ items: [savedItem('v_k3j9x2ab', 'Ortho over DSM', twoLayers())] });
 
-    it('opens the saved view: its layers, its name in the bar and the title, Save and Save as new', async () => {
+    it('opens the saved view: its layers, its name, and the title', async () => {
         await open('/r/acme/site/views/v_k3j9x2ab', { dataset: saved() });
         expect(mapProps().view.layers.map(l => l.path)).toEqual(['f/a.tif', 'f/b.tif']);
         expect(mapProps().linkTarget).toEqual({ uid: 'v_k3j9x2ab' });
-        expect(viewBar().text()).toContain('Ortho over DSM');
-        expect(barButton('Save view')).toBeDefined();
-        expect(barButton('Save as new view')).toBeDefined();
+        expect(viewInfo()).toMatchObject({ name: 'Ortho over DSM', uid: 'v_k3j9x2ab', dirty: false });
         expect(titles().at(-1)).toBe('Ortho over DSM - Map');
     });
 
-    it('shows the name as text', async () => {
+    it('gives the name as it is, markup and all, to the map and the title', async () => {
         const name = '<img src=x onerror=alert(1)>';
         await open('/r/acme/site/views/v_x', { dataset: fakeDataset({ items: [savedItem('v_x', name, twoLayers())] }) });
-        expect(viewBar().find('img').exists()).toBe(false);
-        expect(viewBar().find('.view-name').text()).toBe(name);
+        expect(viewInfo().name).toBe(name);
         expect(titles().at(-1)).toBe(`${name} - Map`);
     });
 
@@ -293,12 +296,12 @@ describe('MapViewer on a saved view', () => {
 // ---- Viewer only -------------------------------------------------------------------------------
 
 describe('MapViewer in Viewer only', () => {
-    it('has no view bar and nothing to save', async () => {
+    it('has nothing to save', async () => {
         await open('/r/acme/site/views/v_k3j9x2ab?embed=1', {
             embed: true, dataset: fakeDataset({ items: [savedItem('v_k3j9x2ab', 'Ortho over DSM', twoLayers())] })
         });
         expect(map().exists()).toBe(true);
-        expect(viewBar().exists()).toBe(false);
+        expect(shellTitle().exists()).toBe(false);
         expect(mapProps().canSave).toBe(false);
     });
 
@@ -423,14 +426,14 @@ describe('MapViewer when the map reports a change', () => {
             expect(isProxy(value)).toBe(false);
         }
         expect(held().state.layers[0].opacity).toBe(0.5);
-        expect(viewBar().text()).toContain('Unsaved changes');
+        expect(viewInfo().dirty).toBe(true);
     });
 
     it('does not mark the view unsaved for a pan', async () => {
         await open('/r/acme/site/views/v_k3j9x2ab', { dataset: fakeDataset({ items: [savedItem('v_k3j9x2ab', 'Ortho over DSM', twoLayers())] }) });
         map().vm.$emit('update:view', { ...mapProps().view, view: { center: [1, 2], zoom: 4, rotation: 0 } });
         await settle();
-        expect(viewBar().text()).not.toContain('Unsaved changes');
+        expect(viewInfo().dirty).toBe(false);
     });
 
     it('tells the map to say so in the Copy link panel when the link would not show the changes', async () => {
@@ -446,18 +449,17 @@ describe('MapViewer when the map reports a change', () => {
 // ---- Saving ------------------------------------------------------------------------------------
 
 describe('MapViewer saving', () => {
-    it('saves a new view under a name: the address, the bar and the title follow, and the map stays', async () => {
+    it('saves a new view under a name: the address, the name and the title follow, and the map stays', async () => {
         const dataset = await open(fileUrl('f/a.tif'));
         answerWith('A');
-        await barButton('Save view').trigger('click');
+        ask('save');
         await settle();
         expect(dialogs.open.mock.calls[0][1]).toMatchObject({ title: 'Save view', label: 'Name' });
         const uid = dataset.items[0].data.uid;
         expect(dataset.items[0].data.name).toBe('A');
         expect(window.location.pathname).toBe(`/r/acme/site/views/${uid}`);
         expect(router.currentRoute.value.name).toBe('SavedView');
-        expect(viewBar().text()).toContain('A');
-        expect(barButton('Save as new view')).toBeDefined();
+        expect(viewInfo()).toMatchObject({ name: 'A', uid });
         expect(mapProps().linkTarget).toEqual({ uid });
         expect(titles().at(-1)).toBe('A - Map');
         // The route changed under the page, which is the page's own move: the map is not built again
@@ -468,20 +470,12 @@ describe('MapViewer saving', () => {
     it('titles the page with the new name after Save as new', async () => {
         await open('/r/acme/site/views/v_k3j9x2ab', { dataset: fakeDataset({ items: [savedItem('v_k3j9x2ab', 'Ortho over DSM', twoLayers())] }) });
         answerWith('B');
-        await barButton('Save as new view').trigger('click');
+        ask('saveAsNew');
         await settle();
         expect(dialogs.open.mock.calls[0][1]).toMatchObject({ title: 'Save view as', initialValue: 'Ortho over DSM (copy)' });
         expect(titles().at(-1)).toBe('B - Map');
         expect(window.location.pathname).not.toBe('/r/acme/site/views/v_k3j9x2ab');
         expect(ctx.mapMounts).toBe(1);
-    });
-
-    it('saves from the Copy link panel as from the bar', async () => {
-        const dataset = await open(fileUrl('f/a.tif'));
-        answerWith('A');
-        map().vm.$emit('save');
-        await settle();
-        expect(dataset.metaAdd).toHaveBeenCalledTimes(1);
     });
 
     it('sets the title again after a route change of its own, which the router resets', async () => {
@@ -529,13 +523,12 @@ describe('MapViewer when the route names another view', () => {
         await router.push('/r/acme/site/views/v_k3j9x2ab');
         await settle();
         expect(mapProps().linkTarget).toEqual({ uid: 'v_k3j9x2ab' });
-        expect(viewBar().text()).toContain('Ortho over DSM');
+        expect(viewInfo().name).toBe('Ortho over DSM');
         expect(titles().at(-1)).toBe('Ortho over DSM - Map');
         await router.push(fileUrl('g/z.tif'));
         await settle();
         expect(mapProps().linkTarget).toEqual({ path: 'g/z.tif' });
-        expect(viewBar().text()).toContain('z.tif');
-        expect(barButton('Save as new view')).toBeUndefined();
+        expect(viewInfo()).toMatchObject({ name: 'z.tif', uid: '' });
     });
 
     it('shows the error of an unknown view after a file, and the file after the error', async () => {

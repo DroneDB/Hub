@@ -18,20 +18,15 @@
     touch-action: none;
 }
 
+// The camera name and the pin card, at the right end of the row of the title and the tools (ViewerShell): under them
+// when they do not fit beside
 #splat .top-right-stack {
-    position: absolute;
-    top: var(--ddb-spacing-md);
-    right: var(--ddb-spacing-md);
+    margin-left: auto;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 0.35rem;
     pointer-events: none;
-}
-
-/* Embedded, the fullscreen button of the shell takes the top right corner (2.25rem): the stack stands beside it */
-#splat.has-fullscreen-overlay .top-right-stack {
-    right: calc(2 * var(--ddb-spacing-md) + 2.25rem);
 }
 
 #splat .camera-hud {
@@ -45,17 +40,6 @@
 
 #splat .camera-hud i {
     margin-right: 0.35rem;
-}
-
-#splat .top-left-stack {
-    position: absolute;
-    top: var(--ddb-spacing-md);
-    left: var(--ddb-spacing-md);
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.35rem;
-    pointer-events: none;
 }
 
 #splat .label-layer {
@@ -87,4 +71,11 @@
         $hover-background: rgba(var(--ddb-shade-rgb), 0.75),
         $active-background: rgba(var(--ddb-primary-rgb), 0.85)
     );
+}
+
+// A phone: the title and the tools take two lines at the top, which the camera rail, centred on the left edge, stays under
+@media (max-width: 575.98px) {
+    #splat .camera-rail-anchor {
+        max-height: min(82%, calc(100% - 16rem));
+    }
 }

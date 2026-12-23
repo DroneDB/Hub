@@ -182,16 +182,19 @@ describe('useCopyText', () => {
     });
 });
 
-describe('escapeHtml + point popup', () => {
-    it('escapes names and descriptions in the popup', async () => {
-        const { pointPopupHtml } = await import('@/libs/map/pointPopup');
-        const html = pointPopupHtml({ lat: 45.5, lon: 9.25, name: '<b>x</b>', description: '<i>"q"</i>' });
-        expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+describe('the texts of a label', () => {
+    it('are text, not HTML: the name and the description of a point', async () => {
+        const { showLabel } = await import('@/libs/map/measureLabel');
+        const { default: OlMap } = await import('ol/Map');
+        const { default: Feature } = await import('ol/Feature');
+        const { default: Point } = await import('ol/geom/Point');
+        const feature = new Feature({ geometry: new Point([0, 0]), name: '<b>x</b>', description: '<i>"q"</i>' });
+
+        const { element } = showLabel(new OlMap({}), feature);
+
+        expect(element.querySelector('b, i:not([aria-hidden])')).toBeNull();
+        expect(element.querySelector('.ol-label-name').textContent).toBe('<b>x</b>');
         // The description is Markdown, whose raw HTML is text
-        expect(html).toContain('&lt;i&gt;"q"&lt;/i&gt;');
-        // A point with a name or a description does not show its coordinates
-        expect(html).not.toContain('ol-point-popup-coords');
-        expect(html).not.toContain('ol-point-popup-actions');
-        expect(pointPopupHtml({ lat: 0, lon: 0, actions: true })).toContain('ol-point-popup-actions');
+        expect(element.querySelector('.ol-label-description').textContent.trim()).toBe('<i>"q"</i>');
     });
 });

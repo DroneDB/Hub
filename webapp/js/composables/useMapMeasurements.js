@@ -160,7 +160,7 @@ const definition = {
                 getReferenceRaster,
                 getDataset: () => toRaw(this.dataset),
                 canSave: this.canWrite,
-                // The popups of the points: move, edit and delete for whoever may write the dataset (can('entry.edit'))
+                // The buttons of the labels: move, edit and delete for whoever may write the dataset (can('entry.edit'))
                 canEdit: () => !!this.canWrite,
                 canDeleteSaved: this.canDelete
             });

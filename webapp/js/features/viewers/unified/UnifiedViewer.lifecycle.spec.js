@@ -38,7 +38,7 @@ vi.mock('./navKeys', async importOriginal => ({ ...(await importOriginal()), sho
 
 const { default: UnifiedViewer } = await import('./UnifiedViewer.vue');
 
-const stubs = { ViewerShell: { template: '<div><slot /></div>' } };
+const stubs = { ViewerShell: { template: '<div><slot name="tools" /><slot /></div>' } };
 let wrapper;
 const deferred = () => {
     let resolve;

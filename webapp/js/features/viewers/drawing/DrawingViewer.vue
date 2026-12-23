@@ -1,6 +1,6 @@
 <template>
     <ViewerShell id="drawing" v-model:error="error" v-model:settings-open="settingsOpen" dark :loading="loading || working"
-                 :load-error="loadError" :loading-text="loadingText" :ready="drawing.ready.value" :build="buildWait.notice.value"
+                 :load-error="loadError" :loading-text="loadingText" :ready="drawing.ready.value" :build="buildWait.notice.value" title-place="overlay"
                  settings-button="bottom-right" settings-title="Drawing settings" settings-id="drawing-settings"
                  nav-toolbar :gestures="GESTURES" @home="drawing.fit" @build="buildWait.build">
         <!-- The drawing surface takes the keyboard focus (Tab, or a press on it), so + - and the arrows belong to the drawing -->
@@ -8,10 +8,10 @@
              aria-label="Drawing. Plus and minus zoom, the arrow keys pan." @pointerdown.capture="focusSurface" />
         <!-- The measurements, over the view: the pointer goes through it to the view -->
         <canvas ref="overlay" class="drawing-overlay" aria-hidden="true" />
-        <DrawingLayerPanel v-if="drawing.ready.value" :layers="drawing.layers.value" @toggle="drawing.showLayer" />
-        <!-- The tools, top left: the one measure toolbar of the viewers, with the snap toggle after its tools. They wait for the drawing -->
-        <div v-if="drawing.ready.value" class="drawing-tools">
-            <MeasureToolbar :active-kind="measure.kind.value" :kinds="MEASURE_KINDS" :count="measure.count.value" :metric="units.known"
+        <!-- The tools, beside the title (top left): the one measure toolbar of the viewers, with the snap toggle after its tools.
+             They wait for the drawing -->
+        <template #tools>
+            <MeasureToolbar v-if="drawing.ready.value" :active-kind="measure.kind.value" :kinds="MEASURE_KINDS" :count="measure.count.value" :metric="units.known"
                             :unavailable="units.degrees ? NO_LENGTH_TEXT : ''" :show-clear="!units.degrees" labelled
                             @measure="measure.start" @finish="measure.finish" @cancel="measure.cancel" @clear="measure.clear">
                 <template #extra>
@@ -23,7 +23,8 @@
                     </button>
                 </template>
             </MeasureToolbar>
-        </div>
+        </template>
+        <DrawingLayerPanel v-if="drawing.ready.value" :layers="drawing.layers.value" @toggle="drawing.showLayer" />
         <!-- What the last measurement says, for a screen reader (the numbers are painted on the canvas) -->
         <p class="drawing-measure-result" role="status" aria-live="polite" data-testid="drawing-measure-result">{{ measure.result.value }}</p>
         <div v-if="readout" class="drawing-readout" data-testid="drawing-cursor">
@@ -280,13 +281,9 @@ onBeforeUnmount(() => {
     pointer-events: none;
 }
 
-/* Top left, as far as the layers button of the top right allows */
-.drawing-tools {
-    position: absolute;
-    top: var(--ddb-spacing-md);
-    left: var(--ddb-spacing-md);
-    z-index: 100;
-    max-width: calc(100% - 2 * var(--ddb-spacing-md) - 5rem);
+/* The row of the title and the tools (ViewerShell) goes as far as the layers button of the top right allows */
+#drawing {
+    --viewer-row-room-right: calc(var(--ddb-spacing-md) + 5rem);
 }
 
 .drawing-measure-result {

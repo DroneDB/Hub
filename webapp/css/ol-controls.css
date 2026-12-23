@@ -264,6 +264,51 @@
     flex-direction: row;
 }
 
+/* The way back and the name of the map viewer (ViewerTitle, which MapCore draws in the map), at the top left over the
+   zoom control and in line with it: as tall as a control of the map (3rem), its button where the zoom buttons stand. Its
+   dark surface keeps the name legible over any map. The zoom control, the column under it and the labels of the split
+   start below it (0.5rem of air between them) */
+.map-container > .viewer-title.map-title {
+    position: absolute;
+    top: 0.5rem;
+    left: 0.5rem;
+    z-index: var(--map-layer-controls);
+    box-sizing: border-box;
+    padding: calc(0.5rem - var(--ddb-border-width));
+    max-width: min(22rem, calc(100% - var(--map-rail-reserve) - 0.5rem));
+}
+
+/* Short of the buttons at the top centre, two at most in the map viewer (compare, timeline): their row is 5.5rem wide */
+.map-container:has(.ol-map-display-buttons) > .viewer-title.map-title {
+    max-width: min(22rem, calc(50% - 3.75rem));
+}
+
+.map-container > .map-title .viewer-back {
+    width: 2rem;
+    height: 2rem;
+    background: rgba(var(--ddb-primary-rgb), 0.8);
+}
+
+.map-container > .map-title .viewer-back:hover {
+    background: var(--ddb-primary) !important;
+}
+
+.map-container > .map-title .viewer-name {
+    line-height: 2rem;
+}
+
+.map-container.has-title {
+    --map-zoom-reserve: 9.75rem;
+}
+
+.map-container.has-title .ol-zoom {
+    top: 4rem;
+}
+
+.map-container.has-title .ol-zone-top-left {
+    top: var(--map-zoom-reserve);
+}
+
 .ol-selection {
     top: 6.25rem;
     left: 0.5rem;
@@ -339,12 +384,7 @@
     pointer-events: auto;
 }
 
-.ol-tooltip-static:before {
-    border-top-color: var(--ddb-measure-color);
-}
-
-.ol-tooltip-measure:before,
-.ol-tooltip-static:before {
+.ol-tooltip-measure:before {
     border-top: 0.5rem solid rgba(var(--ddb-glass-rgb), 0.9);
     border-right: 0.5rem solid transparent;
     border-left: 0.5rem solid transparent;
@@ -353,19 +393,6 @@
     bottom: -0.5rem;
     margin-left: -0.5rem;
     left: 50%;
-}
-
-.ol-tooltip-static {
-    background-color: var(--ddb-measure-color);
-    color: rgba(var(--ddb-shade-rgb), 1);
-    border: var(--ddb-border-width) solid rgba(var(--ddb-glass-rgb), 1);
-}
-
-/* Persistent measurement labels are hidden by default and revealed only
-   while the user hovers the corresponding feature. Keeps the map legible
-   when many measurements (especially contour LineStrings) overlap. */
-.ol-tooltip-hidden {
-    display: none !important;
 }
 
 .ol-tooltip {
@@ -379,18 +406,6 @@
     font-size: 0.75rem;
     cursor: default;
     user-select: none;
-}
-
-.ol-tooltip-name {
-    font-weight: bold;
-    font-size: 0.75rem;
-    margin-bottom: 0.25rem;
-    border-bottom: var(--ddb-border-width) solid rgba(var(--ddb-glass-rgb), 0.3);
-    padding-bottom: 0.25rem;
-}
-
-.ol-tooltip-value {
-    font-size: 0.75rem;
 }
 
 /* The hint that follows the pointer while drawing: long, so it wraps (a phone screen is narrower
@@ -434,7 +449,7 @@
 }
 
 /* Panels over the bottom centre of the map (layer opacity): as wide as their content but never
-   wider than the map, and above the bottom controls at any size: centred, a wide panel on a compact
+   wider than the map, and above the bottom controls unless they fit between them (below): centred, a wide panel on a compact
    or narrow map reaches over the bottom left, where the scale bar stands up to about 3rem high */
 .map-bottom-panel {
     position: absolute;
@@ -451,6 +466,12 @@
     user-select: none;
     /* Dark in both themes: the ring of the dark surfaces */
     --ddb-focus-ring-color: var(--ddb-focus-ring-on-dark);
+}
+
+/* On the bottom row where it fits there, between the scale bar and the attribution button
+   (libs/map/controlZones.js measures it) */
+.map-container[data-panel-low] > .map-bottom-panel {
+    bottom: 0.5rem;
 }
 
 .map-bottom-panel .opacity-value {
@@ -504,182 +525,4 @@
     .map-bottom-panel input[type="range"] {
         min-height: 2rem;
     }
-}
-
-/* Point location popup */
-.ol-point-popup {
-    background: var(--ddb-bg-surface);
-    border-radius: 0.5rem;
-    box-shadow: 0 0.25rem 1rem rgba(var(--ddb-shade-rgb), 0.25);
-    font-size: 0.75rem;
-    color: var(--ddb-text);
-    white-space: nowrap;
-    overflow: hidden;
-    z-index: 1001;
-    font-family: inherit;
-    display: flex;
-    flex-direction: column;
-    /* Never wider than a phone: the description wraps (placePopups then keeps the popup in the map) */
-    max-width: calc(100vw - 1rem);
-}
-
-.ol-point-popup::after {
-    content: "";
-    position: absolute;
-    bottom: -0.5rem;
-    /* Under its point: the middle, unless the popup was moved sideways to stay in the map (pointPopup.js), never past
-       the rounded corners */
-    left: clamp(1rem, calc(50% + var(--ol-point-popup-arrow-shift, 0px)), calc(100% - 1rem));
-    margin-left: -0.5rem;
-    border-left: 0.5rem solid transparent;
-    border-right: 0.5rem solid transparent;
-    border-top: 0.5rem solid var(--ddb-bg-surface);
-}
-
-.ol-point-popup-header {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    padding: 0.4rem 0.75rem;
-    background: var(--ddb-bg-subtle);
-    border-bottom: 1px solid var(--ddb-border-separator);
-    border-left: 0.25rem solid var(--ddb-primary);
-    font-weight: 600;
-    font-size: 0.8rem;
-    color: var(--ddb-text);
-}
-
-/* Callouts on hover (the measure control's toggle): a point's popup shows while its point is hovered or tapped */
-.ol-point-callouts-hover .ol-point-popup:not(.ol-point-popup-shown) {
-    display: none;
-}
-
-/* No place beside its point keeps it off the controls of the map (pointPopup.js): left out, its point still shown, until
-   the view or the controls leave it a place. Hidden, not removed, so it keeps the size it is placed by; the box
-   OpenLayers wraps it in lets the pointer through to the control under it (OpenLayers writes pointer-events: auto
-   inline on that box, which only !important outranks) */
-.ol-point-popup.ol-point-popup-covers {
-    visibility: hidden;
-}
-
-.ol-overlay-container:has(> .ol-point-popup-covers) {
-    pointer-events: none !important;
-}
-
-/* Below its point (no room above it): the arrow points up */
-.ol-point-popup-below::after {
-    bottom: auto;
-    top: -0.5rem;
-    border-top: 0;
-    border-bottom: 0.5rem solid var(--ddb-bg-surface);
-}
-
-.ol-point-popup-title {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    max-width: 14rem;
-}
-
-.ol-point-popup-body {
-    display: flex;
-    align-items: center;
-    padding: 0.4rem 0.75rem;
-    gap: 0.5rem;
-}
-
-.ol-point-popup-text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.2rem;
-    min-width: 0;
-}
-
-/* A point with neither a name nor a description: its decimal degrees ("lat, lon"), the same point in DMS as tooltip */
-.ol-point-popup-coords {
-    font-family: monospace;
-    font-size: 0.75rem;
-    color: var(--ddb-text-muted);
-    user-select: all;
-    cursor: text;
-}
-
-.ol-point-popup-actions {
-    display: flex;
-    gap: 0.25rem;
-    align-items: center;
-    flex-shrink: 0;
-    margin-left: auto;
-}
-
-.ol-point-popup-actions .image-popup-btn {
-    background: none;
-    border: none;
-    cursor: pointer;
-    padding: 0.3rem 0.5rem;
-    border-radius: 0.25rem;
-    color: var(--ddb-text-secondary);
-    font-size: var(--ddb-font-size-base);
-    display: flex;
-    align-items: center;
-    transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.ol-point-popup-actions .image-popup-btn:hover {
-    background: var(--ddb-border-separator);
-    color: var(--ddb-text);
-}
-
-.ol-point-popup-delete:hover {
-    background: var(--ddb-danger-bg) !important;
-    color: var(--ddb-danger) !important;
-}
-
-.ol-point-popup-copy .icon.check {
-    color: var(--ddb-success-text);
-}
-
-/* What the user wrote about the point (Markdown, rendered): the first line of the popup */
-.ol-point-popup-description {
-    font-size: 0.8rem;
-    color: var(--ddb-text);
-    max-width: 16rem;
-    /* Wraps in its width: the popup keeps its title and its buttons on one line, not the text */
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-
-/* The blocks of the text close together, with no space above the first or below the last */
-.ol-point-popup-description p,
-.ol-point-popup-description ul,
-.ol-point-popup-description ol {
-    margin: 0 0 0.25rem;
-}
-
-.ol-point-popup-description ul,
-.ol-point-popup-description ol {
-    padding-left: 1.1rem;
-}
-
-.ol-point-popup-description > :last-child {
-    margin-bottom: 0;
-}
-
-/* The move handle: a drag, not a click; touch drags it instead of scrolling the page */
-.ol-point-popup-actions .ol-point-popup-move {
-    cursor: grab;
-    touch-action: none;
-}
-
-.ol-point-popup-moving,
-.ol-point-popup-moving .ol-point-popup-actions .ol-point-popup-move {
-    cursor: grabbing;
-}
-
-.ol-point-popup-moving {
-    opacity: 0.85;
-}
-
-.ol-point-popup-edit:hover {
-    background: var(--ddb-selected-bg) !important;
-    color: var(--ddb-primary) !important;
 }

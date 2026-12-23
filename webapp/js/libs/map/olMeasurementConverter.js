@@ -4,11 +4,9 @@
 
 import { LineString, Polygon } from 'ol/geom';
 import Feature from 'ol/Feature';
-import Overlay from 'ol/Overlay';
 import GeoJSON from 'ol/format/GeoJSON';
 import { toLonLat } from 'ol/proj';
-import { showPointPopup } from './pointPopup';
-import { escapeHtml } from '@/libs/sanitize';
+import { showLabel, placeLabels } from './measureLabel';
 import { areaParts, lengthParts, stockpileLabel } from '@/libs/format';
 import { EPSG } from '@/libs/constants';
 import { geodesicArea, geodesicLength } from './geodesic';
@@ -16,7 +14,7 @@ import { STOCKPILE_PROPERTIES } from './stockpileStorage';
 import { contourLevelText, CONTOUR_PROPERTIES, UNSAVED_FLAG } from './contourStorage';
 import { write, sectionOf, VIEW } from './measurementFormat';
 import { ANALYSIS_MEASUREMENT_TYPES, currentAnalysisColour } from './analysisStyles';
-import { ANNOTATION_KEYS, annotationProperties, isAnnotationType, unknownProperties } from './annotationIds';
+import { ANNOTATION_KEYS, annotationProperties, unknownProperties } from './annotationIds';
 import { safeColour } from './measurementColour';
 import { ELEVATION_PROPERTIES } from './pointElevation';
 import { isSafeLayerPath } from '@/libs/views/viewState';
@@ -304,41 +302,6 @@ function geoJSONToFeature(geoJsonFeature, unitPref) {
 }
 
 /**
- * Whether the label of a measurement shows only while its feature is hovered: the measurements a tool makes (the contours,
- * by the hundred) and the analysis overlays (a stockpile, a profile), which would cover the map. The label of an annotation
- * the user draws (a length, an area) shows its value at all times, when it is drawn and when the file is loaded again.
- * @param {unknown} measurementType
- */
-export const labelShowsOnHover = measurementType =>
-    !isAnnotationType(measurementType) || ANALYSIS_MEASUREMENT_TYPES.includes(/** @type {any} */ (measurementType));
-
-/**
- * Update the tooltip content for a feature (e.g., after editing properties)
- * @param {ol.Feature} feature - Feature to update tooltip for
- */
-export function updateFeatureTooltip(feature) {
-    const tooltipElement = feature.get('measureTooltipElement');
-    if (!tooltipElement) return;
-
-    tooltipElement.innerHTML = measurementTooltipHtml(feature.get('name'), feature.get('tooltipText'));
-}
-
-/**
- * The HTML of the label of a measurement: its name (when it has one) above its text. Both are plain
- * text, and may come from a saved measurements file (the name, a stockpile's material in the text),
- * so both are escaped: a name such as `<img src=x onerror=...>` shows as it is written.
- * @param {unknown} name
- * @param {unknown} text
- * @returns {string}
- */
-export function measurementTooltipHtml(name, text) {
-    let html = '';
-    if (name) html += `<div class="ol-tooltip-name">${escapeHtml(name)}</div>`;
-    if (text) html += `<div class="ol-tooltip-value">${escapeHtml(text)}</div>`;
-    return html;
-}
-
-/**
  * Whether the map can draw and write back a measurement of this geometry type: a point only when it is a point
  * measurement (a Point with no type is a plain feature of another tool), a line or a polygon of any type. What it
  * cannot is carried through a save as it is (see importMeasurements).
@@ -388,14 +351,13 @@ export function exportMeasurements(source, orthophotoPath, unitPref = 'metric', 
  * @param {ol.source.Vector} source - OpenLayers vector source
  * @param {string} unitPref - Unit preference the sizes are shown in ('metric' or 'imperial')
  * @param {ol.Map} map - OpenLayers map instance
- * @param {import('./pointPopup').PointPopupActions} [pointActions] - The handlers of the edit and delete
- *   buttons of the popups of the points
+ * @param {import('./measureLabel').LabelActions} [labelActions] - The handlers of the buttons of the labels
  * @returns {{ features: ol.Feature[], groups: Array, carried: Object[] }} The imported features, the groups of the map's section,
  *   and `carried`: the features of the file that the map cannot draw or write back (a point with no type, a geometry
  *   other than a point, a line or a polygon, no geometry, a feature that cannot be read). They are not put on the
  *   map; exportMeasurements writes them as they are, so a save does not lose what another tool put in the file.
  */
-export function importMeasurements(geojson, source, unitPref, map, pointActions) {
+export function importMeasurements(geojson, source, unitPref, map, labelActions) {
     if (!geojson || !geojson.features) {
         console.warn('Invalid GeoJSON data');
         return [];
@@ -423,15 +385,9 @@ export function importMeasurements(geojson, source, unitPref, map, pointActions)
             // Add the feature to the source
             source.addFeature(feature);
 
-            // Create tooltip or popup for the feature
-            if (feature.get('measurementType') === 'point' && map) {
-                showPointPopup(map, feature, pointActions);
-            } else {
-                const tooltipText = feature.get('tooltipText');
-                if (tooltipText && map) {
-                    createStaticTooltip(feature, tooltipText, map);
-                }
-            }
+            // Its label; the labels are placed once, after the last one
+            const labelled = feature.get('measurementType') === 'point' || feature.get('tooltipText') || feature.get('name');
+            if (labelled && map) showLabel(map, feature, labelActions, { place: false });
 
             imported.push(feature);
         } catch (e) {
@@ -439,55 +395,12 @@ export function importMeasurements(geojson, source, unitPref, map, pointActions)
         }
     });
 
+    placeLabels(map);
     console.log(`Imported ${imported.length} measurements`);
 
     // Return imported features AND the map's groups from metadata.views.map (for group state restoration)
     const { groups } = sectionOf(geojson, VIEW.MAP);
     return { features: imported, groups: Array.isArray(groups) ? groups : [], carried };
-}
-
-/**
- * Create a static tooltip for a measurement feature
- * @param {ol.Feature} feature - Feature to add tooltip to
- * @param {string} text - Tooltip text
- * @param {ol.Map} map - OpenLayers map instance
- */
-function createStaticTooltip(feature, text, map) {
-    const geometry = feature.getGeometry();
-    const name = feature.get('name');
-
-    // Create tooltip element
-    const measureTooltipElement = document.createElement('div');
-    // ol-tooltip-hidden makes the label invisible until the host toggles the class off on hover, for the measurements whose
-    // labels would cover the map (labelShowsOnHover); an annotation shows its value as when it was drawn
-    measureTooltipElement.className = `ol-tooltip ol-tooltip-static${labelShowsOnHover(feature.get('measurementType')) ? ' ol-tooltip-hidden' : ''}`;
-
-    // Build tooltip content with optional name
-    measureTooltipElement.innerHTML = measurementTooltipHtml(name, text);
-
-    // Determine tooltip position based on geometry type
-    let position;
-    if (geometry instanceof Polygon) {
-        position = geometry.getInteriorPoint().getCoordinates();
-    } else if (geometry instanceof LineString) {
-        position = geometry.getLastCoordinate();
-    }
-
-    if (position) {
-        const measureTooltip = new Overlay({
-            element: measureTooltipElement,
-            offset: [0, -7],
-            positioning: 'bottom-center',
-            stopEvent: false,
-            insertFirst: false,
-        });
-        measureTooltip.setPosition(position);
-        map.addOverlay(measureTooltip);
-
-        // Save reference for later cleanup
-        feature.set('measureTooltipElement', measureTooltipElement);
-        feature.set('measureTooltip', measureTooltip);
-    }
 }
 
 // ============================================================================

@@ -34,7 +34,7 @@ function setup({ areaStats = vi.fn(async () => ({ min: 1, max: 2, pixelCount: 4 
         getRasterPointValueAt: vi.fn(async (path, lon, lat) => ({ value: 197.1, x: 3, y: 4, lon, lat, hasGeo: true })),
         getRasterProfile: vi.fn(async () => ({ samples: [] }))
     };
-    const measureControls = { source: new VectorSource(), setToolsDisabled: vi.fn(), refreshButtons: vi.fn(), deleteMeasurement: vi.fn() };
+    const measureControls = { source: new VectorSource(), setToolsDisabled: vi.fn(), refreshButtons: vi.fn(), deleteMeasurement: vi.fn(), showLabel: vi.fn(), setAnnotationsHidden: vi.fn() };
     const raster = effectScope().run(() => useRasterAnalysis({
         dataset: () => dataset, map: shallowRef(map), measureControls: () => measureControls,
         rasterLayer: () => null, vizParamsByPath: shallowRef(vizParams),
@@ -332,6 +332,9 @@ describe('Profile from the keyboard and the mouse', () => {
         expect(features).toHaveLength(1);
         expect(features[0].get('measurementType')).toBe('profile');
         expect(features[0].getGeometry().getCoordinates()).toEqual([[200, 100], [300, 200]]);
+        // It has the label of a measurement, and hidden measurements are shown with it
+        expect(measureControls.showLabel).toHaveBeenCalledWith(features[0]);
+        expect(measureControls.setAnnotationsHidden).toHaveBeenCalledWith(false);
         expect(raster.rasterProfileDrawing.value).toBe(false);
         await vi.waitFor(() => expect(dataset.getRasterProfile).toHaveBeenCalledTimes(1));
         expect(measureControls.setToolsDisabled).toHaveBeenLastCalledWith(false);
@@ -702,7 +705,7 @@ describe('an answer that comes after a newer question', () => {
 describe('the drawing modes when the component goes away', () => {
     const hosted = () => {
         const map = new Map({ view: new View({ center: [0, 0], zoom: 1 }) });
-        const measureControls = { source: new VectorSource(), setToolsDisabled: vi.fn(), refreshButtons: vi.fn(), deleteMeasurement: vi.fn() };
+        const measureControls = { source: new VectorSource(), setToolsDisabled: vi.fn(), refreshButtons: vi.fn(), deleteMeasurement: vi.fn(), showLabel: vi.fn() };
         const dataset = { getRasterValueInfo: vi.fn(async () => ({ width: 100, height: 50, unit: 'm' })), getRasterPointValueAt: vi.fn(async () => ({})) };
         let raster;
         const wrapper = mount(defineComponent({

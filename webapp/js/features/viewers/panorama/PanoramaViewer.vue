@@ -1,5 +1,5 @@
 <template>
-    <ViewerShell id="panorama" v-model:error="error" dark :loading="loading" :load-error="loadError" loading-text="Loading viewer...">
+    <ViewerShell id="panorama" v-model:error="error" title-place="overlay" dark :loading="loading" :load-error="loadError" loading-text="Loading viewer...">
         <div ref="container" class="viewer" />
     </ViewerShell>
 </template>

@@ -72,7 +72,7 @@ async function openMap() {
     await dismissNotices();
     await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
     // The sidecar is read: its labels are on the map
-    await page.waitForSelector('.ol-tooltip-static', { state: 'attached', timeout: 30000 });
+    await page.waitForSelector('.ol-label', { state: 'attached', timeout: 30000 });
 }
 
 async function openList() {

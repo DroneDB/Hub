@@ -106,33 +106,33 @@ describe('a name or a material from a saved file is text on the map and in the l
     beforeEach(() => Object.defineProperty(navigator, 'language', { value: 'en-US', configurable: true }));
     afterEach(() => { delete navigator.language; });
 
-    /** A pile named NAME of the material NAME, with the label element the map shows over it */
+    /** A pile named NAME of the material NAME, with the label the map shows over it */
     const craftedPile = () => {
         const f = pile();
         f.setProperties({ name: NAME, materialName: NAME });
-        f.set('measureTooltipElement', document.createElement('div'));
         control.source.addFeature(f);
+        control.showLabel(f);
         return f;
     };
 
-    it('writes the name and the stockpile label of the map tooltip as text', () => {
+    it('writes the name and the stockpile text of the map label as text', () => {
         const f = craftedPile();
         control.showUnit('metric');
         const el = f.get('measureTooltipElement');
         expect(el.querySelector('img')).toBeNull();
-        expect(el.querySelector('.ol-tooltip-name').textContent).toBe(NAME);
-        expect(el.querySelector('.ol-tooltip-value').textContent).toBe('8,097.19 m³ - <img src=x onerror=alert(1)> - 1.68 t/m³');
+        expect(el.querySelector('.ol-label-name').textContent).toBe(NAME);
+        expect(el.querySelector('.ol-label-value').textContent).toBe('8,097.19 m³ - <img src=x onerror=alert(1)> - 1.68 t/m³');
     });
 
     it('writes the name of a length as text when its size changes', () => {
         const f = distance();
         f.set('name', NAME);
-        f.set('measureTooltipElement', document.createElement('div'));
         control.source.addFeature(f);
+        control.showLabel(f);
         control.updateMeasurementValue(f);
         const el = f.get('measureTooltipElement');
         expect(el.querySelector('img')).toBeNull();
-        expect(el.querySelector('.ol-tooltip-name').textContent).toBe(NAME);
+        expect(el.querySelector('.ol-label-name').textContent).toBe(NAME);
     });
 
     it('shows the name and the stockpile label as text in the Measurement List', () => {

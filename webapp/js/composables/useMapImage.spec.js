@@ -10,7 +10,10 @@ import { OSM, Vector as VectorSource } from 'ol/source';
 import { Style } from 'ol/style';
 import { downloadBlob } from '@/libs/download';
 import { notify } from '@/libs/notify';
-import { CALLOUTS_ON_HOVER_CLASS, POPUP_COVERS_CLASS, POPUP_SHOWN_CLASS } from '@/libs/map/pointPopup';
+import {
+    ANNOTATIONS_HIDDEN_CLASS, LABELS_ON_HOVER_CLASS, LABEL_BELOW_CLASS, LABEL_HOVER_ONLY_CLASS, LABEL_LEFT_OUT_CLASS, LABEL_OPEN_CLASS
+} from '@/libs/map/measureLabel';
+import { drawMeasurementLabels } from '@/libs/reports/snapshots/snapshotOverlays';
 import { measurementLabels, overlayLayersOf, rastersOnShow, timelineLabelOf, useMapImage } from './useMapImage';
 
 const mocks = vi.hoisted(() => ({ renderMapImage: vi.fn() }));
@@ -96,41 +99,59 @@ describe('measurementLabels', () => {
         element.innerHTML = html;
         return element;
     };
-    const feature = (element, { type = 'length', position = [10, 20] } = {}) => {
-        const values = { measurementType: type, measureTooltipElement: element, measureTooltip: { getPosition: () => position } };
+    const feature = (element, { type = 'length', position = [10, 20], offset = [0, -12] } = {}) => {
+        const values = { measurementType: type, measureTooltipElement: element, measureTooltip: { getPosition: () => position, getOffset: () => offset } };
         return { get: key => values[key] };
     };
     const controls = (features, { visible = () => true } = {}) => ({
         getLayer: () => ({ getSource: () => ({ getFeatures: () => features }) }),
         isFeatureVisible: visible
     });
-    const viewport = classes => ({ getViewport: () => ({ classList: { contains: c => classes.includes(c) } }) });
+    // A map 100 x 80 px centred on [0, 0], 2 m for a pixel
+    const viewport = classes => ({
+        getViewport: () => ({ classList: { contains: c => classes.includes(c) } }),
+        getPixelFromCoordinate: ([x, y]) => [50 + x / 2, 40 - y / 2],
+        getCoordinateFromPixel: ([x, y]) => [(x - 50) * 2, (40 - y) * 2]
+    });
 
-    const length = label('<div class="ol-tooltip-name">Fence</div><div class="ol-tooltip-value">12.5 m</div>', 'ol-tooltip ol-tooltip-static');
-    const area = label('<div class="ol-tooltip-value">300 m²</div>', 'ol-tooltip ol-tooltip-static');
-    const hoverOnly = label('<div class="ol-tooltip-value">9 m³</div>', 'ol-tooltip ol-tooltip-static ol-tooltip-hidden');
-    const popup = label('<div class="ol-point-popup-header"><span class="ol-point-popup-title">Gate</span></div>', 'ol-point-popup');
-    const unnamed = label('<span class="ol-point-popup-coords">45.1, 10.2</span>', 'ol-point-popup');
+    const texts = (name, value) => `<span class="ol-label-name">${name}</span><span class="ol-label-value">${value}</span>`;
+    const length = label(texts('Fence', '12.5 m'), 'ol-label');
+    const area = label(texts('', '300 m²'), 'ol-label');
+    const hoverOnly = label(texts('', '9 m³'), `ol-label ${LABEL_HOVER_ONLY_CLASS}`);
+    const point = label(texts('Gate', ''), 'ol-label');
+    const unnamed = label(texts('', '45.1, 10.2'), 'ol-label');
 
-    it('are the name and the value of a length, the value of an area and the name of a point, at the place of their label', () => {
-        const found = measurementLabels(viewport([]), controls([feature(length), feature(area, { position: [1, 2] }), feature(popup, { type: 'point' }), feature(unnamed, { type: 'point' })]));
+    it('are the name and the value of a length, the value of an area, the name of a point or its coordinates, where their label is', () => {
+        const found = measurementLabels(viewport([]), controls([feature(length), feature(area, { position: [1, 2] }), feature(point, { type: 'point' }), feature(unnamed, { type: 'point' })]));
         expect(found).toEqual([
-            { coordinate: [10, 20], text: 'Fence: 12.5 m' },
-            { coordinate: [1, 2], text: '300 m²' },
-            { coordinate: [10, 20], text: 'Gate' }
+            { coordinate: [10, 44], text: 'Fence: 12.5 m', edge: 'bottom' },
+            { coordinate: [1, 26], text: '300 m²', edge: 'bottom' },
+            { coordinate: [10, 44], text: 'Gate', edge: 'bottom' },
+            { coordinate: [10, 44], text: '45.1, 10.2', edge: 'bottom' }
         ]);
     });
 
-    it('leave out what the map does not show now: a label that shows on hover, a popup left out, a popup of a map that shows them on hover only', () => {
-        const covered = label('<span class="ol-point-popup-title">Covered</span>', `ol-point-popup ${POPUP_COVERS_CLASS}`);
-        const opened = label('<span class="ol-point-popup-title">Opened</span>', `ol-point-popup ${POPUP_SHOWN_CLASS}`);
+    it('are drawn on an image of more pixels at the side and the distance they have on the screen', () => {
+        const below = label(texts('Below', ''), `ol-label ${LABEL_BELOW_CLASS}`);
+        const found = measurementLabels(viewport([]), controls([feature(length, { offset: [-30, -12] }), feature(below, { type: 'point', offset: [5, 34] })]));
+        const drawn = [];
+        const ctx = { save() {}, restore() {}, strokeText() {}, fillText(...args) { drawn.push([...args, this.textBaseline]); } };
+        // Twice the pixels of the screen: their anchor (55, 30 on the screen) is at 110, 60
+        drawMeasurementLabels(/** @type {any} */ (ctx), found, { center: [0, 0], resolution: 1, rotation: 0, width: 200, height: 160 });
+        expect(drawn).toEqual([['Fence: 12.5 m', 110 - 60, 60 - 24, 'bottom'], ['Below', 110 + 10, 60 + 68, 'top']]);
+    });
+
+    it('leave out what the map does not show now: a label that shows on hover, one left out, every one of a map that shows them on hover only, and all while hidden', () => {
+        const covered = label(texts('Covered', ''), `ol-label ${LABEL_LEFT_OUT_CLASS}`);
+        const opened = label(texts('Opened', ''), `ol-label ${LABEL_HOVER_ONLY_CLASS} ${LABEL_OPEN_CLASS}`);
         expect(measurementLabels(viewport([]), controls([feature(hoverOnly), feature(covered, { type: 'point' })]))).toEqual([]);
-        expect(measurementLabels(viewport([CALLOUTS_ON_HOVER_CLASS]), controls([feature(popup, { type: 'point' }), feature(opened, { type: 'point' })])))
-            .toEqual([{ coordinate: [10, 20], text: 'Opened' }]);
+        expect(measurementLabels(viewport([LABELS_ON_HOVER_CLASS]), controls([feature(length), feature(point, { type: 'point' }), feature(opened, { type: 'point' })])))
+            .toEqual([{ coordinate: [10, 44], text: 'Opened', edge: 'bottom' }]);
+        expect(measurementLabels(viewport([ANNOTATIONS_HIDDEN_CLASS]), controls([feature(length), feature(opened)]))).toEqual([]);
     });
 
     it('leave out a measurement whose group is hidden, one that is no measurement yet and a map that has no measure control', () => {
-        const hiddenElement = label('<div class="ol-tooltip-value">1 m</div>', 'ol-tooltip');
+        const hiddenElement = label(texts('', '1 m'), 'ol-label');
         hiddenElement.style.display = 'none';
         expect(measurementLabels(viewport([]), controls([feature(length)], { visible: () => false }))).toEqual([]);
         expect(measurementLabels(viewport([]), controls([feature(hiddenElement)]))).toEqual([]);

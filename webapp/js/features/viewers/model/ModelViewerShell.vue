@@ -1,5 +1,5 @@
 <template>
-    <ViewerShell id="model" v-model:error="error" v-model:settings-open="settingsOpen" dark :loading="loading"
+    <ViewerShell id="model" v-model:error="error" v-model:settings-open="settingsOpen" title-place="overlay" dark :loading="loading"
                  loading-text="Loading model..." :ready="loaded" settings-button="bottom-left" settings-title="Lighting"
                  settings-id="model-lighting" nav-toolbar :gestures="GESTURES" @home="$emit('home')">
         <slot />
@@ -54,3 +54,10 @@ const settingsOpen = defineModel('settingsOpen', { type: Boolean, default: false
 // The same object as the prop: the sliders are meant to change it (see `settings`)
 const lighting = props.settings;
 </script>
+
+<style scoped>
+/* The notice stands over the view from its top: below the title of the shell, which is there too */
+#model .viewer-notice {
+    top: calc(var(--ddb-spacing-md) + var(--viewer-title-room, 0px));
+}
+</style>

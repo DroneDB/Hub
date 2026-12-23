@@ -1,5 +1,5 @@
 /**
- * The point-cloud viewer's controls, in two bars of one look. Top left, what the user does to the
+ * The point-cloud viewer's controls, in two bars of one look. Top left, beside the title of the shell, what the user does to the
  * cloud: the one MeasureToolbar with labelled measuring tools that start what the icons of the Potree menu start, then
  * the clip volume once the cloud is loaded, and undo and Save once there are measurements. Bottom left, how the cloud
  * is shown: the views, Colour by and the unit. Potree is a stand-in that records what it is asked.
@@ -126,7 +126,7 @@ function stubPotree() {
 
 let wrapper;
 const stubs = {
-    ViewerShell: { template: '<div><slot /></div>' },
+    ViewerShell: { template: '<div><slot name="tools" /><slot /></div>' },
     DialogHost: true,
     DeleteSavedMeasurementsDialog: true
 };
@@ -284,14 +284,17 @@ describe('PotreeViewer bars: what is done to the cloud at the top, how it is sho
         }
     });
 
-    it('places the two bars at the left, at one distance from the edges, clear of the right edge and of the open menu', () => {
+    it('places the two bars at the left, at one distance from the edges, clear of the menu button and of the open menu', () => {
         const scss = readSource(__dirname, 'PotreeViewer.scss');
-        expect(scss).toMatch(/\.tools-top,\s*\.tools-bottom \{[^}]*position: absolute;\s*left: var\(--ddb-spacing-sm\);\s*max-width: calc\(100% - var\(--ddb-spacing-sm\) - var\(--tools-room-right\)\);/);
-        expect(scss).toMatch(/\.tools-top \{\s*top: var\(--ddb-spacing-sm\);/);
-        expect(scss).toMatch(/\.tools-bottom \{\s*bottom: var\(--ddb-spacing-sm\);/);
-        expect(scss).toMatch(/\.potree-container\.sidebar-open \{\s*\.tools-top,\s*\.tools-bottom \{\s*--tools-room-right: calc\(var\(--ddb-sidebar-width\) \+ 4\.5rem\);/);
+        // The top bar stands in the row of the title of the shell, which takes these
+        expect(scss).toMatch(/--viewer-row-inset: var\(--ddb-spacing-sm\);\s*--viewer-row-room-right: 4\.5rem;/);
+        expect(scss).toMatch(/&:has\(\.potree-container\.sidebar-open\) \{\s*--viewer-row-room-right: calc\(var\(--ddb-sidebar-width\) \+ 4\.5rem\);/);
+        expect(scss).toMatch(/\.tools-bottom \{[^}]*position: absolute;\s*bottom: var\(--ddb-spacing-sm\);\s*left: var\(--ddb-spacing-sm\);\s*max-width: calc\(100% - var\(--ddb-spacing-sm\) - var\(--tools-room-right\)\);/);
+        expect(scss).toMatch(/\.potree-container\.sidebar-open \.tools-bottom \{\s*--tools-room-right: calc\(var\(--ddb-sidebar-width\) \+ var\(--ddb-spacing-sm\)\);/);
+        // A phone: the open menu hides the tools, and leaves the title its room above the menu
         const phone = scss.slice(scss.indexOf('@media (max-width: 767.98px)'));
-        expect(phone).toMatch(/\.potree-container\.sidebar-open \{\s*\.tools-top,\s*\.tools-bottom \{\s*visibility: hidden;/);
+        expect(phone).toMatch(/\.potree-container\.sidebar-open \.tools-bottom \{\s*visibility: hidden;/);
+        expect(phone).toMatch(/&:has\(\.potree-container\.sidebar-open\) \{\s*--viewer-row-room-right: 4\.5rem;\s*\.tools-top \{\s*visibility: hidden;/);
     });
 
     it('has no look of its own for a bar or a button: the bars are OverlayToolbars', () => {
@@ -487,20 +490,28 @@ describe('PotreeViewer menu style (the sidebar of Potree kept for the advanced s
 
 describe('PotreeViewer fullscreen', () => {
     let shellProps;
+    const toggled = vi.fn();
     const Shell = {
-        props: { fullscreenButton: Boolean, fullscreenCorner: { type: String, default: null }, fullscreenKey: { type: Function, default: null } },
-        setup(props) { shellProps = props; },
-        template: '<div><slot /></div>'
+        props: { ownFullscreen: Boolean, fullscreenKey: { type: Function, default: null } },
+        setup(props, { expose }) {
+            shellProps = props;
+            expose({ fullscreen: { icon: 'fa-expand', label: 'Fullscreen', attrs: { onClick: toggled } } });
+        },
+        template: '<div><slot name="tools" /><slot /></div>'
     };
     const mountWithShell = async () => {
         wrapper = mount(PotreeViewer, { global: { stubs: { ...stubs, ViewerShell: Shell } } });
         await flushPromises();
     };
 
-    it('asks its shell for the fullscreen button, at the bottom right when embedded (Potree has its buttons at the top right)', async () => {
+    it('has the fullscreen button of its shell at the end of the display bar', async () => {
         await mountWithShell();
-        expect(shellProps.fullscreenButton).toBe(true);
-        expect(shellProps.fullscreenCorner).toBe('bottom-right');
+        expect(shellProps.ownFullscreen).toBe(true);
+        const last = display().findAll('button').at(-1);
+        expect(last.attributes('aria-label')).toBe('Fullscreen');
+        expect(last.find('i').classes()).toContain('fa-expand');
+        await last.trigger('click');
+        expect(toggled).toHaveBeenCalledTimes(1);
     });
 
     it('leaves the key F to Potree in fly mode, where F flies down, and gives it to the shell in the other modes', async () => {
@@ -520,13 +531,6 @@ describe('PotreeViewer fullscreen', () => {
         await mountWithShell();
         expect(viewer.fpControls).toBeUndefined();
         expect(shellProps.fullscreenKey()).toBe(true);
-    });
-
-    it('moves the button of the shell beside the open menu, and hides it on a phone, where the menu covers the view', () => {
-        const scss = readSource(__dirname, 'PotreeViewer.scss');
-        expect(scss).toMatch(/&\.sidebar-open ~ \.viewer-fullscreen-overlay \{\s*right: calc\(var\(--ddb-sidebar-width\) \+ var\(--ddb-spacing-md\)\);/);
-        const phone = scss.slice(scss.indexOf('@media (max-width: 767.98px)'));
-        expect(phone).toMatch(/&\.sidebar-open ~ \.viewer-fullscreen-overlay \{\s*visibility: hidden;/);
     });
 });
 

@@ -1,5 +1,5 @@
 <template>
-    <ViewerShell id="unified-viewer" v-model:error="error" v-model:settings-open="showSettings" :name="entry?.label" dark :loading="loading" :load-error="loadError"
+    <ViewerShell id="unified-viewer" v-model:error="error" v-model:settings-open="showSettings" :name="entry?.label" title-place="overlay" dark :loading="loading" :load-error="loadError"
                  :ready="ready" settings-button="bottom-right" settings-title="Display settings" settings-id="unified-settings"
                  nav-toolbar :gestures="GESTURES" :build="buildNotice" @home="goHome" @build="startBuild">
         <DialogHost :dialogs="dialogs" />
@@ -11,15 +11,9 @@
 
         <div ref="viewEl" class="giro3d-view" />
 
-        <!-- Local coordinates badge (top-center) -->
-        <div v-if="ready && (isLocalPointCloud || isLocalDrawing)" class="local-coords-badge"
-             :title="isLocalDrawing ? 'This drawing has no coordinate system: it is shown in its own coordinates, without a map. Add a .prj file with the same name to place it on the map.' : ''">
-            <i class="fa-solid fa-unlock" /> Local coordinates<span v-if="isLocalDrawing && localUnits">&nbsp;({{ localUnits }})</span>
-        </div>
-
-        <!-- Measurement toolbar (top-left): the one MeasureToolbar of the 3D, splat and point-cloud viewers -->
-        <div v-if="ready" class="measure-stack">
-            <MeasureToolbar :kinds="MEASURE_KINDS" :active-kind="activeTool" :count="measureCount"
+        <!-- Beside the title (top left): the one MeasureToolbar of the 3D, splat and point-cloud viewers, and the badge -->
+        <template #tools>
+            <MeasureToolbar v-if="ready" :kinds="MEASURE_KINDS" :active-kind="activeTool" :count="measureCount"
                             @measure="measure" @clear="clearMeasurements" @finish="finishMeasure" @cancel="cancelMeasure">
                 <template #extra>
                     <div v-if="canSave || savedActions.length" class="tool-group" role="group" aria-label="Saved measurements" data-testid="measure-saved">
@@ -32,7 +26,11 @@
                     </div>
                 </template>
             </MeasureToolbar>
-        </div>
+            <div v-if="ready && (isLocalPointCloud || isLocalDrawing)" class="local-coords-badge"
+                 :title="isLocalDrawing ? 'This drawing has no coordinate system: it is shown in its own coordinates, without a map. Add a .prj file with the same name to place it on the map.' : ''">
+                <i class="fa-solid fa-unlock" /> Local coordinates<span v-if="isLocalDrawing && localUnits">&nbsp;({{ localUnits }})</span>
+            </div>
+        </template>
 
         <!-- Layer panel (top-right) -->
         <div v-if="ready && layers.length" class="layer-panel">
