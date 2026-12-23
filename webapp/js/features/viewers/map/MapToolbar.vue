@@ -4,7 +4,7 @@
             <!-- The saves of the view on show (the map viewer, for a user who can save); on a narrow map they are in the menu
                  of View actions, with Report and Copy link -->
             <template v-if="canSaveView && !actionsInMenu">
-                <button :title="savedView ? 'Save the changes to this view' : SAVE_HELP" aria-label="Save view" :class="{ active: unsaved }"
+                <button :title="savedView ? 'Save the changes to this view' : SAVE_HELP" aria-label="Save view" class="save-view" :class="{ unsaved }"
                         :disabled="saving" :aria-busy="saving ? 'true' : undefined" data-testid="view-save-toolbar-btn" @click="emit('save')">
                     <i :class="saving ? BUSY_ICON : VIEWS_ICON" aria-hidden="true" />
                 </button>
@@ -14,7 +14,7 @@
                 </button>
             </template>
             <button v-else-if="canSaveView" title="View actions" aria-label="View actions" aria-haspopup="true" :aria-controls="menuId"
-                    :aria-expanded="menuOpen ? 'true' : 'false'" :class="{ active: unsaved }" :aria-busy="saving ? 'true' : undefined"
+                    :aria-expanded="menuOpen ? 'true' : 'false'" :class="{ unsaved }" :aria-busy="saving ? 'true' : undefined"
                     data-testid="view-actions-toolbar-btn" @click="menu?.toggle($event)">
                 <i :class="saving ? BUSY_ICON : VIEW_ACTIONS_ICON" aria-hidden="true" />
             </button>
@@ -116,7 +116,7 @@ const props = defineProps({
     canSaveView: { type: Boolean, default: false },
     /** The view on show is a saved one: Save view replaces it, and Save as new view is offered */
     savedView: { type: Boolean, default: false },
-    /** The view on show has something to save (a new view, or unsaved changes): its button is highlighted */
+    /** The view on show has something to save (a new view, or unsaved changes): its button has a dot */
     unsaved: { type: Boolean, default: false },
     /** A save of the view is running */
     saving: { type: Boolean, default: false },
@@ -208,5 +208,33 @@ const analysisTitle = name => {
 .ol-map-buttons button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+/* Save view is what the page is for, not a switch: white, so it is not taken for a button that is on (green) or for one
+   more tool (blue). !important as the rules of .ol-control button, which it stands against */
+.ol-map-buttons button.save-view {
+    background-color: rgba(var(--ddb-glass-rgb), 0.95) !important;
+    color: var(--ddb-primary-600) !important;
+}
+
+.ol-map-buttons button.save-view:hover {
+    background-color: rgb(var(--ddb-glass-rgb)) !important;
+}
+
+/* Something to save: a dot in the colour of the text that says so beside the name of the view */
+.ol-map-buttons button.unsaved {
+    position: relative;
+}
+
+.ol-map-buttons button.unsaved::after {
+    content: '';
+    position: absolute;
+    top: -0.2rem;
+    right: -0.2rem;
+    width: 0.65rem;
+    height: 0.65rem;
+    border: 2px solid rgba(var(--ddb-shade-rgb), 0.75);
+    border-radius: 50%;
+    background: var(--ddb-warning);
 }
 </style>

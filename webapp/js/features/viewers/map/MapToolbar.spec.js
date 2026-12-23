@@ -242,12 +242,12 @@ describe('MapToolbar save buttons', () => {
         expect(wrapper.emitted('save-as-new')).toHaveLength(1);
     });
 
-    it('highlight Save view only while there is something to save', async () => {
+    it('mark Save view with a dot only while there is something to save', async () => {
         mountWith({ savedView: true });
-        expect(railButton('Save view').classList).not.toContain('active');
+        expect(railButton('Save view').classList).not.toContain('unsaved');
         await wrapper.setProps({ unsaved: true });
-        expect(railButton('Save view').classList).toContain('active');
-        expect(railButton('Save as new view').classList).not.toContain('active');
+        expect(railButton('Save view').classList).toContain('unsaved');
+        expect(railButton('Save as new view').classList).not.toContain('unsaved');
     });
 
     it('are off and busy while a save runs, and ask for nothing', () => {
@@ -302,7 +302,7 @@ describe('MapToolbar on a map narrower than sm', () => {
 
     it('highlights the menu button while there is something to save, and shows it busy while a save runs', async () => {
         mountOn({ unsaved: true });
-        expect(more().classList).toContain('active');
+        expect(more().classList).toContain('unsaved');
         await wrapper.setProps({ saving: true });
         expect(more().getAttribute('aria-busy')).toBe('true');
         await openMenu();
