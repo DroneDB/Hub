@@ -22,11 +22,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    DATA, HEADLESS, URL_, USER, appReady, b64, chromeExecutable, createRegistryApi, form, signIn, submitSignIn
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATA = process.env.HUB_TEST_DATA || '/mnt/data/repos/test_data';
 const DS = `smoke-${Date.now().toString(36)}`;
 const FILES = {
     photo: path.join(DATA, 'images', 'DJI_0018.JPG'),
@@ -38,49 +37,21 @@ const FILES = {
     scratch: path.join(DATA, 'LICENSE.md'),
     archive: path.join(DATA, 'delta', 'first.zip')
 };
-const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 
-// Playwright ships no browser build for some distributions: fall back to one already downloaded
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const windows = process.platform === 'win32';
-    const cache = windows
-        ? path.join(process.env.LOCALAPPDATA || '', 'ms-playwright')
-        : path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const build = d => Number(d.slice('chromium-'.length));
-    // Newest build first (chromium-1200 after chromium-999)
-    const candidates = fs.existsSync(cache)
-        ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => build(b) - build(a))
-        : [];
-    for (const d of candidates) {
-        const exe = windows ? path.join(cache, d, 'chrome-win64', 'chrome.exe') : path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, page, token;
+const registry = createRegistryApi();
+let browser, page;
 const pageErrors = [];
 const vueWarnings = new Set();
 
-async function api(method, endpoint, body) {
-    const res = await fetch(`${URL_}${endpoint}`, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
-const appReady = () => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.call('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
     for (const p of Object.values(FILES)) {
-        await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: path.basename(p), file: new Blob([fs.readFileSync(p)]) }));
+        await registry.call('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: path.basename(p), file: new Blob([fs.readFileSync(p)]) }));
     }
-    await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: 'sub' }));
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    await registry.call('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: 'sub' }));
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
     page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
     page.on('pageerror', e => pageErrors.push(e.message));
     // Development builds only: Vue reports misuse (unknown props, missing emits, …) as console warnings
@@ -89,26 +60,22 @@ before(async () => {
 
 after(async () => {
     await browser?.close();
-    try { await api('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
+    try { await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
 });
 
 test('anonymous admin page goes to Login and back after sign-in', async () => {
     await page.goto(`${URL_}/admin/users`);
-    await appReady();
+    await appReady(page);
     await page.waitForSelector('input[type=password]', { timeout: 15000 });
     assert.equal(new URL(page.url()).searchParams.get('redirect'), '/admin/users');
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/admin\/users$/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
+    await submitSignIn(page);
+    // The path: the address of the login page ends with it too (its redirect)
+    await page.waitForURL(url => url.pathname === '/admin/users', { timeout: 30000 });
     await page.evaluate(() => { localStorage.clear(); document.cookie = 'jwtToken=;expires=Thu, 01 Jan 1970 00:00:00 GMT;path=/'; });
 });
 
 test('login lands on the organisations page', async () => {
-    await page.goto(`${URL_}/login`);
-    await appReady();
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
+    await signIn(page);
 });
 
 test('dataset list shows the smoke dataset', async () => {
@@ -118,7 +85,7 @@ test('dataset list shows the smoke dataset', async () => {
 
 test('dataset list: delete asks first, Enter does not confirm, then removes the dataset', async () => {
     const victim = `${DS}-del`;
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: victim, name: victim }));
+    await registry.call('POST', `/orgs/${USER}/ds`, form({ slug: victim, name: victim }));
     await page.goto(`${URL_}/r/${USER}`);
     const row = page.locator('tr', { hasText: victim });
     await row.locator('button[aria-label="Delete dataset"]').click({ timeout: 15000 });
@@ -138,7 +105,7 @@ test('dataset list: delete asks first, Enter does not confirm, then removes the 
 
 test('organization list: Enter on the delete question keeps it; the typed slug and Delete remove it', async () => {
     const victim = `${DS}-org`;
-    await api('POST', '/orgs', form({ slug: victim, name: victim }));
+    await registry.call('POST', '/orgs', form({ slug: victim, name: victim }));
     await page.goto(`${URL_}/r`);
     const card = page.locator('.org-row', { hasText: victim });
     await card.locator('button[aria-label="Delete organization"]').click({ timeout: 15000 });
@@ -165,7 +132,7 @@ test('dragging a file onto a folder moves it', async () => {
     const name = path.basename(FILES.photo);
     await page.dragAndDrop(`#explorer >> text=${name}`, '#explorer >> text=sub');
     for (let i = 0; i < 40; i++) {
-        const listed = await api('POST', `/orgs/${USER}/ds/${DS}/list`, form({ path: 'sub' })).catch(() => []);
+        const listed = await registry.call('POST', `/orgs/${USER}/ds/${DS}/list`, form({ path: 'sub' })).catch(() => []);
         if (Array.isArray(listed) && listed.some(e => e.path === `sub/${name}`)) return;
         await page.waitForTimeout(250);
     }
@@ -359,7 +326,7 @@ test('dataset Map tab: split compare and the display toggles', async () => {
 // The dataset page at its root: where the tests after the map viewer ones start
 async function backToDataset() {
     await page.goto(`${URL_}/r/${USER}/${DS}`);
-    await appReady();
+    await appReady(page);
 }
 
 test('map viewer: a file with another georaster added opens split, saved as a view listed under the tree', async () => {
@@ -396,7 +363,7 @@ test('map viewer: a file with another georaster added opens split, saved as a vi
 
 test('dataset Map tab: with one georaster, Compare opens its map with the picker', async () => {
     const dem = path.basename(FILES.dem);
-    await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: `single/${dem}`, file: new Blob([fs.readFileSync(FILES.dem)]) }));
+    await registry.call('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: `single/${dem}`, file: new Blob([fs.readFileSync(FILES.dem)]) }));
     let tab;
     try {
         await page.goto(`${URL_}/r/${USER}/${DS}`);
@@ -513,13 +480,8 @@ test('admin users: Disable asks, tags the user and refuses their sign-in; Enable
     // User names are lowercase letters and digits
     const victim = `smoke${Date.now().toString(36)}`;
     const password = 'a-long-passw0rd';
-    const signIn = () => fetch(`${URL_}/users/authenticate`, { method: 'POST', body: form({ username: victim, password }) });
-    const res = await fetch(`${URL_}/users`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userName: victim, password, email: '', roles: [] })
-    });
-    assert.ok(res.ok, `POST /users -> ${res.status}`);
+    const victimSignsIn = () => createRegistryApi().signIn(victim, password);
+    await registry.call('POST', '/users', { userName: victim, password, email: '', roles: [] });
     try {
         await page.goto(`${URL_}/admin/users`);
         await page.fill('input[aria-label="Search users"]', victim, { timeout: 15000 });
@@ -529,13 +491,13 @@ test('admin users: Disable asks, tags the user and refuses their sign-in; Enable
         await page.waitForSelector(`.p-dialog >> text=Disable user “${victim}”`, { timeout: 10000 });
         await page.click('.p-dialog button[data-confirm]:has-text("Disable")');
         await tag.waitFor({ timeout: 15000 });
-        assert.equal((await signIn()).ok, false);
+        await assert.rejects(victimSignsIn(), /-> 401/);
 
         await row.locator('button[aria-label="Enable User"]').click();
         await tag.waitFor({ state: 'detached', timeout: 15000 });
-        assert.equal((await signIn()).ok, true);
+        await victimSignsIn();
     } finally {
-        try { await api('DELETE', `/users/${victim}`); } catch { /* best effort */ }
+        try { await registry.call('DELETE', `/users/${victim}`); } catch { /* best effort */ }
     }
 });
 
@@ -544,30 +506,16 @@ test('organizations: a new member sees the organization at once; a non-member se
     const password = 'a-long-passw0rd';
     const team = `${DS}-team`;
     const open = `${DS}-open`;
-    const res = await fetch(`${URL_}/users`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userName: other, password, email: '', roles: [] })
-    });
-    assert.ok(res.ok, `POST /users -> ${res.status}`);
+    await registry.call('POST', '/users', { userName: other, password, email: '', roles: [] });
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     try {
-        await api('POST', '/orgs', form({ slug: team, name: team, isPublic: false }));
-        await api('POST', '/orgs', form({ slug: open, name: open, isPublic: true }));
-        const added = await fetch(`${URL_}/orgs/${team}/members`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ userName: other, permissions: 1 })
-        });
-        assert.ok(added.ok, `POST /orgs/${team}/members -> ${added.status}`);
+        await registry.call('POST', '/orgs', form({ slug: team, name: team, isPublic: false }));
+        await registry.call('POST', '/orgs', form({ slug: open, name: open, isPublic: true }));
+        await registry.call('POST', `/orgs/${team}/members`, { userName: other, permissions: 1 });
 
         const userPage = await context.newPage();
         userPage.on('pageerror', e => pageErrors.push(e.message));
-        await userPage.goto(`${URL_}/login`);
-        await userPage.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-        await userPage.fill('input[type=text], input[placeholder*="sername"]', other);
-        await userPage.fill('input[type=password]', password);
-        await Promise.all([userPage.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), userPage.click('button:has-text("Login")')]);
+        await signIn(userPage, other, password);
         await userPage.goto(`${URL_}/r`);
 
         // The default list (the switch off) holds the member organization on the first visit, and not the Public one
@@ -590,9 +538,9 @@ test('organizations: a new member sees the organization at once; a non-member se
     } finally {
         await context.close();
         for (const slug of [team, open]) {
-            try { await api('DELETE', `/orgs/${slug}`); } catch { /* best effort */ }
+            try { await registry.call('DELETE', `/orgs/${slug}`); } catch { /* best effort */ }
         }
-        try { await api('DELETE', `/users/${other}`); } catch { /* best effort */ }
+        try { await registry.call('DELETE', `/users/${other}`); } catch { /* best effort */ }
     }
 });
 

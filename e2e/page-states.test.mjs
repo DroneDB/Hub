@@ -11,63 +11,26 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    HEADLESS, PASS, URL_, USER, appReady, b64, chromeExecutable, createRegistryApi, form, signIn
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
 const DS = `states-${Date.now().toString(36)}`;
 // User names are lowercase letters and digits
 const OTHER = `states${Date.now().toString(36)}`;
 const OTHER_PASS = 'a-long-passw0rd';
-const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 
-// Playwright ships no browser build for some distributions: fall back to one already downloaded
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const windows = process.platform === 'win32';
-    const cache = windows
-        ? path.join(process.env.LOCALAPPDATA || '', 'ms-playwright')
-        : path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const build = d => Number(d.slice('chromium-'.length));
-    const candidates = fs.existsSync(cache)
-        ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => build(b) - build(a))
-        : [];
-    for (const d of candidates) {
-        const exe = windows ? path.join(cache, d, 'chrome-win64', 'chrome.exe') : path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, token;
+const registry = createRegistryApi();
+let browser;
 const contexts = [];
-
-async function api(method, endpoint, body, asJson = false) {
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    if (asJson) headers['Content-Type'] = 'application/json';
-    const res = await fetch(`${URL_}${endpoint}`, { method, body: asJson ? JSON.stringify(body) : body, headers });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
 
 /** A new browser context: anonymous, or signed in as `user`. */
 async function newPage(user = null, password = null) {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     contexts.push(context);
     const page = await context.newPage();
-    if (user) {
-        await page.goto(`${URL_}/login`);
-        await appReady(page);
-        await page.fill('input[type=text], input[placeholder*="sername"]', user);
-        await page.fill('input[type=password]', password);
-        await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
-    }
+    if (user) await signIn(page, user, password);
     return page;
 }
 
@@ -81,18 +44,19 @@ async function stateAt(page, url) {
 }
 
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
+    await registry.signIn();
+    await registry.resetPreferences();
     // Private (visibility 0): an anonymous visitor gets 401, a signed-in non-member 403
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS, visibility: 0 }));
-    await api('POST', '/users', { userName: OTHER, password: OTHER_PASS, email: '', roles: [] }, true);
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    await registry.call('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS, visibility: 0 }));
+    await registry.call('POST', '/users', { userName: OTHER, password: OTHER_PASS, email: '', roles: [] });
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
 });
 
 after(async () => {
     for (const c of contexts) await c.close().catch(() => { });
     await browser?.close();
-    try { await api('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
-    try { await api('DELETE', `/users/${OTHER}`); } catch { /* best effort */ }
+    try { await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
+    try { await registry.call('DELETE', `/users/${OTHER}`); } catch { /* best effort */ }
 });
 
 test('a missing dataset shows the not found state, with no modal', async () => {
@@ -107,8 +71,8 @@ test('a private dataset as anonymous shows the sign-in state and stays on its ad
     const url = `/r/${USER}/${DS}`;
     assert.equal(await stateAt(page, url), 'Sign in to open this dataset');
     assert.equal(new URL(page.url()).pathname, url);
-    const signIn = page.locator('.resource-state a', { hasText: 'Sign in' });
-    assert.equal(new URL(await signIn.getAttribute('href'), URL_).searchParams.get('redirect'), url);
+    const signInLink = page.locator('.resource-state a', { hasText: 'Sign in' });
+    assert.equal(new URL(await signInLink.getAttribute('href'), URL_).searchParams.get('redirect'), url);
     // No Organizations for a visitor without a session (the Registry lists them to users only)
     assert.equal(await page.locator('.resource-state a', { hasText: 'Go to Organizations' }).count(), 0);
 });

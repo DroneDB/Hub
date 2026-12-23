@@ -73,6 +73,7 @@ async function createDataset(slug, { withMeta = false } = {}) {
 
 before(async () => {
     await registry.signIn();
+    await registry.resetPreferences();
     await createDataset(DS, { withMeta: true });
     await createDataset(PRIVATE_DS);
     await createDataset(RENAME_DS);

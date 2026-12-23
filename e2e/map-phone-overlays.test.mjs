@@ -13,11 +13,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    DATA, HEADLESS, URL_, USER, appReady, chromeExecutable, createRegistryApi, form, signedInState
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATA = process.env.HUB_TEST_DATA || '/mnt/data/repos/test_data';
 const SUFFIX = Date.now().toString(36);
 const DS = `mapphone-${SUFFIX}`;
 const ORTHO_FILE = path.join(DATA, 'ortho', 'brighton-beach-cog.tif');
@@ -28,47 +27,14 @@ const DEM = path.basename(DEM_FILE);
 const PHONE = { width: 390, height: 844 };
 const FRAME = { width: 600, height: 400 };
 
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const windows = process.platform === 'win32';
-    const cache = windows
-        ? path.join(process.env.LOCALAPPDATA || '', 'ms-playwright')
-        : path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const build = d => Number(d.slice('chromium-'.length));
-    const candidates = fs.existsSync(cache)
-        ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => build(b) - build(a))
-        : [];
-    for (const d of candidates) {
-        const exe = windows ? path.join(cache, d, 'chrome-win64', 'chrome.exe') : path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, token;
+const registry = createRegistryApi();
+let browser;
 const contexts = [];
 
-async function api(method, endpoint, body) {
-    const res = await fetch(`${URL_}${endpoint}`, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-
 async function newPage(viewport, { touch = false, login = true } = {}) {
-    const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch });
+    const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch, storageState: login ? await signedInState(browser) : undefined });
     contexts.push(context);
-    const page = await context.newPage();
-    if (login) {
-        await page.goto(`${URL_}/login`);
-        await appReady(page);
-        await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-        await page.fill('input[type=password]', PASS);
-        await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
-    }
-    return page;
+    return context.newPage();
 }
 
 const mapUrl = (file, query = '') => `${URL_}/r/${USER}/${DS}/view/${Buffer.from(file).toString('base64')}/map${query}`;
@@ -87,18 +53,19 @@ const intersects = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a
     && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
 
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.call('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
     for (const [name, file] of [[ORTHO, ORTHO_FILE], [ORTHO_2, ORTHO_FILE], [DEM, DEM_FILE]]) {
-        await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: name, file: new Blob([fs.readFileSync(file)]) }));
+        await registry.call('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: name, file: new Blob([fs.readFileSync(file)]) }));
     }
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
 });
 
 after(async () => {
     for (const c of contexts) await c.close().catch(() => {});
     await browser?.close();
-    try { await api('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
+    try { await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
 });
 
 test('at 390x844: a map with two layers has no panel over it on load, and a rail of at most 6 buttons', async () => {

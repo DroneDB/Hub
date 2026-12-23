@@ -14,34 +14,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    DATA, HEADLESS, URL_, USER, appReady, chromeExecutable, createRegistryApi, form, signIn
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
 const DS = `a11y-${Date.now().toString(36)}`;
 
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const cache = path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const candidates = fs.existsSync(cache) ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
-    for (const d of candidates) {
-        const exe = path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, token;
+const registry = createRegistryApi();
+let browser;
 const contexts = [];
-
-async function api(method, endpoint, body) {
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    const res = await fetch(`${URL_}${endpoint}`, { method, body, headers });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
 
 async function newPage() {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -50,15 +31,6 @@ async function newPage() {
     const errors = [];
     page.on('pageerror', e => errors.push(e));
     return { page, errors, context };
-}
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-
-async function login(page) {
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
 }
 
 /** Whether the focus is inside `selector` (a dialog). */
@@ -74,20 +46,21 @@ async function assertTrapped(page, selector, tabs = 12) {
 }
 
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.call('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
 });
 
 after(async () => {
     for (const c of contexts) await c.close().catch(() => {});
     await browser?.close();
-    try { await api('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
+    try { await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
 });
 
 test('1. Preferences opened with the keyboard from the user menu takes the focus and keeps it', async () => {
     const { page } = await newPage();
-    await login(page);
+    await signIn(page);
     await page.focus('button[aria-controls="user_menu"]');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#user_menu', { state: 'visible' });
@@ -117,7 +90,7 @@ test('1. Preferences opened with the keyboard from the user menu takes the focus
 
 test('2. Preferences opened with the mouse takes the focus and keeps it', async () => {
     const { page } = await newPage();
-    await login(page);
+    await signIn(page);
     await page.click('button[aria-controls="user_menu"]');
     await page.click('#user_menu >> text=Preferences');
     await page.waitForSelector('#preferencesDialog #pref-measurement-units', { timeout: 15000 });
@@ -127,7 +100,7 @@ test('2. Preferences opened with the mouse takes the focus and keeps it', async 
 
 test('3. Manage Roles opened with Enter takes the focus and keeps it', async () => {
     const { page } = await newPage();
-    await login(page);
+    await signIn(page);
     await page.goto(`${URL_}/admin/users`);
     await appReady(page);
     await page.focus('button:has-text("Manage Roles")');
@@ -139,7 +112,7 @@ test('3. Manage Roles opened with Enter takes the focus and keeps it', async () 
 
 test('4. Create Organization gives the focus back to its button when it closes', async () => {
     const { page } = await newPage();
-    await login(page);
+    await signIn(page);
     await page.goto(`${URL_}/r`);
     await appReady(page);
     const button = 'button:visible:has-text("Create Organization")';
@@ -155,7 +128,7 @@ test('4. Create Organization gives the focus back to its button when it closes',
 
 test('5. a dataset opens with Tab and Enter, and Shift+F10 opens its menu', async () => {
     const { page, errors } = await newPage();
-    await login(page);
+    await signIn(page);
     await page.goto(`${URL_}/r/${USER}`);
     await appReady(page);
     const link = `a.ds-name[href$="/${DS}"]`;
@@ -171,7 +144,7 @@ test('5. a dataset opens with Tab and Enter, and Shift+F10 opens its menu', asyn
 
 test('6. Map Settings: Escape with the basemap list open closes only the list, a second Escape the dialog', async () => {
     const { page, errors } = await newPage();
-    await login(page);
+    await signIn(page);
     await page.goto(`${URL_}/r/${USER}/${DS}`);
     await appReady(page);
     await page.click('.tab-buttons-strip >> text=Map');
@@ -212,10 +185,10 @@ async function ensureReport() {
         sections: ['cover', 'summary', 'overview', 'tables', 'items', 'notes'].map(kind => ({ kind, enabled: true })), units: null,
         createdBy: USER, createdAt: '2026-11-01T10:00:00Z', modifiedAt: '2026-11-01T10:00:00Z'
     };
-    const image = fs.readFileSync(path.join(process.env.HUB_TEST_DATA || '/mnt/data/repos/test_data', 'images', 'DJI_0018.JPG'));
-    await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: 'DJI_0018.JPG', file: new Blob([image]) }));
-    await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: 'measurements.geojson', file: new Blob([JSON.stringify(document)]) }));
-    for (const [key, data] of [['views', view], ['reports', definition]]) await api('POST', `/orgs/${USER}/ds/${DS}/meta/add`, form({ key, data: JSON.stringify(data), path: '' }));
+    const image = fs.readFileSync(path.join(DATA, 'images', 'DJI_0018.JPG'));
+    await registry.call('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: 'DJI_0018.JPG', file: new Blob([image]) }));
+    await registry.call('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: 'measurements.geojson', file: new Blob([JSON.stringify(document)]) }));
+    for (const [key, data] of [['views', view], ['reports', definition]]) await registry.call('POST', `/orgs/${USER}/ds/${DS}/meta/add`, form({ key, data: JSON.stringify(data), path: '' }));
     reportReady = true;
 }
 
@@ -224,7 +197,7 @@ let adminSession;
 async function reportPage({ viewport } = {}) {
     if (!adminSession) {
         const first = await newPage();
-        await login(first.page);
+        await signIn(first.page);
         adminSession = await first.context.storageState();
     }
     const context = await browser.newContext({ viewport: viewport ?? { width: 1400, height: 900 }, storageState: adminSession });

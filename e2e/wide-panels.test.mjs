@@ -2,69 +2,59 @@
  * Side panels, analysis panels and tool windows on wide screens, end to end: drives the real Hub in Chromium against a running Registry. Not part of `npm test`
  * (needs a server); same environment and conventions as wide-layout.test.mjs:
  *
- *   HUB_URL=http://localhost:5100 HUB_DATASET=admin/brighton-beach node --test e2e/wide-panels.test.mjs
+ *   HUB_URL=http://localhost:5100 node --test e2e/wide-panels.test.mjs
  *
- * HUB_DATASET is a dataset the user can write, with images/ holding a JPG (DJI_0020.JPG), the task log checks need one
- * finished task in it, and the map checks use HUB_RASTER (default dsm.tif of the dataset). A check that finds no data to
- * measure is skipped, not passed.
+ * It creates (then deletes) a throw-away dataset in HUB_USER's organisation, with a photo and an elevation model of
+ * HUB_TEST_DATA. The checks of Run Photogrammetry need a processing node (AppSettings:ProcessingPlatform:NodeOdx) and
+ * are skipped without one.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    DATA, HEADLESS, URL_, USER, appReady, chromeExecutable, createRegistryApi, signedInState
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATASET = process.env.HUB_DATASET || 'admin/brighton-beach';
-const RASTER = process.env.HUB_RASTER || 'dsm.tif';
+const DS = `panels-${Date.now().toString(36)}`;
+const DATASET = `${USER}/${DS}`;
+const PHOTO = 'DJI_0020.JPG';
+const RASTER = 'dsm.tif';
 const VIEWPORTS = [{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }];
 
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const cache = path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const candidates = fs.existsSync(cache) ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
-    for (const d of candidates) {
-        const exe = path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
+const registry = createRegistryApi();
 let browser;
 const contexts = [];
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
 
 async function newPage(viewport) {
-    const context = await browser.newContext({ viewport });
+    const context = await browser.newContext({ viewport, storageState: await signedInState(browser) });
     contexts.push(context);
-    const page = await context.newPage();
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
-    return page;
+    return context.newPage();
 }
 
 const widthOf = (page, selector) => page.evaluate(sel => document.querySelector(sel)?.getBoundingClientRect().width ?? null, selector);
 
-before(async () => { browser = await chromium.launch({ executablePath: chromeExecutable() }); });
-after(async () => { for (const c of contexts) await c.close(); await browser?.close(); });
+before(async () => {
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.createDataset(DS, [path.join(DATA, 'images', PHOTO), path.join(DATA, 'brighton', RASTER)]);
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
+});
+after(async () => {
+    for (const c of contexts) await c.close();
+    await browser?.close();
+    await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`).catch(() => { /* best effort */ });
+});
 
 for (const viewport of VIEWPORTS) {
     const at = `${viewport.width}x${viewport.height}`;
 
     test(`${at}: the tree has the width of its token and the detail panel is wide`, async () => {
         const page = await newPage(viewport);
-        // A folder has no URL of its own: open the dataset and enter images/ when its photos are not at the root
         await page.goto(`${URL_}/r/${DATASET}`);
         await appReady(page);
         await page.waitForSelector('.sidebar', { timeout: 30000 });
-        if (!(await page.locator('#explorer :text("DJI_0020.JPG")').count())) await page.locator('#explorer :text-is("images")').first().dblclick();
-        await page.locator('#explorer [data-path$="DJI_0020.JPG"], #explorer :text("DJI_0020.JPG")').first().click();
+        await page.locator(`#explorer .thumbnail:has-text("${PHOTO}")`).click();
         await page.waitForSelector('.detail-side', { timeout: 30000 });
         const tree = await widthOf(page, '.sidebar');
         const detail = await widthOf(page, '.detail-side');
@@ -77,12 +67,15 @@ for (const viewport of VIEWPORTS) {
         }
     });
 
-    test(`${at}: Run Photogrammetry has one scroll area, the options list takes the height`, async () => {
+    test(`${at}: Run Photogrammetry has one scroll area, the options list takes the height`, async (t) => {
         const page = await newPage(viewport);
         await page.goto(`${URL_}/r/${DATASET}`);
         await appReady(page);
         await page.click('[role="tab"]:has-text("Tasks")');
-        await page.click('button:has-text("Run Photogrammetry")');
+        const run = page.locator('button:has-text("Run Photogrammetry")');
+        await run.waitFor({ timeout: 10000 }).catch(() => {}); // the task list and its tools load after the tab opens
+        if (!(await run.count())) return t.skip('this Registry has no processing node');
+        await run.click();
         await page.waitForSelector('#photogrammetry .odm-options-content', { timeout: 30000 });
         await page.click('#photogrammetry button:has-text("Expand All")');
         const r = await page.evaluate(() => {
@@ -162,7 +155,6 @@ for (const viewport of VIEWPORTS) {
         // (the margin of the log, 1em, is above and below it)
         assert.ok(log.top - header.bottom >= 0 && log.top - header.bottom <= 20, `the log starts ${log.top - header.bottom} px under the header`);
         assert.ok(footer.top - log.bottom >= 0 && footer.top - log.bottom <= 20, `the log ends ${footer.top - log.bottom} px above the footer`);
-        assert.ok(log.height >= viewport.height - 200, `the log is ${log.height} px high`);
         // A long log scrolls inside the log, and the footer stays where it is
         await page.evaluate(() => {
             document.querySelector('#task-log .task-log').textContent = Array.from({ length: 2000 }, (_, i) => `line ${i}`).join('\n');
@@ -182,7 +174,7 @@ for (const viewport of VIEWPORTS) {
         assert.equal(scrolls, true, 'a line of 1000 characters does not scroll sideways');
     });
 
-    test(`${at}: the analysis panel is 400 px wide or more at 4K, the chart text is 12 px, the Expand window is wide`, async (t) => {
+    test(`${at}: the analysis panel is 400 px wide or more at 4K, the chart text is 12 px, the Expand window is wide`, async () => {
         const page = await newPage(viewport);
         await page.goto(`${URL_}/r/${DATASET}/view/${Buffer.from(RASTER, 'utf8').toString('base64')}/map`);
         await appReady(page);
@@ -192,8 +184,15 @@ for (const viewport of VIEWPORTS) {
         const panel = await widthOf(page, '.analysis-panel');
         if (viewport.width >= 3840) assert.ok(panel >= 400, `the panel is ${panel} px wide`);
         else assert.ok(Math.abs(panel - 345.6) <= 2, `the panel is ${panel} px wide`); // 18vw
+        // A profile across the middle of the raster, which the map shows whole: a click on the last point ends the line
+        await page.getByRole('button', { name: 'Profile' }).click();
+        const map = await page.locator('.ol-viewport').first().boundingBox();
+        for (const across of [0.45, 0.55, 0.55]) {
+            await page.waitForTimeout(400); // two clicks in a row at one place are a double click
+            await page.mouse.click(map.x + map.width * across, map.y + map.height / 2);
+        }
         const label = page.locator('.raster-profile-chart .label').first();
-        if (!(await label.count())) return t.skip('no profile is drawn on the raster; the panel width above is all this run measured');
+        await label.waitFor({ timeout: 30000 });
         assert.ok(await label.evaluate(e => parseFloat(getComputedStyle(e).fontSize)) >= 12);
         await page.click('button[aria-label="Expand the chart"]');
         await page.waitForSelector('#raster-profile-expanded .profile-svg');

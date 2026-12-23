@@ -13,11 +13,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    DATA, HEADLESS, URL_, USER, appReady, b64, chromeExecutable, createRegistryApi, form, showFiles, signIn, signedInState
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATA = process.env.HUB_TEST_DATA || '/mnt/data/repos/test_data';
 const ARCHIVE_URL = process.env.HUB_IMPORT_ARCHIVE_URL;
 const STAMP = Date.now().toString(36);
 const DS = `notices-${STAMP}`;
@@ -33,60 +32,25 @@ const PHOTO = path.basename(FILES.photo);
 const MARKDOWN = path.basename(FILES.markdown);
 const MODEL = path.basename(FILES.model);
 const FOLDER = 'target';
-const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 
-// Playwright ships no browser build for some distributions: fall back to one already downloaded
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const windows = process.platform === 'win32';
-    const cache = windows
-        ? path.join(process.env.LOCALAPPDATA || '', 'ms-playwright')
-        : path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const build = d => Number(d.slice('chromium-'.length));
-    const candidates = fs.existsSync(cache)
-        ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => build(b) - build(a))
-        : [];
-    for (const d of candidates) {
-        const exe = windows ? path.join(cache, d, 'chrome-win64', 'chrome.exe') : path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, token;
+const registry = createRegistryApi();
+let browser;
 const contexts = [];
-
-async function api(method, endpoint, body) {
-    const res = await fetch(`${URL_}${endpoint}`, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-
-/** Signs in on the page's own login form. */
-async function signIn(page) {
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
-}
 
 /**
  * A signed-in page in a new context, with what the page logs: its uncaught errors, and its console errors (a request
  * that fails, such as a 404, is a console error in Chromium).
  */
-async function newPage(viewport = { width: 1400, height: 900 }) {
-    const context = await browser.newContext({ viewport });
+async function newPage({ ownSession = false } = {}) {
+    const viewport = { width: 1400, height: 900 };
+    const context = await browser.newContext({ viewport, storageState: ownSession ? undefined : await signedInState(browser) });
     contexts.push(context);
     const page = await context.newPage();
     const errors = [];
     const consoleErrors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.on('console', m => { if (m.type() === 'error') consoleErrors.push(`${m.text()} (${m.location()?.url ?? ''})`); });
-    await signIn(page);
+    if (ownSession) await signIn(page);
     return { page, context, errors, consoleErrors };
 }
 
@@ -94,9 +58,7 @@ async function newPage(viewport = { width: 1400, height: 900 }) {
 async function openFiles(page) {
     await page.goto(`${URL_}/r/${USER}/${DS}`);
     await appReady(page);
-    const filesTab = page.getByRole('tab', { name: 'Files' });
-    if (await filesTab.count()) await filesTab.click();
-    await page.waitForSelector('.hub-toolbar', { state: 'visible', timeout: 20000 });
+    await showFiles(page);
     const grid = page.locator('.hub-toolbar button[aria-label="Grid"]');
     if (await grid.count() && await grid.getAttribute('aria-pressed') !== 'true') await grid.click();
     await page.waitForSelector('#explorer .thumbnail', { timeout: 20000 });
@@ -110,25 +72,22 @@ const intersects = (a, b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a
     && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 1;
 
 /** The entries at the root of the dataset, by the API. */
-const rootPaths = async () => (await api('POST', `/orgs/${USER}/ds/${DS}/list`, form({}))).map(e => e.path);
+const rootPaths = async () => (await registry.call('POST', `/orgs/${USER}/ds/${DS}/list`, form({}))).map(e => e.path);
 
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
-    for (const p of Object.values(FILES)) {
-        if (!fs.existsSync(p)) continue;
-        await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: path.basename(p), file: new Blob([fs.readFileSync(p)]) }));
-    }
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.createDataset(DS, Object.values(FILES).filter(p => fs.existsSync(p)));
     // A folder: a path without a file
-    await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: FOLDER }));
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    await registry.call('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: FOLDER }));
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
 });
 
 after(async () => {
     for (const c of contexts) await c.close().catch(() => {});
     await browser?.close();
     for (const ds of [DS, IMPORTED]) {
-        try { await api('DELETE', `/orgs/${USER}/ds/${ds}`); } catch { /* best effort: the import may not have run */ }
+        try { await registry.call('DELETE', `/orgs/${USER}/ds/${ds}`); } catch { /* best effort: the import may not have run */ }
     }
 });
 
@@ -166,7 +125,7 @@ test('the keyboard reaches a disabled action, which says why it is disabled', as
     // Its description (what a screen reader reads after the name) and its tooltip give the reason
     const reason = await del.evaluate(el => document.getElementById(el.getAttribute('aria-describedby') ?? '')?.textContent?.trim());
     assert.equal(reason, 'Select the files to delete');
-    assert.match(await del.getAttribute('title') ?? '', /Select the files to delete/);
+    assert.equal(await page.locator('.ddb-tooltip--reason').textContent(), 'Delete: Select the files to delete');
 
     // Enter on it does nothing: no question opens
     await page.keyboard.press('Enter');
@@ -225,7 +184,8 @@ test('a toast raised in the 3D viewer does not cover Home or the toolbar', { ski
 });
 
 test('signing out in one page signs the other page of the browser out', async () => {
-    const { page: a, context } = await newPage();
+    // Its own session: signing out ends it
+    const { page: a, context } = await newPage({ ownSession: true });
     const b = await context.newPage();
     await b.goto(`${URL_}/r/${USER}`);
     await appReady(b);

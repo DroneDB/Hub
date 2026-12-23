@@ -6,53 +6,43 @@
  *
  * At 1920x1080 and 3840x2160 (device scale factor 1) no page scrolls horizontally, the organization and dataset
  * lists and the admin tables take the whole width and the admin configuration page keeps the width of
- * --ddb-page-max-width (100rem, 1600 px). HUB_USER must be an administrator.
+ * --ddb-page-max-width (100rem, 1600 px). HUB_USER must be an administrator. It creates (then deletes) a throw-away
+ * dataset with a raster in that user's organisation.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { DATA, HEADLESS, URL_, USER, appReady, chromeExecutable, createRegistryApi, signedInState } from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
 const VIEWPORTS = [{ width: 1920, height: 1080 }, { width: 3840, height: 2160 }];
 // The widest the configuration page's column may be
 const ROW_MAX_PX = 1700;
 
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const cache = path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const candidates = fs.existsSync(cache) ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
-    for (const d of candidates) {
-        const exe = path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
+const DS = `wide-${Date.now().toString(36)}`;
 
+const registry = createRegistryApi();
 let browser;
 const contexts = [];
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
 
 async function newPage(viewport, { signedIn = true } = {}) {
-    const context = await browser.newContext({ viewport });
+    const context = await browser.newContext({ viewport, storageState: signedIn ? await signedInState(browser) : undefined });
     contexts.push(context);
     const page = await context.newPage();
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    if (!signedIn) return page;
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
+    if (!signedIn) {
+        await page.goto(`${URL_}/login`);
+        await appReady(page);
+    }
     return page;
 }
 
-/** What the width checks read: horizontal scroll, the widest text lines and the size of a selector's box */
-const measure = (page, selector) => page.evaluate(sel => {
+/**
+ * What the width checks read: horizontal scroll, the widest text lines and the size of a selector's box. A list draws its
+ * table again when its rows arrive, so the box is read when there is one.
+ */
+const measure = async (page, selector) => (await page.waitForFunction(sel => {
     const el = sel ? document.querySelector(sel) : null;
+    if (sel && !el) return null;
     const box = el?.getBoundingClientRect();
     // A box that scrolls itself spans the screen (its scroll bar is at the edge); its content is what the side padding leaves
     const style = el && getComputedStyle(el);
@@ -63,10 +53,19 @@ const measure = (page, selector) => page.evaluate(sel => {
         box: box && { left: box.left, right: box.right, width: box.width, top: box.top },
         windowHeight: innerHeight
     };
-}, selector);
+}, selector, { timeout: 30000 })).jsonValue();
 
-before(async () => { browser = await chromium.launch({ executablePath: chromeExecutable() }); });
-after(async () => { for (const c of contexts) await c.close(); await browser?.close(); });
+before(async () => {
+    await registry.signIn();
+    // A raster is built by a task: with no task at all the page of the tasks has no table
+    await registry.createDataset(DS, [path.join(DATA, 'ortho', 'brighton-beach-cog.tif')]);
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
+});
+after(async () => {
+    for (const c of contexts) await c.close();
+    await browser?.close();
+    await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`).catch(() => { /* best effort */ });
+});
 
 for (const viewport of VIEWPORTS) {
     const at = `${viewport.width}x${viewport.height}`;

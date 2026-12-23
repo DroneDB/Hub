@@ -9,57 +9,23 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { DATA, HEADLESS, URL_, USER, appReady, chromeExecutable, createRegistryApi, signIn } from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATA = process.env.HUB_TEST_DATA || '/mnt/data/repos/test_data';
 const DS = `prefs-${Date.now().toString(36)}`;
 const RASTER = path.join(DATA, 'ortho', 'brighton-beach-cog.tif');
-const SECTIONS = ['units', 'map', 'explorer', 'datasets', 'orgs', 'viewers'];
 
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const cache = path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const candidates = fs.existsSync(cache) ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
-    for (const d of candidates) {
-        const exe = path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, token;
+const registry = createRegistryApi();
+let browser;
 const contexts = [];
 
-async function api(method, endpoint, body, asJson = false) {
-    const headers = token ? { Authorization: `Bearer ${token}` } : {};
-    if (asJson) headers['Content-Type'] = 'application/json';
-    const res = await fetch(`${URL_}${endpoint}`, { method, body: asJson ? JSON.stringify(body) : body, headers });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
-const accountPreferences = () => api('GET', '/users/preferences');
-const resetAccount = () => api('PATCH', '/users/preferences', Object.fromEntries(SECTIONS.map(s => [s, null])), true);
+const accountPreferences = () => registry.call('GET', '/users/preferences');
 
 async function newPage() {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
     contexts.push(context);
     return { context, page: await context.newPage() };
-}
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-
-async function login(page) {
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
 }
 
 // Preferences are a window opened from the user menu of the header, over whatever page is open
@@ -80,23 +46,22 @@ async function chooseUnits(page, label) {
 }
 
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
-    await resetAccount();
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
-    await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: path.basename(RASTER), file: new Blob([fs.readFileSync(RASTER)]) }));
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.createDataset(DS, [RASTER]);
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
 });
 
 after(async () => {
     for (const c of contexts) await c.close().catch(() => {});
     await browser?.close();
-    try { await resetAccount(); } catch { /* best effort */ }
-    try { await api('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
+    try { await registry.resetPreferences(); } catch { /* best effort */ }
+    try { await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
 });
 
 test('1. changed units are saved to the account and kept after a reload', async () => {
     const { page } = await newPage();
-    await login(page);
+    await signIn(page);
     await openPreferences(page);
     // An empty account was seeded or left empty by the login; the change below is the one that is awaited
     const saved = savedToAccount(page);
@@ -115,14 +80,14 @@ test('1. changed units are saved to the account and kept after a reload', async 
 
 test('2. a second browser context with the same user sees the same values', async () => {
     const { page } = await newPage();
-    await login(page);
+    await signIn(page);
     await openPreferences(page);
     await page.waitForFunction(() => /Imperial/.test(document.querySelector('#pref-measurement-units')?.textContent || ''), null, { timeout: 15000 });
     assert.equal(await page.evaluate(() => localStorage.getItem('measureUnitPref')), 'imperial');
 });
 
-test('3. an anonymous change is kept on the device and seeds an empty account at the first login', async () => {
-    await resetAccount();
+test('3. what an anonymous visitor chose stays out of the account that signs in', async () => {
+    await registry.resetPreferences();
     assert.deepEqual(Object.values(await accountPreferences()).filter(Boolean), []);
     const { page } = await newPage();
     await page.goto(`${URL_}/login`);
@@ -131,24 +96,41 @@ test('3. an anonymous change is kept on the device and seeds an empty account at
     await page.evaluate(() => localStorage.setItem('measureUnitPref', 'imperial'));
     await page.reload();
     await appReady(page);
-    assert.equal(await page.evaluate(() => localStorage.getItem('measureUnitPref')), 'imperial');
+    assert.equal(await page.evaluate(() => localStorage.getItem('measureUnitPref')), 'imperial', 'kept on the device while nobody is signed in');
 
+    await signIn(page);
+    await openPreferences(page);
+    await page.waitForSelector('.sync-status:has-text("Saved to your account")', { timeout: 10000 });
+    assert.match(await page.locator('#pref-measurement-units').textContent(), /Metric/);
+    assert.notEqual((await accountPreferences()).units?.measurement, 'imperial');
+});
+
+test('3b. a session that was on the device before its owner was recorded seeds an empty account', async () => {
+    await registry.resetPreferences();
+    const { page } = await newPage();
+    await signIn(page);
+    await openPreferences(page);
+    // As a Hub that did not record the owner left the device: a session, a changed value and no record of whose it is
+    await page.evaluate(() => {
+        for (const key of ['accountPrefsOwner', 'accountPrefsSynced']) localStorage.removeItem(key);
+        localStorage.setItem('measureUnitPref', 'imperial');
+    });
     const seeded = savedToAccount(page);
-    await login(page);
+    await page.reload();
     await seeded;
     assert.equal((await accountPreferences()).units?.measurement, 'imperial');
 });
 
 test('4. a change in one tab updates the open map in another tab without a reload', async () => {
     const { context, page: tabA } = await newPage();
-    await login(tabA);
+    await signIn(tabA);
     await openPreferences(tabA);
     await tabA.click('[role="tab"]:has-text("Map")');
 
     const tabB = await context.newPage();
     await tabB.goto(`${URL_}/r/${USER}/${DS}`);
     await tabB.waitForSelector(`#explorer >> text=${path.basename(RASTER)}`, { timeout: 20000 });
-    await tabB.click('text=Map');
+    await tabB.getByRole('tab', { name: 'Map' }).click();
     await tabB.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
     const flight = tabB.locator('button[aria-label="Show drone flight path"]');
     await flight.waitFor({ timeout: 15000 });
@@ -177,15 +159,15 @@ const SAVES_CUSTOM = '"basemap":"custom"';
 async function openDatasetMap(page) {
     await page.goto(`${URL_}/r/${USER}/${DS}`);
     await page.waitForSelector(`#explorer >> text=${path.basename(RASTER)}`, { timeout: 20000 });
-    await page.click('text=Map');
+    await page.getByRole('tab', { name: 'Map' }).click();
     await page.waitForSelector('.ol-viewport canvas', { timeout: 30000 });
 }
 
 test('5. Custom in the Map tab sets up the custom basemap; the open map draws it; Clear goes back to the default', async () => {
-    await resetAccount();
+    await registry.resetPreferences();
     const { context, page: tabA } = await newPage();
     await serveTiles(context);
-    await login(tabA);
+    await signIn(tabA);
 
     const tabB = await context.newPage();
     await openDatasetMap(tabB);
@@ -219,10 +201,10 @@ test('5. Custom in the Map tab sets up the custom basemap; the open map draws it
 });
 
 test('6. the map settings of a map set up the same custom basemap', async () => {
-    await resetAccount();
+    await registry.resetPreferences();
     const { context, page } = await newPage();
     await serveTiles(context);
-    await login(page);
+    await signIn(page);
     await openDatasetMap(page);
     await page.click('.ol-settings button');
     await page.click('#map-settings-dialog-basemap');
@@ -239,10 +221,10 @@ test('6. the map settings of a map set up the same custom basemap', async () => 
 });
 
 test('7. the dataset names of the datasets map follow the account', async () => {
-    await resetAccount();
-    await api('PATCH', '/users/preferences', { datasets: { table: { sortColumn: 'name', sortDirection: 'asc', itemsPerPage: 10, view: 'map' } } }, true);
+    await registry.resetPreferences();
+    await registry.call('PATCH', '/users/preferences', { datasets: { table: { sortColumn: 'name', sortDirection: 'asc', itemsPerPage: 10, view: 'map' } } });
     const { page } = await newPage();
-    await login(page);
+    await signIn(page);
     await openPreferences(page);
     await page.click('[role="tab"]:has-text("Map")');
     const saved = savedToAccount(page);

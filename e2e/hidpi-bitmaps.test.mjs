@@ -1,42 +1,29 @@
 /**
  * Bitmaps at the displayed size, end to end: drives the real Hub in
- * Chromium against a running Registry. Not part of `npm test` (needs a server and a dataset with photos); same
+ * Chromium against a running Registry. Not part of `npm test` (needs a server); same
  * environment and conventions as smoke.test.mjs:
  *
- *   HUB_URL=http://localhost:5100 HUB_DATASET=admin/brighton-beach node --test e2e/hidpi-bitmaps.test.mjs
+ *   HUB_URL=http://localhost:5100 node --test e2e/hidpi-bitmaps.test.mjs
  *
- * HUB_DATASET is a dataset whose root holds photos; HUB_VIDEO (dataset/path of a video, optional) is the clip of the lightbox test.
+ * It creates (then deletes) a throw-away dataset of photos in HUB_USER's organisation; HUB_VIDEO (dataset/path of a video, optional) is the clip of the lightbox test.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { DATA, HEADLESS, URL_, USER, chromeExecutable, createRegistryApi, signedInState } from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATASET = process.env.HUB_DATASET || 'admin/brighton-beach';
+const DS = `hidpi-${Date.now().toString(36)}`;
+const DATASET = `${USER}/${DS}`;
+const PHOTOS = ['DJI_0018.JPG', 'DJI_0019.JPG', 'DJI_0020.JPG', 'DJI_0021.JPG'].map(name => path.join(DATA, 'images', name));
 const VIDEO = process.env.HUB_VIDEO || '';
 
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const cache = path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const candidates = fs.existsSync(cache) ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
-    for (const d of candidates) {
-        const exe = path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
+const registry = createRegistryApi();
 let browser;
 const contexts = [];
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
 
 async function newPage(viewport, deviceScaleFactor = 1) {
-    const context = await browser.newContext({ viewport, deviceScaleFactor });
+    const context = await browser.newContext({ viewport, deviceScaleFactor, storageState: await signedInState(browser) });
     contexts.push(context);
     // The size that the Hub asks the server for, in the order of the requests
     const page = await context.newPage();
@@ -45,17 +32,20 @@ async function newPage(viewport, deviceScaleFactor = 1) {
         const size = /\/thumb\?.*[?&]size=(\d+)/.exec(r.url());
         if (size) page.thumbRequests.push(Number(size[1]));
     });
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
-    await page.evaluate(() => localStorage.removeItem('explorerTileSize'));
     return page;
 }
 
-before(async () => { browser = await chromium.launch({ executablePath: chromeExecutable() }); });
-after(async () => { for (const c of contexts) await c.close(); await browser?.close(); });
+before(async () => {
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.createDataset(DS, PHOTOS);
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
+});
+after(async () => {
+    for (const c of contexts) await c.close();
+    await browser?.close();
+    await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`).catch(() => { /* best effort */ });
+});
 
 test('3840x2160: the grid starts at M and L makes the tiles 256 px or more, without overlapping rows', async () => {
     const page = await newPage({ width: 3840, height: 2160 });
@@ -80,9 +70,9 @@ test('1920x1080 at device scale factor 2: the expanded table and the grid ask fo
     // The grid tile is 128 CSS px: 256 px at ratio 2
     assert.ok(page.thumbRequests.length > 0 && page.thumbRequests.every(s => s >= 256), `the grid asked for ${page.thumbRequests}`);
     await page.click('[data-tool="view-list"]');
-    await page.waitForSelector('img.thumb-preview', { timeout: 30000 });
-    await page.waitForFunction(() => [...document.querySelectorAll('img.thumb-preview')].some(i => i.complete && i.naturalHeight > 0));
-    const natural = await page.evaluate(() => Math.min(...[...document.querySelectorAll('img.thumb-preview')].filter(i => i.naturalHeight > 0).map(i => i.naturalHeight)));
+    await page.waitForSelector('.thumb-preview img', { timeout: 30000 });
+    await page.waitForFunction(() => [...document.querySelectorAll('.thumb-preview img')].some(i => i.complete && i.naturalHeight > 0));
+    const natural = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.thumb-preview img')].filter(i => i.naturalHeight > 0).map(i => i.naturalHeight)));
     assert.ok(natural >= 96, `an image of the table is ${natural} px high`);
 });
 

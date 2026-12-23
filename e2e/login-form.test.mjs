@@ -9,26 +9,10 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { chromium } from 'playwright';
-
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const cache = path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const candidates = fs.existsSync(cache) ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort().reverse() : [];
-    for (const d of candidates) {
-        const exe = path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
+import { HEADLESS, URL_, appReady, chromeExecutable } from './support/hub.mjs';
 
 let browser;
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
 
 async function openLogin() {
     const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
@@ -39,7 +23,7 @@ async function openLogin() {
     return { context, page };
 }
 
-before(async () => { browser = await chromium.launch({ headless: true, executablePath: chromeExecutable() }); });
+before(async () => { browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() }); });
 after(async () => { await browser?.close(); });
 
 test('Login is a form with the autocomplete values, and the focus starts in Username', async () => {

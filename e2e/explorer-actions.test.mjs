@@ -10,14 +10,12 @@
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    DATA, HEADLESS, URL_, USER, appReady, b64, chromeExecutable, createRegistryApi, showFiles, signedInState
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATA = process.env.HUB_TEST_DATA || '/mnt/data/repos/test_data';
 const DS = `actions-${Date.now().toString(36)}`;
 const FILES = {
     raster: path.join(DATA, 'ortho', 'brighton-beach-cog.tif'),
@@ -25,49 +23,17 @@ const FILES = {
     markdown: path.join(DATA, 'README.md')
 };
 const RASTER = path.basename(FILES.raster);
-const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 
-// Playwright ships no browser build for some distributions: fall back to one already downloaded
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const windows = process.platform === 'win32';
-    const cache = windows
-        ? path.join(process.env.LOCALAPPDATA || '', 'ms-playwright')
-        : path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const build = d => Number(d.slice('chromium-'.length));
-    const candidates = fs.existsSync(cache)
-        ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => build(b) - build(a))
-        : [];
-    for (const d of candidates) {
-        const exe = windows ? path.join(cache, d, 'chrome-win64', 'chrome.exe') : path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, token;
+const registry = createRegistryApi();
+let browser;
 const contexts = [];
 
-async function api(method, endpoint, body) {
-    const res = await fetch(`${URL_}${endpoint}`, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-
 async function newPage(viewport = { width: 1400, height: 900 }, { touch = false } = {}) {
-    const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch });
+    const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch, storageState: await signedInState(browser) });
     contexts.push(context);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
     return { page, errors };
 }
 
@@ -75,9 +41,7 @@ async function newPage(viewport = { width: 1400, height: 900 }, { touch = false 
 async function openFiles(page) {
     await page.goto(`${URL_}/r/${USER}/${DS}`);
     await appReady(page);
-    const filesTab = page.getByRole('tab', { name: 'Files' });
-    if (await filesTab.count()) await filesTab.click();
-    await page.waitForSelector('.hub-toolbar', { state: 'visible', timeout: 20000 });
+    await showFiles(page);
 }
 
 /** Whether a tap at the centre of the element of `selector` lands on it (nothing covers it). */
@@ -93,20 +57,19 @@ const reachable = (page, selector) => page.evaluate(s => {
 const LIST = '.hub-toolbar button[aria-label="List"]';
 const GRID = '.hub-toolbar button[aria-label="Grid"]';
 const MORE = '.hub-toolbar button[aria-label="More"]';
+const REFRESH = 'button[aria-label="Refresh"]';
 
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
-    for (const p of Object.values(FILES)) {
-        await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: path.basename(p), file: new Blob([fs.readFileSync(p)]) }));
-    }
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.createDataset(DS, Object.values(FILES));
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
 });
 
 after(async () => {
     for (const c of contexts) await c.close().catch(() => {});
     await browser?.close();
-    try { await api('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
+    try { await registry.call('DELETE', `/orgs/${USER}/ds/${DS}`); } catch { /* best effort */ }
 });
 
 for (const [width, height] of [[390, 844], [820, 1180]]) {
@@ -117,6 +80,12 @@ for (const [width, height] of [[390, 844], [820, 1180]]) {
         await page.waitForSelector('#table-view', { timeout: 15000 });
         await page.click(`#table-view tr:has-text("${RASTER}")`);
         await page.waitForSelector('#table-view tr.row-selected', { timeout: 10000 });
+        // On a tablet the details of the file open in a drawer over the toolbar: closed, the row stays selected
+        if (width >= 576) {
+            await page.click('#dataset-detail-side button[aria-label="Close"]');
+            await page.waitForSelector('#dataset-detail-side', { state: 'hidden', timeout: 10000 });
+            assert.equal(await page.locator('#table-view tr.row-selected').count(), 1);
+        }
 
         // The toolbar is one row: nothing of it is hidden under the table header or drawn over the rows
         for (const selector of [LIST, GRID, MORE]) assert.ok(await reachable(page, selector), `${selector} is not covered`);
@@ -126,19 +95,16 @@ for (const [width, height] of [[390, 844], [820, 1180]]) {
         await page.waitForSelector('#explorer', { timeout: 15000 });
         assert.equal(await page.getAttribute(GRID, 'aria-pressed'), 'true');
 
-        // Refresh runs from More on a phone (and from wherever it is on a tablet)
-        const refreshInMore = width < 576 || !(await page.locator('.hub-toolbar button[aria-label="Refresh"]').count());
-        if (refreshInMore) {
-            await page.click(MORE);
-            const item = page.locator('.p-menu [role="menuitem"]:has-text("Refresh")');
-            await item.waitFor({ state: 'visible', timeout: 10000 });
-            await Promise.all([
-                page.waitForRequest(r => r.url().includes(`/orgs/${USER}/ds/${DS}`), { timeout: 15000 }),
-                item.click()
-            ]);
-        } else {
-            assert.ok(await reachable(page, '.hub-toolbar button[aria-label="Refresh"]'));
-        }
+        // More has the actions of the selected file, and Refresh is beside the path of the folder
+        await page.click(MORE);
+        await page.locator('.p-menu [role="menuitem"]:has-text("Rename")').waitFor({ state: 'visible', timeout: 10000 });
+        await page.keyboard.press('Escape');
+        await page.locator('.p-menu').waitFor({ state: 'hidden', timeout: 10000 });
+        assert.ok(await reachable(page, REFRESH), 'Refresh is not covered');
+        await Promise.all([
+            page.waitForRequest(r => r.url().includes(`/orgs/${USER}/ds/${DS}`), { timeout: 15000 }),
+            page.click(REFRESH)
+        ]);
         assert.deepEqual(errors, []);
     });
 }
@@ -151,9 +117,10 @@ test('a right click on the empty grid clears the selection and shows the folder 
     await page.click(`#explorer .thumbnail:has-text("${RASTER}")`);
     await page.waitForSelector('#explorer .thumbnail.selected', { timeout: 10000 });
 
-    // Three files leave the bottom of the grid empty
+    // Three files leave the end of their row empty (the README of the dataset is under the grid)
     const box = await page.locator('#explorer').boundingBox();
-    await page.mouse.click(box.x + box.width - 20, box.y + box.height - 20, { button: 'right' });
+    const last = await page.locator('#explorer .thumbnail').last().boundingBox();
+    await page.mouse.click(box.x + box.width - 40, last.y + last.height / 2, { button: 'right' });
     const menu = page.locator('.p-contextmenu');
     await menu.waitFor({ state: 'visible', timeout: 10000 });
     const labels = await menu.locator('.p-contextmenu-item-label').allTextContents();

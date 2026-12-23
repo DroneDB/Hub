@@ -6,18 +6,17 @@
  *
  * At 390x844 and 820x1180 no page scrolls horizontally and no toolbar control overlaps another control. It
  * creates (then deletes) a throw-away dataset in HUB_USER's organisation, with files from HUB_TEST_DATA, and a
- * private one named 'Bulk dataset 24' for the lock on the line of the dataset name.
+ * private one named 'Bulk dataset 24' for the lock on the line of the dataset name. The import checks take that dataset
+ * from the same Registry, which must allow it (AppSettings:Import:SsrfAllowPrivateNetworks); they are skipped otherwise.
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {
+    DATA, HEADLESS, PASS, URL_, USER, appReady, chromeExecutable, createRegistryApi, form, showFiles, signedInState
+} from './support/hub.mjs';
 
-const URL_ = process.env.HUB_URL || 'http://localhost:5100';
-const USER = process.env.HUB_USER || 'admin';
-const PASS = process.env.HUB_PASS || 'password123';
-const DATA = process.env.HUB_TEST_DATA || '/mnt/data/repos/test_data';
 const SUFFIX = Date.now().toString(36);
 const DS = `layout-${SUFFIX}`;
 const PRIVATE_DS = `bulk-24-${SUFFIX}`;
@@ -25,47 +24,16 @@ const RASTER_FILE = path.join(DATA, 'ortho', 'brighton-beach-cog.tif');
 const RASTER = path.basename(RASTER_FILE);
 const VIEWPORTS = [{ width: 390, height: 844 }, { width: 820, height: 1180 }];
 
-// Playwright ships no browser build for some distributions: fall back to one already downloaded
-function chromeExecutable() {
-    if (process.env.HUB_CHROME) return process.env.HUB_CHROME;
-    try { if (fs.existsSync(chromium.executablePath())) return undefined; } catch { /* not resolvable */ }
-    const windows = process.platform === 'win32';
-    const cache = windows
-        ? path.join(process.env.LOCALAPPDATA || '', 'ms-playwright')
-        : path.join(process.env.HOME || '', '.cache', 'ms-playwright');
-    const build = d => Number(d.slice('chromium-'.length));
-    const candidates = fs.existsSync(cache)
-        ? fs.readdirSync(cache).filter(d => /^chromium-\d+$/.test(d)).sort((a, b) => build(b) - build(a))
-        : [];
-    for (const d of candidates) {
-        const exe = windows ? path.join(cache, d, 'chrome-win64', 'chrome.exe') : path.join(cache, d, 'chrome-linux64', 'chrome');
-        if (fs.existsSync(exe)) return exe;
-    }
-    return undefined;
-}
-
-let browser, token;
+const registry = createRegistryApi();
+let browser;
 const contexts = [];
 
-async function api(method, endpoint, body) {
-    const res = await fetch(`${URL_}${endpoint}`, { method, body, headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!res.ok) throw new Error(`${method} ${endpoint} -> ${res.status} ${await res.text()}`);
-    return res.headers.get('content-type')?.includes('json') ? res.json() : res.text();
-}
-const form = obj => { const f = new FormData(); for (const [k, v] of Object.entries(obj)) f.append(k, v); return f; };
-const appReady = page => page.waitForFunction(() => document.getElementById('main-loading')?.style.display === 'none', null, { timeout: 30000 });
-
 async function newPage(viewport, { touch = false } = {}) {
-    const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch });
+    const context = await browser.newContext({ viewport, isMobile: touch, hasTouch: touch, storageState: await signedInState(browser) });
     contexts.push(context);
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.goto(`${URL_}/login`);
-    await appReady(page);
-    await page.fill('input[type=text], input[placeholder*="sername"]', USER);
-    await page.fill('input[type=password]', PASS);
-    await Promise.all([page.waitForURL(/\/r(\/|$)/, { timeout: 30000 }), page.click('button:has-text("Login")')]);
     return { page, errors };
 }
 
@@ -77,9 +45,7 @@ async function openDataset(page, ds = DS) {
 /** Opens the dataset on its Files tab (a phone starts on the Browser tab). */
 async function openFiles(page) {
     await openDataset(page);
-    const filesTab = page.getByRole('tab', { name: 'Files' });
-    if (await filesTab.count()) await filesTab.click();
-    await page.waitForSelector('.hub-toolbar', { state: 'visible', timeout: 20000 });
+    await showFiles(page);
 }
 
 /** Whether the page scrolls sideways: the document is wider than the window */
@@ -121,18 +87,18 @@ const inViewport = (page, locator) => locator.evaluate(el => {
 });
 
 before(async () => {
-    token = (await api('POST', '/users/authenticate', form({ username: USER, password: PASS }))).token;
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: DS, name: DS }));
-    await api('POST', `/orgs/${USER}/ds/${DS}/obj`, form({ path: RASTER, file: new Blob([fs.readFileSync(RASTER_FILE)]) }));
-    await api('POST', `/orgs/${USER}/ds`, form({ slug: PRIVATE_DS, name: 'Bulk dataset 24' }));
-    browser = await chromium.launch({ headless: !process.env.HUB_HEADED, executablePath: chromeExecutable() });
+    await registry.signIn();
+    await registry.resetPreferences();
+    await registry.createDataset(DS, [RASTER_FILE]);
+    await registry.call('POST', `/orgs/${USER}/ds`, form({ slug: PRIVATE_DS, name: 'Bulk dataset 24' }));
+    browser = await chromium.launch({ headless: HEADLESS, executablePath: chromeExecutable() });
 });
 
 after(async () => {
     for (const c of contexts) await c.close().catch(() => {});
     await browser?.close();
     for (const ds of [DS, PRIVATE_DS]) {
-        try { await api('DELETE', `/orgs/${USER}/ds/${ds}`); } catch { /* best effort */ }
+        try { await registry.call('DELETE', `/orgs/${USER}/ds/${ds}`); } catch { /* best effort */ }
     }
 });
 
@@ -166,10 +132,13 @@ for (const viewport of VIEWPORTS) {
         await page.locator('.hub-toolbar button[aria-label="List"]').click();
         await page.waitForSelector('#table-view', { timeout: 15000 });
         await page.click(`#table-view tr:has-text("${RASTER}")`);
-        // The details are the Properties tab on a phone and a drawer on a tablet (the Details button reopens it)
+        // The details are the Properties tab on a phone and a drawer on a tablet, where Details in More opens it again
         const properties = page.getByRole('tab', { name: 'Properties' });
         if (await properties.count()) await properties.click();
-        else if (!(await page.locator('.detail-panel .props-datatable').isVisible())) await page.getByRole('button', { name: 'Details' }).click();
+        else if (!(await page.locator('.detail-panel .props-datatable').isVisible())) {
+            await page.locator('.hub-toolbar button[aria-label="More"]').click();
+            await page.getByRole('menuitemcheckbox', { name: 'Details' }).click();
+        }
         await page.waitForSelector('.detail-panel .props-datatable', { state: 'visible', timeout: 15000 });
         const clipped = await page.evaluate(() => [...document.querySelectorAll('.detail-panel .props-datatable td')]
             .filter(td => td.scrollWidth > td.clientWidth + 1).map(td => td.textContent.trim().slice(0, 40)));
@@ -239,7 +208,7 @@ test('the Create dataset dialog keeps its width while a name is typed', async ()
 });
 
 for (const viewport of [{ width: 1400, height: 900 }, { width: 390, height: 844 }]) {
-    test(`at ${viewport.width}x${viewport.height}: after Verify the Dataset Name and the Import button are in the window`, async () => {
+    test(`at ${viewport.width}x${viewport.height}: after Verify the Dataset Name and the Import button are in the window`, async t => {
         const { page } = await newPage(viewport, { touch: viewport.width < 576 });
         await page.goto(`${URL_}/r/${USER}`);
         await appReady(page);
@@ -253,7 +222,9 @@ for (const viewport of [{ width: 1400, height: 900 }, { width: 390, height: 844 
         await dialog.locator('#import-dataset-dialog-username').fill(USER);
         await dialog.locator('#import-dataset-dialog-password').fill(PASS);
         await dialog.getByRole('button', { name: 'Verify' }).click();
-        await dialog.getByText('Source reachable').waitFor({ state: 'visible', timeout: 30000 });
+        const refused = dialog.getByText('cannot import from local or private network addresses');
+        await dialog.getByText('Source reachable').or(refused).first().waitFor({ state: 'visible', timeout: 30000 });
+        if (await refused.count()) return t.skip('this Registry refuses an import from its own address (AppSettings:Import:SsrfAllowPrivateNetworks)');
         assert.ok(await inViewport(page, dialog.locator('#import-dataset-dialog-dataset-name')), 'the Dataset Name is outside the window');
         assert.ok(await inViewport(page, dialog.getByRole('button', { name: 'Import', exact: true })), 'the Import button is outside the window');
         assert.ok(await dialog.locator('#import-dataset-dialog-dataset-name').evaluate(el => el === document.activeElement), 'the Dataset Name has no focus');
