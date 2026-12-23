@@ -105,7 +105,7 @@ export default {
             default: null
         }
     },
-    emits: ['upload', 'refresh', 'renameView', 'deleteView', 'newReport', 'editReport', 'duplicateReport', 'deleteReport', 'openItem', 'openAsText', 'selectionChanged', 'openProperties', 'downloadItems', 'moveSelectedItems', 'transferSelectedItems', 'setAsCover', 'deleteSelecteditems', 'error', 'currentUriChanged', 'treeLoadStarted', 'walkEnded', 'createFolder', 'selectAll', 'shareEmbed', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadSplat', 'exportSplatTrainingData'],
+    emits: ['upload', 'refresh', 'renameView', 'deleteView', 'newReport', 'editReport', 'duplicateReport', 'deleteReport', 'openItem', 'openAsText', 'selectionChanged', 'openProperties', 'downloadItems', 'moveSelectedItems', 'transferSelectedItems', 'setAsCover', 'deleteSelecteditems', 'error', 'currentUriChanged', 'treeLoadStarted', 'walkEnded', 'createFolder', 'selectAll', 'shareEmbed', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadSplat', 'exportSplatTrainingData', 'runPhotogrammetry'],
     setup() {
         // The folders (their URIs) whose last listing failed: not reactive, the walk reads it right after a listing
         const unreadFolders = new Set();

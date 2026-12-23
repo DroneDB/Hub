@@ -472,6 +472,7 @@ export function actionMenuItem(id, ctx) {
         get icon() { return valueOf(def.icon, ctx); },
         isVisible: () => now().visible,
         isEnabled: () => now().enabled,
+        disabledReason: () => now().disabledReason,
         click: () => now().run()
     };
 }

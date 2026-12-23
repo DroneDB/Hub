@@ -10,7 +10,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import OdxOptionsEditor from './OdxOptionsEditor.vue';
 import OdxOptionRow from './OdxOptionRow.vue';
-import TaskHistory from './TaskHistory.vue';
+import PhotogrammetryDialog from './dialogs/PhotogrammetryDialog.vue';
 
 const AVAILABLE = [
     { name: 'auto-boundary', type: 'bool', value: false, help: '' },
@@ -28,7 +28,7 @@ afterEach(() => {
     wrapper = null;
 });
 
-// The editor as TaskHistory uses it: v-model is the customizations, the profile options are a prop
+// The editor as the photogrammetry window uses it: v-model is the customizations, the profile options are a prop
 function mountEditor(available = AVAILABLE) {
     const preset = ref(DEFAULT);
     const custom = ref([]);
@@ -203,10 +203,10 @@ describe('OdxOptionsEditor - Reset', () => {
 
         expect(custom.value).toEqual([]);
         expect(wrapper.find('.odm-toolbar-right').text()).toBe('0 changed');
-        const params = TaskHistory.methods._buildSubmitParams.call({
-            photogrammetryForm: { preset: 'default', createNewDataset: false, destPath: 'results', folder: '', nodeId: '', name: '' },
-            customOptions: custom.value, optionsError: '', destPathError: '',
-            selectedPreset: TaskHistory.computed.selectedPreset.call({ photogrammetryForm: { preset: 'default' } })
+        const params = PhotogrammetryDialog.methods._buildSubmitParams.call({
+            form: { preset: 'default', createNewDataset: false, destPath: 'results', folder: '', nodeId: '', name: '' },
+            customOptions: custom.value, optionsError: '', destPathError: '', source: { paths: [''], exclude: [] },
+            selectedPreset: PhotogrammetryDialog.computed.selectedPreset.call({ form: { preset: 'default' } })
         });
         expect(JSON.stringify(params.options ?? [])).not.toContain('dem-resolution');
     });
@@ -226,16 +226,17 @@ describe('OdxOptionsEditor - Reset', () => {
     });
 });
 
-describe('TaskHistory - the submit of the profile', () => {
+describe('the submit of the profile', () => {
     // The pieces of the component that build the params
     function vmFor(preset, customOptions) {
         const vm = {
-            photogrammetryForm: { preset, createNewDataset: false, destPath: 'results', folder: '', nodeId: '', name: '' },
+            form: { preset, createNewDataset: false, destPath: 'results', folder: '', nodeId: '', name: '' },
             customOptions,
+            source: { paths: [''], exclude: [] },
             optionsError: '',
             destPathError: ''
         };
-        vm.selectedPreset = TaskHistory.computed.selectedPreset.call(vm);
+        vm.selectedPreset = PhotogrammetryDialog.computed.selectedPreset.call(vm);
         return vm;
     }
 
@@ -247,7 +248,7 @@ describe('TaskHistory - the submit of the profile', () => {
         preset.value = DEFAULT;
         await flushPromises();
 
-        const params = TaskHistory.methods._buildSubmitParams.call(vmFor('default', custom.value));
+        const params = PhotogrammetryDialog.methods._buildSubmitParams.call(vmFor('default', custom.value));
 
         expect(params.options).toEqual([{ name: 'auto-boundary', value: true }, { name: 'dsm', value: true }]);
     });

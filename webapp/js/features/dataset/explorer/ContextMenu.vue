@@ -1,7 +1,8 @@
 <template>
     <PrimeContextMenu ref="ctxMenu" :model="menuModel">
         <template #item="{ item, props, hasSubmenu }">
-            <a v-bind="props.action" :class="{ 'menu-danger': item.danger }" :aria-keyshortcuts="item.keyShortcuts">
+            <a v-reason-tooltip="item.reason" v-bind="props.action" :class="{ 'menu-danger': item.danger, 'menu-reason': item.reason }"
+               :aria-keyshortcuts="item.keyShortcuts" v-on="item.reason ? heldClick : {}">
                 <span v-if="item.icon" v-bind="props.icon" />
                 <span v-bind="props.label">{{ item.label }}</span>
                 <span v-if="item.shortcut" class="menu-shortcut" aria-hidden="true">{{ item.shortcut }}</span>
@@ -15,17 +16,22 @@
 import PrimeContextMenu from 'primevue/contextmenu';
 import Keyboard from '@/libs/keyboard';
 import { acceleratorLabel, ariaKeyShortcuts } from '@/libs/dataset/explorerActions';
+import { vReasonTooltip } from '@/libs/reasonTooltip';
 
 const isShown = item => typeof item.isVisible === 'undefined' || item.isVisible();
 
 let contextMenus = [];
+
+// A click on a disabled item that gives its reason shows the reason: it does not reach the menu, which would close
+const heldClick = { click: e => e.stopPropagation() };
 
 /**
  * ContextMenu - Right-click context menu backed by PrimeVue ContextMenu.
  *
  * Opens on right clicks inside the element it is placed in. Manages a global stack so
  * only one menu is visible at a time. Items of different `group`s are parted by a separator;
- * an item with an `accelerator` shows its key on the right, and a `danger` item is drawn red.
+ * an item with an `accelerator` shows its key on the right, and a `danger` item is drawn red. A disabled item
+ * with a `disabledReason` says it in its tooltip.
  * Closes on Escape via the Keyboard utility.
  *
  * The items are read each time the menu opens: what an item shows (isVisible, isEnabled, its
@@ -41,11 +47,15 @@ export default {
     components: {
         PrimeContextMenu
     },
+    directives: { reasonTooltip: vReasonTooltip },
     props: {
         items: {
             type: Array,
             required: true
         }
+    },
+    setup() {
+        return { heldClick };
     },
     data: function () {
         return {
@@ -101,15 +111,17 @@ export default {
                     items: children
                 };
             }
+            const disabled = item.isEnabled !== undefined ? !item.isEnabled() : false;
             return {
                 label: item.label,
                 icon: item.icon,
+                reason: disabled ? item.disabledReason?.() || '' : '',
                 shortcut: item.accelerator ? acceleratorLabel(item.accelerator) : undefined,
                 keyShortcuts: item.accelerator ? ariaKeyShortcuts(item.accelerator) : undefined,
                 danger: !!item.danger,
-                disabled: item.isEnabled !== undefined ? !item.isEnabled() : false,
+                disabled,
                 command: () => {
-                    if (item.click) item.click();
+                    if (!disabled && item.click) item.click();
                 }
             };
         },
@@ -150,6 +162,11 @@ export default {
     margin-left: auto;
     padding-left: 1rem;
     font-size: 0.75em;
+}
+
+/* A disabled item takes no pointer (PrimeVue): one with a reason does, to say it */
+.menu-reason {
+    pointer-events: auto !important;
 }
 
 .menu-danger,

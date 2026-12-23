@@ -32,6 +32,10 @@ describe('the events of the explorer views', () => {
         expect(component.emits).toContain('rescanEntries');
     });
 
+    it.each([['DatasetExplorer', DatasetExplorer], ['TableView', TableView], ['FileBrowser', FileBrowser]])('%s declares runPhotogrammetry', (name, component) => {
+        expect(component.emits).toContain('runPhotogrammetry');
+    });
+
     it.each([['DatasetExplorer', DatasetExplorer], ['TableView', TableView]])('%s raises it from the context menu without a Vue warning', async (name, component) => {
         setActivePinia(createPinia());
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

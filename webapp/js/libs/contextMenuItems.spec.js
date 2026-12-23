@@ -14,6 +14,9 @@ vi.mock('@/libs/build/buildManager', () => ({ default: { getBuildState: () => nu
 vi.mock('@/libs/tasks/taskMonitor', () => ({ default: {}, RESCAN_ENTRIES_TOOL_ID: 'rescan-entries' }));
 const taskToolOffered = vi.hoisted(() => vi.fn(() => true));
 vi.mock('@/libs/tasks/taskTools', () => ({ taskToolOffered }));
+// Who is offered photogrammetry: usePhotogrammetry.spec
+const photogrammetryOffer = vi.hoisted(() => vi.fn(() => ({ visible: true, disabledReason: '' })));
+vi.mock('@/composables/usePhotogrammetry', () => ({ photogrammetryOffer }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { isLoggedIn: () => true, features: { get: () => false, value: () => null } } }));
 const canBuildFile = vi.hoisted(() => vi.fn(() => false));
 vi.mock('@/libs/build/buildHelpers', () => ({
@@ -34,6 +37,29 @@ function menu(access, selected = selection) {
 }
 
 const visible = item => !!item && (item.isVisible === undefined || item.isVisible());
+
+describe('Run photogrammetry', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it('is in Tools for a selection, and gives it to the page', () => {
+        const { byLabel, emit, tools } = menu(true);
+        const item = byLabel('Run photogrammetry');
+        expect(tools.items).toContain(item);
+        expect(visible(item)).toBe(true);
+        expect(item.isEnabled()).toBe(true);
+        item.click();
+        expect(emit).toHaveBeenCalledWith('runPhotogrammetry', selection);
+        expect(visible(menu(true, []).byLabel('Run photogrammetry'))).toBe(false);
+    });
+
+    it('is disabled with the reason when the plan leaves the tool out', () => {
+        const item = menu(true).byLabel('Run photogrammetry');
+        photogrammetryOffer.mockReturnValue({ visible: true, disabledReason: 'Not in your plan.' });
+        expect(item.isEnabled()).toBe(false);
+        expect(item.disabledReason()).toBe('Not in your plan.');
+        photogrammetryOffer.mockReturnValue({ visible: true, disabledReason: '' });
+    });
+});
 
 describe('the context menu of a dataset the user can only read', () => {
     beforeEach(() => setActivePinia(createPinia()));

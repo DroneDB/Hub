@@ -23,6 +23,7 @@ import { VIEWERS } from '@/libs/openItemDefaults';
 import { actionMenuItem } from '@/libs/dataset/explorerActions';
 import { COMPARE_ICON, RESCAN_ICON } from '@/libs/glyphs';
 import { RESCAN_ENTRIES_TOOL_ID } from '@/libs/tasks/taskMonitor';
+import { photogrammetryOffer } from '@/composables/usePhotogrammetry';
 
 /**
  * The context menu of the file explorer (grid, table and tree). The actions that other surfaces
@@ -167,6 +168,19 @@ function rescanItem(ctx) {
                 taskToolOffered(RESCAN_ENTRIES_TOOL_ID);
         },
         click: () => ctx.emit('rescanEntries', ctx.getSelectedEntries())
+    };
+}
+
+// Any selection of files and folders is a source; offered as the button of the Tasks tab is
+function photogrammetryItem(ctx) {
+    const offer = () => photogrammetryOffer(ctx.dataset, ctx.permissions);
+    return {
+        label: 'Run photogrammetry',
+        icon: 'fa-solid fa-camera',
+        isVisible: () => ctx.getSelectedEntries().length > 0 && offer().visible,
+        isEnabled: () => !offer().disabledReason,
+        disabledReason: () => offer().disabledReason,
+        click: () => ctx.emit('runPhotogrammetry', ctx.getSelectedEntries())
     };
 }
 
@@ -422,6 +436,7 @@ function toolsItem(ctx) {
     const extract = extractItem(ctx);
     const setCrs = setCoordinateSystemItem(ctx);
     const build = buildItem(ctx);
+    const photogrammetry = photogrammetryItem(ctx);
     const rescan = rescanItem(ctx);
     const transfer = transferItem(ctx);
 
@@ -441,6 +456,7 @@ function toolsItem(ctx) {
                     extract.isVisible() || setCrs.isVisible()
             },
             build,
+            photogrammetry,
             rescan,
             transfer,
             {

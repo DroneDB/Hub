@@ -33,6 +33,8 @@ import { useUploadsStore } from '@/stores/uploads';
 import { useConfirmReplace, existingItem, replaceConflictPath, conflictIsFolder } from '@/composables/useConfirmReplace';
 import { namesClash, nameClashMessage } from '@/libs/nameRules';
 import { useHeavyTask } from '@/composables/useHeavyTask';
+import { openPhotogrammetry } from '@/composables/usePhotogrammetry';
+import { sourcePathsOf } from '@/libs/photogrammetry/sourceSelection';
 import { MASK_BORDERS_TOOL, maskedOutputPath } from '@/libs/dataset/maskBorders';
 import { isCadDrawing } from '@/libs/cadCrs';
 import { SET_RASTER_CRS_TOOL } from '@/libs/rasterCrs';
@@ -81,7 +83,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
     const notify = useNotify();
     const confirm = useConfirm(dialogs);
     const confirmReplace = useConfirmReplace(dialogs);
-    const { runHeavyTask } = useHeavyTask();
+    const { runHeavyTask, trackHeavyTask } = useHeavyTask();
 
     function showError(error, title = 'Error') {
         dialogs.open(Alert, { title, message: String((error && error.message) || error) });
@@ -700,6 +702,12 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
         });
     }
 
+    /** The photogrammetry window on the selected files and folders; the user stays where it was opened. */
+    function runPhotogrammetry(files) {
+        const paths = sourcePathsOf(files);
+        if (paths.length) openPhotogrammetry({ dialogs, dataset, paths, trackHeavyTask });
+    }
+
     function exportSplatTrainingData(file) {
         if (!file) return;
         dialogs.open(SplatTrainingExportDialog, { file, dataset });
@@ -791,6 +799,6 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
 
     return {
         showError, upload, newFolder, remove, rename, move, transfer, properties, share, settings, confirmBuild,
-        setAsCover, mergeMultispectral, align, importFromUrl, setCrs, extract, exportSplatTrainingData, maskBorders, rescanEntries, editText, viewPdf
+        setAsCover, mergeMultispectral, align, importFromUrl, setCrs, extract, exportSplatTrainingData, runPhotogrammetry, maskBorders, rescanEntries, editText, viewPdf
     };
 }

@@ -12,12 +12,10 @@ import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import Select from 'primevue/select';
-import TaskHistory from './TaskHistory.vue';
-import { permissionsOfLevel } from '@/libs/datasetPermissions';
+import PhotogrammetryDialog from './PhotogrammetryDialog.vue';
 
 vi.mock('@/libs/tasks/taskMonitor', () => ({
-    default: { forceRefresh: vi.fn(() => Promise.resolve()), on: vi.fn(), off: vi.fn(), getTasks: vi.fn(() => []) },
-    datasetKey: vi.fn()
+    default: { forceRefresh: vi.fn(() => Promise.resolve()) }
 }));
 beforeEach(() => setActivePinia(createPinia()));
 
@@ -36,6 +34,7 @@ afterEach(() => wrapper?.unmount());
 function datasetOf({ enabled = true, config = CONFIG, credentials = [], orgNodes = [] } = {}) {
     return {
         org: 'acme', ds: 'ds', getTaskTools: vi.fn(() => Promise.resolve([])),
+        previewPhotogrammetry: vi.fn(() => Promise.resolve({ paths: [''], exclude: [], items: [], moreItems: 0, totals: { files: 2, images: 2, size: 10 }, maxImages: null, warnings: [] })),
         registry: {
             features: { get: vi.fn(name => name === 'userNodesEnabled' && enabled) },
             sys: {
@@ -55,12 +54,12 @@ function datasetOf({ enabled = true, config = CONFIG, credentials = [], orgNodes
 }
 
 async function render(dataset) {
-    wrapper = mount(TaskHistory, {
-        props: { dataset, permissions: permissionsOfLevel(1) },
+    wrapper = mount(PhotogrammetryDialog, {
+        props: { dataset },
         global: {
             plugins: [PrimeVue],
             stubs: {
-                TasksTable: true, TaskLogDialog: true, DialogHost: true, FolderPicker: true,
+                DialogHost: true, FolderPicker: true,
                 // The window shows its content whether or not it is "open"
                 Window: { template: '<div><slot /><slot name="footer" /></div>' },
                 PersonalTokenDialog: { name: 'PersonalTokenDialog', props: ['node'], emits: ['changed', 'close'], template: '<div data-test="token-dialog" :data-node="node.id" />' }
@@ -70,15 +69,15 @@ async function render(dataset) {
     await flushPromises();
     return wrapper;
 }
-// The select of the processing node (the filter bar has selects of its own)
-const picker = () => wrapper.findAllComponents(Select).find(s => s.props('inputId') === 'task-history-processing-node') ?? { exists: () => false };
+// The select of the processing node (the window has selects of its own)
+const picker = () => wrapper.findAllComponents(Select).find(s => s.props('inputId') === 'photogrammetry-processing-node') ?? { exists: () => false };
 const buttonLabelled = text => wrapper.findAll('button').find(b => b.text().includes(text));
 
 describe('the picker of a Registry that offers stored nodes', () => {
     it('lists the rows in the order of the Registry and starts on the first one a task can start on', async () => {
         await render(datasetOf({ credentials: [SHARED_NEEDS_TOKEN], orgNodes: [ORG_OK, ORG_HTTP] }));
         expect(picker().props('options').map(o => o.id)).toEqual(['default', 'lightning', 'o_aaaaaaaaaaaaaaaa', 'o_bbbbbbbbbbbbbbbb']);
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBe('default');
+        expect(wrapper.vm.form.nodeId).toBe('default');
     });
 
     it('does not let a row that needs a token or has its token rejected be selected', async () => {
@@ -89,14 +88,14 @@ describe('the picker of a Registry that offers stored nodes', () => {
 
     it('starts on an organization node when the operator nodes are all unusable', async () => {
         await render(datasetOf({ config: [], credentials: [SHARED_NEEDS_TOKEN], orgNodes: [ORG_OK] }));
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBe('o_aaaaaaaaaaaaaaaa');
+        expect(wrapper.vm.form.nodeId).toBe('o_aaaaaaaaaaaaaaaa');
         expect(buttonLabelled('Start').attributes('disabled')).toBeUndefined();
     });
 
     it('selects nothing and does not start when no row can be used, and still offers the action that fixes the row', async () => {
         const dataset = datasetOf({ config: [], credentials: [SHARED_NEEDS_TOKEN], orgNodes: [] });
         await render(dataset);
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBeUndefined();
+        expect(wrapper.vm.form.nodeId).toBeUndefined();
         expect(wrapper.vm.startDisabled).toBe(true);
         expect(buttonLabelled('Start').attributes('disabled')).toBeDefined();
         expect(buttonLabelled('Check Node').attributes('disabled')).toBeDefined();
@@ -104,8 +103,6 @@ describe('the picker of a Registry that offers stored nodes', () => {
         expect(wrapper.find('[data-test="node-actions"]').text()).toContain('Needs your token');
         expect(wrapper.find('[data-test="node-actions"]').text()).toContain('Add your token for WebODM Lightning to use this node.');
         // No options are read for no node
-        wrapper.vm.openPhotogrammetryDialog();
-        await flushPromises();
         expect(dataset.registry.sys.processingNodeOptions).not.toHaveBeenCalled();
         expect(dataset.registry.processingNodes.options).not.toHaveBeenCalled();
     });
@@ -120,9 +117,9 @@ describe('the picker of a Registry that offers stored nodes', () => {
         dataset.registry.processingNodes.credentials.mockResolvedValue([{ ...SHARED_NEEDS_TOKEN, hasToken: true, verified: true }]);
         wrapper.findComponent({ name: 'PersonalTokenDialog' }).vm.$emit('changed');
         await flushPromises();
-        expect(wrapper.vm.photogrammetryNodes.find(n => n.id === 'lightning').submittable).toBe(true);
+        expect(wrapper.vm.nodes.find(n => n.id === 'lightning').submittable).toBe(true);
         // Nothing was selected: the node that can be used now is
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBe('default');
+        expect(wrapper.vm.form.nodeId).toBe('default');
         wrapper.findComponent({ name: 'PersonalTokenDialog' }).vm.$emit('close');
         await flushPromises();
         expect(wrapper.find('[data-test="token-dialog"]').exists()).toBe(false);
@@ -144,7 +141,7 @@ describe('the picker of a Registry that offers stored nodes', () => {
 
     it('says the source and the host of the selected row, and warns about an http node', async () => {
         await render(datasetOf({ orgNodes: [ORG_HTTP] }));
-        wrapper.vm.photogrammetryForm.nodeId = 'o_bbbbbbbbbbbbbbbb';
+        wrapper.vm.form.nodeId = 'o_bbbbbbbbbbbbbbbb';
         await flushPromises();
         const selected = wrapper.find('[data-test="selected-node"]');
         expect(selected.find('[data-test="node-badge"]').text()).toBe('Organization');
@@ -161,8 +158,8 @@ describe('the picker of a Registry that offers stored nodes', () => {
 
     it('sends the id of the selected row and nothing else about the node', async () => {
         await render(datasetOf({ orgNodes: [ORG_OK] }));
-        wrapper.vm.photogrammetryForm.nodeId = 'o_aaaaaaaaaaaaaaaa';
-        wrapper.vm.photogrammetryForm.newDatasetName = 'x';
+        wrapper.vm.form.nodeId = 'o_aaaaaaaaaaaaaaaa';
+        wrapper.vm.form.newDatasetName = 'x';
         const params = wrapper.vm._buildSubmitParams();
         expect(params.nodeId).toBe('o_aaaaaaaaaaaaaaaa');
         expect(Object.keys(params).filter(k => /url|token|host/i.test(k))).toEqual([]);
@@ -186,19 +183,19 @@ describe('the token of the user for a shared node that works', () => {
     it('is offered for a stored token the node could not be reached with, and the row stays usable', async () => {
         await render(datasetOf({ credentials: [{ ...SHARED_VERIFIED, verified: false, lastVerifyError: 'The node could not be reached: connection refused.' }] }));
         expect(rowOfNode('lightning').find('[data-test="node-token-action"]').text()).toBe('Your token');
-        expect(wrapper.vm.photogrammetryNodes.find(n => n.id === 'lightning').submittable).toBe(true);
+        expect(wrapper.vm.nodes.find(n => n.id === 'lightning').submittable).toBe(true);
     });
 
     it('reads the rows again when the dialog removed the token: the row needs a token again and the form leaves it', async () => {
         const dataset = datasetOf({ config: [], credentials: [SHARED_VERIFIED], orgNodes: [ORG_OK] });
         await render(dataset);
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBe('lightning');
+        expect(wrapper.vm.form.nodeId).toBe('lightning');
         await rowOfNode('lightning').find('[data-test="node-token-action"]').trigger('click');
         dataset.registry.processingNodes.credentials.mockResolvedValue([SHARED_NEEDS_TOKEN]);
         wrapper.findComponent({ name: 'PersonalTokenDialog' }).vm.$emit('changed');
         await flushPromises();
         expect(rowOfNode('lightning').find('[data-test="node-token-action"]').text()).toBe('Add your token');
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBe('o_aaaaaaaaaaaaaaaa');
+        expect(wrapper.vm.form.nodeId).toBe('o_aaaaaaaaaaaaaaaa');
     });
 });
 
@@ -236,17 +233,17 @@ describe('the Test of an organization node in the picker', () => {
         const dataset = datasetOf({ config: [], orgNodes: [rejected] });
         dataset.registry.processingNodes.test.mockResolvedValueOnce({ verified: false, lastVerifyError: 'The node rejected the token.' });
         await render(dataset);
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBeUndefined();
+        expect(wrapper.vm.form.nodeId).toBeUndefined();
         await rowOfNode('o_aaaaaaaaaaaaaaaa').find('[data-test="node-test-action"]').trigger('click');
         await flushPromises();
         expect(rowOfNode('o_aaaaaaaaaaaaaaaa').find('[data-test="node-test-result"]').text()).toContain('The node rejected the token.');
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBeUndefined();
+        expect(wrapper.vm.form.nodeId).toBeUndefined();
 
         // An administrator fixed the token meanwhile: the next test verifies it, and the form selects the node
         dataset.registry.processingNodes.list.mockResolvedValue([ORG_OK]);
         await rowOfNode('o_aaaaaaaaaaaaaaaa').find('[data-test="node-test-action"]').trigger('click');
         await flushPromises();
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBe('o_aaaaaaaaaaaaaaaa');
+        expect(wrapper.vm.form.nodeId).toBe('o_aaaaaaaaaaaaaaaa');
         expect(buttonLabelled('Start').attributes('disabled')).toBeUndefined();
     });
 
@@ -283,21 +280,11 @@ describe('the Test of an organization node in the picker', () => {
         await render(dataset);
         await rowOfNode('o_aaaaaaaaaaaaaaaa').find('[data-test="node-test-action"]').trigger('click');
         expect(rowOfNode('o_dddddddddddddddd').find('[data-test="node-test-action"]').attributes('disabled')).toBeDefined();
-        await wrapper.vm.testOrgNode(wrapper.vm.photogrammetryNodes.find(n => n.id === 'o_dddddddddddddddd'));
+        await wrapper.vm.testOrgNode(wrapper.vm.nodes.find(n => n.id === 'o_dddddddddddddddd'));
         expect(dataset.registry.processingNodes.test).toHaveBeenCalledTimes(1);
         release();
         await flushPromises();
         expect(rowOfNode('o_dddddddddddddddd').find('[data-test="node-test-action"]').attributes('disabled')).toBeUndefined();
-    });
-
-    it('forgets the answers when the window is opened again', async () => {
-        await render(datasetOf({ orgNodes: [UNVERIFIED] }));
-        await rowOfNode('o_aaaaaaaaaaaaaaaa').find('[data-test="node-test-action"]').trigger('click');
-        await flushPromises();
-        expect(wrapper.find('[data-test="node-test-result"]').exists()).toBe(true);
-        wrapper.vm.openPhotogrammetryDialog();
-        await flushPromises();
-        expect(wrapper.find('[data-test="node-test-result"]').exists()).toBe(false);
     });
 });
 
@@ -305,11 +292,9 @@ describe('the options and the status of the selected row', () => {
     it('come from the route of the operator for an operator node, and from the route of the organization for the others', async () => {
         const dataset = datasetOf({ orgNodes: [ORG_OK] });
         await render(dataset);
-        wrapper.vm.openPhotogrammetryDialog();
-        await flushPromises();
         expect(dataset.registry.sys.processingNodeOptions).toHaveBeenCalledWith('default');
 
-        wrapper.vm.photogrammetryForm.nodeId = 'o_aaaaaaaaaaaaaaaa';
+        wrapper.vm.form.nodeId = 'o_aaaaaaaaaaaaaaaa';
         wrapper.vm.onNodeChanged();
         await flushPromises();
         expect(dataset.registry.processingNodes.options).toHaveBeenCalledWith('acme', 'o_aaaaaaaaaaaaaaaa');
@@ -325,9 +310,9 @@ describe('the options and the status of the selected row', () => {
         let release;
         dataset.registry.processingNodes.options.mockImplementation(() => new Promise(resolve => { release = () => resolve([{ name: 'late' }]); }));
         await render(dataset);
-        wrapper.vm.photogrammetryForm.nodeId = 'o_aaaaaaaaaaaaaaaa';
+        wrapper.vm.form.nodeId = 'o_aaaaaaaaaaaaaaaa';
         const pending = wrapper.vm.loadOdmOptions();
-        wrapper.vm.photogrammetryForm.nodeId = 'default';
+        wrapper.vm.form.nodeId = 'default';
         release();
         await pending;
         expect(wrapper.vm.availableOdmOptions).not.toEqual([{ name: 'late' }]);
@@ -339,7 +324,7 @@ describe('the window of a Registry that does not offer stored nodes', () => {
         const dataset = datasetOf({ enabled: false, config: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }], credentials: [SHARED_NEEDS_TOKEN], orgNodes: [ORG_OK] });
         await render(dataset);
         expect(picker().props('options').map(o => o.label)).toEqual(['A (a)', 'B (b)']);
-        expect(wrapper.vm.photogrammetryForm.nodeId).toBe('a');
+        expect(wrapper.vm.form.nodeId).toBe('a');
         expect(wrapper.find('[data-test="selected-node"]').exists()).toBe(false);
         expect(wrapper.find('[data-test="node-actions"]').exists()).toBe(false);
         expect(wrapper.find('[data-test="node-test-action"]').exists()).toBe(false);
@@ -354,11 +339,6 @@ describe('the window of a Registry that does not offer stored nodes', () => {
         expect(picker().exists()).toBe(false);
         expect(wrapper.find('.pg-node-details').text()).toContain('Only node');
         expect(wrapper.find('.pg-node-details').text()).toContain('ID: only');
-    });
-
-    it('offers no button for no node at all', async () => {
-        await render(datasetOf({ enabled: false, config: [] }));
-        expect(wrapper.vm.showPhotogrammetryButton).toBe(false);
     });
 
     it('is the same when the Registry refuses the list of the organization (stored nodes are off for it)', async () => {

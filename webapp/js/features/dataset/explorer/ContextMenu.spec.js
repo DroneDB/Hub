@@ -88,4 +88,19 @@ describe('ContextMenu', () => {
         expect(byLabel('Delete').querySelector('.menu-shortcut').textContent).toBe('Delete');
         expect(byLabel('Copy').classList).not.toContain('menu-danger');
     });
+
+    it('gives the reason of a disabled item on a click, which neither runs it nor closes the menu', async () => {
+        const click = vi.fn();
+        const menu = mountMenu([{ label: 'Run', isEnabled: () => false, disabledReason: () => 'Not in your plan.', click }]);
+        await rightClick();
+
+        const link = document.body.querySelector('.p-contextmenu-item-link');
+        link.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        menu.vm.menuModel[0].command();
+        await nextTick();
+
+        expect(document.body.textContent).toContain('Not in your plan.');
+        expect(document.body.querySelector('.p-contextmenu-item-link')).not.toBeNull();
+        expect(click).not.toHaveBeenCalled();
+    });
 });

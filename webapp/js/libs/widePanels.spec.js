@@ -107,7 +107,7 @@ describe('the task log window', () => {
 });
 
 describe('the Run Photogrammetry window', () => {
-    const file = 'js/features/dataset/TaskHistory.vue';
+    const file = 'js/features/dataset/dialogs/PhotogrammetryDialog.vue';
     const style = styleOf(file);
 
     it('is the wide window from the wide breakpoint, with the list of the options, and the form window otherwise', () => {
@@ -135,7 +135,7 @@ describe('the Run Photogrammetry window', () => {
     });
 
     it('from the wide breakpoint the fields and the options are side by side, 1fr 2fr', () => {
-        expect(style).toContain("@use '../../../css/breakpoints' as *;");
+        expect(style).toContain("@use '../../../../css/breakpoints' as *;");
         const wide = blockAt(style, style.indexOf('@include wide-up'));
         expect(rule(wide, '.pg-layout.with-options')).toMatch(/display: grid;\s*grid-template-columns: 1fr 2fr;/);
         expect(rule(wide, '.pg-options')).toMatch(/grid-column: 2;\s*grid-row: 1 \/ span 2;/);

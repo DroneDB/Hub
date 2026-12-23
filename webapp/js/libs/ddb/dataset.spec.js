@@ -522,6 +522,15 @@ describe('Dataset raster value calls', () => {
         });
     });
 
+    it('previewPhotogrammetry posts the source and what is left out of it as a read that can be aborted', async () => {
+        const makeRequest = vi.fn(async () => ({}));
+        const ds = new Dataset({ remote: 'h', secure: true, makeRequest }, 'my_org', 'my_ds');
+        const { signal } = new AbortController();
+        await ds.previewPhotogrammetry({ paths: [''] }, { signal });
+        expect(makeRequest).toHaveBeenLastCalledWith('/orgs/my_org/ds/my_ds/tasks/photogrammetry/preview',
+            { method: 'POST', body: { paths: [''], exclude: null, folder: null, nodeId: null }, readOnly: true, signal });
+    });
+
     // The contours of a thermal layer are in its unit (levels, limits, labels), and they skip its NoData value
     it('contours send the NoData value and the thermal formula of the layer in the body', async () => {
         const { ds, post } = datasetGetting();

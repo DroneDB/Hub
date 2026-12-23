@@ -735,6 +735,22 @@ export default class Dataset {
     }
 
     /**
+     * What a photogrammetry run would send, without starting it. A read sent as POST.
+     * @param {Object} request
+     * @param {string[]} request.paths  files and folders of the source, '' is the root
+     * @param {string[]|null} [request.exclude]  what is left out of them; null applies the defaults of the engine
+     * @param {string|null} [request.folder]  the level to list, null is the top
+     * @param {string|null} [request.nodeId]
+     * @param {{ signal?: AbortSignal }} [options]
+     * @returns {Promise<{ paths: string[], exclude: string[], folder: string|null, items: object[], moreItems: number,
+     *   totals: { files: number, images: number, size: number }, maxImages: number|null, warnings: { code: string, text: string }[] }>}
+     */
+    async previewPhotogrammetry({ paths, exclude = null, folder = null, nodeId = null }, { signal } = {}) {
+        const body = { paths, exclude, folder, nodeId };
+        return this.registry.makeRequest(`${this.baseApi}/tasks/photogrammetry/preview`, { method: 'POST', body, readOnly: true, signal });
+    }
+
+    /**
      * Lists tasks for this dataset.
      * @param {Object} [filter]
      * @param {string} [filter.toolId]
