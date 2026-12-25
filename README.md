@@ -27,7 +27,7 @@ Open a web browser to http://localhost:8080
 
 ## License
 
-The Hub is **source-available** under the [DroneDB Source-Available License 1.0](LICENSE.md).
+The Hub is **source-available** under the [DroneDB Source-Available License 1.1](LICENSE.md).
 
 - Free for personal use, for teaching at non-profit educational institutions, for research that a non-profit institution does on its own account and publishes, and for a 60-day evaluation by anyone.
 - Companies (including sole traders and freelancers), public bodies and anyone using the Hub for paid work need a [commercial licence](COMMERCIAL.md) for production use.
