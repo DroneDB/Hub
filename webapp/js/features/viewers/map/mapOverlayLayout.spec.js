@@ -322,17 +322,17 @@ describe('the colour legend of the styled rasters', () => {
     const map = ruleOf(css, '.map-container');
     const mapCore = readSource(__dirname, './MapCore.vue');
 
-    it('stands at the bottom right, left of the attribution button and out of the top left, where the selection tools are', () => {
-        expect(legend).toMatch(/right:\s*var\(--map-rail-reserve\)/);
+    it('stands at the bottom right, left of the attribution and out of the top left, where the selection tools are', () => {
+        // The attribution stands in the corner, as wide as its text (controlZones.js measures it)
+        expect(legend).toMatch(/--map-legend-end:\s*max\(var\(--map-rail-reserve\), var\(--map-attribution-reserve, 0px\) \+ 0\.5rem\)/);
+        expect(legend).toMatch(/right:\s*var\(--map-legend-end\)/);
         expect(legend).toMatch(/bottom:\s*0\.5rem/);
         expect(legend).not.toMatch(/\b(top|left):/);
-        // The attribution button of OpenLayers stands 0.5em from the corner, a control of 3rem: inside the rail
-        expect(rem(map, /--map-rail-reserve:\s*([\d.]+)rem/)).toBeGreaterThanOrEqual(0.5 + 3);
     });
 
     it('starts after the settings button and the scale bar, with the width of the map', () => {
         expect(css.match(/--map-scale-reserve:/g)).toHaveLength(1);
-        expect(legend).toMatch(/max-width:\s*calc\(100% - var\(--map-rail-reserve\) - var\(--map-scale-reserve\)\)/);
+        expect(legend).toMatch(/max-width:\s*calc\(100% - var\(--map-legend-end\) - var\(--map-scale-reserve\)\)/);
         // The bar of the scale is at most 2.5 times its least length (the round lengths go 1, 2, 5), and its last label
         // hangs about 1rem over its end
         const least = Number(/new ScaleLine\(\{[^}]*minWidth:\s*(\d+)/.exec(mapCore)[1]);
@@ -385,26 +385,16 @@ describe('the colour legend of the styled rasters', () => {
         // The legend is a child of the map, as the panels are (MapCore.spec.js checks the rendered map)
         expect(mapCore).toMatch(/<div ref="map-container" class="map-container"[\s\S]*<RasterLegend [\s\S]*<slot name="overlay" \/>\s*<\/div>/);
     });
-
-    it('leaves the row to the attribution while it is open', () => {
-        expect(ruleOf(style, '.map-container:not(.is-narrow):has(.ol-attribution:not(.ol-collapsed)) .raster-legend'))
-            .toMatch(/visibility:\s*hidden/);
-    });
 });
 
 describe('the toolbar rail on the right', () => {
     const rail = ruleOf(css, '.ol-zone-top-right');
 
-    it('stops above the attribution button, not at the bottom of the map, so a phone held either way has no tool over it', () => {
-        // The rail spans what it is given, so its rows are known: the attribution button stands at the bottom right, in
+    it('stops above the attribution, not at the bottom of the map, so a phone held either way has no tool over it', () => {
+        // The rail spans what it is given, so its rows are known: the attribution stands at the bottom right, in
         // the reserve of the bottom row
         expect(rail).toMatch(/top:\s*0\.5rem/);
         expect(rail).toMatch(/bottom:\s*var\(--map-bottom-reserve\)/);
         expect(rail).not.toMatch(/max-height/);
-    });
-
-    it('keeps the reserve as high as the attribution button and its inset', () => {
-        // 0.5rem of inset and the button of 3rem (a control of 2rem with its padding and margin), with air over it
-        expect(rem(ruleOf(css, '.map-container'), /--map-bottom-reserve:\s*([\d.]+)rem/)).toBeGreaterThanOrEqual(0.5 + 3);
     });
 });

@@ -182,10 +182,10 @@ describe('fitControlZones', () => {
 });
 
 /**
- * A .map-container `width` px wide with the Layers panel `panel` px wide over its bottom and the attribution control:
- * its button, or the open line of attributions
+ * A .map-container `width` px wide with the Layers panel `panel` px wide over its bottom and the attribution `attribution` px
+ * wide in its corner
  */
-function mapWithPanel({ width = 1400, panel = 610, attribution = 'ol-collapsed', legend = false } = {}) {
+function mapWithPanel({ width = 1400, panel = 610, attribution = 48, legend = false } = {}) {
     const style = document.createElement('style');
     style.textContent = '.map-container { --map-scale-reserve: 21rem; }';
     document.head.appendChild(style);
@@ -194,8 +194,8 @@ function mapWithPanel({ width = 1400, panel = 610, attribution = 'ol-collapsed',
     const bottom = place(document.createElement('div'), [(width - panel) / 2, 700, (width + panel) / 2, 740]);
     bottom.className = 'map-bottom-panel';
     const info = document.createElement('div');
-    info.className = `ol-attribution ol-control ${attribution}`;
-    place(info, [width - 56, 744, width - 8, 792]);
+    info.className = 'ol-attribution ol-control ol-uncollapsible';
+    place(info, [width - attribution, 780, width, 800]);
     container.append(info, bottom);
     if (legend) container.appendChild(Object.assign(document.createElement('div'), { className: 'raster-legend' }));
     document.body.appendChild(container);
@@ -213,12 +213,13 @@ describe('the panel over the bottom of the map', () => {
     // 21rem of the settings button and the scale bar and 0.5rem of air: a panel 610 px wide centred starts there from
     // a map 1298 px wide
     it.each([
-        ['it fits between the scale bar and the attribution button', {}, true],
+        ['it fits between the scale bar and the attribution', {}, true],
         ['the map is as narrow as it can be for it', { width: 1298 }, true],
         ['it would reach the scale bar', { width: 1297 }, false],
         ['the map is a phone, the panel stretched over it', { width: 390, panel: 318 }, false],
         ['a colour legend uses the row', { legend: true }, false],
-        ['the attribution is open', { attribution: '' }, false],
+        ['a long attribution reaches it', { attribution: 390 }, false],
+        ['the map has no attribution', { attribution: 0 }, true],
         ['the panel is not on show', { panel: 0 }, false]
     ])('goes to the bottom row when %s: %o', (_, options, fits) => {
         expect(bottomPanelFits(mapWithPanel(options).container)).toBe(fits);
@@ -238,15 +239,19 @@ describe('the panel over the bottom of the map', () => {
         expect(sizes[0].observed).toEqual([container, container.querySelector('.ol-attribution'), panel]);
         sizes[0].callback([]);
         expect(moved).toHaveBeenCalledTimes(1);
-        // The attribution opens along the row
-        container.querySelector('.ol-attribution').classList.remove('ol-collapsed');
+        expect(container.style.getPropertyValue('--map-attribution-reserve')).toBe('48px');
+        // The attribution of another basemap is longer
+        const attribution = container.querySelector('.ol-attribution');
+        place(attribution, [1400 - 390, 780, 1400, 800]);
         sizes[0].callback([]);
         expect(container.hasAttribute('data-panel-low')).toBe(false);
+        expect(container.style.getPropertyValue('--map-attribution-reserve')).toBe('390px');
         expect(moved).toHaveBeenCalledTimes(2);
-        container.querySelector('.ol-attribution').classList.add('ol-collapsed');
+        place(attribution, [1400 - 48, 780, 1400, 800]);
         sizes[0].callback([]);
         stop();
         expect(container.hasAttribute('data-panel-low')).toBe(false);
+        expect(container.style.getPropertyValue('--map-attribution-reserve')).toBe('');
         expect(sizes[0].observed).toEqual([]);
     });
 

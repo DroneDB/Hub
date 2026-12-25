@@ -86,20 +86,23 @@ describe('map controls', () => {
         expect(glyphs(new SettingsControl({}).element)).toEqual({ 'Map Settings': glyph(icons.SETTINGS_ICON) });
     });
 
-    it('draw the buttons of OpenLayers (zoom, north, attribution) with glyphs of the set, not characters of the page font', () => {
+    it('draw the buttons of OpenLayers (zoom, north) with glyphs of the set, not characters of the page font', () => {
         const controls = defaultMapControls().getArray();
-        const buttons = controls.flatMap(control => [...control.element.querySelectorAll('button')]);
+        const buttons = controls.filter(control => !control.element.matches('.ol-attribution'))
+            .flatMap(control => [...control.element.querySelectorAll('button')]);
         const shown = () => Object.fromEntries(buttons.map(b => [b.className.split(' ')[0] || b.title, b.querySelector('i')?.className]));
         expect(shown()).toEqual({
             'ol-zoom-in': icons.ZOOM_IN_ICON,
             'ol-zoom-out': icons.ZOOM_OUT_ICON,
-            'ol-rotate-reset': `${icons.NORTH_ICON} ol-compass`,
-            'Attributions': icons.ATTRIBUTION_ICON
+            'ol-rotate-reset': `${icons.NORTH_ICON} ol-compass`
         });
-        expect(buttons.map(b => b.textContent.trim())).toEqual(['', '', '', '']);
-        // The open attribution closes with its own glyph
-        controls.find(control => typeof control.setCollapsed === 'function').setCollapsed(false);
-        expect(shown().Attributions).toBe(icons.COLLAPSE_ICON);
+        expect(buttons.map(b => b.textContent.trim())).toEqual(['', '', '']);
+    });
+
+    it('show the attribution of the map at all times, not behind a button', () => {
+        const attribution = /** @type {any} */ (defaultMapControls().getArray().find(control => control.element.matches('.ol-attribution')));
+        expect(attribution.getCollapsible()).toBe(false);
+        expect(attribution.element.matches('.ol-uncollapsible:not(.ol-collapsed)')).toBe(true);
     });
 
     it('name the measure toolbars', () => {

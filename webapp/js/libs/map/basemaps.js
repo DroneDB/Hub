@@ -21,7 +21,7 @@ const Basemaps = {
     'osm': {
         label: "OpenStreetMap",
         url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-        attributions: ["&copy; OpenStreetMap"],
+        attributions: ['&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'],
         maxZoom: 19
     },
     'custom': {

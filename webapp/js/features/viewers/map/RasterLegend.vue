@@ -72,14 +72,16 @@ watch([layers, automaticPaths], async ([list, automatic]) => {
 </script>
 
 <style scoped>
-/* Bottom right of the map, in the row of the bottom controls: left of the attribution button (--map-rail-reserve), right
+/* Bottom right of the map, in the row of the bottom controls: left of the attribution and of the
+   rail (--map-legend-end), right
    of the settings button and the scale bar (--map-scale-reserve), and under the line the bottom panels stand on
    (--map-bottom-reserve). The legends stand side by side, the top layer first, as many as the row holds: one that does
    not fit wraps above the row and is cut off there, so a legend never covers a panel. Over the layers and under the
    controls (--map-layer-bottom-panel); the analysis panels leave the row free for it (_analysis-panel.scss) */
 .raster-legend {
+    --map-legend-end: max(var(--map-rail-reserve), var(--map-attribution-reserve, 0px) + 0.5rem);
     position: absolute;
-    right: var(--map-rail-reserve);
+    right: var(--map-legend-end);
     bottom: 0.5rem;
     z-index: var(--map-layer-bottom-panel);
     display: flex;
@@ -87,7 +89,7 @@ watch([layers, automaticPaths], async ([list, automatic]) => {
     justify-content: flex-end;
     gap: 0.4rem 0.75rem;
     box-sizing: border-box;
-    max-width: calc(100% - var(--map-rail-reserve) - var(--map-scale-reserve));
+    max-width: calc(100% - var(--map-legend-end) - var(--map-scale-reserve));
     /* One row of legends with their names: two lines of text (0.9rem each), the bar (0.6rem), two gaps (0.15rem) and
        the padding (0.5rem); with the 0.5rem under it, 0.3rem under the bottom panels */
     max-height: 3.2rem;
@@ -115,7 +117,7 @@ watch([layers, automaticPaths], async ([list, automatic]) => {
 }
 
 /* A narrow map (a phone, a narrow pane, MapCore's .is-narrow): its bottom row has no room between the scale bar and the
-   attribution button, and the bottom panel stands on that row from the left edge to the rail. The legends stand at the
+   attribution, and the bottom panel stands on that row from the left edge to the rail. The legends stand at the
    top instead, one above the other: right of the left column of controls (--map-left-reserve), below the row of buttons
    at the top centre (--map-top-reserve) and out of the rail */
 .map-container.is-narrow .raster-legend {
@@ -138,12 +140,6 @@ watch([layers, automaticPaths], async ([list, automatic]) => {
     .map-container.is-narrow:has(> .analysis-panel) .raster-legend {
         max-width: calc(100% - var(--map-left-reserve) - var(--map-rail-reserve) - var(--ddb-panel-analysis-width) - 0.5rem);
     }
-}
-
-/* The attribution opens along the bottom row, to the left of its button: the legends of that row leave it the place
-   while it is open */
-.map-container:not(.is-narrow):has(.ol-attribution:not(.ol-collapsed)) .raster-legend {
-    visibility: hidden;
 }
 
 .legend-name {

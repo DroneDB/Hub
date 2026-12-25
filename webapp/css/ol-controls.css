@@ -233,9 +233,8 @@
 
 /* The rail: every button of the map, the measure tools and the tools of the saved measurements (18 with a report
    and measurements) are taller than a map in a 1280 x 720 window, and a compact map's open tools than a small frame.
-   The zone stops above the attribution button of OpenLayers at the bottom right (--map-bottom-reserve, which is its 3rem and
-   the inset of 0.5rem, with air over it), not at the bottom of the map, and what does not fit in one column goes on in
-   columns to its left (the columns of controls above), at any size of the map: a phone, held either way, has no tool
+   The zone stops above the attribution at the bottom right (--map-bottom-reserve), not at the bottom of the map, and
+   what does not fit in one column goes on in columns to its left (the columns of controls above), at any size of the map: a phone, held either way, has no tool
    under the attribution and none out of sight. The rail then reaches further into the map than one control:
    libs/map/controlZones.js widens --map-rail-reserve to it, so what keeps out of the rail keeps out of its columns. */
 .ol-zone-top-right {
@@ -354,11 +353,37 @@
     left: 0.5rem;
 }
 
+/* The attribution of the map, a line of text in the bottom right corner: always in sight (libs/map/controls/defaultControls.js) */
+.ol-attribution.ol-control {
+    max-width: calc(100% - var(--map-left-reserve, 4rem));
+    padding: 0 0.4rem !important;
+    border-radius: 0.25rem 0 0 0 !important;
+    background-color: rgba(var(--ddb-shade-rgb), 0.6) !important;
+}
+
+.ol-attribution.ol-control ul {
+    padding: 0;
+    color: var(--ddb-text-on-dark);
+    font-size: 0.7rem;
+    line-height: 1.1rem;
+    text-shadow: none;
+}
+
+.ol-attribution.ol-control a {
+    color: inherit;
+    text-decoration: underline;
+}
+
 /* The scale bar, beside the settings button (about 3rem wide) and clear of the attribution at the bottom right;
    with its text it is about 3rem high, under --map-bottom-reserve, which the bottom panels keep clear */
 .map-container .ol-scale-bar {
     bottom: 0.5rem;
     left: 4rem;
+}
+
+/* On a phone the longest bar reaches under the attribution: it stands above that line of text */
+.map-container.is-narrow .ol-scale-bar {
+    bottom: 1.25rem;
 }
 
 .ol-map-buttons {
@@ -468,7 +493,7 @@
     --ddb-focus-ring-color: var(--ddb-focus-ring-on-dark);
 }
 
-/* On the bottom row where it fits there, between the scale bar and the attribution button
+/* On the bottom row where it fits there, between the scale bar and the attribution
    (libs/map/controlZones.js measures it) */
 .map-container[data-panel-low] > .map-bottom-panel {
     bottom: 0.5rem;

@@ -29,8 +29,6 @@ export const ZOOM_IN_ICON = 'fa-solid fa-plus';
 export const ZOOM_OUT_ICON = 'fa-solid fa-minus';
 export const NORTH_ICON = 'fa-solid fa-arrow-up';
 export const SETTINGS_ICON = 'fa-solid fa-gear';
-export const ATTRIBUTION_ICON = 'fa-solid fa-info';
-export const COLLAPSE_ICON = 'fa-solid fa-chevron-right';
 // What the map shows
 export const DIRECTION_ICON = drawn('direction');
 export const FLIGHT_PATH_ICON = drawn('flight-path');

@@ -135,40 +135,44 @@ export function fitControlZones(map, zones) {
     };
 }
 
+/** The width of the attribution at the bottom right of a map, 0 while the map has none. @param {Element} container */
+const attributionWidth = container => container.querySelector('.ol-attribution')?.getBoundingClientRect().width ?? 0;
+
 /**
  * Whether the bottom panel of a map (`.map-bottom-panel`, centred) fits on the bottom row: between what the settings
  * button and the scale bar take at the left (--map-scale-reserve, the longest the bar gets, so a zoom never moves the
- * panel) and the attribution button at the right. Not while a colour legend (in that row on every map wide enough to
- * have room) or the open attribution uses the row. Only widths are read, which the place of the panel does not change.
+ * panel) and the attribution at the right. Not while a colour legend (in that row on every map wide enough to have
+ * room) uses the row. Only widths are read, which the place of the panel does not change.
  * @param {Element} container  the `.map-container`
  * @returns {boolean}
  */
 export function bottomPanelFits(container) {
     const panel = container.querySelector('.map-bottom-panel');
-    if (!panel || container.querySelector('.raster-legend, .ol-attribution:not(.ol-collapsed)')) return false;
+    if (!panel || container.querySelector('.raster-legend')) return false;
     const edges = container.getBoundingClientRect();
     const { width } = panel.getBoundingClientRect();
     if (!(width > 0)) return false;
     const gap = PANEL_GAP_REM * remPx();
     const start = (edges.width - width) / 2;
-    const attribution = container.querySelector('.ol-attribution')?.getBoundingClientRect();
-    const end = attribution && attribution.width > 0 ? attribution.left - edges.left : edges.width;
+    const end = edges.width - attributionWidth(container);
     return start >= tokenPx(container, '--map-scale-reserve', edges.width) + gap && start + width <= end - gap;
 }
 
 /**
  * Keeps `data-panel-low` on the `.map-container` of a map while its bottom panel fits on the bottom row
- * (bottomPanelFits; css/ol-controls.css puts it there): checked again when the map, the panel or the attribution change
+ * (bottomPanelFits; css/ol-controls.css puts it there), and the width of the attribution in `--map-attribution-reserve`,
+ * which the colour legend keeps free: checked again when the map, the panel or the attribution change
  * size, and when a panel or a legend comes or goes. An attribute, as the classes of the container are the page's.
  * @param {import('ol').Map} map
  * @param {() => void} [onMove]  runs after the panel moved
  * @returns {() => void}  stops fitting
  */
 export function fitBottomPanel(map, onMove = () => {}) {
-    const container = map.getTargetElement()?.closest?.('.map-container');
+    const container = /** @type {HTMLElement | null | undefined} */ (map.getTargetElement()?.closest?.('.map-container'));
     if (!container || typeof ResizeObserver === 'undefined' || typeof MutationObserver === 'undefined') return () => {};
 
     const fit = () => {
+        container.style.setProperty('--map-attribution-reserve', `${Math.ceil(attributionWidth(container))}px`);
         const low = bottomPanelFits(container);
         if (container.hasAttribute('data-panel-low') === low) return;
         container.toggleAttribute('data-panel-low', low);
@@ -188,5 +192,6 @@ export function fitBottomPanel(map, onMove = () => {}) {
         sizes.disconnect();
         children.disconnect();
         container.removeAttribute('data-panel-low');
+        container.style.removeProperty('--map-attribution-reserve');
     };
 }
