@@ -1,6 +1,6 @@
 {
   "name": "hub",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "description": "JS Client Application for Registry",
   "main": "webpack.config.js",
   "engines": {
