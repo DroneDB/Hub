@@ -353,10 +353,17 @@ describe('ShareEmbed', () => {
             expect(new URL(linkInput().value).hash).toBe('');
         });
 
-        it('gives the address of the dataset for the root folder', async () => {
-            await open({ path: 'ddb://h/org/ds', entry: { path: '', type: ddb.entry.type.DIRECTORY } });
+        // The entry of the root, as the server lists it, has the ddb:// address of the dataset as its path
+        it.each([
+            ['a folder with no path', { path: '', type: ddb.entry.type.DIRECTORY }],
+            ['the entry of the dataset', { path: 'ddb://h/org/ds', type: ddb.entry.type.DRONEDB }]
+        ])('gives the addresses of the dataset for the root: %s', async (_, entry) => {
+            await open({ path: 'ddb://h/org/ds', entry });
             expect(mode()).toBe('link');
             expect(linkInput().value).toBe(`${origin()}/r/org/ds`);
+            await chooseMode('wms');
+            expect(document.body.querySelector('input[aria-label="GetCapabilities URL"]').value)
+                .toBe(`${origin()}/orgs/org/ds/ds/wms?service=WMS&request=GetCapabilities&version=1.3.0`);
         });
 
         it('offers no Viewer only, whose option is for a file in a viewer', async () => {

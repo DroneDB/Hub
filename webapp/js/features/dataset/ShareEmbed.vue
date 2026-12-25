@@ -217,8 +217,10 @@ export default {
         },
         org() { return this.$route.params.org; },
         ds()  { return this.$route.params.ds;  },
+        // Relative to the dataset. The root of the tree has the ddb:// address of the dataset as its path: it is no folder
         folderPath() {
-            return this.scope === 'folder' && this.file.entry ? this.file.entry.path : null;
+            if (this.scope !== 'folder' || ddb.entry.isDatasetRoot(this.file.entry)) return null;
+            return this.file.entry.path;
         },
         // The canonical address of the folder; the dataset's own address for the root
         folderUrl() {
