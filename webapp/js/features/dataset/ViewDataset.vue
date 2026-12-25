@@ -111,6 +111,7 @@ import { useDatasetListing } from '@/composables/useDatasetListing';
 import { permissionsInFolder } from '@/features/dataset/explorer/folderPermissions';
 import { useDatasetActions } from '@/composables/useDatasetActions';
 import { usePhotogrammetry } from '@/composables/usePhotogrammetry';
+import { useLocalProcessing } from '@/composables/useLocalProcessing';
 import { useDatasetClipboard } from '@/composables/useDatasetClipboard';
 import { useOpenItem } from '@/composables/useOpenItem';
 import { useDatasetShortcuts } from '@/composables/useDatasetShortcuts';
@@ -225,6 +226,7 @@ const canWrite = computed(() => can('entry.edit', permissions.value));
 const canDelete = computed(() => can('entry.delete', permissions.value));
 // The photogrammetry tool and nodes, read for who may build: the context menu of the files offers the run by them
 usePhotogrammetry(dataset, () => permissions.value);
+useLocalProcessing(() => permissions.value);
 // The saved views of the dataset, sorted by name (read with meta/get/views, not from the info)
 const views = ref([]);
 // The reports of the dataset (sorted by name), and the stored items that cannot be read as one (meta key `reports`)
@@ -786,6 +788,8 @@ const commonEvents = items => ({
     downloadSplat,
     exportSplatTrainingData: actions.exportSplatTrainingData,
     runPhotogrammetry: actions.runPhotogrammetry,
+    processOnComputer: actions.processOnComputer,
+    openProject: actions.openProject,
     openAsText: node => actions.editText(node.entry),
     mergeMultispectral: actions.mergeMultispectral,
     maskBorders: actions.maskBorders,

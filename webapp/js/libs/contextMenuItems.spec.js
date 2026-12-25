@@ -17,6 +17,9 @@ vi.mock('@/libs/tasks/taskTools', () => ({ taskToolOffered }));
 // Who is offered photogrammetry: usePhotogrammetry.spec
 const photogrammetryOffer = vi.hoisted(() => vi.fn(() => ({ visible: true, disabledReason: '' })));
 vi.mock('@/composables/usePhotogrammetry', () => ({ photogrammetryOffer }));
+// Who is offered local processing: useLocalProcessing.spec
+const local = vi.hoisted(() => ({ offersLocalProcessing: vi.fn(() => true), offersProjectOpening: vi.fn(() => true) }));
+vi.mock('@/composables/useLocalProcessing', () => local);
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { isLoggedIn: () => true, features: { get: () => false, value: () => null } } }));
 const canBuildFile = vi.hoisted(() => vi.fn(() => false));
 vi.mock('@/libs/build/buildHelpers', () => ({
@@ -58,6 +61,35 @@ describe('Run photogrammetry', () => {
         expect(item.isEnabled()).toBe(false);
         expect(item.disabledReason()).toBe('Not in your plan.');
         photogrammetryOffer.mockReturnValue({ visible: true, disabledReason: '' });
+    });
+});
+
+describe('local processing in the menu', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    const project = { path: 'a/site.websfm', entry: { path: 'a/site.websfm', type: ddb.entry.type.GENERIC } };
+    const PROCESS = 'Process on this computer (Beta)';
+
+    it('processes a selection with photos or folders, and gives it to the page', () => {
+        const { byLabel, emit, tools } = menu(true);
+        expect(tools.items).toContain(byLabel(PROCESS));
+        expect(visible(byLabel(PROCESS))).toBe(true);
+        byLabel(PROCESS).click();
+        expect(emit).toHaveBeenCalledWith('processOnComputer', selection);
+        expect(visible(menu(true, [{ path: 'a', entry: { path: 'a', type: ddb.entry.type.DIRECTORY } }]).byLabel(PROCESS))).toBe(true);
+        expect(visible(menu(true, [raster('a.tif')]).byLabel(PROCESS))).toBe(false);
+    });
+
+    it('opens one project file, which has no photogrammetry of either kind', () => {
+        const { byLabel, emit } = menu(true, [project]);
+        expect(visible(byLabel('Open project'))).toBe(true);
+        expect(visible(byLabel(PROCESS))).toBe(false);
+        expect(visible(byLabel('Run photogrammetry'))).toBe(false);
+        byLabel('Open project').click();
+        expect(emit).toHaveBeenCalledWith('openProject', project);
+
+        expect(visible(menu(true, [project, project]).byLabel('Open project'))).toBe(false);
+        expect(visible(menu(true).byLabel('Open project'))).toBe(false);
     });
 });
 

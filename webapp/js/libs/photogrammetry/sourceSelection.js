@@ -27,7 +27,7 @@ const within = (/** @type {string} */ path, /** @type {string} */ folder) => pat
 const parentOf = (/** @type {string} */ path) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 
 /** Whether one of the folders above the path is in the set (thousands of paths: a lookup for each folder, not a search). */
-const isHeld = (/** @type {Set<string>} */ folders, /** @type {string} */ path) => {
+export const isHeld = (/** @type {Set<string>} */ folders, /** @type {string} */ path) => {
     for (let at = path; at !== '';) {
         at = parentOf(at);
         if (folders.has(at)) return true;

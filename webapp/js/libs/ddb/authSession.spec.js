@@ -361,3 +361,19 @@ describe('AuthSession: a refresh that answers after the session changed', () => 
         expect(onLogin).toHaveBeenCalledTimes(stored === 'ann' ? 0 : 1);
     });
 });
+
+describe('AuthSession: the user of the token', () => {
+    beforeEach(() => localStorage.clear());
+
+    const claimsToken = claims => `x.${btoa(JSON.stringify(claims))}.y`;
+
+    it('is the id in the name claim, not the user name, and nobody once signed out', () => {
+        const reg = new Registry('http://claims.test');
+        reg.setCredentials('ann', claimsToken({ unique_name: 'user-7', admin: true }), Math.floor(Date.now() / 1000) + 3600);
+        expect(reg.getUserId()).toBe('user-7');
+        expect(reg.isAdmin()).toBe(true);
+
+        reg.logout();
+        expect(reg.getUserId()).toBe(null);
+    });
+});

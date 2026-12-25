@@ -296,6 +296,10 @@ describe('the build ships the decoders itself', () => {
             expect(problems).toEqual([expect.stringMatching(/main\.js requests unpkg\.com/)]);
         });
 
+        it('leaves out the other sites the build holds', () => {
+            expect(check({ ...DECODERS, 'main.js': PASSES, 'websfm/assets/app.js': 'import("https://unpkg.com/some-lib/x.js");' })).toEqual([]);
+        });
+
         it('fails when the viewer stops passing the Draco path, so the default would be fetched', () => {
             const problems = check({ ...DECODERS, 'main.js': 'new Tiles3D({ ktx2DecoderPath: "/wasm/basis/" });', 'vendors.js': DEFAULTS });
             expect(problems).toEqual([expect.stringMatching(/\/wasm\/draco\/ to the renderer/)]);

@@ -19,10 +19,13 @@ export const LOCAL_DECODERS = [
     { path: 'wasm/basis/', files: ['basis_transcoder.js', 'basis_transcoder.wasm'] }
 ];
 
-function* sources(dir) {
+/** The folders of the build that hold another site, with its own requests and policy: the Hub's checks leave them out. */
+export const SEPARATE_SITES = ['websfm'];
+
+function* sources(dir, skip = []) {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
         const p = path.join(dir, e.name);
-        if (e.isDirectory()) yield* sources(p);
+        if (e.isDirectory() && !skip.includes(e.name)) yield* sources(p);
         else if (/\.(js|mjs|css|html)$/.test(e.name)) yield p;
     }
 }
@@ -38,7 +41,7 @@ export function checkLocalDecoders(outDir) {
             if (!fs.existsSync(path.join(outDir, d.path, f))) problems.push(`${d.path}${f} is not in the build (the copy plugin no longer ships it)`);
 
     const passed = new Set();
-    for (const file of sources(outDir)) {
+    for (const file of sources(outDir, SEPARATE_SITES)) {
         const text = fs.readFileSync(file, 'utf8');
         const rest = text.replace(RENDERER_DEFAULT, '');
         const at = rest.indexOf('unpkg.com');

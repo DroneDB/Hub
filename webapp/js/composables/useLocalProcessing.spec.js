@@ -1,0 +1,81 @@
+/**
+ * Who is offered local processing: the server must offer it, the user must be able to upload, and for photos the
+ * photogrammetry tool must be on (a processing node is not needed). Opening a project file starts a launch at once.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
+import { offersLocalProcessing, offersProjectOpening, openLocalProject } from './useLocalProcessing';
+import { photogrammetryOf } from './usePhotogrammetry';
+
+const features = vi.hoisted(() => ({ values: {} }));
+vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: name => features.values[name] ?? null } } }));
+const startLaunch = vi.hoisted(() => vi.fn(() => null));
+vi.mock('@/libs/localProcessing/launch', () => ({ startLaunch, LAUNCH_PROBLEMS: { popup: 'blocked' } }));
+const missing = vi.hoisted(() => vi.fn(() => []));
+vi.mock('@/libs/localProcessing/browserSupport', () => ({
+    missingBrowserFeatures: missing, probeWebGpu: vi.fn(), reportedMemoryGb: () => 16, webGpuAvailable: () => true
+}));
+const notify = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('@/libs/notify', () => ({ notify }));
+
+const ON = { enabled: true, maxPhotos: null, maxPhotosWithoutGpu: 50 };
+
+async function datasetWith(tool) {
+    const dataset = {
+        org: 'acme', ds: 'quarry', getTaskTools: vi.fn(async () => (tool ? [{ id: 'photogrammetry', ...tool }] : [])),
+        registry: { sys: { processingNodes: async () => [] } }
+    };
+    await photogrammetryOf(dataset).loadTools();
+    return dataset;
+}
+
+beforeEach(() => {
+    features.values = { localProcessing: ON };
+    missing.mockReturnValue([]);
+});
+
+describe('the offer of local processing', () => {
+    // level: 0 reads only, 1 writes. An anonymous visitor has the permissions of a reader, or none
+    it.each([
+        ['an editor, with no processing node', ON, 1, {}, true, true],
+        ['a reader', ON, 0, {}, false, false],
+        ['a visitor before the permissions are known', ON, null, {}, false, false],
+        ['a server that has it off', { ...ON, enabled: false }, 1, {}, false, false],
+        ['a server that does not know it', null, 1, {}, false, false],
+        ['a disabled photogrammetry tool', ON, 1, { disabled: true }, false, true],
+        ['a hidden photogrammetry tool', ON, 1, { hidden: true }, false, true],
+        ['no photogrammetry tool', ON, 1, null, false, true]
+    ])('for %s', async (_, settings, level, tool, photos, project) => {
+        features.values = { localProcessing: settings };
+        const permissions = level === null ? null : permissionsOfLevel(level);
+        const dataset = await datasetWith(tool);
+
+        expect(offersLocalProcessing(dataset, permissions)).toBe(photos);
+        expect(offersProjectOpening(permissions)).toBe(project);
+    });
+});
+
+describe('opening a project file', () => {
+    const dataset = { org: 'acme', ds: 'quarry' };
+
+    it('launches with the path of the file, no photos and no detail', () => {
+        openLocalProject({ dataset, path: 'local_processing/site/site.websfm' });
+        expect(startLaunch).toHaveBeenCalledWith({
+            dataset, folder: 'local_processing/site', photos: [], gcpFile: null, project: 'local_processing/site/site.websfm',
+            limits: { memBudgetGb: 4, maxPhotos: 363, maxGigapixels: 0.273, detail: null, meshQuality: 'low' }
+        });
+    });
+
+    it('says why nothing opens: a browser that is not supported, or a launch that did not start', () => {
+        missing.mockReturnValue(['HTTPS']);
+        startLaunch.mockClear();
+        openLocalProject({ dataset, path: 'site.websfm' });
+        expect(startLaunch).not.toHaveBeenCalled();
+        expect(notify.error.mock.calls.at(-1)[0]).toContain('HTTPS');
+
+        missing.mockReturnValue([]);
+        startLaunch.mockReturnValueOnce('popup');
+        openLocalProject({ dataset, path: 'site.websfm' });
+        expect(notify.error.mock.calls.at(-1)[0]).toBe('blocked');
+    });
+});

@@ -20,7 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { checkLocalDecoders } from './lib/localDecoders.mjs';
+import { SEPARATE_SITES, checkLocalDecoders } from './lib/localDecoders.mjs';
 
 const [statsPath, outDir] = process.argv.slice(2);
 if (!statsPath || !outDir) { console.error('usage: check_bundle_budget.mjs <stats.json> <outputDir>'); process.exit(2); }
@@ -88,7 +88,7 @@ for (const name of Object.keys(EAGER_VENDORS_FORBIDDEN_IN))
 
 // 4. data URIs in CSS
 console.log('== data: URIs embedded in CSS ==');
-for (const n of st.assets.map(a => a.name).filter(n => n.endsWith('.css'))) {
+for (const n of st.assets.map(a => a.name).filter(n => n.endsWith('.css') && !SEPARATE_SITES.some(site => n.startsWith(`${site}/`)))) {
     const css = fs.readFileSync(path.join(outDir, n), 'utf8');
     const uris = css.match(/url\(data:[^)]+\)/g) || [];
     const bytes = uris.reduce((a, u) => a + u.length, 0);

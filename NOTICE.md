@@ -16,6 +16,7 @@ The licence covers only the work of Digipa S.R.L. Each component below keeps its
 | --- | --- |
 | Potree and its libraries | BSD-2-Clause and the licences in `potree/libs` |
 | bm3d-viewer (3D model viewer) | MIT |
+| WebSfM (photogrammetry in the browser, served at `/websfm/`; see below) | MIT |
 | Nexus web viewer (models built before bm3d) | MIT |
 | Photo Sphere Viewer (panorama viewer) | MIT |
 | uevent (event library of Photo Sphere Viewer) | MIT |
@@ -30,6 +31,10 @@ The licence covers only the work of Digipa S.R.L. Each component below keeps its
 | loglevel (dxf-viewer) | MIT |
 | Roboto font (embedded in the PDF of a report, from pdfmake) | Apache-2.0 |
 | Other npm packages | MIT, ISC, BSD-2-Clause, BSD-3-Clause, Apache-2.0, BlueOak-1.0.0, Zlib, Python-2.0, CC0-1.0 |
+
+### WebSfM
+
+[WebSfM](https://github.com/fdahle/websfm), Copyright (c) 2026 Felix Dahle, under the MIT licence. The Hub serves a build of a fork of it. The notices of the components that the build contains are in the `licenses` folder of that build (`/websfm/licenses/`).
 
 ## Trademarks
 

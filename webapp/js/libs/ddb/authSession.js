@@ -285,18 +285,17 @@ export default class AuthSession {
     }
 
     isAdmin() {
-        if (this.ensureLoggedIn()) {
-            const token = this.getAuthToken();
-            if (!token)
-                return false;
+        return this._claims()?.admin === true;
+    }
 
-            const decoded = parseJwt(token);
-            if (!decoded)
-                return false;
+    /** The id of the signed-in user, which stays when the user is renamed (the name claim of the token), or null. */
+    getUserId() {
+        return this._claims()?.unique_name ?? null;
+    }
 
-            return decoded.admin === true;
-        }
-        return false;
+    /** The claims of the token of the signed-in user, or null. */
+    _claims() {
+        return this.ensureLoggedIn() ? parseJwt(this.getAuthToken()) : null;
     }
 
     getAuthTokenExpiration() {

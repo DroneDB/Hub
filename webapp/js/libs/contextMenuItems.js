@@ -24,6 +24,9 @@ import { actionMenuItem } from '@/libs/dataset/explorerActions';
 import { COMPARE_ICON, RESCAN_ICON } from '@/libs/glyphs';
 import { RESCAN_ENTRIES_TOOL_ID } from '@/libs/tasks/taskMonitor';
 import { photogrammetryOffer } from '@/composables/usePhotogrammetry';
+import { offersLocalProcessing, offersProjectOpening } from '@/composables/useLocalProcessing';
+import { LOCAL_PROCESSING_TITLE, isProjectFile } from '@/libs/localProcessing/feature';
+import { mayHoldPhotos } from '@/libs/localProcessing/photos';
 
 /**
  * The context menu of the file explorer (grid, table and tree). The actions that other surfaces
@@ -177,10 +180,38 @@ function photogrammetryItem(ctx) {
     return {
         label: 'Run photogrammetry',
         icon: 'fa-solid fa-camera',
-        isVisible: () => ctx.getSelectedEntries().length > 0 && offer().visible,
+        // A project file of local processing holds no photos for a run
+        isVisible: () => {
+            const sel = ctx.getSelectedEntries();
+            return sel.length > 0 && !sel.every(f => isProjectFile(f.entry)) && offer().visible;
+        },
         isEnabled: () => !offer().disabledReason,
         disabledReason: () => offer().disabledReason,
         click: () => ctx.emit('runPhotogrammetry', ctx.getSelectedEntries())
+    };
+}
+
+// Photogrammetry in the browser, on the photos of the selection: it needs no processing node
+function processOnComputerItem(ctx) {
+    return {
+        label: LOCAL_PROCESSING_TITLE,
+        icon: 'fa-solid fa-desktop',
+        isVisible: () => mayHoldPhotos(ctx.getSelectedEntries()) && offersLocalProcessing(ctx.dataset, ctx.permissions),
+        click: () => ctx.emit('processOnComputer', ctx.getSelectedEntries())
+    };
+}
+
+// A project file of local processing opens in WebSfM, where it was saved from
+function openProjectItem(ctx) {
+    return {
+        label: 'Open project',
+        icon: 'fa-solid fa-folder-open',
+        group: 'open',
+        isVisible: () => {
+            const sel = ctx.getSelectedEntries();
+            return sel.length === 1 && isProjectFile(sel[0].entry) && offersProjectOpening(ctx.permissions);
+        },
+        click: () => ctx.emit('openProject', ctx.getSelectedEntries()[0])
     };
 }
 
@@ -265,6 +296,7 @@ function compareInMapItem(ctx) {
 function buildViewerMenuItems(ctx) {
     return [
         actionMenuItem('open', ctx),
+        openProjectItem(ctx),
         ...VIEWERS.map(row => actionMenuItem(row.id, ctx)),
         plantHealthItem(ctx),
         compareToItem(ctx),
@@ -437,6 +469,7 @@ function toolsItem(ctx) {
     const setCrs = setCoordinateSystemItem(ctx);
     const build = buildItem(ctx);
     const photogrammetry = photogrammetryItem(ctx);
+    const processOnComputer = processOnComputerItem(ctx);
     const rescan = rescanItem(ctx);
     const transfer = transferItem(ctx);
 
@@ -457,6 +490,7 @@ function toolsItem(ctx) {
             },
             build,
             photogrammetry,
+            processOnComputer,
             rescan,
             transfer,
             {

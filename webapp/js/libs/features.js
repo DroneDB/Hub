@@ -32,5 +32,7 @@ export const Features = {
     // Whether the server applies the per-user storage quota (EnableStorageLimiter): a quota is set in Edit User only when it does
     STORAGE_LIMITER: 'storageLimiter',
     // Whether the signed-in user may use the processing nodes of their organizations and their own tokens (the part of the answer that needs no organization)
-    USER_NODES_ENABLED: 'userNodesEnabled'
+    USER_NODES_ENABLED: 'userNodesEnabled',
+    // Photogrammetry in the browser of the user: { enabled, maxPhotos, maxPhotosWithoutGpu }
+    LOCAL_PROCESSING: 'localProcessing'
 };

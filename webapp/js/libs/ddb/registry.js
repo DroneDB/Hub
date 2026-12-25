@@ -89,6 +89,7 @@ export default class Registry {
     getAuthToken() { return this.session.getAuthToken(); }
     getAuthTokenExpiration() { return this.session.getAuthTokenExpiration(); }
     getUsername() { return this.session.getUsername(); }
+    getUserId() { return this.session.getUserId(); }
     isAdmin() { return this.session.isAdmin(); }
     isLoggedIn() { return this.session.isLoggedIn(); }
     ensureLoggedIn() { return this.session.ensureLoggedIn(); }

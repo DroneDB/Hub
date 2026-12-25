@@ -33,7 +33,8 @@ import { useUploadsStore } from '@/stores/uploads';
 import { useConfirmReplace, existingItem, replaceConflictPath, conflictIsFolder } from '@/composables/useConfirmReplace';
 import { namesClash, nameClashMessage } from '@/libs/nameRules';
 import { useHeavyTask } from '@/composables/useHeavyTask';
-import { openPhotogrammetry } from '@/composables/usePhotogrammetry';
+import { openPhotogrammetry, photogrammetryOffer } from '@/composables/usePhotogrammetry';
+import { openLocalProcessing, openLocalProject } from '@/composables/useLocalProcessing';
 import { sourcePathsOf } from '@/libs/photogrammetry/sourceSelection';
 import { MASK_BORDERS_TOOL, maskedOutputPath } from '@/libs/dataset/maskBorders';
 import { isCadDrawing } from '@/libs/cadCrs';
@@ -708,6 +709,16 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
         if (paths.length) openPhotogrammetry({ dialogs, dataset, paths, trackHeavyTask });
     }
 
+    /** The window that opens the selected photos in WebSfM; a run on a processing node is offered in it when there is one. */
+    function processOnComputer(files) {
+        const offer = photogrammetryOffer(dataset, permissions?.value);
+        const runOnNode = offer.visible && !offer.disabledReason ? () => runPhotogrammetry(files) : null;
+        openLocalProcessing({ dialogs, dataset, files, runOnNode });
+    }
+
+    /** Opens a project file in WebSfM. Called from the click: the new tab needs it. */
+    const openProject = file => openLocalProject({ dataset, path: file.entry.path });
+
     function exportSplatTrainingData(file) {
         if (!file) return;
         dialogs.open(SplatTrainingExportDialog, { file, dataset });
@@ -799,6 +810,7 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
 
     return {
         showError, upload, newFolder, remove, rename, move, transfer, properties, share, settings, confirmBuild,
-        setAsCover, mergeMultispectral, align, importFromUrl, setCrs, extract, exportSplatTrainingData, runPhotogrammetry, maskBorders, rescanEntries, editText, viewPdf
+        setAsCover, mergeMultispectral, align, importFromUrl, setCrs, extract, exportSplatTrainingData, runPhotogrammetry, processOnComputer, openProject,
+        maskBorders, rescanEntries, editText, viewPdf
     };
 }

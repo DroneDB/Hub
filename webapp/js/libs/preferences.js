@@ -123,6 +123,30 @@ export const safeStorage = {
 };
 
 /**
+ * Stores a text that another page of this origin has to read. False when the browser keeps it in the memory of this page
+ * only (storage blocked or full), which no other page sees.
+ * @param {string} key @param {string} value
+ */
+export function persistText(key, value) {
+    safeStorage.setItem(key, value);
+    try {
+        return storage('local')?.getItem(key) === value;
+    } catch {
+        return false;
+    }
+}
+
+/** The stored keys that start with `prefix`. @param {string} prefix @returns {string[]} */
+export function storedKeys(prefix) {
+    let keys = [...memory.local.keys()];
+    try {
+        const s = storage('local');
+        if (s) keys = Array.from({ length: s.length }, (_, i) => s.key(i) ?? '');
+    } catch { /* the keys of the memory fallback */ }
+    return keys.filter(key => key.startsWith(prefix));
+}
+
+/**
  * Moves the value a renamed preference had under its old name to the new one: when the new key
  * holds nothing and the old one does, the old value is copied; the old key is removed either way
  * (a value under it is then out of date). Nothing is notified: it runs before the first read or

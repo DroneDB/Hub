@@ -141,7 +141,8 @@ module.exports = {
     optimization: isProduction ? {
         minimizer: [
             new TerserPlugin({
-                exclude: /potree/,
+                // Third-party sites that are copied as they are, not minified again
+                exclude: [/potree/, /^websfm\//],
             }),
         ],
         // One chunk per concern. The heavy viewer libraries are async: they load with
@@ -295,7 +296,10 @@ module.exports = {
                 // to Bm3dObject, which starts the worker from there (a worker must come from the
                 // page's origin) and loads corto.wasm next to it.
                 { from: 'node_modules/bm3d-viewer/dist/corto-worker.js', to: 'wasm/bm3d/corto-worker.js' },
-                { from: 'node_modules/bm3d-viewer/dist/corto.wasm', to: 'wasm/bm3d/corto.wasm' }
+                { from: 'node_modules/bm3d-viewer/dist/corto.wasm', to: 'wasm/bm3d/corto.wasm' },
+                // WebSfM, the application of local processing: a built site of its own, served at /websfm/. Its scripts
+                // are minified already. A checkout whose node_modules has no release of it still builds
+                { from: 'node_modules/websfm-hub/dist', to: 'websfm', noErrorOnMissing: true, info: { minimized: true } }
             ]
         }),
         // CSS extraction for production builds
