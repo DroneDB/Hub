@@ -1,6 +1,6 @@
 /**
- * The Tasks tab of the Jobs console, filters and order: every filter clears the same way (its x, or Clear
- * filters), the empty state offers Clear filters, the filters, the page and the order stay in the address and go to
+ * The Tasks tab of the Jobs console, filters and order: every filter that is set is named in the toolbar and clears
+ * the same way (its x there or in the panel, or Clear filters), the empty state offers Clear filters, the filters, the page and the order stay in the address and go to
  * the server, the presets set them, and a click on Created, State or Tool asks the server for that order.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -34,11 +34,17 @@ async function render(search = '', items = [ROW], total = items.length) {
     // The server's page: nothing past the end of the list
     reg.admin.adminTasks = vi.fn(({ skip }) => Promise.resolve({ items: skip < total ? items : [], total }));
     wrapper = mount(JobsTasks, {
-        global: { plugins: [PrimeVue], stubs: { RouterLink: RouterLinkStub }, mocks: { $notify: { success: vi.fn(), error: vi.fn() }, $router: { push: vi.fn() } } }
+        global: { plugins: [PrimeVue], stubs: { RouterLink: RouterLinkStub, teleport: true, transition: false }, mocks: { $notify: { success: vi.fn(), error: vi.fn() }, $router: { push: vi.fn() } } }
     });
     await flushPromises();
     return wrapper;
 }
+/** The filters that have no place in the toolbar are in its panel */
+async function openPanel() {
+    await wrapper.find('.open-filters').trigger('click');
+    await flushPromises();
+}
+const activeFilters = () => wrapper.findAll('.active-filter').map(f => f.text());
 const lastCall = () => reg.admin.adminTasks.mock.calls.at(-1)[0];
 const selectedPage = () => wrapper.find('.p-paginator-page-selected').text();
 
@@ -87,8 +93,21 @@ describe('JobsTasks filters', () => {
         expect(wrapper.find('.clear-filters').exists()).toBe(false);
     });
 
+    it('opens the panel on its first list, closes it with Escape there, and gives the focus back to its button', async () => {
+        await render();
+        document.body.appendChild(wrapper.element);
+        await openPanel();
+        const list = wrapper.find('.filters [role="combobox"]');
+        expect(document.activeElement).toBe(list.element);
+        await list.trigger('keydown', { key: 'Escape', code: 'Escape' });
+        // The panel is gone once its transition has ended
+        await vi.waitFor(() => expect(wrapper.find('.filters').exists()).toBe(false));
+        expect(document.activeElement).toBe(wrapper.find('.open-filters').element);
+    });
+
     it('has the clear x on every list filter', async () => {
         await render('?state=Failed');
+        await openPanel();
         const selects = wrapper.find('.filters').findAllComponents(Select);
         expect(selects).toHaveLength(10);
         expect(selects.every(c => c.props('showClear'))).toBe(true);
@@ -115,18 +134,19 @@ describe('JobsTasks filters', () => {
 
     it('says a window without an offset by its instants, which are UTC', async () => {
         await render('?created=2026-10-01T00:00..2026-10-02T12:00');
-        const label = wrapper.findAllComponents(Select).find(c => c.props('ariaLabel') === 'Filter by time created').text();
         const time = iso => formatDateTime(iso, { seconds: true });
-        expect(label).toBe(`Created: ${time('2026-10-01T00:00:00Z')} to ${time('2026-10-02T12:00:00Z')}`);
+        expect(activeFilters()).toEqual([`Created: ${time('2026-10-01T00:00:00Z')} to ${time('2026-10-02T12:00:00Z')}`]);
     });
 
-    it('shows and clears the slow runs beside another filter, which no preset does', async () => {
-        await render('?state=Failed&slow=1');
-        const slow = wrapper.findAllComponents(Select).find(c => c.props('ariaLabel') === 'Filter by run time');
-        expect(slow.text()).toBe('Slow runs');
-        await slow.find('.p-select-clear-icon').trigger('click');
+    it('names every filter that is set and clears one at a time, the slow runs that no list of the page shows too', async () => {
+        await render('?state=Failed&slow=1&orgSlug=acme&dsSlug=site&q=a');
+        expect(activeFilters()).toEqual(['State: Failed', 'Organization: Acme', 'Run time: Slow runs', 'Dataset: site']);
+        expect(wrapper.find('.open-filters').text()).toContain('4');
+        await wrapper.find('[data-filter="slow"]').trigger('click');
+        await wrapper.find('[data-filter="dsSlug"]').trigger('click');
         await flushPromises();
-        expect(window.location.search).toBe('?state=Failed');
+        expect(window.location.search).toBe('?state=Failed&orgSlug=acme&q=a');
+        expect(lastCall()).toMatchObject({ state: 'Failed', orgSlug: 'acme', q: 'a' });
         expect(lastCall().slow).toBeUndefined();
     });
 

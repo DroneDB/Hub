@@ -1,6 +1,7 @@
 <template>
     <div class="system-jobs">
         <div class="system-filters d-flex flex-wrap align-items-center gap-2 mb-2">
+            <JobKindSwitch kind="system" />
             <Select :model-value="filters.state" :options="SYSTEM_JOB_STATES" option-label="label" option-value="value" aria-label="State of the jobs"
                     class="filter-state" @update:model-value="value => setFilter('state', value)" />
             <!-- A Select shows no label for a value of '': the option that filters nothing is its placeholder -->
@@ -100,6 +101,7 @@ import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import MessageBox from '@/components/MessageBox.vue';
 import RowOpenButton from '@/components/RowOpenButton.vue';
 import BulkActions from './BulkActions.vue';
+import JobKindSwitch from './JobKindSwitch.vue';
 import { useBulkJobActions, refreshedSelection } from '@/composables/useBulkJobActions';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialogs } from '@/composables/useDialogs';

@@ -1,28 +1,39 @@
 <template>
     <div id="jobs-tasks" ref="page" class="jobs-tasks">
-        <SelectButton :model-value="kind" :options="KINDS" option-label="label" option-value="value" :allow-empty="false"
-                      aria-label="Kind of job" class="kind-switch mb-3" @update:model-value="showKind" />
-
         <SystemJobsList v-if="kind === 'system'" :snapshot="snapshot" :paused="paused" :refresh-signal="refreshSignal" />
 
         <template v-else>
-            <!-- Every filter stays in the address, and clears the same way (its x, or Clear filters) -->
-            <TaskFilterBar :filters="filterLists" :model-value="filters" :filtered="filtered" class="filters mb-2"
-                           @update:model-value="setFilters" @change="onFilterChange" @clear="clearFilters">
+            <!-- One row where the screen allows it: the list below needs the height. The less used filters are in a panel, and
+                 every filter that is set shows here, so none hides tasks unseen -->
+            <div class="tasks-toolbar d-flex flex-wrap align-items-center gap-2 mb-2">
+                <JobKindSwitch kind="tasks" />
+                <div class="presets d-flex flex-wrap gap-2" role="group" aria-label="Filter presets">
+                    <Button v-for="preset in presets" :key="preset.id" size="small" severity="secondary" rounded :outlined="!preset.on"
+                            :icon="preset.icon" :label="preset.label" :aria-pressed="preset.on ? 'true' : 'false'" :data-preset="preset.id"
+                            @click="togglePreset(preset)" />
+                </div>
                 <SearchField v-model="search" label="Search tasks" placeholder="Path, target, dataset or error" class="filter-text"
                              @update:model-value="typeSearch" @enter="applyTyped" @clear="applyTyped" />
-                <InputText v-model="dataset" aria-label="Filter by dataset" placeholder="Dataset slug" autocomplete="off"
-                           class="filter-dataset" @update:model-value="typeSearch" @keyup.enter="applyTyped" />
-                <Select v-for="f in windowLists" :key="f.key" :model-value="filters[f.key] || null" :options="f.options"
-                        option-label="label" option-value="value" :placeholder="f.placeholder" :aria-label="f.ariaLabel" show-clear
-                        class="filter-window" @update:model-value="value => setWindow(f.key, value)" />
-            </TaskFilterBar>
-
-            <div class="presets d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Filter presets">
-                <Button v-for="preset in presets" :key="preset.id" size="small" severity="secondary" rounded :outlined="!preset.on"
-                        :icon="preset.icon" :label="preset.label" :aria-pressed="preset.on ? 'true' : 'false'" :data-preset="preset.id"
-                        @click="togglePreset(preset)" />
+                <Button severity="secondary" outlined icon="fa-solid fa-filter" label="Filters" class="open-filters" aria-haspopup="dialog"
+                        :badge="activeFilters.length ? String(activeFilters.length) : undefined" @click="event => filterPanel.toggle(event)" />
+                <Button v-for="f in activeFilters" :key="f.key" size="small" severity="secondary" rounded icon="fa-solid fa-xmark" icon-pos="right"
+                        :label="f.text" :aria-label="`Remove the filter ${f.text}`" class="active-filter" :data-filter="f.key" @click="removeFilter(f.key)" />
+                <Button v-if="filtered" severity="secondary" text icon="fa-solid fa-filter-circle-xmark" label="Clear filters"
+                        class="clear-filters" @click="clearFilters" />
             </div>
+
+            <Popover ref="filterPanel" aria-label="Filters" @show="focusFilters" @keydown.esc.capture="closeFilters">
+                <div ref="filterBox">
+                    <TaskFilterBar :filters="filterLists" :model-value="filters" class="filters"
+                                   @update:model-value="setFilters" @change="onFilterChange">
+                        <InputText v-model="dataset" aria-label="Filter by dataset" placeholder="Dataset slug" autocomplete="off"
+                                   class="filter-dataset" @update:model-value="typeSearch" @keyup.enter="applyTyped" />
+                        <Select v-for="f in windowLists" :key="f.key" :model-value="filters[f.key] || null" :options="f.options"
+                                option-label="label" option-value="value" :placeholder="f.placeholder" :aria-label="f.ariaLabel" show-clear
+                                class="filter-window" @update:model-value="value => setWindow(f.key, value)" />
+                    </TaskFilterBar>
+                </div>
+            </Popover>
 
             <BulkActions :bulk="bulk" :count="selected.length" :actions="BULK_TASK_ACTIONS" @run="runBulk" @clear="selected = []" />
 
@@ -62,6 +73,7 @@ import { useConfirm } from '@/composables/useConfirm';
 import { useJobsPoll } from '@/composables/useJobsPoll';
 import { useBulkJobActions, refreshedSelection } from '@/composables/useBulkJobActions';
 import BulkActions from './BulkActions.vue';
+import JobKindSwitch from './JobKindSwitch.vue';
 import TasksTable from '@/features/tasks/TasksTable.vue';
 import TaskFilterBar from '@/features/tasks/TaskFilterBar.vue';
 import TaskLogDialog from '@/features/tasks/TaskLogDialog.vue';
@@ -72,7 +84,7 @@ import SearchField from '@/components/SearchField.vue';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Select from 'primevue/select';
-import SelectButton from 'primevue/selectbutton';
+import Popover from 'primevue/popover';
 import reg from '@/libs/api/sharedRegistry';
 import { isForbidden } from '@/libs/ddb/apiError';
 import { deniedLocation } from '@/libs/authRoutes';
@@ -90,9 +102,6 @@ import { usePageSize, visibleListHeight, heightOfFirst, averageRowHeight } from 
 import { pageStart } from '@/libs/pageSize';
 import { PREF } from '@/libs/preferences';
 import { getAdminPageSize, saveAdminPageSize } from '@/libs/storageUtils';
-
-/** The two lists of the tab */
-const KINDS = [{ label: 'Tasks', value: 'tasks' }, { label: 'System jobs', value: 'system' }];
 
 /** The rate of the reads of the list, with a task in flight and without */
 const ACTIVE_RATE_MS = 2500;
@@ -130,7 +139,7 @@ function withValue(options, value) {
 export default {
     name: 'JobsTasks',
 
-    components: { BulkActions, Button, InputText, MessageBox, Select, SelectButton, SearchField, SystemJobsList, TasksTable, TaskFilterBar, TaskLogDialog, DialogHost },
+    components: { BulkActions, Button, InputText, MessageBox, Select, Popover, JobKindSwitch, SearchField, SystemJobsList, TasksTable, TaskFilterBar, TaskLogDialog, DialogHost },
 
     props: jobsTabProps,
 
@@ -138,6 +147,8 @@ export default {
         // The size the user chose: the address (a link) or what the user kept; none: the rows that fit the height
         const table = ref(null);
         const page = ref(null);
+        const filterPanel = ref(/** @type {any} */ (null));
+        const filterBox = ref(/** @type {HTMLElement|null} */ (null));
         const sizing = usePageSize({
             height: () => visibleListHeight({
                 area: page.value, list: table.value,
@@ -178,7 +189,7 @@ export default {
             requestedSize: 0,
             typingTimer: /** @type {ReturnType<typeof setTimeout>|undefined} */ (undefined)
         };
-        return { dialogs, taskActions, bulk, poll, own, jobs: useJobsConsole(), ...formatting, ...sizing, table, page };
+        return { dialogs, taskActions, bulk, poll, own, jobs: useJobsConsole(), ...formatting, ...sizing, table, page, filterPanel, filterBox };
     },
     data() {
         // The list as the address has it: a reload or a link opens the same filters, page and order
@@ -186,7 +197,6 @@ export default {
         const read = readTaskFilters(query);
         const filters = /** @type {TaskFilterValues} */ (Object.fromEntries(TASK_FILTER_KEYS.map(key => [key, read[key]])));
         return {
-            KINDS,
             BULK_TASK_ACTIONS,
             /** The selected rows of the page */
             selected: [],
@@ -232,21 +242,21 @@ export default {
             return [{ label: 'All tools', value: '' }]
                 .concat(this.taskTools.map(t => ({ label: t.title || t.id, value: t.id })));
         },
-        /** The lists of the bar, in its order */
+        /** The lists of the panel, in its order; a filter that is set reads "name: value" in the toolbar */
         filterLists() {
-            const list = (key, ariaLabel, options, search = false) =>
-                ({ key, ariaLabel, search, options: withValue(options, this.filters[key]) });
+            const list = (key, name, options, search = false) =>
+                ({ key, name, ariaLabel: `Filter by ${name.toLowerCase()}`, search, options: withValue(options, this.filters[key]) });
             const all = (label, values) => [{ label, value: '' }, ...values];
             return [
-                list('state', 'Filter by state', this.stateOptions),
-                list('toolId', 'Filter by tool', this.toolOptions),
-                list('queue', 'Filter by queue', all('All queues', JOB_QUEUES.map(q => ({ label: q, value: q })))),
-                list('orgSlug', 'Filter by organization',
+                list('state', 'State', this.stateOptions),
+                list('toolId', 'Tool', this.toolOptions),
+                list('queue', 'Queue', all('All queues', JOB_QUEUES.map(q => ({ label: q, value: q })))),
+                list('orgSlug', 'Organization',
                     all('All organizations', this.organizations.map(o => ({ label: o.name || o.slug, value: o.slug }))), true),
-                list('userId', 'Filter by user', this.userOptions, true),
-                list('nodeId', 'Filter by node', all('Any node', this.nodes.map(n => ({ label: n.title || n.id, value: n.id })))),
-                list('waiting', 'Filter by wait', all('Any wait', [{ label: 'Waits for a node', value: 'node' }])),
-                list('slow', 'Filter by run time', all('Any run time', [{ label: 'Slow runs', value: true }]))
+                list('userId', 'User', this.userOptions, true),
+                list('nodeId', 'Node', all('Any node', this.nodes.map(n => ({ label: n.title || n.id, value: n.id })))),
+                list('waiting', 'Wait', all('Any wait', [{ label: 'Waits for a node', value: 'node' }])),
+                list('slow', 'Run time', all('Any run time', [{ label: 'Slow runs', value: true }]))
             ];
         },
         /** The two date filters: a window of the address that is no relative one reads as its dates */
@@ -258,6 +268,15 @@ export default {
                 if (dates) options.push({ label: `${name}: ${this.formatDateTime(dates.from)} to ${this.formatDateTime(dates.to)}`, value });
                 return { key, options, placeholder: `${name}: any time`, ariaLabel: `Filter by time ${name.toLowerCase()}` };
             });
+        },
+        /** The filters that are set, as the toolbar names them; the search is in its own field there */
+        activeFilters() {
+            const labelOf = f => f.options.find(o => o.value === this.filters[f.key])?.label;
+            return [
+                ...this.filterLists.map(f => ({ key: f.key, text: `${f.name}: ${labelOf(f)}` })),
+                { key: 'dsSlug', text: `Dataset: ${this.filters.dsSlug}` },
+                ...this.windowLists.map(f => ({ key: f.key, text: labelOf(f) }))
+            ].filter(f => this.filters[f.key]);
         },
         presets() {
             return TASK_PRESETS.map(preset => ({ ...preset, on: isPresetOn(this.filters, preset.filters) }));
@@ -330,11 +349,6 @@ export default {
             read('users', 'users', () => reg.admin.usersDetailed());
             read('organizations', 'organizations', async () => (await reg.orgs.getOrganizations()).map(o => o.org));
             read('processing nodes', 'nodes', async () => (await reg.admin.jobsServers()).nodes);
-        },
-
-        /** The tasks and the system jobs have their own filters: the address of the other list has none of these */
-        showKind(kind) {
-            this.jobs.goToTab('tasks', kind === 'system' ? { kind } : {});
         },
 
         /** A read the user asked for (the periodic ones are of the poll) */
@@ -433,6 +447,28 @@ export default {
             this.onFilterChange();
         },
 
+        /** The panel opens with the focus on its first filter */
+        focusFilters() {
+            /** @type {HTMLElement|null|undefined} */ (this.filterBox?.querySelector('[role="combobox"]'))?.focus();
+        },
+
+        /**
+         * Escape closes the panel, and the focus goes back to its button. A list keeps the key for itself, also when it is
+         * closed, so the panel takes it first, unless a list is open: then it closes that list.
+         * @param {KeyboardEvent} event
+         */
+        closeFilters(event) {
+            if (/** @type {HTMLElement} */ (event.target).getAttribute('aria-expanded') === 'true') return;
+            event.stopPropagation();
+            this.filterPanel.hide();
+            this.page.querySelector('.open-filters')?.focus();
+        },
+
+        /** One filter back to all, from the toolbar */
+        removeFilter(key) {
+            this.replaceFilters({ ...setTaskFilters(this.filters), [key]: noFilters()[key] });
+        },
+
         togglePreset(preset) {
             this.replaceFilters(preset.on ? {} : preset.filters);
         },
@@ -522,31 +558,33 @@ export default {
     flex-direction: column;
 }
 
-.kind-switch {
-    align-self: flex-start;
-}
-
-/* Clear filters closes the row of the filters, after the ones of the slot */
-.filters :deep(.clear-filters) {
-    order: 1;
-}
-
 .filter-text {
-    min-width: 18rem;
-}
-
-.filter-dataset,
-.filter-window {
+    flex: 0 1 20rem;
     min-width: 12rem;
 }
 
-/* On a phone each filter takes the whole row */
+/* The panel: as many columns as it has room for */
+.filters {
+    width: min(44rem, calc(100vw - 4rem));
+}
+
+.filters :deep(.filter-select),
+.filter-dataset,
+.filter-window {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+/* On a phone the search takes the row that the Filters button leaves it, and the panel has two columns */
 @media only screen and (max-width: 575.98px) {
-    .filter-text,
+    .filters :deep(.filter-select),
     .filter-dataset,
     .filter-window {
-        flex: 1 1 100%;
-        min-width: 0;
+        flex-basis: 40%;
+    }
+
+    .filter-text {
+        flex: 1 1 10rem;
     }
 }
 
