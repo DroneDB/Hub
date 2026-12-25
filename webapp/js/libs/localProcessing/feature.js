@@ -9,7 +9,7 @@ import { extensionOf } from '@/libs/format';
 import ddb from 'ddb';
 
 /** The name of the action, with its release stage. A plain string: the documentation reads the menu titles from the source. */
-export const LOCAL_PROCESSING_TITLE = 'Process on this computer (Beta)';
+export const LOCAL_PROCESSING_TITLE = 'Process locally (Beta)';
 
 /** The settings of the server (/sys/features): off until it says it is on. */
 export function localProcessingSettings() {

@@ -68,7 +68,7 @@ describe('local processing in the menu', () => {
     beforeEach(() => setActivePinia(createPinia()));
 
     const project = { path: 'a/site.websfm', entry: { path: 'a/site.websfm', type: ddb.entry.type.GENERIC } };
-    const PROCESS = 'Process on this computer (Beta)';
+    const PROCESS = 'Process locally (Beta)';
 
     it('processes a selection with photos or folders, and gives it to the page', () => {
         const { byLabel, emit, tools } = menu(true);
