@@ -87,12 +87,12 @@ describe('the capacity of a computer', () => {
 
 describe('the limits of a launch', () => {
     it.each([
-        [null, true, {}, { memBudgetGb: 2, maxPhotos: 77, maxGigapixels: 0.087 }],
-        [16, true, {}, { memBudgetGb: 4, maxPhotos: 363, maxGigapixels: 0.273 }],
-        [32, true, {}, { memBudgetGb: 16, maxPhotos: 1859, maxGigapixels: 2.58 }],
-        [32, false, {}, { memBudgetGb: 16, maxPhotos: 50, maxGigapixels: 2.58 }],
-        [32, false, { maxPhotosWithoutGpu: 0 }, { memBudgetGb: 16, maxPhotos: 0, maxGigapixels: 2.58 }],
-        [32, false, { maxPhotos: 20 }, { memBudgetGb: 16, maxPhotos: 20, maxGigapixels: 2.58 }]
+        [null, true, {}, { memBudgetGb: 2, maxPhotos: 77, maxGigapixels: 0.087, maxDetail: 'medium' }],
+        [16, true, {}, { memBudgetGb: 4, maxPhotos: 363, maxGigapixels: 0.273, maxDetail: 'medium' }],
+        [32, true, {}, { memBudgetGb: 16, maxPhotos: 1859, maxGigapixels: 2.58, maxDetail: 'high' }],
+        [32, false, {}, { memBudgetGb: 16, maxPhotos: 50, maxGigapixels: 2.58, maxDetail: 'high' }],
+        [32, false, { maxPhotosWithoutGpu: 0 }, { memBudgetGb: 16, maxPhotos: 0, maxGigapixels: 2.58, maxDetail: 'high' }],
+        [32, false, { maxPhotos: 20 }, { memBudgetGb: 16, maxPhotos: 20, maxGigapixels: 2.58, maxDetail: 'high' }]
     ])('%s GB, WebGPU %s, %j', (memoryGb, webgpu, server, expected) => {
         expect(launchLimits({ memoryGb, webgpu }, { ...SERVER, ...server }, 'medium'))
             .toEqual({ ...expected, detail: 'medium', meshQuality: 'low' });

@@ -34,7 +34,7 @@ The licence covers only the work of Digipa S.R.L. Each component below keeps its
 
 ### WebSfM
 
-[WebSfM](https://github.com/fdahle/websfm), Copyright (c) 2026 Felix Dahle, under the MIT licence. The Hub serves a build of a fork of it. The notices of the components that the build contains are in the `licenses` folder of that build (`/websfm/licenses/`).
+[WebSfM](https://github.com/fdahle/websfm), Copyright (c) 2026 Felix Dahle, under the MIT licence. The Hub serves a build of a fork of it. The notices and licence texts of the components that the build contains are in `/websfm/THIRD_PARTY_NOTICES.txt`; the folder `/websfm/licenses/` has separate licence files for some of them.
 
 ## Trademarks
 

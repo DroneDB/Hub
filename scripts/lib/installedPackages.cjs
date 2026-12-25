@@ -3,7 +3,7 @@
  * dependency is a tarball address when the address changes, so a tree can keep an older release than the one
  * package.json asks for, and a build from it ships that release (a model viewer that kept an old version did
  * not load the finer data of a detail chosen while a model was open). Shared by webpack.config.js, which
- * refuses to build from such a tree, and its spec.
+ * refuses to build from such a tree, and its spec. Also whether the site of local processing is there.
  */
 const fs = require('fs');
 const path = require('path');
@@ -32,4 +32,19 @@ function staleInstalls(root) {
     return problems;
 }
 
-module.exports = { staleInstalls };
+/** The built site that webpack copies to /websfm/, the application of local processing. */
+const WEBSFM_DIST = 'node_modules/websfm-hub/dist';
+
+/**
+ * Why the build would have no WebSfM. The copy of a folder that is not there is no error by itself, and staleInstalls
+ * knows only the packages that package.json names.
+ * @param {string} root the folder of node_modules
+ * @returns {string|null} null when its page is installed
+ */
+function missingWebsfm(root) {
+    const page = `${WEBSFM_DIST}/index.html`;
+    return fs.existsSync(path.join(root, page)) ? null
+        : `${page} is missing, so /websfm/ (local processing) would not be in the build: install the package websfm-hub (npm ci)`;
+}
+
+module.exports = { staleInstalls, missingWebsfm, WEBSFM_DIST };

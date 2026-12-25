@@ -8,11 +8,8 @@ import { Features } from '@/libs/features';
 import { extensionOf } from '@/libs/format';
 import ddb from 'ddb';
 
-/** The name of the action. */
-export const LOCAL_PROCESSING_NAME = 'Process on this computer';
-
-/** The name with the label of its release stage, as the menu and the window show it. */
-export const LOCAL_PROCESSING_TITLE = `${LOCAL_PROCESSING_NAME} (Beta)`;
+/** The name of the action, with its release stage. A plain string: the documentation reads the menu titles from the source. */
+export const LOCAL_PROCESSING_TITLE = 'Process on this computer (Beta)';
 
 /** The settings of the server (/sys/features): off until it says it is on. */
 export function localProcessingSettings() {

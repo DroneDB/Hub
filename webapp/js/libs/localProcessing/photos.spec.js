@@ -47,11 +47,21 @@ describe('the photos of a selection', () => {
     it('come from the whole dataset for its root, with the ground control files of each folder', async () => {
         const dataset = datasetOf();
         const root = item({ path: '', type: T.DRONEDB });
-        const { photos, gcpFiles } = await collectPhotos(dataset, [root, folder('flight')]);
+        const { photos, gcpFiles, withoutHash } = await collectPhotos(dataset, [root, folder('flight')]);
 
         expect(photos.map(p => p.path)).toEqual(['flight/a.jpg', 'flight/b.jpg', 'flight/sub/c.jpg', 'other/d.jpg']);
         expect(gcpFiles).toEqual(['flight/gcp_list.txt', 'other/GCP_list.txt']);
+        expect(withoutHash).toBe(1);
         expect(dataset.search.mock.calls.every(([, o]) => o.path === undefined)).toBe(true);
+    });
+
+    it('without a hash are counted once, and not when the preview leaves them out', async () => {
+        const bare = (path, type) => item(file(path, type, { hash: undefined }));
+        const { photos, withoutHash } = await collectPhotos(datasetOf(), [folder('other'), bare('other/no-hash.jpg'), bare('x.jpg'),
+            bare('flight/not-a-photo.jpg'), bare('ortho.tif', T.GEORASTER)]);
+
+        expect(photos.map(p => p.path)).toEqual(['other/d.jpg']);
+        expect(withoutHash).toBe(2);
     });
 
     it('take a ground control file selected alone, and no photo of a nested dataset', async () => {

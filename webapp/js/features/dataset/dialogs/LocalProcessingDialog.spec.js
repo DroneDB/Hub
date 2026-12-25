@@ -25,8 +25,8 @@ const photos = (count, width = 5000, height = 4000) => Array.from({ length: coun
     (_, i) => ({ path: `flight/${i}.jpg`, hash: `h${i}`, size: 1e6, width, height }));
 
 let wrapper;
-async function render({ count = 60, gcpFiles = [], offerNode = false, ...machine } = {}) {
-    selection.value = { photos: Array.isArray(count) ? count : photos(count), gcpFiles };
+async function render({ count = 60, gcpFiles = [], withoutHash = 0, offerNode = false, ...machine } = {}) {
+    selection.value = { photos: Array.isArray(count) ? count : photos(count), gcpFiles, withoutHash };
     computer.value = { memoryGb: 32, webgpu: true, freeBytes: null, storageCapped: true, ...machine };
     wrapper = mount(LocalProcessingDialog, {
         props: { dataset: { org: 'acme', ds: 'quarry' }, files: [], offerNode },
@@ -58,7 +58,7 @@ describe('the local processing window', () => {
 
         expect(startLaunch).toHaveBeenCalledWith(expect.objectContaining({
             folder: 'flight', gcpFile: 'flight/gcp_list.txt', project: null, photos: selection.value.photos,
-            limits: { memBudgetGb: 16, maxPhotos: 1859, maxGigapixels: 2.58, detail: 'medium', meshQuality: 'low' }
+            limits: { memBudgetGb: 16, maxPhotos: 1859, maxGigapixels: 2.58, detail: 'medium', meshQuality: 'low', maxDetail: 'high' }
         }));
         expect(wrapper.emitted('close')).toEqual([[]]);
     });
@@ -132,17 +132,26 @@ describe('the local processing window', () => {
         ['no HTTPS', { missing: ['HTTPS'] }, 'unsupported', 'needs HTTPS'],
         ['no WebAssembly', { missing: ['WebAssembly'] }, 'unsupported', 'WebAssembly is not available'],
         ['no photo', { count: [] }, 'no-photos', 'no photos'],
-        ['no photo with a size', { count: [{ path: 'a.jpg', size: 1, width: null, height: null }] }, 'no-sizes', 'no size']
-    ])('cannot open with %s', async (_, { missing = [], count }, state, text) => {
+        ['no photo with a hash', { count: [], withoutHash: 3 }, 'no-hashes', '3 photos selected. The dataset has no checksum'],
+        ['no photo with a size', { count: [{ path: 'a.jpg', size: 1, width: null, height: null }] }, 'no-sizes', 'no size'],
+        ['no photo with both', { count: [{ path: 'a.jpg', size: 1, width: null, height: null }], withoutHash: 3 }, 'no-sizes', '3 photos with no checksum']
+    ])('cannot open with %s', async (_, { missing = [], ...selected }, state, text) => {
         computer.missing = missing;
-        await render({ count });
+        await render(selected);
 
         expect(find(state).text()).toContain(text);
         expect(openButton().attributes('disabled')).toBeDefined();
     });
 
-    it('says how many photos have no size', async () => {
-        await render({ count: [...photos(2), { path: 'flight/x.jpg', size: 1, width: null, height: null }] });
+    it('says how many photos have no size, and how many are left out for want of a hash', async () => {
+        await render({ count: [...photos(96), { path: 'flight/x.jpg', size: 1, width: null, height: null }], withoutHash: 3 });
+        expect(find('facts').text()).toContain('97 photos');
         expect(find('unknown-sizes').text()).toContain('1 photo with no size');
+        expect(find('without-hash').text()).toContain('3 photos with no checksum');
+        expect(openButton().attributes('disabled')).toBeUndefined();
+
+        wrapper.unmount();
+        await render();
+        expect(find('without-hash').exists()).toBe(false);
     });
 });

@@ -11,7 +11,7 @@ const zlib = require('zlib');
 
 const pkg = require('./package.json');
 const { minify } = require('terser');
-const { staleInstalls } = require('./scripts/lib/installedPackages.cjs');
+const { staleInstalls, missingWebsfm, WEBSFM_DIST } = require('./scripts/lib/installedPackages.cjs');
 
 // A build ships what node_modules holds: a package that is not the lockfile's release stops it (run npm ci)
 const stale = staleInstalls(__dirname);
@@ -35,6 +35,11 @@ async function minifyPotreeScript(content) {
     return result.code;
 }
 const isProduction = process.env.NODE_ENV === 'production';
+
+// A release always ships WebSfM; a development build works without it
+const noWebsfm = missingWebsfm(__dirname);
+if (noWebsfm && isProduction) throw new Error(noWebsfm);
+if (noWebsfm) console.warn(`Warning: ${noWebsfm}`);
 
 // Text assets worth a precompressed twin
 const COMPRESSIBLE = /\.(js|css|html|svg|wasm|json|txt|xml|ttf)$/i;
@@ -298,8 +303,8 @@ module.exports = {
                 { from: 'node_modules/bm3d-viewer/dist/corto-worker.js', to: 'wasm/bm3d/corto-worker.js' },
                 { from: 'node_modules/bm3d-viewer/dist/corto.wasm', to: 'wasm/bm3d/corto.wasm' },
                 // WebSfM, the application of local processing: a built site of its own, served at /websfm/. Its scripts
-                // are minified already. A checkout whose node_modules has no release of it still builds
-                { from: 'node_modules/websfm-hub/dist', to: 'websfm', noErrorOnMissing: true, info: { minimized: true } }
+                // are minified already
+                { from: WEBSFM_DIST, to: 'websfm', noErrorOnMissing: !isProduction, info: { minimized: true } }
             ]
         }),
         // CSS extraction for production builds

@@ -9,17 +9,23 @@
             The photos could not be listed: {{ error }}
             <Button size="small" severity="secondary" label="Try again" class="ms-2" data-test="retry" @click="load" />
         </MessageBox>
+        <MessageBox v-else-if="!summary.count && withoutHash" severity="error" data-test="no-hashes">
+            {{ countOf(withoutHash, 'photo') }} selected. The dataset has no checksum for any of them, so their download cannot
+            be checked and they cannot be processed on this computer.
+        </MessageBox>
         <MessageBox v-else-if="!summary.count" severity="warn" data-test="no-photos">
             There are no photos in this selection.
         </MessageBox>
         <MessageBox v-else-if="!summary.pixels" severity="error" data-test="no-sizes">
             {{ countOf(summary.count, 'photo') }} selected. The dataset has no size in pixels for any of them, so it cannot be
             checked whether this computer can process them.
+            <template v-if="withoutHash">{{ leftOut }}</template>
         </MessageBox>
         <template v-else>
             <p class="lp-facts" data-test="facts">
                 {{ countOf(summary.count, 'photo') }}, {{ megapixels }} MP each on average, {{ formatBytes(summary.bytes) }} to download.
             </p>
+            <MessageBox v-if="withoutHash" severity="warn" class="mb-2" data-test="without-hash">{{ leftOut }}</MessageBox>
             <MessageBox v-if="summary.unknownSizes" severity="warn" class="mb-2" data-test="unknown-sizes">
                 {{ countOf(summary.unknownSizes, 'photo') }} with no size in the dataset, counted as the largest known one.
             </MessageBox>
@@ -125,6 +131,8 @@ const loading = ref(false);
 const error = ref('');
 const problem = ref('');
 const photos = shallowRef([]);
+/** How many photos of the selection cannot be used, as the dataset has no hash of them */
+const withoutHash = ref(0);
 const gcpFiles = shallowRef([]);
 const computer = shallowRef(null);
 const detail = ref(DEFAULT_DETAIL);
@@ -133,6 +141,7 @@ const confirmed = ref(false);
 const gcpChoice = ref(null);
 
 const summary = computed(() => summarizePhotos(photos.value));
+const leftOut = computed(() => `${countOf(withoutHash.value, 'photo')} with no checksum in the dataset, left out: the download cannot be checked.`);
 const megapixels = computed(() => formatNumber(summary.value.pixels / summary.value.count / 1e6, 1, { trim: true }));
 const capacity = computed(() => (computer.value && summary.value.pixels
     ? assessCapacity(summary.value, { ...computer.value, ...server, detail: detail.value })
@@ -148,6 +157,7 @@ async function load() {
     try {
         const [selection, probed] = await Promise.all([collectPhotos(props.dataset, props.files, { signal }), probeComputer()]);
         photos.value = selection.photos;
+        withoutHash.value = selection.withoutHash;
         gcpFiles.value = selection.gcpFiles;
         computer.value = probed;
     } catch (e) {

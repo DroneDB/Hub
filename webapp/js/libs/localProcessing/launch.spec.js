@@ -10,7 +10,7 @@ const dataset = (userId = 'user-1') => ({ org: 'acme', ds: 'quarry', registry: {
 const LAUNCH = {
     folder: 'flight-1', photos: [{ path: 'flight-1/DJI_0001.JPG', hash: 'abc', size: 8, width: 4, height: 3 }],
     gcpFile: 'flight-1/gcp_list.txt', project: null,
-    limits: { memBudgetGb: 2, maxPhotos: 77, maxGigapixels: 0.087, detail: 'medium', meshQuality: 'low' }
+    limits: { memBudgetGb: 2, maxPhotos: 77, maxGigapixels: 0.087, detail: 'medium', meshQuality: 'low', maxDetail: 'medium' }
 };
 const records = () => Object.keys(localStorage).filter(k => k.startsWith(LAUNCH_KEY_PREFIX));
 

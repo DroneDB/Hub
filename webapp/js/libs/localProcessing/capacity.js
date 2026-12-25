@@ -105,7 +105,8 @@ export function launchLimits(computer, server, detail) {
         maxPhotos: binding(countLimits(computer, server)).max,
         maxGigapixels: cls.maxMegapixels / 1000,
         detail,
-        meshQuality: cls.meshQuality
+        meshQuality: cls.meshQuality,
+        maxDetail: cls.maxDetail
     };
 }
 

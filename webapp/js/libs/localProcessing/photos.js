@@ -47,6 +47,7 @@ const byPath = (/** @type {string} */ a, /** @type {string} */ b) => (a < b ? -1
  * The photos of the selected files and folders, without the results of earlier runs and the files the Registry says are
  * not photos, and the ground control files among them. A photo selected both alone and with its folder counts once.
  * The list of the preview is capped, so only what it leaves out is read from it.
+ * WebSfM refuses a launch with a photo that has no hash, as it checks each download against it: those are only counted.
  * @param {any} dataset
  * @param {any[]} files  the selected items of the explorer
  * @param {{ signal?: AbortSignal }} [options]
@@ -66,14 +67,15 @@ export async function collectPhotos(dataset, files, { signal } = {}) {
 
     const excluded = new Set(preview.exclude);
     const isKept = (/** @type {string} */ path) => !excluded.has(path) && !isHeld(excluded, path);
-    const photos = new Map([...alone.filter(isPhoto), ...found.flat()]
-        // WebSfM refuses a launch with a photo that has no hash: it checks each download against it
-        .filter(entry => entry.hash && isKept(entry.path))
+    const kept = new Map([...alone.filter(isPhoto), ...found.flat()]
+        .filter(entry => isKept(entry.path))
         .map(entry => [entry.path, photoOf(entry)]));
+    const photos = [...kept.values()].filter(photo => photo.hash);
     const gcpFiles = new Set([...alone, ...control.flat()].map(entry => entry.path).filter(path => isGcpFile(path) && isKept(path)));
 
     return {
-        photos: [...photos.values()].sort((a, b) => byPath(a.path, b.path)),
+        photos: photos.sort((a, b) => byPath(a.path, b.path)),
+        withoutHash: kept.size - photos.length,
         gcpFiles: [...gcpFiles].sort(byPath)
     };
 }

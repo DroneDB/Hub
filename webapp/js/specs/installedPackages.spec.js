@@ -6,7 +6,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { staleInstalls } from '../../../scripts/lib/installedPackages.cjs';
+import { WEBSFM_DIST, missingWebsfm, staleInstalls } from '../../../scripts/lib/installedPackages.cjs';
 
 const ROOT = path.resolve(__dirname, '../../..');
 
@@ -44,6 +44,15 @@ describe('installed packages', () => {
     it('passes a tree that matches the lockfile', () => {
         const root = project({ deps: { vue: '^3.5.0' }, locked: { vue: '3.5.13' }, installed: { vue: '3.5.13' } });
         expect(staleInstalls(root)).toEqual([]);
+    });
+
+    it('tells a tree with no page of WebSfM, also when its folder is there', () => {
+        const root = project({});
+        expect(missingWebsfm(root)).toContain('websfm-hub');
+        fs.mkdirSync(path.join(root, WEBSFM_DIST), { recursive: true });
+        expect(missingWebsfm(root)).toContain('index.html is missing');
+        fs.writeFileSync(path.join(root, WEBSFM_DIST, 'index.html'), '');
+        expect(missingWebsfm(root)).toBeNull();
     });
 
     it('holds for this tree, which webpack builds from', () => {
