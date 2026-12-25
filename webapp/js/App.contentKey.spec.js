@@ -37,7 +37,8 @@ async function mountApp() {
         }
         return stubs.get(component);
     };
-    const routes = createAppRouter().getRoutes().map(({ path, name, meta, components }) => ({
+    // A redirect has no page
+    const routes = createAppRouter().getRoutes().filter(route => !route.redirect).map(({ path, name, meta, components }) => ({
         path, name, meta,
         components: { header: { render: () => null }, content: stubOf(/** @type {any} */ (components).content) }
     }));
@@ -58,6 +59,24 @@ describe('the content key of the app', () => {
             await flushPromises();
         }
         expect(log).toEqual({ mounted: 1, unmounted: 0 });
+    });
+
+    it('keeps a page whose paths are its tabs from one tab to another, and back', async () => {
+        const { router, log } = await mountApp();
+        await router.push('/admin/jobs');
+        await flushPromises();
+        const before = { ...log };
+        for (const path of ['/admin/jobs/tasks?state=Failed', '/admin/jobs/queues', '/admin/jobs']) {
+            await router.push(path);
+            await flushPromises();
+        }
+        expect(log).toEqual(before);
+        // Any other route is a page for each path: that of one organization is not that of another
+        for (const path of ['/r/acme', '/r/other']) {
+            await router.push(path);
+            await flushPromises();
+        }
+        expect(log).toEqual({ mounted: before.mounted + 2, unmounted: before.unmounted + 2 });
     });
 
     it('makes the page again for another dataset', async () => {

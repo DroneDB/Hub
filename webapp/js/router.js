@@ -17,7 +17,7 @@ const Upload = () => import(/* webpackChunkName: "upload" */ '@/features/upload/
 const NotFound = () => import(/* webpackChunkName: "notfound" */ '@/layout/NotFound.vue');
 const Account = () => import(/* webpackChunkName: "account" */ '@/features/account/AccountPage.vue');
 const Users = () => import(/* webpackChunkName: "admin" */ '@/features/admin/UsersPage.vue');
-const AdminTasks = () => import(/* webpackChunkName: "admin" */ '@/features/admin/TasksPage.vue');
+const AdminJobs = () => import(/* webpackChunkName: "admin" */ '@/features/admin/jobs/JobsPage.vue');
 const AdminConfig = () => import(/* webpackChunkName: "admin" */ '@/features/admin/AdminConfig.vue');
 const Potree = () => import(/* webpackChunkName: "pointcloud" */ '@/features/viewers/pointcloud/PotreeViewer.vue');
 const Model = () => import(/* webpackChunkName: "model" */ '@/features/viewers/model/ModelViewer.vue');
@@ -147,7 +147,9 @@ export function createAppRouter(embed = false) {
         { path: '/r', name: 'Organizations', components: viewsFor(Organizations), meta: { title: 'Organizations' } },
         { path: '/upload', name: 'Upload', components: viewsFor(Upload), meta: { title: 'Upload', requiresAuth: true } },
         { path: '/admin/users', name: 'Users', components: viewsFor(Users), meta: { title: 'Users', requiresAdmin: true } },
-        { path: '/admin/tasks', name: 'AdminTasks', components: viewsFor(AdminTasks), meta: { title: 'Tasks', requiresAdmin: true } },
+        { path: '/admin/jobs/:tab?', name: 'AdminJobs', components: viewsFor(AdminJobs), meta: { title: 'Jobs', requiresAdmin: true, onePage: true } },
+        // The task list moved to a tab of the Jobs console: old links keep their query and hash
+        { path: '/admin/tasks', redirect: { path: '/admin/jobs/tasks' } },
         { path: '/admin/config', name: 'AdminConfig', components: viewsFor(AdminConfig), meta: { title: 'Configuration', requiresAdmin: true } },
         { path: '/account', name: 'Account', components: viewsFor(Account), meta: { title: 'Account', requiresAuth: true } },
         { path: '/', name: 'LoginHome', components: viewsFor(Login), meta: { title: 'Login' } },

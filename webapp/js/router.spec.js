@@ -20,14 +20,26 @@ describe('createAppRouter: the notices', () => {
 
     it('shows a notice of the address once and removes it from the address', async () => {
         const router = createAppRouter();
-        await router.push('/r?notice=denied:AdminTasks&q=1');
+        await router.push('/r?notice=denied:AdminJobs&q=1');
         expect(router.currentRoute.value.name).toBe('Organizations');
         expect(warn).toHaveBeenCalledOnce();
-        expect(warn).toHaveBeenCalledWith('You need administrator rights to open Tasks.', { summary: 'No access' });
+        expect(warn).toHaveBeenCalledWith('You need administrator rights to open Jobs.', { summary: 'No access' });
         expect(currentPath()).toBe('/r?q=1');
         // Opening the address again says nothing
         await router.replace(currentPath());
         expect(warn).toHaveBeenCalledOnce();
+    });
+});
+
+describe('createAppRouter: the old address of the task list', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it('goes to the Tasks tab of the Jobs console with its filters and hash, which the sign-in returns to', async () => {
+        globalThis.HubOptions = {};
+        const router = createAppRouter();
+        await router.push('/admin/tasks?state=Failed&userId=u1#top');
+        expect(router.currentRoute.value.name).toBe('Login');
+        expect(router.currentRoute.value.query.redirect).toBe('/admin/jobs/tasks?state=Failed&userId=u1#top');
     });
 });
 
@@ -117,7 +129,7 @@ describe('createAppRouter: embedded pages', () => {
         globalThis.HubOptions = {};
     });
 
-    const refused = ['/login', '/', '/upload', '/account', '/admin/users', '/admin/tasks', '/admin/config', '/r', '/r/acme',
+    const refused = ['/login', '/', '/upload', '/account', '/admin/users', '/admin/jobs', '/admin/jobs/tasks', '/admin/config', '/r', '/r/acme',
         '/r/acme/site', '/r/acme/site/reports/r_k3x9q2m7'];
 
     it.each(refused)('refuses %s: the page shows Not Found, not the page or the sign-in', async path => {

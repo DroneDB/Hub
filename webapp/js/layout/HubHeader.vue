@@ -403,7 +403,7 @@ export default {
                     account: () => this.manageAccount(),
                     preferences: () => this.openPreferences(),
                     users: () => this.manageUsers(),
-                    tasks: () => this.adminTasks(),
+                    jobs: () => this.adminJobs(),
                     config: () => this.adminConfig(),
                     logout: () => this.logout()
                 }
@@ -525,8 +525,8 @@ export default {
         manageUsers: function () {
             this.$router.push({ name: "Users" });
         },
-        adminTasks: function () {
-            this.$router.push({ name: "AdminTasks" });
+        adminJobs: function () {
+            this.$router.push({ name: "AdminJobs" });
         },
         adminConfig: function () {
             this.$router.push({ name: "AdminConfig" });

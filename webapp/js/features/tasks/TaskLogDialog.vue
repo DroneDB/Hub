@@ -32,11 +32,7 @@
 import Window from '@/components/HubWindow.vue';
 import Button from 'primevue/button';
 import ToggleSwitch from 'primevue/toggleswitch';
-import { utcClockToLocal } from '@/libs/format';
-import { droppedHeadLines, lineOffset } from './logTail';
-
-// The "[HH:mm:ss]" the Registry writes at the start of a log line, in UTC (LogRingBuffer)
-const UTC_LINE_TIME = /^\[(\d{2}:\d{2}:\d{2})\]/gm;
+import { droppedHeadLines, lineOffset, localLineTimes } from './logTail';
 
 /**
  * Presentational task log viewer dialog with auto-refresh and auto-scroll.
@@ -79,7 +75,7 @@ export default {
 
     computed: {
         shownText() {
-            return this.logText.replace(UTC_LINE_TIME, (_, clock) => `[${utcClockToLocal(clock)}]`);
+            return localLineTimes(this.logText);
         }
     },
 

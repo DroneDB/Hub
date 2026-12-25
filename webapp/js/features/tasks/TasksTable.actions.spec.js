@@ -106,3 +106,30 @@ describe('TasksTable, what a row names and shows', () => {
         expect(tr.find('.duration.running').text()).toContain('waiting');
     });
 });
+
+// The dataset page renders the table without them; the Jobs console asks for both
+describe('TasksTable, selection and row click', () => {
+    const task = { ...base, taskId: 't1', state: 'Failed', targetLabel: 'a.tif', actions: ['viewLog'] };
+
+    it('has no check box and opens nothing unless the parent asks', async () => {
+        const tr = row(task);
+        expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false);
+        await tr.trigger('click');
+        expect(wrapper.emitted('row-click')).toBeUndefined();
+    });
+
+    it('selects rows and opens one by a click on it, not by a click among its buttons', async () => {
+        wrapper = mount(TasksTable, {
+            props: { tasks: [task], tools: [], rows: 10, selectable: true, rowClickable: true },
+            global: { plugins: [PrimeVue] }
+        });
+        await wrapper.find('tbody input[type="checkbox"]').trigger('change');
+        expect(wrapper.emitted('update:selection')).toEqual([[[task]]]);
+
+        await wrapper.find('tbody td.col-actions').trigger('click');
+        expect(wrapper.emitted('row-click')).toBeUndefined();
+        await wrapper.find('tbody td.col-tool').trigger('click');
+        await wrapper.find('.row-open').trigger('click');
+        expect(wrapper.emitted('row-click')).toEqual([[task], [task]]);
+    });
+});

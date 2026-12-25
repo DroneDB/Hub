@@ -1,5 +1,5 @@
 <template>
-    <div class="tasks-table" :class="{ 'with-names': showDataset || showOwner }">
+    <div class="tasks-table" :class="{ 'with-names': showDataset || showOwner, 'rows-clickable': rowClickable }">
         <!-- Skeleton while first load is in flight -->
         <DataTable v-if="loading && tasks.length === 0" :value="skeletonRows" striped-rows :class="STACKED_TABLE_CLASS">
             <Column header="State" class="col-fit" v-bind="stackedColumn('State')"><template #body><Skeleton width="2rem" height="1.5rem" /></template></Column>
@@ -23,13 +23,16 @@
                    :lazy="lazy" :total-records="lazy ? totalRecords : undefined" :first="lazy ? first : undefined"
                    :sort-field="lazy ? sortField : 'createdAt'" :sort-order="lazy ? sortOrder : -1"
                    scrollable scroll-height="flex"
+                   :data-key="selectable ? 'taskId' : undefined" :selection="selectable ? selection : undefined"
                    :paginator="lazy"
                    :paginator-template="`FirstPageLink PrevPageLink PageLinks NextPageLink LastPageLink${$slots.paginatorend ? '' : ' RowsPerPageDropdown'}`"
                    :rows="lazy ? rows : undefined"
                    :rows-per-page-options="lazy && !$slots.paginatorend ? rowsPerPageOptions : undefined"
-                   :page-link-size="3" @page="onPage" @sort="onSort">
+                   :page-link-size="3" @page="onPage" @sort="onSort" @row-click="onRowClick"
+                   @update:selection="rows => $emit('update:selection', rows)">
             <!-- The parent's own page size select in place of the paginator's (Admin > Tasks labels the size that fits) -->
             <template v-if="$slots.paginatorend" #paginatorend><slot name="paginatorend" /></template>
+            <Column v-if="selectable" selection-mode="multiple" class="col-fit col-select" v-bind="stackedColumn()" />
             <Column field="state" header="State" sortable class="col-fit" v-bind="stackedColumn('State', undefined, {}, sortableHeaderPt(stacked))">
                 <template #body="slotProps">
                     <Tag :severity="stateTag(slotProps.data).severity"
@@ -41,7 +44,10 @@
             <Column field="toolId" header="Tool" sortable class="col-tool" v-bind="stackedColumn(undefined, undefined, {}, sortableHeaderPt(stacked))">
                 <template #body="slotProps">
                     <div class="tool-cell" :title="taskTarget(slotProps.data)">
-                        <strong>{{ toolTitle(slotProps.data.toolId, tools) }}</strong>
+                        <!-- The keyboard's way into a row that a click opens -->
+                        <RowOpenButton v-if="rowClickable" :aria-label="openLabel(slotProps.data)"
+                                       @click="$emit('row-click', slotProps.data)">{{ toolTitle(slotProps.data.toolId, tools) }}</RowOpenButton>
+                        <strong v-else>{{ toolTitle(slotProps.data.toolId, tools) }}</strong>
                         <span class="muted"> v{{ slotProps.data.version }}</span>
                         <small v-if="taskTarget(slotProps.data)" class="path-details">{{ targetText(slotProps.data) }}</small>
                         <!-- On a phone the card has the room for the whole target -->
@@ -127,7 +133,7 @@
                            data-testid="task-waiting">waited {{ taskWaiting(slotProps.data) }}</small>
                 </template>
             </Column>
-            <Column header="Actions" class="col-fit" v-bind="stackedColumn()">
+            <Column header="Actions" class="col-fit col-actions" v-bind="stackedColumn()">
                 <template #body="slotProps">
                     <div class="task-actions">
                         <Button v-if="offers(slotProps.data, 'viewLog')" size="small" severity="secondary" icon="fa-solid fa-terminal"
@@ -161,6 +167,7 @@ import Column from 'primevue/column';
 import Skeleton from 'primevue/skeleton';
 import ProgressBar from 'primevue/progressbar';
 import EmptyState from '@/components/EmptyState.vue';
+import RowOpenButton from '@/components/RowOpenButton.vue';
 import { stackedColumn, sortableHeaderPt, STACKED_TABLE_CLASS } from '@/libs/responsiveColumns';
 import { useStackedLayout } from '@/composables/useStackedLayout';
 import { datasetLocation } from '@/libs/dataset/datasetLinks';
@@ -174,12 +181,13 @@ import { offersAction } from '@/composables/useTaskActions';
  * admin Tasks dashboard. Contains no fetch logic: data, loading and
  * paging are driven by the parent via props/events. The action buttons of a row
  * are the ones the server lists in its `actions`; the parent runs
- * them through useTaskActions.
+ * them through useTaskActions. A parent may ask for a selection of rows (`selectable`, `selection`) and for rows that
+ * open on a click (`row-clickable`); without them the table has neither.
  */
 export default {
     name: 'TasksTable',
 
-    components: { Button, EmptyState, Tag, DataTable, Column, Skeleton, ProgressBar, RouterLink },
+    components: { Button, EmptyState, RowOpenButton, Tag, DataTable, Column, Skeleton, ProgressBar, RouterLink },
 
 
     props: {
@@ -206,10 +214,15 @@ export default {
         // Ids of the tasks a cancel or a retry is running on: those rows' Cancel and Retry are disabled
         busyTaskIds: { type: Array, default: () => [] },
         // Current page offset (0-based), controlled by parent for client-side pagination.
-        currentPageFirst: { type: Number, default: 0 }
+        currentPageFirst: { type: Number, default: 0 },
+        // A check box on each row and in the header; the parent keeps the selected rows
+        selectable: { type: Boolean, default: false },
+        selection: { type: Array, default: () => [] },
+        // A click on a row, or on the name of its tool, emits `row-click` with its task
+        rowClickable: { type: Boolean, default: false }
     },
 
-    emits: ['view-log', 'download-result', 'cancel', 'retry', 'delete', 'page', 'sort', 'clear-filters'],
+    emits: ['view-log', 'download-result', 'cancel', 'retry', 'delete', 'page', 'sort', 'clear-filters', 'update:selection', 'row-click'],
 
     setup() {
         // Secondary columns leave a narrow table; below `sm` every row is a stacked card with all of them,
@@ -265,6 +278,16 @@ export default {
         /** Whether a cancel or a retry of the row's task is running. */
         isBusy(task) {
             return this.busyTaskIds.includes(task.taskId);
+        },
+
+        openLabel(task) {
+            const target = this.taskTarget(task);
+            return `Open the ${this.toolTitle(task.toolId, this.tools)} job${target ? ` on ${target}` : ''}`;
+        },
+
+        onRowClick({ originalEvent, data }) {
+            // The space around a check box and around the buttons of a row is theirs
+            if (this.rowClickable && !originalEvent?.target?.closest?.('.col-select, .col-actions')) this.$emit('row-click', data);
         },
 
         /** The target of a row: the tool's label as it is, else the shortened path. */
@@ -392,6 +415,10 @@ export default {
 .tool-cell {
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.rows-clickable :deep(tbody > tr) {
+    cursor: pointer;
 }
 
 /* In a table (not a phone card) the text columns stop at their widths, on one line, and Progress has the width of

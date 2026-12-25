@@ -69,7 +69,7 @@ const editEmailSetting = async value => {
     await wrapper.findComponent(Select).vm.$emit('update:modelValue', value);
     await flushPromises();
 };
-const tasks = { path: '/admin/tasks', fullPath: '/admin/tasks' };
+const tasks = { path: '/admin/jobs/tasks', fullPath: '/admin/jobs/tasks' };
 const here = { path: '/admin/config', fullPath: '/admin/config' };
 
 beforeEach(() => {

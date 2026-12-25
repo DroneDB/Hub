@@ -159,7 +159,7 @@ export function isActiveTaskState(state, states) {
     return s ? !s.terminal : true;
 }
 
-/** @param {string|null|undefined} value */
+/** @param {Date|string|null|undefined} value */
 export const taskDateTime = value => formatDateTime(value, { seconds: true });
 
 /** @param {string|null|undefined} value */

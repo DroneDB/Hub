@@ -26,7 +26,7 @@ function appRouter(auth) {
             { path: '/login', name: 'Login', component: Page, meta: { title: 'Login' } },
             { path: '/account', name: 'Account', component: Page, meta: { title: 'Account', requiresAuth: true } },
             { path: '/admin/users', name: 'Users', component: Page, meta: { title: 'Users', requiresAdmin: true } },
-            { path: '/admin/tasks', name: 'AdminTasks', component: Page, meta: { title: 'Tasks', requiresAdmin: true } }
+            { path: '/admin/jobs/:tab?', name: 'AdminJobs', component: Page, meta: { title: 'Jobs', requiresAdmin: true } }
         ]
     });
     router.beforeEach(to => guard(to, auth));
@@ -107,7 +107,7 @@ describe('guard', () => {
 
 describe('deniedLocation', () => {
     it('is the location of the guard, for the 403 of an admin page', () => {
-        expect(deniedLocation('AdminTasks')).toEqual({ name: 'Organizations', query: { notice: 'denied:AdminTasks' } });
+        expect(deniedLocation('AdminJobs')).toEqual({ name: 'Organizations', query: { notice: 'denied:AdminJobs' } });
         globalThis.HubOptions = { singleOrganization: 'acme' };
         expect(deniedLocation('Users')).toEqual({ name: 'Datasets', params: { org: 'acme' }, query: { notice: 'denied:Users' } });
     });

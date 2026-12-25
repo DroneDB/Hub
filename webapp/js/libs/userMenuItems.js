@@ -42,7 +42,7 @@ import { APPEARANCES } from '@/libs/colorScheme';
  * @property {StorageInfo|null} storage  null: not read, or hidden
  * @property {Versions|null} [versions]  the running versions (an administrator sees them, with System health)
  * @property {string} [appearance]  the Appearance choice in force (System, Light, Dark), which the Theme row names
- * @property {Record<'myDatasets'|'upload'|'storage'|'account'|'preferences'|'users'|'tasks'|'config'|'logout', () => void>} run
+ * @property {Record<'myDatasets'|'upload'|'storage'|'account'|'preferences'|'users'|'jobs'|'config'|'logout', () => void>} run
  *   what each entry does
  */
 
@@ -107,7 +107,7 @@ export function themeEntry(appearance) {
 /**
  * The user menu, in groups. The first entry names the user (disabled). The Account group has the user's datasets,
  * Upload (unless creating datasets is off), their storage, My Account (a local user), Theme, Preferences and Logout; the
- * Administration group, for an administrator, has Users (local authentication), Tasks, Configuration, and the
+ * Administration group, for an administrator, has Users (local authentication), Jobs, Configuration, and the
  * Hangfire, API documentation and System health pages, which open in a new tab (their names say so), and the
  * running versions on a line of their own.
  * @param {MenuState} state
@@ -138,7 +138,7 @@ export function userMenuItems(state) {
         /** @type {MenuItem[]} */
         const admin = [];
         if (usersManagement) admin.push({ label: 'Manage Users', icon: 'fa-solid fa-users', command: run.users });
-        admin.push({ label: 'Tasks', icon: 'fa-solid fa-list-check', command: run.tasks });
+        admin.push({ label: 'Jobs', icon: 'fa-solid fa-list-check', command: run.jobs });
         admin.push({ label: 'Configuration', icon: 'fa-solid fa-gear', command: run.config });
         admin.push(externalEntry('Hangfire', 'fa-solid fa-fire', '/hangfire'));
         admin.push(externalEntry('API Docs', 'fa-solid fa-code', '/scalar/v1'));
