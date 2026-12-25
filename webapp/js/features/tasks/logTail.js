@@ -1,3 +1,5 @@
+import { utcClockToLocal } from '@/libs/format';
+
 /**
  * The log of a task reaches the Hub as its last lines only (the Registry keeps a ring of them): once the log is
  * longer than the ring, every refresh drops lines at the head as it adds lines at the end, and the text keeps about
@@ -32,4 +34,16 @@ export function lineOffset(lines, index) {
     let offset = 0;
     for (let i = 0; i < index; i++) offset += lines[i].length + 1;
     return offset;
+}
+
+/** The "[HH:mm:ss]" the Registry writes at the start of a log line, in UTC (LogRingBuffer) */
+const UTC_LINE_TIME = /^\[(\d{2}:\d{2}:\d{2})\]/gm;
+
+/**
+ * The text of a log with the time at the start of each line in local time.
+ * @param {string} text
+ * @returns {string}
+ */
+export function localLineTimes(text) {
+    return text.replace(UTC_LINE_TIME, (_, clock) => `[${utcClockToLocal(clock)}]`);
 }

@@ -85,7 +85,7 @@ for (const viewport of VIEWPORTS) {
 
     test(`${at}: the admin tables take the whole width and do not scroll horizontally`, async () => {
         const page = await newPage(viewport);
-        for (const [route, selector] of [['/admin/users', '#users table'], ['/admin/tasks', '.admin-tasks-page table']]) {
+        for (const [route, selector] of [['/admin/users', '#users table'], ['/admin/jobs/tasks', '.jobs-page table']]) {
             await page.goto(`${URL_}${route}`);
             await appReady(page);
             await page.waitForSelector(selector, { timeout: 30000 });

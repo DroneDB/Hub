@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { userMenuItems, primaryNavItems, storageEntry, themeEntry, versionsLine } from './userMenuItems';
 
 const run = () => ({
-    myDatasets: vi.fn(), upload: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), tasks: vi.fn(), config: vi.fn(), logout: vi.fn()
+    myDatasets: vi.fn(), upload: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), jobs: vi.fn(), config: vi.fn(), logout: vi.fn()
 });
 const state = (over = {}) => ({
     loggedIn: true, username: 'maria', isAdmin: false, accountManagement: true, usersManagement: true, fileUploads: true, storage: null, run: run(), ...over
@@ -35,9 +35,9 @@ describe('userMenuItems', () => {
         const items = userMenuItems(state({ isAdmin: true }));
         expect(items.map(i => i.label)).toEqual(['maria - admin', 'Administration', 'Account']);
         const admin = group(items, 'Administration').items;
-        expect(labels(admin)).toEqual(['Manage Users', 'Tasks', 'Configuration', 'Hangfire', 'API Docs', 'System health']);
+        expect(labels(admin)).toEqual(['Manage Users', 'Jobs', 'Configuration', 'Hangfire', 'API Docs', 'System health']);
         // The administrator's entries are not among the account's, nor the account's among them
-        expect(labels(group(items, 'Account').items)).not.toContain('Tasks');
+        expect(labels(group(items, 'Account').items)).not.toContain('Jobs');
         expect(labels(admin)).not.toContain('Preferences');
         // The pages of Hangfire and the API open in a new tab, safely
         expect(admin.find(i => i.label === 'Hangfire')).toMatchObject({ url: '/hangfire', target: '_blank', rel: 'noopener' });
@@ -51,7 +51,7 @@ describe('userMenuItems', () => {
 
     it('has no Manage Users without local authentication, and no My Account for a remote user', () => {
         const items = userMenuItems(state({ isAdmin: true, usersManagement: false, accountManagement: false }));
-        expect(labels(group(items, 'Administration').items)).toEqual(['Tasks', 'Configuration', 'Hangfire', 'API Docs', 'System health']);
+        expect(labels(group(items, 'Administration').items)).toEqual(['Jobs', 'Configuration', 'Hangfire', 'API Docs', 'System health']);
         expect(labels(group(items, 'Account').items)).not.toContain('My Account');
     });
 
@@ -60,7 +60,7 @@ describe('userMenuItems', () => {
         const items = userMenuItems(s);
         const all = items.flatMap(i => i.items ?? [i]);
         for (const [label, key] of [['My Datasets', 'myDatasets'], ['Upload', 'upload'], ['My Account', 'account'], ['Preferences', 'preferences'],
-            ['Logout', 'logout'], ['Manage Users', 'users'], ['Tasks', 'tasks'], ['Configuration', 'config']]) {
+            ['Logout', 'logout'], ['Manage Users', 'users'], ['Jobs', 'jobs'], ['Configuration', 'config']]) {
             all.find(i => i.label === label).command();
             expect(s.run[key]).toHaveBeenCalledTimes(1);
         }

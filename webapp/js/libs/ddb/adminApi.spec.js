@@ -17,6 +17,14 @@ describe('AdminApi.adminTasks', () => {
         expect(getRequest).toHaveBeenCalledWith('/sys/tasks?toolId=zip&state=Failed&userId=u1&skip=20&take=25&sortField=state&sortOrder=asc');
     });
 
+    it('sends the slow flag as 1, a list of ids joined, and nothing for a flag that is off', async () => {
+        const { admin, getRequest } = api();
+        await admin.adminTasks({ slow: true, ids: ['1', '2'], skip: 0, take: 10 });
+        await admin.adminTasks({ slow: false, ids: [], skip: 0, take: 10 });
+        expect(getRequest).toHaveBeenNthCalledWith(1, '/sys/tasks?slow=1&ids=1%2C2&skip=0&take=10');
+        expect(getRequest).toHaveBeenNthCalledWith(2, '/sys/tasks?skip=0&take=10');
+    });
+
     it('sends no order when none is given, and no empty filter', async () => {
         const { admin, getRequest } = api();
         await admin.adminTasks({ toolId: '', skip: 0, take: 10 });

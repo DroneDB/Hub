@@ -1,6 +1,23 @@
 /**
- * User, role and task administration: `reg.admin`.
+ * User, role, task and job administration: `reg.admin`.
  */
+
+/** @typedef {import('@/libs/jobs/types').JobsSnapshot} JobsSnapshot */
+
+/**
+ * `endpoint` with the given values as its query; an absent or empty value is left out, a list is joined with commas.
+ * @param {string} endpoint
+ * @param {Record<string, unknown>} values
+ */
+function withQuery(endpoint, values) {
+    const q = new URLSearchParams();
+    for (const [key, value] of Object.entries(values)) {
+        const text = Array.isArray(value) ? value.join(',') : value;
+        if (text !== undefined && text !== null && text !== '') q.append(key, String(text));
+    }
+    const query = q.toString();
+    return query ? `${endpoint}?${query}` : endpoint;
+}
 
 export default class AdminApi {
     /** @param {import('./registry').default} registry */
@@ -57,27 +74,123 @@ export default class AdminApi {
     }
 
     /**
-     * Lists all tasks across all users and datasets (admin only).
+     * Lists all tasks across all users and datasets (admin only). Every filter given applies.
      * @param {Object} [filter]
      * @param {string} [filter.toolId]
      * @param {string} [filter.state]
      * @param {string} [filter.userId]
+     * @param {'node'} [filter.waiting] only the tasks that wait for a processing node
+     * @param {string} [filter.queue]
+     * @param {string} [filter.orgSlug]
+     * @param {string} [filter.dsSlug]
+     * @param {string} [filter.nodeId]
+     * @param {string} [filter.created] a window of creation: 1h, 24h, 7d, 30d or `<from>..<to>` (UTC)
+     * @param {string} [filter.finished] the same, of the finish
+     * @param {boolean} [filter.slow] only the runs longer than the run p95 of their tool
+     * @param {string} [filter.q] part of the path, target label, dataset or error message
+     * @param {string[]} [filter.ids] only these tasks (at most 50)
      * @param {number} [filter.skip]
      * @param {number} [filter.take]
      * @param {string} [filter.sortField] the column to order by: createdAt (the default), state or toolId
      * @param {'asc'|'desc'} [filter.sortOrder] the direction (descending by default)
      * @returns {Promise<Object>} { items, total, skip, take }
      */
-    async adminTasks({ toolId, state, userId, skip = 0, take = 50, sortField, sortOrder } = {}) {
-        const q = new URLSearchParams();
-        if (toolId) q.append('toolId', toolId);
-        if (state) q.append('state', state);
-        if (userId) q.append('userId', userId);
-        q.append('skip', String(skip));
-        q.append('take', String(take));
-        if (sortField) q.append('sortField', sortField);
-        if (sortOrder) q.append('sortOrder', sortOrder);
-        return this.registry.getRequest(`/sys/tasks?${q}`);
+    async adminTasks({ toolId, state, userId, waiting, queue, orgSlug, dsSlug, nodeId, created, finished, slow, q, ids,
+        skip = 0, take = 50, sortField, sortOrder } = {}) {
+        return this.registry.getRequest(withQuery('/sys/tasks', {
+            toolId, state, userId, waiting, queue, orgSlug, dsSlug, nodeId, created, finished, slow: slow ? '1' : null, q, ids,
+            skip, take, sortField, sortOrder
+        }));
+    }
+
+    // Jobs console
+
+    /** The live picture of the jobs, as the event stream sends it. @returns {Promise<JobsSnapshot>} */
+    async jobsOverview() {
+        return this.registry.getRequest('/sys/jobs/overview');
+    }
+
+    /** The slot use and the throughput per queue. @returns {Promise<import('@/libs/jobs/types').JobsQueuesInfo>} */
+    async jobsQueues() {
+        return this.registry.getRequest('/sys/jobs/queues');
+    }
+
+    /**
+     * Succeeded and failed tasks per time bucket.
+     * @param {{ range: import('@/libs/jobs/types').MetricsRange, bucket?: string, group?: import('@/libs/jobs/types').MetricsGroup }} query
+     * @returns {Promise<import('@/libs/jobs/types').JobsMetrics>}
+     */
+    async jobsMetrics({ range, bucket, group }) {
+        return this.registry.getRequest(withQuery('/sys/jobs/metrics', { range, bucket, group }));
+    }
+
+    /** Who failed and who created most in the last 24 hours. @returns {Promise<import('@/libs/jobs/types').JobsTopMetrics>} */
+    async jobsTopMetrics() {
+        return this.registry.getRequest('/sys/jobs/metrics/top');
+    }
+
+    /**
+     * The jobs that are not tasks, of one state at a time.
+     * @param {{ state?: import('@/libs/jobs/types').SystemJobState, type?: import('@/libs/jobs/types').SystemJobType,
+     *   queue?: string, from?: number }} [query]  from: the `next` of the previous answer
+     * @returns {Promise<import('@/libs/jobs/types').SystemJobPage>}
+     */
+    async jobsSystem({ state, type, queue, from } = {}) {
+        return this.registry.getRequest(withQuery('/sys/jobs/system', { state, type, queue, from }));
+    }
+
+    /**
+     * Everything about one job, task or system job. 404 when nothing knows it.
+     * @param {string} id
+     * @returns {Promise<import('@/libs/jobs/types').JobDetail>}
+     */
+    async jobDetail(id) {
+        if (!id) throw new Error('Invalid job id');
+        return this.registry.getRequest(`/sys/jobs/${encodeURIComponent(id)}`);
+    }
+
+    /** @returns {Promise<import('@/libs/jobs/types').RecurringJob[]>} */
+    async jobsRecurring() {
+        return this.registry.getRequest('/sys/jobs/recurring');
+    }
+
+    /**
+     * Starts a recurring job now.
+     * @param {string} id
+     * @returns {Promise<{ jobId: string }>}
+     */
+    async triggerRecurringJob(id) {
+        if (!id) throw new Error('Invalid recurring job id');
+        return this.registry.postRequest(`/sys/jobs/recurring/${encodeURIComponent(id)}/trigger`, {});
+    }
+
+    /** The hosts, their budgets and the processing nodes. @returns {Promise<import('@/libs/jobs/types').JobsServersInfo>} */
+    async jobsServers() {
+        return this.registry.getRequest('/sys/jobs/servers');
+    }
+
+    /**
+     * One action on several jobs. A refusal of one does not stop the others.
+     * @param {import('@/libs/jobs/types').JobActionName} action
+     * @param {string[]} ids  1 to 20: the caller sends a longer selection in batches
+     * @returns {Promise<import('@/libs/jobs/types').JobActionResults>}
+     */
+    async jobsActions(action, ids) {
+        return this.registry.postRequest('/sys/jobs/actions', { action, ids });
+    }
+
+    /**
+     * The failed tasks of a window, grouped by their error.
+     * @param {import('@/libs/jobs/types').FailuresRange} [range]
+     * @returns {Promise<import('@/libs/jobs/types').FailureReport>}
+     */
+    async jobsFailures(range) {
+        return this.registry.getRequest(withQuery('/sys/jobs/failures', { range }));
+    }
+
+    /** The tables of the job storage. @returns {Promise<import('@/libs/jobs/types').JobsStorageInfo>} */
+    async jobsStorage() {
+        return this.registry.getRequest('/sys/jobs/storage');
     }
 
     /**

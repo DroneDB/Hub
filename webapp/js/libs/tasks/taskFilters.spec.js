@@ -1,10 +1,34 @@
 import { describe, it, expect } from 'vitest';
-import { readTaskFilters, taskFilterKeys, hasTaskFilters, lastPageSkip } from './taskFilters';
+import { readTaskFilters, taskFilterKeys, hasTaskFilters, isPresetOn, lastPageSkip } from './taskFilters';
+
+/** Every filter at its default */
+const NONE = {
+    toolId: '', state: '', userId: '', waiting: '', queue: '', orgSlug: '', dsSlug: '', nodeId: '', created: '', finished: '',
+    slow: false, q: ''
+};
+/** The keys of an address with every filter at its default */
+const NO_KEYS = Object.fromEntries(Object.keys(NONE).map(key => [key, null]));
 
 describe('taskFilters', () => {
     it('reads the filters, the page and the order from the query', () => {
         expect(readTaskFilters({ toolId: 'zip', state: 'Failed', userId: 'u1', skip: '50', take: '25', sortField: 'state', sortOrder: 'asc' }))
-            .toEqual({ toolId: 'zip', state: 'Failed', userId: 'u1', skip: 50, take: 25, sortField: 'state', sortOrder: 1 });
+            .toEqual({ ...NONE, toolId: 'zip', state: 'Failed', userId: 'u1', skip: 50, take: 25, sortField: 'state', sortOrder: 1 });
+    });
+
+    it.each([
+        [{ waiting: 'node', queue: 'builds', orgSlug: 'o', dsSlug: 'd', nodeId: 'n1', q: 'a b' }, {}],
+        [{ created: '1h', finished: '30d' }, {}],
+        [{ created: '2026-10-01T00:00:00Z..2026-10-02T00:00:00Z' }, {}],
+        [{ slow: '1' }, { slow: true }],
+        [{ created: '2026-10-01..2026-10-02T10:30+02:00', finished: '2026-10-01T10:00:05.1234567-0330..2026-10-02T00:00' }, {}],
+        // What the server would refuse is no filter
+        [{ waiting: 'slot', slow: 'yes', created: '2h', finished: '2026-10-02..2026-10-01' }, { waiting: '', slow: false, created: '', finished: '' }],
+        [{ created: 'Oct 1 2026..Oct 2 2026', finished: '2026..2027' }, { created: '', finished: '' }],
+        [{ created: '2026-02-30..2026-10-02', finished: '2026-10-01 10:00..2026-10-02' }, { created: '', finished: '' }],
+        [{ created: '2026-10-01T24:00..2026-10-03', finished: '2026-10-01T10:00+15:00..2026-10-03' }, { created: '', finished: '' }],
+        [{ created: 'yesterday..today', finished: '2026-10-01..2026-10-02..2026-10-03' }, { created: '', finished: '' }]
+    ])('reads the filters of %o', (query, changed) => {
+        expect(readTaskFilters(query)).toMatchObject({ ...query, ...changed });
     });
 
     it('reads an offset inside a page as the start of that page', () => {
@@ -29,25 +53,32 @@ describe('taskFilters', () => {
     });
 
     it('has the defaults for an empty or an invalid query', () => {
-        const defaults = { toolId: '', state: '', userId: '', skip: 0, take: null, sortField: 'createdAt', sortOrder: -1 };
+        const defaults = { ...NONE, skip: 0, take: null, sortField: 'createdAt', sortOrder: -1 };
         expect(readTaskFilters({})).toEqual(defaults);
         expect(readTaskFilters({ skip: '-5', take: '7', sortField: 'path; drop', sortOrder: 'sideways' })).toEqual(defaults);
         expect(readTaskFilters({ toolId: ['a', 'b'] }).toolId).toBe('a');
     });
 
     it('writes only what is not the default, and a page size only when the user chose one', () => {
-        expect(taskFilterKeys({ toolId: '', state: '', userId: '', skip: 0, take: null, sortField: 'createdAt', sortOrder: -1 }))
-            .toEqual({ toolId: null, state: null, userId: null, skip: null, take: null, sortField: null, sortOrder: null });
+        expect(taskFilterKeys({ ...NONE, skip: 0, take: null, sortField: 'createdAt', sortOrder: -1 }))
+            .toEqual({ ...NO_KEYS, skip: null, take: null, sortField: null, sortOrder: null });
         // The size that fits the height is not in the address; a chosen 10 is
-        expect(taskFilterKeys({ toolId: '', state: '', userId: '', skip: 38, take: null, sortField: 'createdAt', sortOrder: -1 }))
+        expect(taskFilterKeys({ ...NONE, skip: 38, take: null, sortField: 'createdAt', sortOrder: -1 }))
             .toMatchObject({ skip: '38', take: null });
-        expect(taskFilterKeys({ toolId: '', state: '', userId: '', skip: 0, take: 10, sortField: 'createdAt', sortOrder: -1 }).take).toBe('10');
-        expect(taskFilterKeys({ toolId: 'zip', state: 'Failed', userId: '', skip: 10, take: 50, sortField: 'toolId', sortOrder: 1 }))
-            .toEqual({ toolId: 'zip', state: 'Failed', userId: null, skip: '10', take: '50', sortField: 'toolId', sortOrder: 'asc' });
+        expect(taskFilterKeys({ ...NONE, skip: 0, take: 10, sortField: 'createdAt', sortOrder: -1 }).take).toBe('10');
+        expect(taskFilterKeys({ ...NONE, toolId: 'zip', state: 'Failed', slow: true, skip: 10, take: 50, sortField: 'toolId', sortOrder: 1 }))
+            .toEqual({ ...NO_KEYS, toolId: 'zip', state: 'Failed', slow: '1', skip: '10', take: '50', sortField: 'toolId', sortOrder: 'asc' });
     });
 
     it('says whether a filter hides tasks, not the page or the order', () => {
         expect(hasTaskFilters({ toolId: '', state: '', userId: '' })).toBe(false);
         expect(hasTaskFilters({ toolId: '', state: 'Failed', userId: '' })).toBe(true);
+    });
+
+    it('has a preset on only when the filters are exactly its own', () => {
+        const failed = { state: 'Failed', finished: '24h' };
+        expect(isPresetOn({ ...NONE, ...failed }, failed)).toBe(true);
+        expect(isPresetOn({ ...NONE, state: 'Failed' }, failed)).toBe(false);
+        expect(isPresetOn({ ...NONE, ...failed, toolId: 'zip' }, failed)).toBe(false);
     });
 });

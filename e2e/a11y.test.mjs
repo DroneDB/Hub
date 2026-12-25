@@ -299,3 +299,53 @@ test('11. Report settings opened with the keyboard takes the focus and keeps it,
     await page.keyboard.press('Escape');
     await page.waitForSelector('.p-dialog', { state: 'detached' });
 });
+
+// ---- Jobs console ---------------------------------------------------------------------------------------------------
+
+test('12. every tab of the Jobs console is a selected tab over a panel, and its controls have a name', async () => {
+    const { page, errors } = await reportPage();
+    for (const id of ['overview', 'queues', 'tasks', 'failures', 'recurring', 'servers', 'storage']) {
+        await page.goto(`${URL_}/admin/jobs${id === 'overview' ? '' : `/${id}`}`);
+        await appReady(page);
+        await page.waitForSelector(`#jobs-tab-${id}[aria-selected="true"]`, { timeout: 30000 });
+        await page.waitForSelector('#jobs-panel > *', { timeout: 30000 });
+        await page.waitForTimeout(1500);
+        const facts = await page.evaluate(() => {
+            const shown = e => e.getClientRects().length > 0;
+            const named = e => e.textContent.trim() || e.getAttribute('aria-label') || e.getAttribute('aria-labelledby')
+                || e.getAttribute('title') || e.closest('label') || (e.id && document.querySelector(`label[for="${e.id}"]`))
+                || e.getAttribute('placeholder');
+            return {
+                h1: document.querySelectorAll('h1').length,
+                selected: document.querySelectorAll('.jobs-page [role=tab][aria-selected="true"]').length,
+                unnamed: [...document.querySelectorAll('.jobs-page :is(button, a[href], input, [role=combobox])')]
+                    .filter(e => shown(e) && !named(e)).map(e => e.outerHTML.slice(0, 160))
+            };
+        });
+        assert.deepEqual(facts, { h1: 1, selected: 1, unnamed: [] }, `tab ${id}`);
+    }
+    assert.deepEqual(errors, []);
+});
+
+test('13. a job opens from its row with the keyboard: the drawer keeps the focus, Escape gives it back to the row', async t => {
+    const { page, errors } = await reportPage();
+    let found = false;
+    // Whatever this Registry has: a task of its history, or a job of its own that ran
+    for (const address of ['tasks', 'tasks?kind=system&state=Succeeded']) {
+        await page.goto(`${URL_}/admin/jobs/${address}`);
+        await appReady(page);
+        found = await page.waitForSelector('#jobs-panel tbody .row-open', { timeout: 10000 }).then(() => true, () => false);
+        if (found) break;
+    }
+    if (!found) return t.skip('this Registry has no job to open');
+    const opener = page.locator('#jobs-panel tbody .row-open').first();
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.job-drawer .job-run', { timeout: 15000 });
+    await page.waitForTimeout(400);
+    await assertTrapped(page, '.job-drawer', 20);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.job-drawer', { state: 'detached', timeout: 10000 });
+    assert.ok(await page.evaluate(() => document.activeElement?.matches('#jobs-panel tbody .row-open')), 'focus is back on the row');
+    assert.deepEqual(errors, []);
+});

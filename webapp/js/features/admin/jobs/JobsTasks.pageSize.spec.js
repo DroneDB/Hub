@@ -1,5 +1,5 @@
 /**
- * Admin > Tasks, the page size follows the height: the page holds the rows that fit, a size
+ * The Tasks tab of the Jobs console, the page size follows the height: the page holds the rows that fit, a size
  * the user chose is kept (preferences and address), and the offset of the first task shown stays inside the page
  * (the address and the last page) when the size changes.
  *
@@ -13,11 +13,12 @@ import PrimeVue from 'primevue/config';
 
 const reg = vi.hoisted(() => ({
     features: { value: () => [] },
-    admin: {}
+    admin: {},
+    orgs: { getOrganizations: () => Promise.resolve([]) }
 }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
 
-const { default: TasksPage } = await import('./TasksPage.vue');
+const { default: JobsTasks } = await import('./JobsTasks.vue');
 const { PREF } = await import('@/libs/preferences');
 
 const ROW = { taskId: 't1', toolId: 'build', version: '1', state: 'Failed', path: 'a.tif', orgSlug: 'o', dsSlug: 'd', createdAt: '2026-10-31T00:58:56Z' };
@@ -28,10 +29,11 @@ let rowHeight;
 const box = (top, height) => ({ top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top });
 
 async function render(search = '', total = 100) {
-    window.history.replaceState(null, '', `/admin/tasks${search}`);
+    window.history.replaceState(null, '', `/admin/jobs/tasks${search}`);
     reg.admin.usersDetailed = vi.fn(() => Promise.resolve([]));
+    reg.admin.jobsServers = vi.fn(() => Promise.resolve({ nodes: [] }));
     reg.admin.adminTasks = vi.fn(({ skip }) => Promise.resolve({ items: skip < total ? [ROW] : [], total }));
-    wrapper = mount(TasksPage, {
+    wrapper = mount(JobsTasks, {
         attachTo: document.body,
         global: { plugins: [PrimeVue], stubs: { RouterLink: RouterLinkStub }, mocks: { $notify: { success: vi.fn(), error: vi.fn() }, $router: { push: vi.fn() } } }
     });
@@ -54,7 +56,7 @@ beforeEach(() => {
     pageHeight = 1320;
     rowHeight = 72;
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
-        if (this.id === 'admin-tasks') return box(0, pageHeight);
+        if (this.id === 'jobs-tasks') return box(0, pageHeight);
         if (this.classList.contains('tasks-list')) return box(200, 0);
         if (this.tagName === 'THEAD') return box(0, 45);
         if (this.classList.contains('p-paginator')) return box(0, 56);
@@ -70,7 +72,7 @@ afterEach(() => {
     window.history.replaceState(null, '', '/');
 });
 
-describe('TasksPage page size', { timeout: 30000 }, () => {
+describe('JobsTasks page size', { timeout: 30000 }, () => {
     it('asks for the rows that fit the height, and offers that size in the paginator', async () => {
         await render();
         expect(calls()).toEqual([{ skip: 0, take: 14 }]);
@@ -140,7 +142,7 @@ describe('TasksPage page size', { timeout: 30000 }, () => {
         expect(window.location.search).toBe('?take=25');
         expect(storedChoice()).toEqual({ itemsPerPage: 25, pageSizeChosen: true });
         wrapper.unmount();
-        // The reload: the address has nothing of it any more (a link to /admin/tasks)
+        // The reload: the address has nothing of it any more (a link to the tab)
         await render();
         expect(calls()).toEqual([{ skip: 0, take: 25 }]);
         expect(wrapper.vm.pageSize).toBe(25);
@@ -197,7 +199,7 @@ describe('TasksPage page size', { timeout: 30000 }, () => {
         // its header (the empty state) the page would ask for 14 rows first, and 13 once the rows are there
         Element.prototype.getBoundingClientRect.mockRestore();
         vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function () {
-            if (this.id === 'admin-tasks') return box(0, pageHeight);
+            if (this.id === 'jobs-tasks') return box(0, pageHeight);
             if (this.classList.contains('tasks-list')) return box(200, 0);
             if (this.tagName === 'THEAD') return box(0, 60);
             if (this.classList.contains('p-paginator')) return box(0, 56);
@@ -217,7 +219,7 @@ describe('TasksPage page size', { timeout: 30000 }, () => {
             .mockImplementationOnce(() => new Promise(resolve => { older.resolve = resolve; }))
             .mockImplementationOnce(() => new Promise(resolve => { newer.resolve = resolve; }));
         // The auto-refresh asks, then the user turns the page before it is answered
-        wrapper.vm.loadTasks();
+        wrapper.vm.poll.now();
         wrapper.vm.onPage({ skip: 14, take: 14 });
         newer.resolve({ items: [{ ...ROW, taskId: 'new' }], total: 100 });
         await flushPromises();

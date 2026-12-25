@@ -232,12 +232,12 @@ describe('the widths of the admin tables', () => {
         expect(rule).not.toMatch(/max-width/);
     });
 
-    it('/admin/tasks takes the whole width, with the side padding of the routed pages', () => {
-        const template = templateOf('js/features/admin/TasksPage.vue');
-        expect(template).toContain('class="admin-tasks-page page-scroll"');
+    it('/admin/jobs takes the whole width, with the side padding of the routed pages', () => {
+        const template = templateOf('js/features/admin/jobs/JobsPage.vue');
+        expect(template).toContain('class="jobs-page page-scroll"');
         expect(template).not.toMatch(/page-scroll-column|page-column/);
-        const style = styleOf('js/features/admin/TasksPage.vue');
-        const rule = blockAt(style, style.indexOf('.admin-tasks-page {'));
+        const style = styleOf('js/features/admin/jobs/JobsPage.vue');
+        const rule = blockAt(style, style.indexOf('.jobs-page {'));
         expect(rule).toContain('padding-inline: var(--ddb-page-padding-x);');
         expect(rule).not.toMatch(/max-width/);
     });
@@ -262,7 +262,9 @@ describe('the Files and Tasks tables keep their columns near the name', () => {
         const style = styleOf(file);
         const template = templateOf(file);
         const columns = template.slice(template.indexOf('<!-- Task table -->')).match(/<Column [^>]*>/g);
-        expect(columns).toHaveLength(8);
+        // Eight columns of a task, and the check box column that only a list with bulk actions asks for
+        expect(columns).toHaveLength(9);
+        expect(columns.filter(column => column.includes('v-if="selectable"'))).toHaveLength(1);
         for (const column of columns) {
             if (column.includes('header="Progress"')) expect(column).toContain('class="col-progress"');
             else if (column.includes('header="Tool"')) expect(column).toContain('class="col-tool"');
