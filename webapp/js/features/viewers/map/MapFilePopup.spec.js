@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
@@ -8,6 +9,7 @@ import { thumbs } from 'ddb';
 import fs from 'node:fs';
 import path from 'node:path';
 import Observable from 'ol/Observable';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 vi.mock('ddb', async importOriginal => {
     const actual = await importOriginal();
@@ -45,7 +47,20 @@ async function popupOf(file, coordinate = [0, 0], maxWidth = '') {
     return Object.assign(w, { overlay });
 }
 
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('MapFilePopup', () => {
+    it('has no Download where a share link hides the download buttons, also once the root entry comes later', async () => {
+        const w = await popupOf(photo('a.jpg'));
+        expect(w.find('a[title="Download"]').exists()).toBe(true);
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+        await flushPromises();
+        expect(w.find('a[title="Download"]').exists()).toBe(false);
+        expect(w.find('a[title="Open in new tab"]').exists()).toBe(true);
+        w.unmount();
+    });
+
     it('closes when the map shows other files (another folder)', async () => {
         const a = photo('folder1/a.jpg');
         const w = await popupOf(a);

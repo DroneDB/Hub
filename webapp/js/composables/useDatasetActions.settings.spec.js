@@ -33,6 +33,7 @@ function setup(extra = {}, level = 1) {
     dataset = {
         org: 'acme', ds: 'site', remoteUri: p => `ddb://h/acme/site/${p}`, listOne: vi.fn().mockResolvedValue(README),
         list: vi.fn().mockResolvedValue([]), deleteObjs: vi.fn().mockResolvedValue({}), uploadObj: vi.fn().mockResolvedValue({}),
+        getShareLinks: vi.fn().mockResolvedValue([]),
         thumbUrl: () => '/thumb', registry: { fetchRaw: vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['x'], { type: 'image/webp' }) }) },
         ...extra
     };
@@ -148,6 +149,8 @@ describe('a new visibility, asked on Save in the Settings window', () => {
         const { props } = setup();
         dialogs.open.mockClear();
         const answer = props.confirmVisibilityChange('Brighton', 1, 2);
+        // The share links are read first
+        await vi.waitFor(() => expect(dialogs.open).toHaveBeenCalled());
         const question = dialogs.open.mock.calls.at(-1)[1];
         expect(question.title).toBe('Make the dataset Public?');
         expect(question.message).toContain('<strong>Brighton</strong> from Unlisted to Public.');

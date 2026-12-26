@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import ddb from 'ddb';
 import { b64encode } from '@/libs/base64';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 import { VIEWER_ONLY_HELP } from '@/libs/views/viewLinks';
 import Keyboard from '@/libs/keyboard';
 
@@ -22,8 +23,9 @@ const prefix = () => `${window.location.origin}/r/acme/site/view/${encodeURIComp
 const savedPrefix = () => `${window.location.origin}/r/acme/site/views/v_k3j9x2ab`;
 
 let wrapper;
-async function open({ visibility = ddb.Visibility.PUBLIC, linkTarget = FILE, ...rest } = {}) {
-    const dataset = { org: 'acme', ds: 'site', getVisibility: vi.fn(() => Promise.resolve(visibility)) };
+async function open({ visibility = ddb.Visibility.PUBLIC, level = 1, linkTarget = FILE, ...rest } = {}) {
+    const root = { properties: { meta: { visibility: { data: visibility } }, permissions: permissionsOfLevel(level) } };
+    const dataset = { org: 'acme', ds: 'site', info: vi.fn(() => Promise.resolve([root])) };
     wrapper = mount(MapLinkPanel, { props: { dataset, linkTarget, ...rest }, attachTo: document.body });
     await flushPromises();
 }
@@ -98,6 +100,20 @@ describe('MapLinkPanel', () => {
             wrapper.unmount();
         }
         wrapper = null;
+    });
+
+    it('offers a share link to an editor of a Private dataset only', async () => {
+        const share = () => wrapper.find('[data-testid="map-link-share"]');
+        await open({ visibility: ddb.Visibility.PRIVATE, note: true });
+        await share().trigger('click');
+        expect(wrapper.emitted('share')).toHaveLength(1);
+        // The note about what the link does not show stays
+        expect(wrapper.find('[data-testid="map-link-note"]').exists()).toBe(true);
+        for (const other of [{ visibility: ddb.Visibility.PRIVATE, level: 0 }, { visibility: ddb.Visibility.UNLISTED }]) {
+            wrapper.unmount();
+            await open(other);
+            expect(share().exists()).toBe(false);
+        }
     });
 
     it('puts embed=1 on the link of a file too', async () => {

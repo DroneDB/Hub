@@ -97,6 +97,7 @@ import { useSplatDownloads } from '@/features/viewers/splat/useSplatDownloads';
 import { splatDownloadsOf, splatExportOffered } from '@/features/viewers/splat/splatDownloads';
 import { explorerTools, locationTools } from '@/libs/dataset/explorerTools';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
+import { usePageRoot } from '@/composables/usePageRoot';
 import { useUploadsStore } from '@/stores/uploads';
 import { useRequestScope, isAbort } from '@/composables/useRequestScope';
 import { useBuildEvents } from '@/composables/useBuildEvents';
@@ -170,6 +171,7 @@ session.setUnavailable(false);
 // Nor does it start with the root entry of the page before it (a viewer of another dataset, whose answer came late): the
 // breadcrumb would name that dataset until this one's own root entry arrives
 session.setRootEntry(null);
+const { readRoot } = usePageRoot(dataset);
 // The phone layout: a window below `sm`, the breakpoint of libs/responsiveColumns.js (as the bottom
 // navigation), not the screen of libs/responsive's isMobile. It follows the window (a phone that rotates, a window
 // resized): there the tree is the Browser tab and the detail of a file the Properties tab, and the splitter hides its
@@ -597,10 +599,10 @@ function onTreeLoadStarted(load) {
     listing.isLoading.value = true;
 }
 
-// The root entry of the dataset: its permissions, the name, visibility and tagline of the header, the README, the page title
+// The root entry of the dataset, which readRoot has put in the session (the name, visibility and tagline of the header): its
+// permissions, the README, the page title
 function applyRootEntry(entry) {
     rootEntry.value = entry;
-    session.setRootEntry(entry);
     syncReadme(entry);
     // A new name shows on the root of the tree at once, the tree stays as it is
     const label = entry ? ddb.utils.entryLabel(entry) : '';
@@ -650,8 +652,8 @@ async function syncReadme(root) {
  */
 async function reloadRoot() {
     try {
-        const entries = await dataset.info({ signal: requestSignal });
-        if (entries.length) applyRootEntry(entries[0]);
+        const entries = await readRoot({ signal: requestSignal });
+        if (entries?.length) applyRootEntry(entries[0]);
     } catch (e) {
         if (isAbort(e)) return;
         const busy = datasetBusyOf(e);
@@ -685,7 +687,9 @@ async function openReadme(path) {
 // The dataset's root entries (and its permissions and title) for the tree
 async function rootNodes() {
     try {
-        const entries = await dataset.info({ signal: requestSignal });
+        const entries = await readRoot({ signal: requestSignal });
+        // The page is leaving for the share link of the dataset: it shows nothing of it
+        if (!entries) return [];
         if (entries.length) applyRootEntry(entries[0]);
         loadViewsWhenOpen();
         return entries.map(e => ({
@@ -805,6 +809,8 @@ const treeEvents = {
     ...commonEvents(() => activeTree()?.getTreeSelectionEntries() ?? []),
     selectAll: () => selectAll(true),
     error: e => actions.showError(e, 'Error'),
+    shareView: viewActions.share,
+    shareReport: reportActions.share,
     renameView: viewActions.rename,
     deleteView: viewActions.remove,
     newReport: () => reportActions.create(),
@@ -948,7 +954,6 @@ onBeforeUnmount(() => {
     document.getElementById('app').classList.remove('fullpage');
     BuildManager.unregisterDataset(dataset);
     session.setUnavailable(false);
-    session.setRootEntry(null);
     session.setCreationDate(null);
 });
 </script>

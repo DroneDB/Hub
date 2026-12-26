@@ -3,7 +3,9 @@
  * near the bulk of the data, its handles apart on the 2%-98% range, and a note says why; an index
  * without outliers keeps the server's histogram.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { mount, flushPromises } from '@vue/test-utils';
 import { readSource, ruleOf } from '@/specs/cssSource';
 
@@ -94,6 +96,9 @@ const SERVER_OUTLIER_STATS = {
     }
 };
 
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('PlantHealthPanel histogram with outliers', () => {
     it('shows the histogram the server binned, with a note that says where the values outside it go', async () => {
         await renderWith(SERVER_OUTLIER_STATS, { stretch: STRETCH.OUTLIER });
@@ -176,6 +181,12 @@ describe('PlantHealthPanel Link', () => {
         expect(address).toMatch(/^\/r\/o\/d\/view\/abc\/map\?layer=a#path=odm_orthophoto%2Fodm_orthophoto\.tif&formula=NDVI/);
         expect(window.history.state).toEqual({ back: '/before', position: 2, current: address });
         expect(copyText).toHaveBeenCalledWith(window.location.href);
+    });
+
+    it('is not there for who came by a share link', async () => {
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: false, expiresAt: null } } });
+        await renderWith(CLEAN_STATS);
+        expect(wrapper.find('button[title="Copy a shareable link with the current settings"]').exists()).toBe(false);
     });
 
     // The copy is confirmed, and a failed one says so

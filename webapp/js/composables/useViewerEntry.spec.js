@@ -5,16 +5,23 @@ import ddb from 'ddb';
 import { ApiError, loadErrorKind, LoadErrorKind } from '@/libs/ddb/apiError';
 import { b64encode } from '@/libs/base64';
 import { can, permissionsOfLevel, NO_PERMISSIONS } from '@/libs/datasetPermissions';
+import { bindLinkRouter } from '@/libs/shareLinks/linkSession';
+import { rememberToken } from '@/libs/shareLinks/tokenMemory';
 
 const route = { params: {} };
-const dataset = { listOne: vi.fn(), info: vi.fn(), remoteUri: vi.fn(path => `ddb://o/d/${path}`) };
+const dataset = { org: 'o', ds: 'd', listOne: vi.fn(), info: vi.fn(), remoteUri: vi.fn(path => `ddb://o/d/${path}`) };
 const setSelectedFiles = vi.fn();
 // The session's root entry, as the store keeps it
-const session = { rootEntry: null, setSelectedFiles, setRootEntry: vi.fn(entry => { session.rootEntry = entry; }) };
+const session = {
+    rootEntry: null, wait: null, setSelectedFiles,
+    setRootEntry: vi.fn(entry => { session.rootEntry = entry; }),
+    waitForRoot: page => { session.wait = page; },
+    endRootWait: page => { if (session.wait === page) session.wait = null; }
+};
 const setTitle = vi.fn();
 const organization = vi.fn(() => ({ Dataset: () => dataset }));
 
-vi.mock('vue-router', () => ({ useRoute: () => route }));
+vi.mock('vue-router', async importOriginal => ({ ...(await importOriginal()), useRoute: () => route }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { Organization: (...args) => organization(...args) } }));
 vi.mock('@/libs/utils', () => ({ setTitle: (...args) => setTitle(...args) }));
 vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => session }));
@@ -26,7 +33,10 @@ const rootWith = permissions => [{ path: '', properties: { permissions } }];
 
 beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
+    window.history.replaceState(null, '', '/');
     session.rootEntry = null;
+    session.wait = null;
     route.params = { org: 'o', ds: 'd', encodedPath: b64encode('f/a.tif') };
     dataset.listOne.mockImplementation(async path => entryOf(path));
     dataset.info.mockResolvedValue(rootWith({ canRead: true, canWrite: true, canDelete: false }));
@@ -228,7 +238,6 @@ describe('useViewerEntry with a path of its own', () => {
         expect(await v.entryLoaded).toBe(false);
         expect(v.error.value).toBe('');
         expect(v.loading.value).toBe(false);
-        expect(organization).not.toHaveBeenCalled();
         expect(dataset.listOne).not.toHaveBeenCalled();
         expect(dataset.info).not.toHaveBeenCalled();
     });
@@ -281,5 +290,43 @@ describe('useViewerEntry title', () => {
         expect(await v.entryLoaded).toBe(true);
         expect(v.entry.value.path).toBe('f/a.tif');
         expect(setTitle).not.toHaveBeenCalled();
+    });
+});
+
+describe('useViewerEntry of a dataset with a remembered share link', () => {
+    let router;
+    beforeEach(() => {
+        router = { currentRoute: { value: { name: 'MapViewer' } }, replace: vi.fn(async () => undefined), afterEach: () => () => {} };
+        bindLinkRouter(router);
+        rememberToken({ org: 'o', ds: 'd' }, 'tok');
+        window.history.replaceState(null, '', '/r/o/d/view/x/map');
+    });
+
+    it('goes to the link when the root entry is refused (a renamed dataset too), with no page state and no other request', async () => {
+        dataset.info.mockRejectedValue(new ApiError('Not found', 404));
+        const v = useViewerEntry({ title: 'Map' });
+        expect(await v.entryLoaded).toBe(false);
+        expect(router.replace).toHaveBeenCalledWith('/s/tok/view/x/map');
+        expect([v.loadError.value, v.error.value, v.loading.value]).toEqual([null, '', true]);
+        expect(dataset.listOne).not.toHaveBeenCalled();
+    });
+
+    it('reads the root entry once, then loads the file', async () => {
+        const v = useViewerEntry({ title: 'Map' });
+        expect(await v.entryLoaded).toBe(true);
+        expect(dataset.info).toHaveBeenCalledOnce();
+        expect(dataset.info.mock.invocationCallOrder[0]).toBeLessThan(dataset.listOne.mock.invocationCallOrder[0]);
+    });
+
+    it('has the root entry in the session before it asks for the file, so a file that does not come leaves no wait', async () => {
+        dataset.listOne.mockImplementation(async () => {
+            expect(session.rootEntry).not.toBeNull();
+            throw new ApiError('No answer', 0);
+        });
+        const v = useViewerEntry({ title: 'Map' });
+        expect(session.wait).not.toBeNull();
+        expect(await v.entryLoaded).toBe(false);
+        expect(v.error.value).toBe('No answer');
+        expect(session.wait).toBeNull();
     });
 });

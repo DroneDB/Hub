@@ -13,6 +13,8 @@ import { notify } from './notify';
 import { currentPath } from './routeQuery';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import { createHttpClient } from '@/libs/ddb/http/httpClient';
+import { bindLinkRouter } from '@/libs/shareLinks/linkSession';
+import { rememberToken } from '@/libs/shareLinks/tokenMemory';
 
 const Page = { render: () => null };
 
@@ -121,6 +123,22 @@ describe('handleUnauthorized', () => {
         handleUnauthorized(/** @type {any} */ (router), auth);
         expect(auth.logout).toHaveBeenCalledOnce();
         expect(router.push).toHaveBeenCalledWith({ name: 'Login', query: { redirect: '/account', notice: 'expired' } });
+    });
+
+    it('on a dataset opened with a share link: ends the session and goes to the link, not to Login', async () => {
+        window.history.replaceState({}, '', '/r/acme/site/files/a?x=1');
+        const router = { currentRoute: { value: { name: 'DatasetFolder', params: { org: 'acme', ds: 'site' } } }, push: vi.fn(), replace: vi.fn(async () => undefined), afterEach: () => () => {} };
+        const auth = { isLoggedIn: true, logout: vi.fn() };
+        bindLinkRouter(/** @type {any} */ (router));
+        rememberToken({ org: 'acme', ds: 'site' }, 'tok');
+
+        await handleUnauthorized(/** @type {any} */ (router), auth, Object.assign(new Error('Unauthorized'), { status: 401 }));
+
+        expect(auth.logout).toHaveBeenCalledOnce();
+        expect(router.replace).toHaveBeenCalledWith('/s/tok/files/a?x=1');
+        expect(router.push).not.toHaveBeenCalled();
+        bindLinkRouter(null);
+        localStorage.clear();
     });
 });
 

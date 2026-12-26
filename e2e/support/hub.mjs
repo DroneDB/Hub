@@ -74,12 +74,14 @@ export function createRegistryApi() {
          * finds what another one chose (the list view of the files, for example).
          */
         resetPreferences: () => call('PATCH', '/users/preferences', Object.fromEntries(PREFERENCE_SECTIONS.map(s => [s, null]))),
+        /** Uploads `content` (bytes or text) as `filePath` of the dataset `ds` in the organisation of HUB_USER. */
+        upload(ds, filePath, content) {
+            return call('POST', `/orgs/${USER}/ds/${ds}/obj`, form({ path: filePath, file: new Blob([content]) }));
+        },
         /** Makes the dataset `ds` in the organisation of HUB_USER, with `files` (paths on this machine) at its root. */
         async createDataset(ds, files) {
             await call('POST', `/orgs/${USER}/ds`, form({ slug: ds, name: ds }));
-            for (const file of files) {
-                await call('POST', `/orgs/${USER}/ds/${ds}/obj`, form({ path: path.basename(file), file: new Blob([fs.readFileSync(file)]) }));
-            }
+            for (const file of files) await this.upload(ds, path.basename(file), fs.readFileSync(file));
         }
     };
 }

@@ -72,10 +72,11 @@ export const SPLAT_DOWNLOADS = Object.freeze([
  * @param {object} [state]
  * @param {boolean} [state.building]   a build of the entry is running (the Hub knows it before the entry says so)
  * @param {boolean} [state.canExport]  the server offers the task that makes the .spz for other tools
+ * @param {boolean} [state.hidden]     no download is offered (a share link that hides the download buttons)
  * @returns {Array<SplatDownload & { filename?: string }>}
  */
-export function splatDownloadsOf(entry, { building = false, canExport = false } = {}) {
-    if (!entry) return [];
+export function splatDownloadsOf(entry, { building = false, canExport = false, hidden = false } = {}) {
+    if (!entry || hidden) return [];
     const complete = !building && isBuilt(entry);
     /** @type {Array<SplatDownload & { filename?: string }>} */
     const offered = [];

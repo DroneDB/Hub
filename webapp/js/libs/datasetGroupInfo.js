@@ -14,6 +14,7 @@ import { MAX_LAYERS, MAX_SPLIT_LAYERS } from './views/viewLimits';
  */
 export const GROUP_ACTION_ICONS = Object.freeze({
     open: 'fa-regular fa-folder-open',
+    share: 'fa-solid fa-share-nodes',
     copyLink: COPY_LINK_ICON,
     rename: 'fa-solid fa-pen',
     edit: 'fa-solid fa-pen',
@@ -61,8 +62,11 @@ export const ui = (label, icon) => (icon ? { label, icon } : { label });
 const I = GROUP_ACTION_ICONS;
 const B = BUTTON_ICONS;
 
-/** @type {Readonly<GroupInfo>} */
-export const SAVED_VIEWS_INFO = Object.freeze({
+/**
+ * @param {boolean} visitor  who reads it came by a share link, and so shares nothing and gives no link
+ * @returns {Readonly<GroupInfo>}
+ */
+const savedViewsInfo = visitor => Object.freeze({
     id: 'saved-views-info',
     title: 'About views',
     icon: VIEWS_ICON,
@@ -85,8 +89,10 @@ export const SAVED_VIEWS_INFO = Object.freeze({
             heading: 'Use a view',
             items: [
                 'Double-click a view, or select it and press Enter, to open it in a new tab.',
-                ['Right-click a view for ', ui('Open', I.open), ', ', ui('Copy Link', I.copyLink), ', ', ui('Rename', I.rename), ' and ',
-                    ui('Delete', I.delete), '.'],
+                visitor
+                    ? ['Right-click a view for ', ui('Open', I.open), '.']
+                    : ['Right-click a view for ', ui('Open', I.open), ', ', ui('Share', I.share), ', ', ui('Copy Link', I.copyLink), ', ',
+                        ui('Rename', I.rename), ' and ', ui('Delete', I.delete), '.'],
                 ['After a change on the map, ', ui('Save view', VIEWS_ICON), ' replaces the view and ', ui('Save as new view', B.saveAsNewView),
                     ' keeps it and saves a copy (on a phone both are in the ', ui('View actions', 'fa-solid fa-ellipsis-vertical'), ' menu).'],
                 'Deleting a view does not delete its files; its links stop working.'
@@ -94,14 +100,22 @@ export const SAVED_VIEWS_INFO = Object.freeze({
         },
         {
             heading: 'Who can open it',
-            text: 'Everyone who can open the dataset can open its views and copy their links.'
+            text: visitor
+                ? 'Everyone who can open the dataset can open its views.'
+                : 'Everyone who can open the dataset can open its views and copy their links.'
         }
     ],
     docsUrl: DOCS.savedViews
 });
 
-/** @type {Readonly<GroupInfo>} */
-export const REPORTS_INFO = Object.freeze({
+export const SAVED_VIEWS_INFO = savedViewsInfo(false);
+export const SHARED_SAVED_VIEWS_INFO = savedViewsInfo(true);
+
+/**
+ * @param {boolean} visitor  as for savedViewsInfo
+ * @returns {Readonly<GroupInfo>}
+ */
+const reportsInfo = visitor => Object.freeze({
     id: 'reports-info',
     title: 'About reports',
     icon: REPORTS_ICON,
@@ -123,8 +137,10 @@ export const REPORTS_INFO = Object.freeze({
             heading: 'Use a report',
             items: [
                 'Double-click a report, or select it and press Enter, to open it in a new tab.',
-                ['Right-click a report for ', ui('Open', I.open), ', ', ui('Copy Link', I.copyLink), ', ', ui('Edit', I.edit), ', ',
-                    ui('Duplicate', I.duplicate), ' and ', ui('Delete', I.delete), '.'],
+                visitor
+                    ? ['Right-click a report for ', ui('Open', I.open), '.']
+                    : ['Right-click a report for ', ui('Open', I.open), ', ', ui('Share', I.share), ', ', ui('Copy Link', I.copyLink), ', ',
+                        ui('Edit', I.edit), ', ', ui('Duplicate', I.duplicate), ' and ', ui('Delete', I.delete), '.'],
                 ['On the report page, ', ui('Download PDF', B.downloadPdf), ' saves a PDF and ', ui('Publish PDF', B.publishPdf),
                     ' writes it in the reports folder of the dataset and opens it in a new tab.'],
                 'Deleting a report does not delete its measurement files or its published PDFs.'
@@ -138,3 +154,6 @@ export const REPORTS_INFO = Object.freeze({
     ],
     docsUrl: DOCS.reports
 });
+
+export const REPORTS_INFO = reportsInfo(false);
+export const SHARED_REPORTS_INFO = reportsInfo(true);

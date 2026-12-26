@@ -109,6 +109,11 @@ const filesOnly = (/** @type {ActionContext} */ c) => sel(c).length > 0 && !hasD
 // A dataset that did not load (ResourceState) offers no action on it
 const available = (/** @type {ActionContext} */ c) => !c.unavailable;
 const signedIn = (/** @type {ActionContext} */ c) => (c.signedIn ?? reg.isLoggedIn());
+// What a share link leaves out, read from the session each time, as the root entry can arrive or change after a surface
+// is built: its visitor shares nothing (the address of the dataset does not work for others), and downloads nothing when
+// the link hides the download buttons
+const shareable = (/** @type {ActionContext} */ c) => available(c) && !useDatasetSessionStore().sharedLink;
+const downloadable = (/** @type {ActionContext} */ c) => available(c) && !useDatasetSessionStore().hideDownloads;
 // The view on show (the grid when none is said); an option of one view is shown in that view only
 const listView = (/** @type {ActionContext} */ c) => c.viewMode === 'table';
 const gridView = (/** @type {ActionContext} */ c) => !listView(c);
@@ -210,7 +215,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         icon: 'fa-solid fa-share-nodes',
         surfaces: ['toolbar', 'menu', 'header'],
         priority: 2,
-        permitted: available,
+        permitted: shareable,
         applies: c => !!single(c),
         reason: () => 'Select one file to share',
         run: c => { const f = single(c); if (f) c.emit('shareEmbed', f); }
@@ -224,7 +229,7 @@ export const EXPLORER_ACTIONS = Object.freeze([
         label: c => (sel(c).length ? 'Download' : 'Download entire dataset'),
         icon: 'fa-solid fa-download',
         surfaces: ['menu', 'header', 'panel'],
-        permitted: available,
+        permitted: downloadable,
         enabled: c => !downloadInProgress(c) && !downloadBlocked(c) && noNestedDataset(c),
         reason: c => {
             if (downloadInProgress(c)) return 'A download archive is being prepared. Please wait for it to complete.';

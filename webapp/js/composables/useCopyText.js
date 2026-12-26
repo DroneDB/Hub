@@ -15,6 +15,9 @@ export function copyText(text) {
     return clipboardCopy(text);
 }
 
+/** What every Copy Link of the Hub says when the browser refuses the clipboard. */
+export const LINK_NOT_COPIED_TEXT = 'The link could not be copied';
+
 /**
  * Copy a link and say so: "Link copied to the clipboard", or "The link could not be copied". The wording
  * of every Copy Link of the Hub.
@@ -28,7 +31,7 @@ export async function copyLinkWithNotice(text, notify, summary) {
     try {
         await copyText(text);
     } catch {
-        notify.error('The link could not be copied', options);
+        notify.error(LINK_NOT_COPIED_TEXT, options);
         return false;
     }
     notify.success('Link copied to the clipboard', options);
@@ -36,9 +39,10 @@ export async function copyLinkWithNotice(text, notify, summary) {
 }
 
 /**
- * @param {{ resetMs?: number }} [options]
+ * @param {{ resetMs?: number, onFailure?: () => void }} [options]  onFailure: the browser refused the clipboard, which
+ *   nothing else shows
  */
-export function useCopyText({ resetMs = 2000 } = {}) {
+export function useCopyText({ resetMs = 2000, onFailure } = {}) {
     const copied = ref(false);
     /** @type {ReturnType<typeof setTimeout>|null} */
     let timer = null;
@@ -49,6 +53,7 @@ export function useCopyText({ resetMs = 2000 } = {}) {
         try {
             await copyText(text);
         } catch {
+            onFailure?.();
             return false;
         }
         clear();

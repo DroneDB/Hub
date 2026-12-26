@@ -3,7 +3,8 @@
  * clicked one, with prev/next and an Information panel that follows the photo; a video opens the
  * video lightbox with the dataset (for its Download); other entries are not supported.
  */
-import { describe, it, expect, afterEach, beforeAll, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll, vi, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import DatasetLightbox from './DatasetLightbox.vue';
@@ -55,6 +56,9 @@ afterEach(() => {
     document.body.innerHTML = '';
     vi.clearAllMocks();
 });
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('DatasetLightbox', { timeout: WAIT * 2 }, () => {
     it('supports photos and videos only', () => {

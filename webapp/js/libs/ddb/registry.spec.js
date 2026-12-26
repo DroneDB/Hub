@@ -252,3 +252,23 @@ describe('Registry endpoint validation', () => {
         }
     });
 });
+
+describe('Registry.openShareLink', () => {
+    it('posts the token, and the password only when there is one; a refusal is for the caller alone', async () => {
+        const reg = new Registry('http://links.test');
+        const unauthorized = vi.fn();
+        reg.onUnauthorized(unauthorized);
+        const bodies = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+            bodies.push([String(url), init.method, JSON.parse(init.body)]);
+            return new Response(JSON.stringify({ title: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/problem+json' } });
+        });
+
+        await expect(reg.openShareLink('tok')).rejects.toMatchObject({ status: 401 });
+        await expect(reg.openShareLink('tok', 'secret')).rejects.toMatchObject({ status: 401 });
+
+        const url = 'http://links.test/share/links/open';
+        expect(bodies).toEqual([[url, 'POST', { token: 'tok' }], [url, 'POST', { token: 'tok', password: 'secret' }]]);
+        expect(unauthorized).not.toHaveBeenCalled();
+    });
+});

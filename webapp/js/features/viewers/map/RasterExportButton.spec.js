@@ -5,6 +5,8 @@
  * an example (about 9.3 GB over a 1 GB limit), as literals.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { ref, nextTick } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
@@ -110,7 +112,17 @@ function controlledRun() {
     return () => settle;
 }
 
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('RasterExportButton the export of the whole raster', () => {
+    it('is not there where a share link hides the download buttons', async () => {
+        await mountOpen();
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+        await flushPromises();
+        expect(wrapper.find('[data-testid="raster-export"]').exists()).toBe(false);
+    });
+
     it('says what the file is: the scaled bands without a formula, a styled image with one or with a colormap on one band, in the CRS of the file, not the values', async () => {
         // The default style of the tests has a colormap and no formula, on a raster not known to have one band: ddb scales the bands to 8 bits and applies no colormap
         await mountOpen();

@@ -55,10 +55,17 @@
                     </template>
                 </div>
 
-                <!-- Link / Embed / TMS (Standard methods: a folder has Link only) -->
+                <!-- A Private dataset: its addresses work for its members only. Who may edit it sends a share link instead
+                     (the Link method), or makes it Unlisted -->
+                <div v-else-if="needsAuth && shareMode" class="mt-3">
+                    <p v-if="!canManage" class="m-0" data-testid="share-members-only">This dataset is Private: only its members can open its address.</p>
+                    <ShareLinkActions v-else-if="shareMode === 'link'" :dataset="dataset" :item="shareItem" @make-unlisted="makeUnlisted" />
+                    <MakeUnlistedPrompt v-else @make-unlisted="makeUnlisted" />
+                </div>
+
+                <!-- Link / Embed / TMS (Standard methods: a folder, a view and a report have Link only) -->
                 <div v-else-if="shareMode === 'link' || shareMode === 'tms' || shareMode === 'embed'" class="mt-3">
-                    <MakeUnlistedPrompt v-if="needsAuth" @make-unlisted="makeUnlisted" />
-                    <template v-else-if="legacyUrl">
+                    <template v-if="legacyUrl">
                         <template v-if="shareMode === 'embed'">
                             <div class="share-embed-row">
                                 <Textarea readonly :model-value="legacyUrl" aria-label="Embed code"
@@ -83,18 +90,18 @@
 
                 <!-- OGC modes (WMS/WMTS/WFS/WCS/OGC API) -->
                 <div v-else-if="currentOgcService" class="mt-3">
-                    <MakeUnlistedPrompt v-if="needsAuth" @make-unlisted="makeUnlisted" />
-                    <template v-else>
-                        <div v-for="row in ogcRows" :key="row.label">
-                            <div class="ogc-row-label">{{ row.label }}</div>
-                            <UrlRow :value="row.url" :label="row.label" :copy-icon="copyIcon" @copy="copyToClipboard(row.url)" />
-                        </div>
-                    </template>
+                    <div v-for="row in ogcRows" :key="row.label">
+                        <div class="ogc-row-label">{{ row.label }}</div>
+                        <UrlRow :value="row.url" :label="row.label" :copy-icon="copyIcon" @copy="copyToClipboard(row.url)" />
+                    </div>
                 </div>
             </template>
 
-            <div class="d-flex justify-content-end mt-3">
-                <Button severity="secondary" label="Close" @click="$emit('close')" />
+            <div class="share-footer">
+                <!-- The links made while the dataset was Private still exist: an editor finds them here (with a Private
+                     dataset the button is in the choices above) -->
+                <ManageLinksButton v-if="canManage && !needsAuth" :dataset="dataset" :item="shareItem" />
+                <Button class="ms-auto" severity="secondary" label="Close" @click="$emit('close')" />
             </div>
         </div>
 
@@ -124,6 +131,11 @@ import { Features } from '@/libs/features';
 import { buildOgcShareUrls, OGC_SHARE_MODES, streamableArtifactRole } from '@/libs/ogcShareUrls';
 import OgcUsageHints from './OgcUsageHints.vue';
 import MakeUnlistedPrompt from './MakeUnlistedPrompt.vue';
+import ShareLinkActions from '@/features/share/ShareLinkActions.vue';
+import ManageLinksButton from '@/features/share/ManageLinksButton.vue';
+import { fileShareItem, folderPathOf } from '@/libs/shareLinks/shareItems';
+import { isPrivateVisibility } from '@/libs/visibility';
+import { can, permissionsOf } from '@/libs/datasetPermissions';
 import DialogHost from '@/components/DialogHost.vue';
 import { useDialogs } from '@/composables/useDialogs';
 import { useConfirm } from '@/composables/useConfirm';
@@ -142,8 +154,11 @@ const LEGACY_MODES = [
     { value: 'qgis',  label: 'QGIS' }
 ];
 
-// The one Standard method a folder has: its address
-const FOLDER_MODE = 'link';
+// The one Standard method a folder, a saved view and a report have: their address
+const ADDRESS_MODE = 'link';
+
+// What the title calls the item of a page; a file and a folder are named by their own
+const PAGE_NOUNS = { view: 'View ', report: 'Report ' };
 
 // Why a Standard method cannot share this file: it is greyed out in the list with this under it
 const LEGACY_REASONS = {
@@ -171,11 +186,14 @@ function shareModeGroup(label, items) {
 
 export default {
     components: { LoadingSpinner,
-        Window, Message, MessageBox, Button, Select, Textarea, OgcUsageHints, UrlRow, MakeUnlistedPrompt, DialogHost
+        Window, Message, MessageBox, Button, Select, Textarea, OgcUsageHints, UrlRow, MakeUnlistedPrompt, ShareLinkActions, ManageLinksButton, DialogHost
     },
     props: {
         // The file or folder to share, { path, entry }: a folder shares its OGC services
-        file: { type: Object, required: true }
+        file: { type: Object, default: null },
+        // Instead of a file, a page of the dataset (a saved view, a report, the file the map links to), whose only method
+        // is its address: { dataset, item } with the item of libs/shareLinks/shareItems
+        page: { type: Object, default: null }
     },
     emits: ['close'],
     setup() {
@@ -190,6 +208,9 @@ export default {
             loading: true,
             error: "",
             needsAuth: false,
+            // The user may edit the dataset: its share links, and its visibility
+            canManage: false,
+            changing: false,
             buildUrl: null,
             shareMode: null,
             entry: null,
@@ -204,10 +225,16 @@ export default {
             return this.copied ? 'fa-solid fa-check' : 'fa-regular fa-copy';
         },
         scope() {
+            if (this.page) return 'page';
             return ddb.entry.isDirectory(this.file.entry) ? 'folder' : 'entry';
+        },
+        // What a share link opens first
+        shareItem() {
+            return this.page ? this.page.item : fileShareItem(this.dataset, this.file.entry);
         },
         // Names the item, so a wrong target is seen: 'Share odm_orthophoto.tif', 'Share Folder images'
         windowTitle() {
+            if (this.page) return `Share ${PAGE_NOUNS[this.page.item.kind] ?? ''}${this.page.item.name}`.trim();
             const name = ddb.pathutils.basename(this.file.entry.path || '');
             if (this.scope === 'folder') return name ? `Share Folder ${name}` : 'Share Folder';
             return name ? `Share ${name}` : 'Share / Embed';
@@ -219,15 +246,15 @@ export default {
         ds()  { return this.$route.params.ds;  },
         // Relative to the dataset. The root of the tree has the ddb:// address of the dataset as its path: it is no folder
         folderPath() {
-            if (this.scope !== 'folder' || ddb.entry.isDatasetRoot(this.file.entry)) return null;
-            return this.file.entry.path;
+            if (this.scope !== 'folder') return null;
+            return folderPathOf(this.file.entry) || null;
         },
         // The canonical address of the folder; the dataset's own address for the root
         folderUrl() {
             return datasetUrl({ org: this.org, ds: this.ds }, { folder: this.folderPath || '', baseUrl: this.baseUrl });
         },
         ogcUrls() {
-            if (!this.dataset) return null;
+            if (!this.dataset || this.scope === 'page') return null;
             return buildOgcShareUrls({
                 baseUrl: this.baseUrl,
                 org: this.org,
@@ -242,8 +269,8 @@ export default {
         // Every method is listed; the ones this file or folder cannot use are greyed out with the reason
         shareModeGroups() {
             const groups = [];
-            // A file has every Standard method; a folder only a Link to itself (it has no viewer, tiles or stream)
-            const standard = this.scope === 'entry' ? LEGACY_MODES : LEGACY_MODES.filter(m => m.value === FOLDER_MODE);
+            // A file has every Standard method; the others only a Link to themselves (they have no viewer, tiles or stream)
+            const standard = this.scope === 'entry' ? LEGACY_MODES : LEGACY_MODES.filter(m => m.value === ADDRESS_MODE);
             groups.push(shareModeGroup('Standard', standard.map(m => {
                 const reason = this.legacyUnsupportedReason(m.value);
                 return { ...m, disabled: !!reason, reason };
@@ -307,9 +334,12 @@ export default {
     },
     async mounted() {
         try {
-            const [dataset] = ddb.utils.datasetPathFromUri(this.file.path);
+            const dataset = this.page ? this.page.dataset : ddb.utils.datasetPathFromUri(this.file.path)[0];
             this.dataset = dataset;
-            this.needsAuth = (await dataset.getVisibility()) === ddb.Visibility.PRIVATE;
+            // The root entry says who can open the dataset and whether this user may change that
+            const [root] = await dataset.info();
+            this.needsAuth = isPrivateVisibility(root?.properties?.meta?.visibility?.data);
+            this.canManage = can('dataset.edit', permissionsOf(root));
 
             if (this.scope === 'entry' && this.file.entry) {
                 const entry = dataset.Entry(this.file.entry);
@@ -333,7 +363,8 @@ export default {
         },
         // The address a Standard method gives for this file, '' when the method cannot share it
         legacyUrlOf(mode) {
-            if (this.scope === 'folder') return mode === FOLDER_MODE ? this.folderUrl : '';
+            if (this.scope === 'page') return mode === ADDRESS_MODE ? this.baseUrl + this.page.item.address : '';
+            if (this.scope === 'folder') return mode === ADDRESS_MODE ? this.folderUrl : '';
             if (!this.entry) return '';
             const baseUrl = this.baseUrl;
             if (mode === 'link' || mode === 'embed') {
@@ -380,11 +411,15 @@ export default {
         // The links of a Private dataset work for its members only: sharing them makes the whole dataset Unlisted,
         // which the window asks first (a failure is a toast, and the window stays as it is)
         async makeUnlisted() {
+            // The share links are read before the question: a second press must not ask a second time
+            if (this.changing) return;
+            this.changing = true;
             const changed = await this.changeVisibility(this.dataset, {
                 name: this.ds, from: ddb.Visibility.PRIVATE, to: ddb.Visibility.UNLISTED,
                 note: 'Every file and folder in it can then be opened with a link, not only this one. You can make it Private again from its visibility in the header.'
             });
             if (changed) this.needsAuth = false;
+            this.changing = false;
         },
         typeIs(t) {
             return this.entry && this.entry.type === ddb.entry.type[t];
@@ -394,6 +429,7 @@ export default {
 </script>
 
 <style scoped>
+.share-footer { display: flex; align-items: center; gap: var(--ddb-spacing-sm); margin-top: var(--ddb-spacing-md); }
 .share-type { margin-bottom: 0.75rem; display: flex; align-items: center; }
 label { font-weight: bold; }
 .auth-note { margin-top: 0.5rem; }

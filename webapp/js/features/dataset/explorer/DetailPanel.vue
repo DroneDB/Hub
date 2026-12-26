@@ -24,7 +24,7 @@
                 <li v-for="name in summary.names" :key="name">{{ name }}</li>
                 <li v-if="summary.more">and {{ summary.more }} more</li>
             </ul>
-            <div class="actions-section">
+            <div v-if="selectionActions.length" class="actions-section">
                 <div class="action-buttons">
                     <Button v-for="a in selectionActions" :key="a.id" :severity="a.danger ? 'danger' : 'secondary'" :outlined="a.danger"
                             :icon="a.icon" :label="a.label" :disabled="!a.enabled" :title="a.disabledReason || undefined" @click="a.run()" />
@@ -71,7 +71,7 @@
             <div class="actions-section">
                 <div class="action-buttons">
                     <Button severity="secondary" :icon="openAction.icon" :label="openAction.label" @click="handleOpen" />
-                    <Button v-if="!isDirectory" severity="secondary" icon="fa-solid fa-share-nodes" label="Share/Embed" @click="handleShare" />
+                    <Button v-if="canShare" severity="secondary" icon="fa-solid fa-share-nodes" label="Share/Embed" @click="handleShare" />
                     <Button v-if="canBuild" severity="secondary"
                             icon="fa-solid fa-gear" label="Build" @click="handleBuild" />
                     <Button v-if="canSetCrs" severity="secondary" icon="fa-solid fa-earth-europe" label="Set Coordinate System"
@@ -132,6 +132,8 @@ import { canBuildFile, isFileBuilt } from '@/libs/build/buildHelpers';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
 import { shownBuildStatus, activeBuildState, canAskForThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
+import { mapState } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
 import FolderBreakdown from '@/features/dataset/explorer/FolderBreakdown.vue';
 import { useBandNames } from '@/composables/useBandNames';
@@ -211,6 +213,7 @@ export default {
         }
     },
     computed: {
+        ...mapState(useDatasetSessionStore, ['sharedLink']),
         multiple() {
             return this.selection.length > 1;
         },
@@ -252,6 +255,10 @@ export default {
         },
         isDirectory() {
             return this.file && isDirectory(this.file.entry);
+        },
+        // Who came by a share link shares nothing
+        canShare() {
+            return !this.isDirectory && !this.sharedLink;
         },
         // The dataset's own entry has readable rows of its own (name, license...), not the sections of a file
         isDatasetRoot() {

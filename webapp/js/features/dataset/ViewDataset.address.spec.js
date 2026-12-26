@@ -126,7 +126,7 @@ function resizableWindow(isPhone) {
 async function open(path = '/r/acme/site') {
     h_.route = reactive({ ...routeAt(path), query: {}, hash: '' });
     const go = to => { Object.assign(h_.route, routeAt(to.path)); };
-    h_.router = { push: vi.fn(async to => { go(to); }), replace: vi.fn(async to => { go(to); }) };
+    h_.router = { push: vi.fn(async to => { go(to); }), replace: vi.fn(async to => { go(to); }), afterEach: () => () => {} };
     h_.dataset = { baseApi: 'acme/site', info: vi.fn(() => Promise.resolve([ROOT_ENTRY])), metaGet: vi.fn(() => Promise.resolve([])) };
     document.body.insertAdjacentHTML('beforeend', '<div id="app"></div>');
     wrapper = mount(ViewDataset, { global: { stubs, plugins: [createPinia()] } });

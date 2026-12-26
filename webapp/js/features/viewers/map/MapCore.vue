@@ -96,8 +96,9 @@
                                   @cancel-mode="stopStockpileInteractions" @export-geo-json="exportStockpileGeoJson"
                                   @select-target="selectAnalysisTarget" />
             <!-- The toolbar's Copy link button opens and closes it: a press on it is not a press outside -->
-            <MapLinkPanel v-if="linkPanelOpen && linkTarget" :dataset="dataset" :link-target="linkTarget" :note="shareNote" :can-save="canSave"
-                          toggle="[data-map-link-toggle]" @close="linkPanelOpen = false" @save="$emit('save')" />
+            <MapLinkPanel v-if="linkPanelOpen && canCopyLink" :dataset="dataset" :link-target="linkTarget" :note="shareNote" :can-save="canSave"
+                          toggle="[data-map-link-toggle]" @close="linkPanelOpen = false" @save="$emit('save')"
+                          @share="shareLinkTarget" />
             <!-- What the page puts over the map (DatasetMap: its hint): in the map, so it has its reserves -->
             <slot name="overlay" />
         </div>
@@ -132,7 +133,7 @@
                            @basemap-changed="handleBasemapChanged" @units-changed="handleUnitsChanged" />
         <MapFilePopup ref="filePopup" :map="map" @open-item="file => $emit('openItem', file)" @dismiss="onFilePopupDismissed" />
         <MapToolbar v-if="zones" :zones="zones" :can-save-view="standalone && canSave" :saved-view="!!viewInfo?.uid"
-                    :unsaved="!!viewStateText" :saving="saving" :copy-link="!!linkTarget && !!dataset"
+                    :unsaved="!!viewStateText" :saving="saving" :copy-link="canCopyLink"
                     :report="canWrite && !embed && !!dataset"
                     :save-view="!view && canWrite && !embed && !!dataset" :save-view-disabled="!rasterLayerList.length"
                     save-image :image-busy="mapImageBusy"
@@ -218,6 +219,8 @@ import RasterAnalysisControls from './RasterAnalysisControls.vue';
 import ContourOptionsDialog from './ContourOptionsDialog.vue';
 import StockpileVolumePanel from './StockpileVolumePanel.vue';
 import MapLinkPanel from './MapLinkPanel.vue';
+import ShareEmbed from '@/features/dataset/ShareEmbed.vue';
+import { mapShareItem } from '@/libs/shareLinks/shareItems';
 import MapDialogs from './MapDialogs.vue';
 import ChangeUnitsDialog from './ChangeUnitsDialog.vue';
 import MapSettingsDialog from './MapSettingsDialog.vue';
@@ -228,6 +231,7 @@ import { notify } from '@/libs/notify';
 import { isTypingTarget } from '@/libs/typingTarget';
 import { appliedPixelRatio, watchPixelRatio } from '@/libs/pixelRatio';
 import { hasWhatItsBuildMakes } from '@/libs/build/entryBuild';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 // A layer added to a view is looked for this often, this long apart, until the map has drawn it
 const ADDED_LAYER_WAIT_TRIES = 20;
@@ -475,6 +479,10 @@ export default {
         };
     },
     computed: {
+        // The Copy link button and its panel: a link to a page of the dataset, which who came by a share link does not give
+        canCopyLink: function () {
+            return !!this.linkTarget && !!this.dataset && !useDatasetSessionStore().sharedLink;
+        },
         // The map viewer has no view bar: the way back and the name are over the map. An embedded map has neither
         showTitle: function () {
             return this.standalone && !this.embed;
@@ -1140,6 +1148,15 @@ export default {
                 if (this.stockpilePanelVisible) this.closeStockpileVolume();
             }
             this.linkPanelOpen = !this.linkPanelOpen;
+        },
+
+        // "Share with a link..." of the Copy link panel: the Share window for what the panel links to
+        shareLinkTarget: function () {
+            const item = mapShareItem(this.dataset, this.linkTarget, this.viewInfo?.name);
+            // The panel goes, so the focus that the window gives back goes to the button that opened the panel
+            this.$el.querySelector?.('[data-map-link-toggle]')?.focus();
+            this.linkPanelOpen = false;
+            this.dialogs.open(ShareEmbed, { page: { dataset: this.dataset, item } });
         },
 
         // The compare button of the dataset map with one georaster opens a view of it, with the

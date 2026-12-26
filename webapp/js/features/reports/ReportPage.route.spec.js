@@ -6,11 +6,12 @@
  * The way back: the folder the report was opened from (`from`) leaves the address and stays in the history entry, and
  * the back arrow, the page states and the return after a delete go to it, else to the root.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
 import { computed, defineComponent, h, ref, shallowRef } from 'vue';
 import PrimeVue from 'primevue/config';
+import { createPinia, setActivePinia } from 'pinia';
 import ToastService from 'primevue/toastservice';
 import { buildReportModel } from '@/libs/reports/reportModel';
 import { definitionOf, inputOf } from '@/libs/reports/reportModel.fixtures';
@@ -38,6 +39,9 @@ function reportOf(uid) {
         errorMessage: computed(() => '')
     };
 }
+
+// The page and the dialog read the session of the dataset (a share link leaves some of it out)
+beforeEach(() => setActivePinia(createPinia()));
 
 const ViewerShellStub = defineComponent({
     setup(_, { slots }) { return () => h('div', { class: 'shell' }, [h('div', { class: 'bar' }, slots.bar?.()), h('div', { class: 'body' }, slots.default?.())]); }

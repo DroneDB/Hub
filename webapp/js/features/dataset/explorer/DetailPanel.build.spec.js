@@ -5,6 +5,7 @@
  * upload and offers no build.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
@@ -37,6 +38,9 @@ async function panel(file, level = 1) {
     return w;
 }
 const hasButton = (w, label) => w.findAll('button').some(b => b.text() === label);
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('the Build button of the details panel', () => {
     beforeEach(() => {

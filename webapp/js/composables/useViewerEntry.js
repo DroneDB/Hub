@@ -26,6 +26,10 @@
  * `title: null` leaves the page title to the caller. A viewer that shows folders says so with `acceptsRoot`: an address
  * that names the dataset root then gives a folder entry with an empty path and the name of the dataset as its `label`; for
  * any other viewer it is a link that is not valid.
+ *
+ * When this browser remembers a share link of the dataset, its root entry is read before anything else: refused, the page
+ * goes to the link (libs/shareLinks) and shows nothing, neither a page state nor the sign-in one. `movedToLink` resolves
+ * to whether that happened, for a caller with requests of its own; `loading` then stays true.
  */
 import { onBeforeUnmount, ref, shallowRef, unref } from 'vue';
 import { useRoute } from 'vue-router';
@@ -37,6 +41,8 @@ import { ApiError, InvalidLinkError, isNotFound } from '@/libs/ddb/apiError';
 import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 import { cannotOpenAs } from '@/libs/openItemDefaults';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
+import { usePageRoot } from '@/composables/usePageRoot';
+import { tokenFor } from '@/libs/shareLinks/tokenMemory';
 
 /**
  * @param {object} options
@@ -61,15 +67,8 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
     /** @type {import('vue').ShallowRef<unknown>} */
     const loadError = shallowRef(null);
     const session = useDatasetSessionStore();
-    // The dataset's root entry this viewer put in the session, taken out when the viewer goes
-    let sessionRoot = null;
-    // A dataset.info() that resolves after the viewer went must not put its root entry in the session: nothing would
-    // take it out, and the breadcrumb of the next page would name this dataset
     let unmounted = false;
-    onBeforeUnmount(() => {
-        unmounted = true;
-        if (sessionRoot && session.rootEntry === sessionRoot) session.setRootEntry(null);
-    });
+    onBeforeUnmount(() => { unmounted = true; });
 
     /** The dataset path of the file ('' is the dataset root), or null when the caller has none to load. */
     async function filePath() {
@@ -85,12 +84,30 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
     /** The Registry answers an empty listing, which listOne reports as a plain error, for a file that is not there. */
     const isMissing = (/** @type {unknown} */ e) => !(e instanceof ApiError) || isNotFound(e);
 
+    const { org, ds: slug } = route.params;
+    const ds = reg.Organization(String(org)).Dataset(String(slug));
+    // The header's breadcrumb names the dataset from its root entry, as on the dataset page
+    const { readRoot } = usePageRoot(ds);
+    const linked = !!tokenFor({ org: String(org), ds: String(slug) });
+    // The root entry read ahead of everything else, for a dataset with a remembered link
+    /** @type {any[]|null} */
+    let rootAhead = null;
+
+    /** @returns {Promise<boolean>} whether the page left for the link */
+    async function readRootFirst() {
+        try {
+            rootAhead = await readRoot();
+            return rootAhead === null;
+        } catch {
+            // The page stays: its own requests say why, as without a link
+            return false;
+        }
+    }
+
     /** @returns {Promise<boolean>} whether there was a file to load */
     async function load() {
-        const { org, ds: slug } = route.params;
         const path = await filePath();
         if (path === null) return false;
-        const ds = reg.Organization(String(org)).Dataset(String(slug));
         ddbURI.value = ds.remoteUri(path);
         // The root is no entry of a listing: the dataset itself says whether it is there
         const atRoot = path === '';
@@ -111,13 +128,8 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
 
         let granted = { ...NO_PERMISSIONS };
         try {
-            const root = (await ds.info())[0];
+            const root = (rootAhead ?? await readRoot())?.[0];
             granted = permissionsOf(root);
-            // The header's breadcrumb names the dataset from it, as on the dataset page
-            if (!unmounted) {
-                session.setRootEntry(root);
-                sessionRoot = root;
-            }
             if (atRoot) e = { path, type: ddb.entry.type.DIRECTORY, label: (root && ddb.utils.entryLabel(root)) || String(slug) };
         } catch (permError) {
             if (atRoot) throw permError;
@@ -135,11 +147,16 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         return true;
     }
 
-    const entryLoaded = load().catch(e => {
+    const movedToLink = linked ? readRootFirst() : Promise.resolve(false);
+    const entryLoaded = (linked ? movedToLink.then(moved => (moved ? null : load())) : load()).catch(e => {
         loadError.value = e;
         error.value = e.message;
         return false;
-    }).finally(() => { loading.value = false; });
+    }).then(loaded => {
+        // Null: the page is leaving, and keeps its loading indicator
+        if (loaded !== null) loading.value = false;
+        return !!loaded;
+    });
 
-    return { entry, dataset, ddbURI, permissions, loading, error, loadError, entryLoaded };
+    return { entry, dataset, ddbURI, permissions, loading, error, loadError, entryLoaded, movedToLink };
 }

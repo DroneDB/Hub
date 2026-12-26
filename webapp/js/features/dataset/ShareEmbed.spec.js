@@ -8,8 +8,11 @@ import { createPinia, setActivePinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import Select from 'primevue/select';
 import ddb from 'ddb';
+import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const h = vi.hoisted(() => ({ dataset: null }));
+const copied = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('clipboard-copy', () => ({ default: copied }));
 vi.mock('ddb', async importOriginal => {
     const module = await importOriginal();
     const real = module.default;
@@ -25,9 +28,9 @@ const ortho = { path: 'ddb://h/org/ds/flights/ortho.tif', entry: { path: 'flight
 const folder = { path: 'ddb://h/org/ds/images', entry: { path: 'images', type: ddb.entry.type.DIRECTORY } };
 
 let wrapper;
-async function open(file) {
+async function open(file, page) {
     wrapper = mount(ShareEmbed, {
-        props: { file },
+        props: file ? { file } : { page },
         attachTo: document.body,
         global: {
             plugins: [PrimeVue],
@@ -47,10 +50,22 @@ async function chooseMode(value) {
 }
 const button = text => [...document.body.querySelectorAll('button')].find(b => b.textContent.trim() === text);
 
+// The root entry of the dataset: its visibility, and what the user may do with it
+let visibility;
+let level;
+const rootEntry = () => ({ properties: { meta: { visibility: { data: visibility } }, permissions: permissionsOfLevel(level) } });
+const LINK = { id: 'l1', token: 'tok', name: 'Acme', hasPassword: false, hideDownloads: false, expiresAt: null, state: 'active', createdAt: '2027-01-02T10:00:00Z', version: 1 };
+
 beforeEach(() => {
     setActivePinia(createPinia());
+    copied.mockClear();
+    visibility = ddb.Visibility.PRIVATE;
+    level = 1;
     h.dataset = {
-        getVisibility: vi.fn(() => Promise.resolve(ddb.Visibility.PRIVATE)),
+        org: 'org', ds: 'ds',
+        info: vi.fn(() => Promise.resolve([rootEntry()])),
+        getShareLinks: vi.fn(() => Promise.resolve([])),
+        getVisibility: vi.fn(async () => visibility),
         setVisibility: vi.fn(() => Promise.resolve()),
         Entry: e => ({ ...e, findArtifact: () => null }),
         downloadUrl: p => `/download/${p}`
@@ -118,7 +133,7 @@ describe('ShareEmbed', () => {
         const qgisUrlInput = () => document.body.querySelector('input[aria-label="QGIS URL"]');
 
         beforeEach(() => {
-            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.UNLISTED));
+            visibility = ddb.Visibility.UNLISTED;
             h.dataset.Entry = e => ({ ...e, findArtifact: () => `/artifacts/${e.path}` });
         });
 
@@ -152,7 +167,7 @@ describe('ShareEmbed', () => {
     describe('Viewer only', () => {
         beforeEach(() => {
             // A link of a Private dataset is replaced by the prompt; these tests need the link
-            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.UNLISTED));
+            visibility = ddb.Visibility.UNLISTED;
         });
 
         it('offers an unchecked checkbox and a plain link for a file with a default view', async () => {
@@ -244,7 +259,7 @@ describe('ShareEmbed', () => {
         });
 
         it('is not offered while the dataset is Private', async () => {
-            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.PRIVATE));
+            visibility = ddb.Visibility.PRIVATE;
             await open(ortho);
             expect(viewerOnlyBox()).toBeNull();
         });
@@ -266,7 +281,7 @@ describe('ShareEmbed', () => {
         const byLabel = (options, label) => options.find(o => o.label === label);
 
         beforeEach(() => {
-            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.UNLISTED));
+            visibility = ddb.Visibility.UNLISTED;
         });
 
         it('greys out what a photo cannot use: Embed, QGIS and every OGC service, said once for the group', async () => {
@@ -317,7 +332,7 @@ describe('ShareEmbed', () => {
             'OGC API Features', 'OGC API Tiles'];
 
         beforeEach(() => {
-            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.UNLISTED));
+            visibility = ddb.Visibility.UNLISTED;
         });
 
         it('opens on Link, whose value is the address of the folder', async () => {
@@ -373,7 +388,7 @@ describe('ShareEmbed', () => {
         });
 
         it('shows the prompt to make a Private dataset Unlisted with Link, and the address once it is', async () => {
-            h.dataset.getVisibility = vi.fn(() => Promise.resolve(ddb.Visibility.PRIVATE));
+            visibility = ddb.Visibility.PRIVATE;
             await open(folderAt('survey/2024'));
             expect(mode()).toBe('link');
             expect(document.body.textContent).toContain('This dataset is Private');
@@ -383,6 +398,96 @@ describe('ShareEmbed', () => {
             button('Make Unlisted').click();
             await flushPromises();
             expect(linkInput().value).toBe(`${origin()}/r/org/ds/files/survey/2024`);
+        });
+    });
+
+    describe('Share links of a Private dataset', () => {
+        const active = () => [...document.body.querySelectorAll('[data-testid="share-active-link"] .link-label')].map(e => e.textContent);
+        const membersOnly = () => document.body.querySelector('[data-testid="share-members-only"]');
+        // The three choices of an editor, by the order they are in the window
+        const choices = () => [...document.body.querySelectorAll('[data-testid="share-active-link"] button, [data-testid="share-link-create"], .make-unlisted button')]
+            .map(b => b.textContent.trim());
+        const view = { dataset: null, item: { kind: 'view', name: 'North', address: '/r/org/ds/views/v_1' } };
+
+        beforeEach(() => {
+            h.dataset.getShareLinks.mockResolvedValue([LINK, { ...LINK, id: 'l2', name: 'Old', state: 'ended' }]);
+        });
+
+        it('offers an editor the active links, a new one and Unlisted, in this order', async () => {
+            await open(ortho);
+            expect(active()).toEqual(['Acme']);
+            expect(choices()).toEqual(['Copy', 'Create a share link', 'Make the dataset Unlisted...']);
+            expect(viewerOnlyBox()).toBeNull();
+            expect(linkInput()).toBeNull();
+        });
+
+        it.each([
+            ['a viewer file', ortho, () => `/s/tok/view/ZmxpZ2h0cy9vcnRoby50aWY%3D/map`],
+            ['a photo', photo, () => '/s/tok?select=a.jpg'],
+            ['a folder', folder, () => '/s/tok/files/images']
+        ])('copies the address of %s', async (_, file, expected) => {
+            await open(file);
+            button('Copy').click();
+            await flushPromises();
+            expect(copied).toHaveBeenCalledWith(`${origin()}${expected()}`);
+        });
+
+        it('offers a saved view the Link method alone, with the same choices and its own address', async () => {
+            await open(null, { ...view, dataset: h.dataset });
+            expect(wrapper.find('[data-title]').text()).toBe('Share View North');
+            expect(wrapper.findComponent(Select).props('options').flatMap(g => g.items.map(i => i.value))).toEqual(['link']);
+            button('Copy').click();
+            await flushPromises();
+            expect(copied).toHaveBeenCalledWith(`${origin()}/s/tok/views/v_1`);
+        });
+
+        it('gives the /r/ address of a saved view of a dataset that is not Private', async () => {
+            visibility = ddb.Visibility.UNLISTED;
+            await open(null, { ...view, dataset: h.dataset });
+            expect(linkInput().value).toBe(`${origin()}/r/org/ds/views/v_1`);
+            expect(viewerOnlyBox()).toBeNull();
+        });
+
+        describe('that is Unlisted or Public now', () => {
+            const manage = () => document.body.querySelectorAll('[data-testid="share-links-manage"]');
+            const page = kind => ({ dataset: h.dataset, item: { kind, name: 'North', address: `/r/org/ds/${kind}s/v_1` } });
+
+            it.each([
+                ['a viewer file', ddb.Visibility.UNLISTED, () => [ortho]],
+                ['a photo', ddb.Visibility.PUBLIC, () => [photo]],
+                ['a folder', ddb.Visibility.UNLISTED, () => [folder]],
+                ['a saved view', ddb.Visibility.PUBLIC, () => [null, page('view')]],
+                ['a report', ddb.Visibility.UNLISTED, () => [null, page('report')]]
+            ])('gives an editor the way to the links that still exist, from %s', async (_, now, args) => {
+                visibility = now;
+                await open(...args());
+                expect(manage()).toHaveLength(1);
+                manage()[0].click();
+                await vi.waitFor(() => expect(document.body.querySelectorAll('[data-testid="share-link"]')).toHaveLength(2));
+            });
+
+            it('gives a reader none', async () => {
+                visibility = ddb.Visibility.PUBLIC;
+                level = 0;
+                await open(ortho);
+                expect(manage()).toHaveLength(0);
+            });
+        });
+
+        it('has one button for the links while it is Private', async () => {
+            await open(ortho);
+            expect(document.body.querySelectorAll('[data-testid="share-links-manage"]')).toHaveLength(1);
+        });
+
+        it('offers a member who cannot edit the dataset none of them', async () => {
+            level = 0;
+            await open(ortho);
+            expect(membersOnly()).not.toBeNull();
+            expect(choices()).toEqual([]);
+            await chooseMode('tms');
+            expect(membersOnly()).not.toBeNull();
+            expect(button('Make the dataset Unlisted...')).toBeUndefined();
+            expect(h.dataset.getShareLinks).not.toHaveBeenCalled();
         });
     });
 });

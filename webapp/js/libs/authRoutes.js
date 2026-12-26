@@ -3,6 +3,7 @@
 import { applyQueryUpdates, currentPath, replaceQueryKeys } from './routeQuery';
 import { notify } from './notify';
 import { SESSION_ENDED_TEXT, isSessionEnded } from './ddb/apiError';
+import { linkPathOfPage, moveToLink } from './shareLinks/linkSession';
 
 /**
  * The query that opens the Preferences window on any page, on the tab it names
@@ -193,6 +194,8 @@ export function markStaleSession({ hadSession, isLoggedIn, embed, ended = false 
  * A session the server ended (isSessionEnded) has a cookie only the server can clear, which makes every request answer
  * the same, the sign-in page's too: the server expires it first (POST /users/logout, one request for all the refusals
  * that come together, wherever the page is and whether or not the Hub still holds the session), and Login opens after it.
+ * A page of a dataset this browser opened with a share link goes to that link instead, signed out: the Registry refuses
+ * every request that carries a session it does not accept, so the link could not open with it.
  * @param {import('vue-router').Router} router
  * @param {{ isLoggedIn: boolean, logout: () => (Promise<void> | void), endServerSession?: () => Promise<void> }} auth
  * @param {unknown} [error]  the refusal: one that says the session ended (isSessionEnded) gives the `ended` notice
@@ -204,6 +207,13 @@ export async function handleUnauthorized(router, auth, error) {
     const route = router.currentRoute.value;
     if (route.name === 'Login' || route.name === 'LoginHome') return;
     if (!auth.isLoggedIn) return;
+    const { org, ds } = route.params ?? {};
+    const linked = !ended && org && ds ? { org: String(org), ds: String(ds) } : null;
+    if (linked && linkPathOfPage(linked)) {
+        auth.logout();
+        await moveToLink(linked);
+        return;
+    }
     // The address as it is now: a map writes its layers without a navigation, so the route's
     // fullPath may be the address the page opened with. A session the server ended says so
     const login = loginLocation(currentPath(), ended ? Notice.ENDED : Notice.EXPIRED);

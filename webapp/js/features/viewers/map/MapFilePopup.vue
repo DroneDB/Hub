@@ -7,7 +7,7 @@
                    title="Open in new tab" aria-label="Open in new tab">
                     <i style="margin: 0; height: auto" class="fa-solid fa-image" />
                 </a>
-                <a :href="popup.downloadUrl" download class="image-popup-btn" title="Download" aria-label="Download">
+                <a v-if="!session.hideDownloads" :href="popup.downloadUrl" download class="image-popup-btn" title="Download" aria-label="Download">
                     <i style="margin: 0; height: auto" class="fa-solid fa-download" />
                 </a>
                 <button v-if="popup.kind === 'video'" class="image-popup-btn" title="Play video" aria-label="Play video" @click="play">
@@ -73,6 +73,7 @@ import { formatDateTime, latLonText, UNKNOWN } from '@/libs/format';
 import { useCopyText } from '@/composables/useCopyText';
 import { useTimeout } from '@/composables/useTimers';
 import { useOverlay } from '@/composables/useOverlay';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { keepOverlayInView, shiftOverlayIntoView, fitOverlayToRoom, trackPlacedSize } from '@/libs/map/overlayPlacement';
 import { useListenerBag, useResizeObserver } from '@/composables/useEventListener';
 import { shouldRetry, retryDelayMs, stripRetryParam } from '@/libs/build/thumbRetryPolicy';
@@ -89,6 +90,7 @@ const element = ref(null);
 const body = ref(null);
 const listeners = useListenerBag();
 const { copy, copied } = useCopyText();
+const session = useDatasetSessionStore();
 const empty = () => ({
     kind: null, file: null, name: '', coords: '', downloadUrl: '',
     openUrl: '', thumbnail: null, loading: false, retry: 0,
