@@ -62,7 +62,7 @@ describe('opening a project file', () => {
         openLocalProject({ dataset, path: 'local_processing/site/site.websfm' });
         expect(startLaunch).toHaveBeenCalledWith({
             dataset, folder: 'local_processing/site', photos: [], gcpFile: null, project: 'local_processing/site/site.websfm',
-            limits: { memBudgetGb: 4, maxPhotos: 363, maxGigapixels: 0.273, detail: null, meshQuality: 'low', maxDetail: 'medium' }
+            limits: { memBudgetGb: 10, maxPhotos: 363, maxGigapixels: 0.273, detail: null, meshQuality: 'low', maxDetail: 'medium' }
         });
     });
 

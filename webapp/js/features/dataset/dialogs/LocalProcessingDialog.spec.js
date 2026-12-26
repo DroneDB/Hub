@@ -58,7 +58,7 @@ describe('the local processing window', () => {
 
         expect(startLaunch).toHaveBeenCalledWith(expect.objectContaining({
             folder: 'flight', gcpFile: 'flight/gcp_list.txt', project: null, photos: selection.value.photos,
-            limits: { memBudgetGb: 16, maxPhotos: 1859, maxGigapixels: 2.58, detail: 'medium', meshQuality: 'low', maxDetail: 'high' }
+            limits: { memBudgetGb: 24, maxPhotos: 1859, maxGigapixels: 2.58, detail: 'medium', meshQuality: 'low', maxDetail: 'high' }
         }));
         expect(wrapper.emitted('close')).toEqual([[]]);
     });

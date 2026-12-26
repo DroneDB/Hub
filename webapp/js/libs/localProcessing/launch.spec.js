@@ -10,7 +10,7 @@ const dataset = (userId = 'user-1') => ({ org: 'acme', ds: 'quarry', registry: {
 const LAUNCH = {
     folder: 'flight-1', photos: [{ path: 'flight-1/DJI_0001.JPG', hash: 'abc', size: 8, width: 4, height: 3 }],
     gcpFile: 'flight-1/gcp_list.txt', project: null,
-    limits: { memBudgetGb: 2, maxPhotos: 77, maxGigapixels: 0.087, detail: 'medium', meshQuality: 'low', maxDetail: 'medium' }
+    limits: { memBudgetGb: 5, maxPhotos: 77, maxGigapixels: 0.087, detail: 'medium', meshQuality: 'low', maxDetail: 'medium' }
 };
 const records = () => Object.keys(localStorage).filter(k => k.startsWith(LAUNCH_KEY_PREFIX));
 
@@ -26,12 +26,12 @@ afterEach(() => {
 });
 
 describe('a launch', () => {
-    it('stores the record, with no token, and opens WebSfM on it', () => {
+    it('stores the record, with the scope of its memory budget and no token, and opens WebSfM on it', () => {
         expect(startLaunch({ dataset: dataset(), ...LAUNCH })).toBe(null);
 
         const [key] = records();
         expect(JSON.parse(localStorage.getItem(key))).toEqual({
-            version: 1, createdAt: '2026-05-04T10:00:00.000Z', userId: 'user-1', org: 'acme', ds: 'quarry', ...LAUNCH
+            version: 1, createdAt: '2026-05-04T10:00:00.000Z', userId: 'user-1', org: 'acme', ds: 'quarry', ...LAUNCH, memBudgetScope: 'tab'
         });
         expect(open).toHaveBeenCalledWith(`/websfm/index.html?launch=${key.slice(LAUNCH_KEY_PREFIX.length)}`, '_blank');
     });

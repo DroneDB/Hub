@@ -18,12 +18,13 @@ export const DEFAULT_DETAIL = 'medium';
 
 /**
  * The computer classes, largest first: the class of a computer is the first whose memory it reports. Browsers report
- * 32 GB at most. `maxMegapixels` is the limit of the working pixels of all photos together.
+ * 32 GB at most. `memBudgetGb` is the memory WebSfM may use in the whole browser tab, not in one step of its work.
+ * `maxMegapixels` is the limit of the working pixels of all photos together.
  */
 export const COMPUTER_CLASSES = Object.freeze([
-    Object.freeze({ minMemoryGb: 32, memBudgetGb: 16, maxDetail: 'high', meshQuality: 'low', maxMegapixels: 2580, maxPhotos: 1859 }),
-    Object.freeze({ minMemoryGb: 16, memBudgetGb: 4, maxDetail: 'medium', meshQuality: 'low', maxMegapixels: 273, maxPhotos: 363 }),
-    Object.freeze({ minMemoryGb: 0, memBudgetGb: 2, maxDetail: 'medium', meshQuality: 'low', maxMegapixels: 87, maxPhotos: 77 })
+    Object.freeze({ minMemoryGb: 32, memBudgetGb: 24, maxDetail: 'high', meshQuality: 'low', maxMegapixels: 2580, maxPhotos: 1859 }),
+    Object.freeze({ minMemoryGb: 16, memBudgetGb: 10, maxDetail: 'medium', meshQuality: 'low', maxMegapixels: 273, maxPhotos: 363 }),
+    Object.freeze({ minMemoryGb: 0, memBudgetGb: 5, maxDetail: 'medium', meshQuality: 'low', maxMegapixels: 87, maxPhotos: 77 })
 ]);
 
 /** A computer with this much memory, or less, or one that does not say, is warned that it can be too small. */
@@ -94,7 +95,7 @@ function countLimits({ memoryGb, webgpu }, { maxPhotos, maxPhotosWithoutGpu }) {
 }
 
 /**
- * The `limits` of a launch: what WebSfM starts with, and works within at each step.
+ * The `limits` of a launch: what WebSfM starts with, and works within.
  * @param {Computer} computer @param {ServerLimits} server
  * @param {string|null} detail  the detail to start with; null for a project, which has its own
  */

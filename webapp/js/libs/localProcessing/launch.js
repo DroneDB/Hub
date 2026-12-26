@@ -57,7 +57,9 @@ export function startLaunch({ dataset, folder, photos, gcpFile, project, limits 
     const key = LAUNCH_KEY_PREFIX + id;
     const record = {
         version: 1, createdAt: now.toISOString(), userId,
-        org: dataset.org, ds: dataset.ds, folder, photos, gcpFile, project, limits
+        org: dataset.org, ds: dataset.ds, folder, photos, gcpFile, project, limits,
+        // The memory budget of the limits is that of the whole tab. Without this field WebSfM takes it for one step
+        memBudgetScope: 'tab'
     };
     if (!persistText(key, JSON.stringify(record))) {
         removePref(key);
