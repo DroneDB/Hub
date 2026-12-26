@@ -12,8 +12,11 @@ import { can } from '@/libs/datasetPermissions';
 import { lazyComponent } from '@/libs/lazyComponent';
 import { notify } from '@/libs/notify';
 import { photogrammetryOf } from '@/composables/usePhotogrammetry';
+import { useTimerGroup } from '@/composables/useTimers';
 import { launchLimits } from '@/libs/localProcessing/capacity';
-import { missingBrowserFeatures, probeWebGpu, reportedMemoryGb, webGpuAvailable } from '@/libs/localProcessing/browserSupport';
+import {
+    RETRY_AFTER_MS, missingBrowserFeatures, probeWebGpu, reportedMemoryGb, webGpuAvailable
+} from '@/libs/localProcessing/browserSupport';
 import { LOCAL_PROCESSING_TITLE, localProcessingSettings } from '@/libs/localProcessing/feature';
 import { LAUNCH_PROBLEMS, startLaunch } from '@/libs/localProcessing/launch';
 import { commonFolder } from '@/libs/localProcessing/photos';
@@ -41,11 +44,16 @@ export function offersLocalProcessing(dataset, permissions) {
 }
 
 /**
- * Asks for the graphics processor early: the click that opens a project cannot wait for the answer.
+ * Asks for the graphics processor early: the click that opens a project cannot wait for the answer. When none was found it
+ * asks once more later, as the browser may have been slow to start it.
  * @param {() => import('@/libs/datasetPermissions').Permissions|null|undefined} permissions
  */
 export function useLocalProcessing(permissions) {
-    watch(() => offersProjectOpening(permissions()), offered => { if (offered) probeWebGpu(); }, { immediate: true });
+    const later = useTimerGroup();
+    const askEarly = async () => {
+        if (!await probeWebGpu()) later(() => probeWebGpu({ again: true }), RETRY_AFTER_MS);
+    };
+    watch(() => offersProjectOpening(permissions()), offered => { if (offered) askEarly(); }, { immediate: true });
 }
 
 /**
@@ -60,7 +68,8 @@ export async function openLocalProcessing({ dialogs, dataset, files, runOnNode }
 
 /**
  * Opens a project file in WebSfM, with no window: WebSfM does its own checks on the project. Called from the click, so the
- * tab opens with no wait: Safari blocks one that opens later. The limits go by what is known then of the graphics processor.
+ * tab opens with no wait: Safari blocks one that opens later. The limits go by what is known then of the graphics processor;
+ * one that was not found is asked for again, for the next click.
  * @param {{ dataset: any, path: string }} options
  */
 export function openLocalProject({ dataset, path }) {
@@ -68,6 +77,7 @@ export function openLocalProject({ dataset, path }) {
     const missing = missingBrowserFeatures();
     if (missing.length) return fail(`This browser cannot open the project: ${missing.join(', ')} is not available.`);
     const computer = { memoryGb: reportedMemoryGb(), webgpu: webGpuAvailable() };
+    if (!computer.webgpu) probeWebGpu({ again: true });
     const problem = startLaunch({
         dataset, folder: commonFolder([path]), photos: [], gcpFile: null, project: path,
         limits: launchLimits(computer, localProcessingSettings(), null)
