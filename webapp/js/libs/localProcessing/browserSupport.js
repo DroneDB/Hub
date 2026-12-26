@@ -66,7 +66,7 @@ async function askForGpu(again) {
 
 /**
  * Whether WebGPU gives a graphics processor. Calls made while it is being asked for get the same promise.
- * @param {{ again?: boolean }} [options]  `again` asks once more even within the 30 s of an empty answer
+ * @param {{ again?: boolean }} [options]  `again` asks once more also within the 30 s of an empty answer
  * @returns {Promise<boolean>}
  */
 export function probeWebGpu({ again = false } = {}) {
@@ -98,9 +98,12 @@ async function freeStorageBytes() {
     }
 }
 
-/** What the capacity check needs to know of this computer (libs/localProcessing/capacity.js). */
+/**
+ * What the capacity check needs to know of this computer (libs/localProcessing/capacity.js), for a window that opens: a
+ * graphics processor that was not found is asked for again.
+ */
 export async function probeComputer() {
-    const [webgpu, freeBytes] = await Promise.all([probeWebGpu(), freeStorageBytes()]);
+    const [webgpu, freeBytes] = await Promise.all([probeWebGpu({ again: true }), freeStorageBytes()]);
     // Only Chromium has userAgentData: it is the browser that reports a bounded free storage
     return { memoryGb: reportedMemoryGb(), webgpu, webgpuApi: hasWebGpuApi(), freeBytes, storageCapped: 'userAgentData' in navigator };
 }

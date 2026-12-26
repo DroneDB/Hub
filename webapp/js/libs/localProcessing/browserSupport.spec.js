@@ -52,11 +52,14 @@ describe('the graphics processor', () => {
         expect(browser.requestAdapter).toHaveBeenCalledTimes(4);
     });
 
-    it('is asked for within those 30 seconds by a click', async () => {
+    it('is asked for again within those 30 seconds by a window that opens, once for two', async () => {
         const browser = await page(null, null, null, gpu);
-
         expect(await answer(browser)).toBe(false);
-        expect(await browser.probeWebGpu({ again: true })).toBe(true);
+
+        const windows = await Promise.all([browser.probeComputer(), browser.probeComputer()]);
+
+        expect(windows.map(computer => computer.webgpu)).toEqual([true, true]);
+        expect(browser.webGpuAvailable()).toBe(true);
         expect(browser.requestAdapter).toHaveBeenCalledTimes(4);
     });
 

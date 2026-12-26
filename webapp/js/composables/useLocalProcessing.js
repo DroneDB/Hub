@@ -60,15 +60,14 @@ export async function openLocalProcessing({ dialogs, dataset, files, runOnNode }
 
 /**
  * Opens a project file in WebSfM, with no window: WebSfM does its own checks on the project. Called from the click, so the
- * tab opens with no wait. Only when the last answer about the graphics processor was none is it asked for again first: the
- * limits go into the project, and the browser still allows a tab shortly after the click.
+ * tab opens with no wait: Safari blocks one that opens later. The limits go by what is known then of the graphics processor.
  * @param {{ dataset: any, path: string }} options
  */
-export async function openLocalProject({ dataset, path }) {
+export function openLocalProject({ dataset, path }) {
     const fail = (/** @type {string} */ message) => notify.error(message, { summary: LOCAL_PROCESSING_TITLE });
     const missing = missingBrowserFeatures();
     if (missing.length) return fail(`This browser cannot open the project: ${missing.join(', ')} is not available.`);
-    const computer = { memoryGb: reportedMemoryGb(), webgpu: webGpuAvailable() || await probeWebGpu({ again: true }) };
+    const computer = { memoryGb: reportedMemoryGb(), webgpu: webGpuAvailable() };
     const problem = startLaunch({
         dataset, folder: commonFolder([path]), photos: [], gcpFile: null, project: path,
         limits: launchLimits(computer, localProcessingSettings(), null)
