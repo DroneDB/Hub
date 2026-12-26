@@ -48,7 +48,8 @@
             </p>
 
             <MessageBox v-if="!computer.webgpu" severity="warn" class="mb-2" data-test="no-webgpu">
-                This browser has no WebGPU: the depth maps run on the processor and are much slower.
+                {{ computer.webgpuApi ? 'WebGPU finds no graphics processor on this computer' : 'This browser has no WebGPU' }}:
+                the depth maps run on the processor and are much slower.
             </MessageBox>
             <template v-if="asksConfirmation">
                 <MessageBox severity="warn" class="mb-2" data-test="low-memory">

@@ -42,9 +42,10 @@ function isSoftwareRenderer(adapter) {
         .some(text => SOFTWARE_RENDERERS.some(name => name.test(text ?? '')));
 }
 
-async function askForGpu() {
+/** @param {boolean} again  ask also while the last empty answer stands */
+async function askForGpu(again) {
     const gpu = /** @type {any} */ (navigator).gpu;
-    if (!gpu || (missedAt !== null && Date.now() - missedAt < RETRY_AFTER_MS)) return false;
+    if (!gpu || (!again && missedAt !== null && Date.now() - missedAt < RETRY_AFTER_MS)) return false;
     const pauses = missedAt === null ? PAUSES_MS : [];
     for (let i = 0; i <= pauses.length; i++) {
         if (i) await new Promise(resolve => setTimeout(resolve, pauses[i - 1]));
@@ -65,11 +66,12 @@ async function askForGpu() {
 
 /**
  * Whether WebGPU gives a graphics processor. Calls made while it is being asked for get the same promise.
+ * @param {{ again?: boolean }} [options]  `again` asks once more even within the 30 s of an empty answer
  * @returns {Promise<boolean>}
  */
-export function probeWebGpu() {
+export function probeWebGpu({ again = false } = {}) {
     if (adapterAnswer !== undefined) return Promise.resolve(adapterAnswer);
-    probing ??= askForGpu().then(answer => {
+    probing ??= askForGpu(again).then(answer => {
         probing = null;
         lastGpuAnswer = answer;
         return answer;
@@ -77,11 +79,11 @@ export function probeWebGpu() {
     return probing;
 }
 
-/**
- * The same without waiting, for a click that has to open a tab: false while probeWebGpu runs, else its last answer, or
- * whether the browser has the API when it never ran.
- */
-export const webGpuAvailable = () => !probing && (lastGpuAnswer ?? !!(/** @type {any} */ (navigator).gpu));
+/** Whether the browser has WebGPU at all, with or without a graphics processor behind it. */
+export const hasWebGpuApi = () => !!(/** @type {any} */ (navigator).gpu);
+
+/** The same as probeWebGpu without waiting: its last answer, or whether the browser has the API before the first one. */
+export const webGpuAvailable = () => lastGpuAnswer ?? hasWebGpuApi();
 
 /** The memory of the computer in GB, null when the browser does not report it. */
 export const reportedMemoryGb = () => (reportsDeviceMemory() ? deviceMemoryGb() : null);
@@ -100,5 +102,5 @@ async function freeStorageBytes() {
 export async function probeComputer() {
     const [webgpu, freeBytes] = await Promise.all([probeWebGpu(), freeStorageBytes()]);
     // Only Chromium has userAgentData: it is the browser that reports a bounded free storage
-    return { memoryGb: reportedMemoryGb(), webgpu, freeBytes, storageCapped: 'userAgentData' in navigator };
+    return { memoryGb: reportedMemoryGb(), webgpu, webgpuApi: hasWebGpuApi(), freeBytes, storageCapped: 'userAgentData' in navigator };
 }
