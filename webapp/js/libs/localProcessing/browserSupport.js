@@ -15,24 +15,73 @@ export function missingBrowserFeatures() {
     return missing;
 }
 
+/*
+ * The graphics processor, by the rules WebSfM goes by: an empty answer is asked again (three requests within 3 s, as the
+ * browser's GPU process may still be starting), then stands for 30 s, after which one request asks again. A renderer that
+ * runs on the processor is no graphics processor.
+ */
+const SOFTWARE_RENDERERS = [/swiftshader/i, /llvmpipe/i, /lavapipe/i, /softpipe/i, /microsoft basic render/i, /\bwarp\b/i];
+const PAUSES_MS = [500, 1500];
+const RETRY_AFTER_MS = 30_000;
+
+/** What the last adapter received said, kept for good. @type {boolean|undefined} */
+let adapterAnswer;
 /** @type {boolean|undefined} */
 let lastGpuAnswer;
+/** When the last requests all came back empty, null if they did not. @type {number|null} */
+let missedAt = null;
+/** @type {Promise<boolean>|null} */
+let probing = null;
 
-/** Whether the browser gives a WebGPU adapter. */
-export async function probeWebGpu() {
-    try {
-        lastGpuAnswer = !!await /** @type {any} */ (navigator).gpu?.requestAdapter();
-    } catch {
-        lastGpuAnswer = false;
+/** @param {any} adapter */
+function isSoftwareRenderer(adapter) {
+    const info = adapter.info ?? {};
+    // The flag is on the adapter itself in older browsers
+    if (info.isFallbackAdapter || adapter.isFallbackAdapter) return true;
+    return [info.vendor, info.architecture, info.device, info.description, info.driver]
+        .some(text => SOFTWARE_RENDERERS.some(name => name.test(text ?? '')));
+}
+
+async function askForGpu() {
+    const gpu = /** @type {any} */ (navigator).gpu;
+    if (!gpu || (missedAt !== null && Date.now() - missedAt < RETRY_AFTER_MS)) return false;
+    const pauses = missedAt === null ? PAUSES_MS : [];
+    for (let i = 0; i <= pauses.length; i++) {
+        if (i) await new Promise(resolve => setTimeout(resolve, pauses[i - 1]));
+        try {
+            const adapter = await gpu.requestAdapter();
+            if (adapter) {
+                missedAt = null;
+                adapterAnswer = !isSoftwareRenderer(adapter);
+                return adapterAnswer;
+            }
+        } catch {
+            // The same as an empty answer
+        }
     }
-    return lastGpuAnswer;
+    missedAt = Date.now();
+    return false;
 }
 
 /**
- * The same without waiting, for a click that has to open a tab: the last answer of probeWebGpu, or whether the browser
- * has the API.
+ * Whether WebGPU gives a graphics processor. Calls made while it is being asked for get the same promise.
+ * @returns {Promise<boolean>}
  */
-export const webGpuAvailable = () => lastGpuAnswer ?? !!(/** @type {any} */ (navigator).gpu);
+export function probeWebGpu() {
+    if (adapterAnswer !== undefined) return Promise.resolve(adapterAnswer);
+    probing ??= askForGpu().then(answer => {
+        probing = null;
+        lastGpuAnswer = answer;
+        return answer;
+    });
+    return probing;
+}
+
+/**
+ * The same without waiting, for a click that has to open a tab: false while probeWebGpu runs, else its last answer, or
+ * whether the browser has the API when it never ran.
+ */
+export const webGpuAvailable = () => !probing && (lastGpuAnswer ?? !!(/** @type {any} */ (navigator).gpu));
 
 /** The memory of the computer in GB, null when the browser does not report it. */
 export const reportedMemoryGb = () => (reportsDeviceMemory() ? deviceMemoryGb() : null);
