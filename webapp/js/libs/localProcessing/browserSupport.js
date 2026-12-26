@@ -22,7 +22,7 @@ export function missingBrowserFeatures() {
  */
 const SOFTWARE_RENDERERS = [/swiftshader/i, /llvmpipe/i, /lavapipe/i, /softpipe/i, /microsoft basic render/i, /\bwarp\b/i];
 const PAUSES_MS = [500, 1500];
-const RETRY_AFTER_MS = 30_000;
+export const RETRY_AFTER_MS = 30_000;
 
 /** What the last adapter received said, kept for good. @type {boolean|undefined} */
 let adapterAnswer;

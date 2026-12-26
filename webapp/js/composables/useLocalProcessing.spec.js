@@ -2,9 +2,10 @@
  * Who is offered local processing: the server must offer it, the user must be able to upload, and for photos the
  * photogrammetry tool must be on (a processing node is not needed). Opening a project file starts a launch at once.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { effectScope } from 'vue';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
-import { offersLocalProcessing, offersProjectOpening, openLocalProject } from './useLocalProcessing';
+import { offersLocalProcessing, offersProjectOpening, openLocalProject, useLocalProcessing } from './useLocalProcessing';
 import { photogrammetryOf } from './usePhotogrammetry';
 
 const features = vi.hoisted(() => ({ values: {} }));
@@ -12,9 +13,9 @@ vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: name
 const startLaunch = vi.hoisted(() => vi.fn(() => null));
 vi.mock('@/libs/localProcessing/launch', () => ({ startLaunch, LAUNCH_PROBLEMS: { popup: 'blocked' } }));
 const missing = vi.hoisted(() => vi.fn(() => []));
-const gpu = vi.hoisted(() => ({ available: true, probe: vi.fn() }));
+const gpu = vi.hoisted(() => ({ available: true, probe: vi.fn(async () => true) }));
 vi.mock('@/libs/localProcessing/browserSupport', () => ({
-    missingBrowserFeatures: missing, probeWebGpu: gpu.probe, reportedMemoryGb: () => 16, webGpuAvailable: () => gpu.available
+    RETRY_AFTER_MS: 30_000, missingBrowserFeatures: missing, probeWebGpu: gpu.probe, reportedMemoryGb: () => 16, webGpuAvailable: () => gpu.available
 }));
 const notify = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock('@/libs/notify', () => ({ notify }));
@@ -57,6 +58,22 @@ describe('the offer of local processing', () => {
     });
 });
 
+describe('the early question for a graphics processor', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it.each([[true, 1], [false, 2]])('answered with %s is asked %s time(s)', async (found, times) => {
+        gpu.probe.mockReset().mockResolvedValue(found);
+        const scope = effectScope();
+        scope.run(() => useLocalProcessing(() => permissionsOfLevel(1)));
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(gpu.probe).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(120_000);
+        expect(gpu.probe).toHaveBeenCalledTimes(times);
+        scope.stop();
+    });
+});
+
 describe('opening a project file', () => {
     const dataset = { org: 'acme', ds: 'quarry' };
 
@@ -71,7 +88,10 @@ describe('opening a project file', () => {
     it.each([[true, 363], [false, 50]])('launches within the click, by what is known of the graphics processor (%s)', (available, maxPhotos) => {
         gpu.available = available;
         startLaunch.mockClear();
+        gpu.probe.mockClear();
         openLocalProject({ dataset, path: 'site.websfm' });
+        // One that was not found is asked for again, for the next click
+        expect(gpu.probe.mock.calls).toEqual(available ? [] : [[{ again: true }]]);
         expect(startLaunch.mock.calls[0][0].limits.maxPhotos).toBe(maxPhotos);
     });
 
