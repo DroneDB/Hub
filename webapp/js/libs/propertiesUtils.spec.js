@@ -619,3 +619,31 @@ describe('the bands of a raster in its properties', () => {
         expect(file.entry.properties.bands[0].name).toBeUndefined();
     });
 });
+
+describe('the properties of a video', () => {
+    const video = properties => buildAllProperties({ entry: { type: ddb.entry.type.GEOVIDEO, path: 'DJI_0316.MP4', properties } });
+    // As libddb indexes a video with the flight data of a Matrice 3T
+    const m3t = {
+        altitudeKind: 'absolute', cameraPitch: -29.3, cameraRoll: 0, cameraYaw: -90, duration: 43.6, frameRate: 29.97002997,
+        hasCameraOrientation: true, hasCover: true, height: 1080, make: 'DJI', model: 'M3T', relativeAltitude: 100.41,
+        telemetry: 'djmd', videoCodec: 'h264', width: 1920
+    };
+
+    it('has a row for each fact in words, and none for what is internal', () => {
+        const props = video(m3t);
+        expect(props).toMatchObject({
+            duration: '0:43', 'frame rate': '29.97 fps', codec: 'H.264', resolution: '1920 x 1080 ~ 2.1Mpx',
+            'telemetry source': 'Embedded flight data', 'altitude reference': 'reported by the drone',
+            'height above take-off': '100.41 m', camera: 'DJI M3T', cameraAngles: '-29.3° / 0° / -90°'
+        });
+        for (const key of Object.keys(m3t).filter(k => k !== 'duration')) expect(props, key).not.toHaveProperty(key);
+    });
+
+    it('has no row for what the video does not have, and keeps the angles that are known', () => {
+        const props = video({ hasCover: false, hasCameraOrientation: false, cameraPitch: -30 });
+        expect(props.cameraAngles).toBe('-30° / - / -');
+        for (const key of ['duration', 'frame rate', 'codec', 'resolution', 'telemetry source', 'altitude reference', 'height above take-off', 'hasCover']) {
+            expect(props, key).not.toHaveProperty(key);
+        }
+    });
+});

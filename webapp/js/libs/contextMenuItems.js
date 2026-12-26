@@ -5,6 +5,7 @@ import { canSetRasterCrs } from '@/libs/rasterCrs';
 import { isGeoraster, isPlantHealthCapable, isArchiveFile } from '@/libs/entryTypes';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { canAskForThumbnail } from '@/libs/build/entryBuild';
+import { isVideoType } from '@/libs/videoProperties';
 import { canOpenAsText, shouldOpenAsText } from '@/libs/textFileUtils';
 import { canBuildFile, hasActiveBuild, buildFile, isFileBuilt, isBuildComplete } from '@/libs/build/buildHelpers';
 import BuildManager, { BUILD_STATES } from '@/libs/build/buildManager';
@@ -194,6 +195,8 @@ function setThumbnailItem(ctx) {
             if (!allowed(ctx, 'dataset.edit') || sel.length !== 1) return false;
             const file = sel[0];
             const type = file.entry.type;
+            // The cover of a dataset is a picture or a raster: not the cover picture of a video
+            if (isVideoType(type)) return false;
             // A file with no thumbnail yet (not built: the server answers 404) cannot give the cover
             if (!canAskForThumbnail(file.entry)) return false;
             // The cover itself

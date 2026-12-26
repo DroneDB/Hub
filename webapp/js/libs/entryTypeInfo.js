@@ -97,19 +97,33 @@ const ENTRY_TYPE_INFO = {
         docsUrl: docsUrl('hub-guide/viewing/markdown-pdf')
     },
     [T.VIDEO]: {
-        summary: 'A video without a position: DroneDB found no GPS data in it.',
-        detection: 'An MP4, MOV, WEBM, M4V, AVI or MKV file with no GPS metadata.',
-        contains: ['Size in pixels and capture time, when the file has them'],
-        actions: ['Plays in the photo and video viewer'],
+        summary: 'A video without a position: DroneDB found no flight or GPS data in it.',
+        detection: 'An MP4, MOV, WEBM, M4V, AVI or MKV file in which DroneDB found no position. Video details and flight data are read from MP4, MOV and M4V files only.',
+        contains: ['Duration, resolution, frame rate, codec and capture time, when they can be read', 'Camera make and model, when the file has them'],
+        actions: [
+            'Plays in the photo and video viewer',
+            'Has a thumbnail when the file holds a cover picture',
+            'Becomes a GeoVideo when you add its DJI subtitle file: an .SRT with the same name, in the same folder'
+        ],
         examples: ['A video recorded with location turned off', 'An edited clip (inspection.mp4)'],
         docsUrl: docsUrl('hub-guide/viewing/videos')
     },
     [T.GEOVIDEO]: {
-        summary: 'A video that knows where it was recorded: its GPS position is stored in the file.',
-        detection: 'An MP4, MOV, WEBM, M4V, AVI or MKV file whose metadata has a GPS position.',
-        contains: ['Position (latitude, longitude, altitude) and capture time', 'Size in pixels'],
-        actions: ['Shown as a point on the dataset map', 'Plays in the photo and video viewer and in the map popup'],
-        examples: ['DJI_0042.MP4 recorded by a drone'],
+        summary: 'A video that knows where it was recorded: it holds a position, or the flight data of the drone.',
+        detection: 'An MP4, MOV or M4V file with DJI flight data stored inside it, DJI subtitles (inside the file, or in an .SRT file with the same name in the same folder) or a GPS position in its metadata.',
+        contains: [
+            'Start position and capture time',
+            'Duration, resolution, frame rate, codec and camera model',
+            'Where the flight data comes from, and what its altitude is measured from',
+            'Camera angles, when the drone records them'
+        ],
+        actions: [
+            'Shown on the dataset map at its start position, with its flight track',
+            'Plays over the map, with a marker that follows the drone',
+            'The flight track downloads as GeoJSON',
+            'Has a thumbnail when the file holds a cover picture'
+        ],
+        examples: ['A DJI video with its subtitles next to it (DJI_0042.MP4 and DJI_0042.SRT)', 'A DJI video with the flight data stored inside it', 'A phone video recorded with location turned on'],
         docsUrl: docsUrl('hub-guide/viewing/videos')
     },
     [T.MODEL]: {

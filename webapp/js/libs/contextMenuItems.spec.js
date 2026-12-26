@@ -470,6 +470,11 @@ describe('Set as Dataset Thumbnail', () => {
         expect(visible(item(built))).toBe(true);
     });
 
+    it('is not offered for a video, with or without a cover picture', () => {
+        const video = { path: 'a.mp4', entry: { path: 'a.mp4', type: ddb.entry.type.VIDEO, properties: { hasCover: true } } };
+        expect(visible(item(video))).toBe(false);
+    });
+
     it('is not offered for a raster that is not built yet, has a build on its way, or whose build failed', () => {
         expect(visible(item(raster('new.tif')))).toBe(false);
         for (const buildStatus of ['queued', 'building', 'pending', 'failed']) {

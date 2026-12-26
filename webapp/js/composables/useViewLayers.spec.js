@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { effectScope, shallowRef, nextTick } from 'vue';
+import { computed, effectScope, shallowRef, nextTick } from 'vue';
 import ddb from 'ddb';
 import { defaultState, newLayer, MAX_LAYERS } from '@/libs/views/viewState';
+import { videoTrackUrl } from '@/libs/map/videoTrackStore';
 
 const warn = vi.fn();
 vi.mock('@/libs/build/fileAvailabilityChecker', () => ({ default: { check: vi.fn().mockResolvedValue({ available: true }) } }));
@@ -558,6 +559,22 @@ describe('useViewLayers a file that is building', () => {
         const { layers } = open(viewOf('a.tif', ['a.tif']));
         await settled(layers);
         expect(BuildManager.registerDataset).not.toHaveBeenCalled();
+        expect(BuildManager.listenerCount()).toBe(0);
+    });
+
+    // The entry of the base file is the plain object the listing gave; what the map draws of a video is read from it
+    it('gives the base video its flight track when its build ends, in the same files, and follows it no more', async () => {
+        const path = 'v/clip.mp4';
+        const { layers } = open(viewOf(path, []), { baseEntry: { ...entryOf(path, T.GEOVIDEO), buildStatus: 'building' } });
+        await settled(layers);
+        const files = layers.files.value;
+        const track = scope.run(() => computed(() => videoTrackUrl(files[0].entry)));
+        expect(track.value).toBe('');
+
+        dataset.listOne.mockResolvedValue({ ...entryOf(path, T.GEOVIDEO), artifacts: [{ role: 'video.track', url: '/track.geojson' }] });
+        buildEnd(path);
+        await vi.waitFor(() => expect(track.value).toBe('/track.geojson'));
+        expect(layers.files.value).toBe(files);
         expect(BuildManager.listenerCount()).toBe(0);
     });
 });

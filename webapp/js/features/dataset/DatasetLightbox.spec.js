@@ -126,8 +126,8 @@ describe('DatasetLightbox', { timeout: WAIT * 2 }, () => {
         w.vm.open(files[2], files);
         await shown('.video-lightbox-overlay');
         q('video').dispatchEvent(new Event('error'));
-        await shown('.video-lightbox-download');
-        q('.video-lightbox-download').click();
+        await shown('.video-error-download');
+        q('.video-error-download').click();
         await until(() => expect(dataset.downloadWithCheck).toHaveBeenCalledWith(['photos/clip.mp4']));
     });
 

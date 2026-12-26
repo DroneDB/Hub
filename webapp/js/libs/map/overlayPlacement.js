@@ -223,9 +223,10 @@ export function mapBottomReserve(map) {
 /**
  * The controls over a map: those of OpenLayers (zoom, rotation, attribution) and the Hub's buttons, all `.ol-control`,
  * the way back and name of the map viewer (`.map-title`), and the panels over the bottom of the map that hold controls (the layers with their opacity sliders,
- * `.map-bottom-panel`): a popup over them would hide what the user opened them for
+ * `.map-bottom-panel`, the player of a video, `.map-video-panel`): a popup over them would hide what the user opened them
+ * for, and one under them (the player is above the popups) would be hidden itself
  */
-export const MAP_CONTROL_SELECTOR = '.ol-control, .map-bottom-panel, .map-title';
+export const MAP_CONTROL_SELECTOR = '.ol-control, .map-bottom-panel, .map-video-panel, .map-title';
 
 /**
  * The boxes of the controls shown over a map, in the pixels of the map (those of getPixelFromCoordinate): the controls

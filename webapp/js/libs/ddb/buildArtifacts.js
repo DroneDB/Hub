@@ -35,7 +35,9 @@ export const ArtifactRole = Object.freeze({
     GSPLAT_LOD: 'gsplat.lod',
     GSPLAT_BOUNDS: 'gsplat.bounds',
     /** The .spz made on request for other tools; it is no build output and no download of its own until made. */
-    GSPLAT_EXPORT: 'gsplat.export'
+    GSPLAT_EXPORT: 'gsplat.export',
+    /** The flight track of a video with a position, as GeoJSON. */
+    VIDEO_TRACK: 'video.track'
 });
 
 /**

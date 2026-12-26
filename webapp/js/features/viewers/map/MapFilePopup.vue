@@ -24,11 +24,16 @@
                  class="image-popup-img" @load="onThumbnailLoad" @error="onThumbnailError">
         </div>
         <div v-else ref="body" class="image-popup-body image-popup-video-info">
-            <i class="fa-solid fa-film video-popup-icon" />
-            <div class="video-popup-details">
-                <div v-if="popup.resolution" class="video-popup-row">{{ popup.resolution }}</div>
-                <div v-if="popup.date" class="video-popup-row">{{ popup.date }}</div>
-            </div>
+            <LoadingSpinner v-if="popup.loading" class="image-popup-loading" />
+            <img v-if="popup.thumbnail" v-show="!popup.loading" :src="popup.thumbnail" :alt="popup.name"
+                 class="image-popup-img" @load="onThumbnailLoad" @error="onThumbnailError">
+            <i v-else-if="!popup.loading" class="fa-solid fa-film video-popup-icon" aria-hidden="true" />
+            <dl class="video-popup-details">
+                <template v-for="fact in popup.facts" :key="fact.key">
+                    <dt>{{ fact.label }}</dt>
+                    <dd>{{ fact.value }}</dd>
+                </template>
+            </dl>
         </div>
         <div v-if="popup.coords" class="image-popup-footer">
             <span class="image-popup-coords" :title="popup.coords">{{ popup.coords }}</span>
@@ -43,7 +48,7 @@
 <script setup>
 /**
  * The popup over a clicked photo or video on the dataset map:
- * name, thumbnail or video details, open/download/play, and the coordinates with a copy
+ * name, thumbnail, the facts of a video, open/download/play, and the coordinates with a copy
  * button. One popup at a time, on one OpenLayers overlay owned by this component.
  * Dragging the header moves the popup away from its point: the drag changes the overlay's
  * offset, so the popup still follows the point when the map pans or zooms.
@@ -52,7 +57,7 @@
  * moved there itself (the map stays, with its point where the user tapped it), and never taller than the room that part
  * leaves it (its photo shrinks, its body scrolls), so its header, with Close, is always on the screen.
  *
- *   <MapFilePopup ref="popup" :map="map" @open-item="..." @dismiss="..." />   then popup.show(file, coordinate)
+ *   <MapFilePopup ref="popup" :map="map" @play-video="..." @dismiss="..." />   then popup.show(file, coordinate)
  * and popup.closeUnlessIn(files) when the map shows other files.
  *
  * While it is shown (and its map tab is: a hidden tab leaves it open but takes it off the stack)
@@ -62,26 +67,28 @@
  * to the map.
  */
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
-import { reactive, ref, nextTick, onMounted, onBeforeUnmount } from 'vue';
+import { reactive, ref, nextTick, onBeforeUnmount } from 'vue';
 import Overlay from 'ol/Overlay';
 import { pointLonLat } from '@/libs/ddb/pointGeom';
 import ddb from 'ddb';
 import { thumbs } from 'ddb';
 import { canAskForThumbnail } from '@/libs/build/entryBuild';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
-import { formatDateTime, latLonText, UNKNOWN } from '@/libs/format';
+import { latLonText } from '@/libs/format';
+import { videoFacts } from '@/libs/videoProperties';
+import { useRendered } from '@/libs/map/useRendered';
 import { useCopyText } from '@/composables/useCopyText';
 import { useTimeout } from '@/composables/useTimers';
 import { useOverlay } from '@/composables/useOverlay';
 import { keepOverlayInView, shiftOverlayIntoView, fitOverlayToRoom, trackPlacedSize } from '@/libs/map/overlayPlacement';
-import { useListenerBag, useResizeObserver } from '@/composables/useEventListener';
+import { useListenerBag } from '@/composables/useEventListener';
 import { shouldRetry, retryDelayMs, stripRetryParam } from '@/libs/build/thumbRetryPolicy';
 
 const props = defineProps({
     /** The OpenLayers map (the overlay is added on first show) */
     map: { type: Object, default: null }
 });
-const emit = defineEmits(['openItem', 'dismiss']);
+const emit = defineEmits(['playVideo', 'dismiss']);
 /** The map, as OpenLayers' type (the prop is an Object) */
 const olMap = () => /** @type {import('ol/Map').default | null} */ (props.map);
 
@@ -92,18 +99,13 @@ const { copy, copied } = useCopyText();
 const empty = () => ({
     kind: null, file: null, name: '', coords: '', downloadUrl: '',
     openUrl: '', thumbnail: null, loading: false, retry: 0,
-    resolution: '', date: ''
+    facts: []
 });
 const popup = reactive(empty());
 let overlay = null;
 let retryTimer = null;
 
-// Whether the popup has a box: the dataset's tabs hide the map tab with display: none, and
-// a popup there must not take Escape from the tab that is shown
-const rendered = ref(true);
-onMounted(() => useResizeObserver(element.value, entries => {
-    rendered.value = entries.some(entry => entry.contentRect.width > 0 || entry.contentRect.height > 0);
-}));
+const rendered = useRendered(element);
 
 useOverlay({
     active: () => !!popup.kind && rendered.value,
@@ -201,7 +203,6 @@ function entryCoords(entry) {
 function show(file, coordinate) {
     clearRetry();
     const [dataset, path] = ddb.utils.datasetPathFromUri(file.path);
-    const props_ = file.entry.properties || {};
     const isVideo = file.entry.type === ddb.entry.type.GEOVIDEO;
     Object.assign(popup, empty(), {
         kind: isVideo ? 'video' : 'image',
@@ -210,19 +211,15 @@ function show(file, coordinate) {
         coords: entryCoords(file.entry),
         downloadUrl: dataset.downloadUrl(path),
         openUrl: isVideo ? '' : dataset.downloadUrl(path, { inline: true }),
-        loading: !isVideo,
-        resolution: props_.width && props_.height ? `${props_.width} x ${props_.height}` : '',
-        // As every date is written; a capture time that is not known (missing or 0) is "Unknown"
-        date: formatDateTime(props_.captureTime, { placeholder: UNKNOWN, seconds: true })
+        // A video has a thumbnail only with a cover picture inside it (canAskForThumbnail)
+        loading: canAskForThumbnail(file.entry),
+        facts: isVideo ? videoFacts(file.entry) : []
     });
     copied.value = false;
 
     nextTick(() => {
         // Set after the tick so v-show hides the previous image while this one loads
-        if (!isVideo) {
-            if (canAskForThumbnail(file.entry)) popup.thumbnail = thumbs.fetch(file.path, photoRequestSize(), file.entry.hash);
-            else popup.loading = false;
-        }
+        if (popup.loading) popup.thumbnail = thumbs.fetch(file.path, photoRequestSize(), file.entry.hash);
         if (!overlay && props.map) {
             // Placed in view by placePopup, in the part of the map on the screen (OpenLayers' autoPan measures the whole map)
             overlay = new Overlay({
@@ -270,7 +267,7 @@ function closeUnlessIn(files) {
 function play() {
     const file = popup.file;
     close();
-    if (file) emit('openItem', file);
+    if (file) emit('playVideo', file);
 }
 
 /** A pointer position kept inside the map, so the header cannot be dragged out of reach */
@@ -471,8 +468,11 @@ defineExpose({ show, close, closeUnlessIn });
 }
 
 .image-popup-video-info {
+    flex-direction: column;
     gap: var(--ddb-spacing-sm);
     min-height: 4rem;
+    /* The picture and the facts of a video can be taller than the room: the body scrolls from its top */
+    justify-content: safe center;
 }
 
 .video-popup-icon {
@@ -482,14 +482,20 @@ defineExpose({ show, close, closeUnlessIn });
 }
 
 .video-popup-details {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.15rem var(--ddb-spacing-md);
+    margin: 0;
+    font-size: var(--ddb-font-size-sm);
 }
 
-.video-popup-row {
-    font-size: var(--ddb-font-size-sm);
+.video-popup-details dt {
     color: var(--ddb-text-secondary);
+}
+
+.video-popup-details dd {
+    margin: 0;
+    color: var(--ddb-text);
 }
 </style>
 

@@ -9,7 +9,7 @@ import View from 'ol/View';
 import Draw from 'ol/interaction/Draw';
 import DragPan from 'ol/interaction/DragPan';
 import { Vector as VectorSource } from 'ol/source';
-import { createToolLock, startDrawingSession, endSessionOf, drawingOwnsContextMenu } from './drawingSession';
+import { createToolLock, startDrawingSession, endSessionOf, drawingOwnsContextMenu, hasDrawingSession } from './drawingSession';
 
 let map;
 let target;
@@ -266,13 +266,14 @@ describe('the keyboard crosshair', () => {
         expect(session.drawing).toBe(false);
     });
 
-    it('leaves Space and Enter to the control that has the focus', () => {
+    // In the map too, where the panels are: the player of a video plays and pauses with them, its slider moves
+    it.each(['button', 'input', 'video'])('leaves Space and Enter to the %s that has the focus', tag => {
         start();
-        const button = document.body.appendChild(document.createElement('button'));
-        key(' ', button);
-        key('Enter', button);
-        expect(session.drawing).toBe(false);
-        button.remove();
+        const control = target.appendChild(document.createElement(tag));
+        for (const k of [' ', 'Enter']) {
+            expect(key(k, control)).toBe(true);
+            expect(session.drawing).toBe(false);
+        }
     });
 
     it('takes the keys when the map has the focus', () => {
@@ -471,6 +472,34 @@ describe('on a rendered map, with the pointer', () => {
         quickClick(300, 200);
         quickClick(300, 200);
         expect(map.getView().getAnimating()).toBe(true);
+    });
+
+    // The release that ends the tool is followed by the click and the dblclick of the same press: they are the tool's too
+    it.each([
+        ['a double click that finishes a line', {}, () => { leftClick(100, 100); quickClick(200, 100); quickClick(200, 100); }],
+        ['the second corner of a rectangle', { type: 'Box' }, () => { leftClick(100, 100); quickClick(200, 150); }],
+        ['a pick', { type: 'Point' }, () => quickClick(100, 100)]
+    ])('the map owner is told that every click is the tool\'s, up to the last one: %s', async (_, options, draw) => {
+        start({ once: true, ...options });
+        const owned = [];
+        map.on(['click', 'dblclick'], () => { owned.push(hasDrawingSession(map)); });
+        draw();
+        expect(session.active).toBe(false);
+        expect(owned.length).toBeGreaterThan(0);
+        expect(owned).not.toContain(false);
+
+        await Promise.resolve();
+        expect(hasDrawingSession(map)).toBe(false);
+    });
+
+    it('a tool that starts as another ends with its shape keeps the clicks of the map', async () => {
+        let next;
+        start({ type: 'Point', once: true, onEnd: () => { next = startDrawingSession({ map, type: 'Point', source }); } });
+        quickClick(100, 100);
+        await Promise.resolve();
+        expect(hasDrawingSession(map)).toBe(true);
+        next.end();
+        expect(hasDrawingSession(map)).toBe(false);
     });
 
     it('a right click places no point (Inspect, the point annotation, the eraser), a left click does', () => {

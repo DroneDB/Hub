@@ -7,6 +7,7 @@ import ddb from 'ddb';
 import { beautifyKey } from '@/libs/propertiesUtils';
 import icons from '@/libs/icons';
 import { FLIGHT_PATH_ICON, POINT_ICON } from '@/libs/glyphs';
+import { isVideoType } from '@/libs/videoProperties';
 
 const T = ddb.entry.type;
 
@@ -44,6 +45,10 @@ export const PROPERTY_GROUPS = Object.freeze([
     { id: THERMAL_KEY, label: 'Thermal', icon: 'fa-solid fa-temperature-half', keys: [] },
     { id: 'orientation', label: 'Orientation', icon: 'fa-regular fa-compass', keys: ['cameraAngles', 'cameraRollAxis', 'gpsImgDirection', 'poseAngles'] },
     { id: 'flight', label: 'Flight', icon: FLIGHT_PATH_ICON, keys: ['flightSpeed', 'flightSpeed3D', 'flightSpeedX', 'flightSpeedY', 'flightSpeedZ', 'gpsTrack'] },
+    {
+        id: 'video', label: 'Video', icon: icons.getForType(T.VIDEO),
+        keys: ['duration', 'frame rate', 'codec', 'resolution', 'telemetry source', 'altitude reference', 'height above take-off']
+    },
     { id: 'raster', label: 'Raster', icon: icons.getForType(T.GEORASTER), keys: [DIMENSIONS_KEY, 'bands', 'resolution', 'hasMask'] },
     { id: 'pointCloud', label: 'Point Cloud', icon: icons.getForType(T.POINTCLOUD), keys: ['pointCount', 'dimensions'] },
     { id: 'vector', label: 'Vector', icon: icons.getForType(T.VECTOR), keys: ['vector'] },
@@ -54,6 +59,8 @@ export const PROPERTY_GROUPS = Object.freeze([
 
 // The section that says most about a file of a type: it comes right after File
 const MAIN_GROUP_OF_TYPE = {
+    [T.VIDEO]: 'video',
+    [T.GEOVIDEO]: 'video',
     [T.GEORASTER]: 'raster',
     [T.POINTCLOUD]: 'pointCloud',
     [T.VECTOR]: 'vector',
@@ -84,9 +91,12 @@ export function propertyLabel(key) {
 
 // The section of a key for a file of a type; null for a key no section names
 function groupOfKey(key, entryType) {
+    // A key of the video section is that section's for a video only: the resolution of a raster is its ground resolution
+    const video = PROPERTY_GROUPS.find(g => g.id === 'video');
+    if (isVideoType(entryType) && video.keys.includes(key)) return video.id;
     if (key === DIMENSIONS_KEY) return IMAGE_TYPES.includes(entryType) || entryType == null ? 'camera' : 'raster';
     if (EXPANDED_KEYS.includes(key)) return key;
-    const group = PROPERTY_GROUPS.find(g => g.keys.includes(key));
+    const group = PROPERTY_GROUPS.find(g => g !== video && g.keys.includes(key));
     return group ? group.id : null;
 }
 

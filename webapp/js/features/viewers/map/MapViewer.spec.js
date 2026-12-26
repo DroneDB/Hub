@@ -19,7 +19,7 @@ const ctx = vi.hoisted(() => ({ dataset: null, setTitle: vi.fn(), mapMounts: 0 }
 const notify = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn(), success: vi.fn() }));
 const dialogs = vi.hoisted(() => ({ open: vi.fn(), stack: { value: [] } }));
 
-vi.mock('@/libs/api/sharedRegistry', () => ({ default: { Organization: () => ({ Dataset: () => ctx.dataset }), getUsername: () => 'user' } }));
+vi.mock('@/libs/api/sharedRegistry', () => ({ default: { Organization: () => ({ Dataset: () => ctx.dataset }), getUsername: () => 'user', features: { value: () => null } } }));
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isLoggedIn: false, isAdmin: false }) }));
 vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => ({ setSelectedFiles: vi.fn() }) }));
 vi.mock('@/libs/utils', async importOriginal => ({ ...(await importOriginal()), setTitle: ctx.setTitle }));

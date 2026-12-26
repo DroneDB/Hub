@@ -4,9 +4,9 @@
  * map, and how its panels share the corner. The children are stubs that show their props;
  * OpenLayers is real.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
-import { defineComponent, h, nextTick, reactive } from 'vue';
+import { defineComponent, effectScope, h, markRaw, nextTick, reactive, shallowRef } from 'vue';
 import { fromLonLat } from 'ol/proj';
 import ddb from 'ddb';
 import { ScaleLine } from 'ol/control';
@@ -14,12 +14,16 @@ import { readSource, ruleOf } from '@/specs/cssSource';
 import { Vector as VectorLayer } from 'ol/layer';
 import { Vector as VectorSource } from 'ol/source';
 import MapBrowserEvent from 'ol/MapBrowserEvent';
+import Feature from 'ol/Feature';
+import { forgetVideoTracks } from '@/libs/map/videoTrackStore';
+import { trackDocument } from '@/libs/map/videoTrack.fixtures';
 import { DragPan, MouseWheelZoom } from 'ol/interaction';
 import { b64encode } from '@/libs/base64';
 import { PREF, setPref } from '@/libs/preferences';
 import { notify } from '@/libs/notify';
 import { startDrawingSession } from '@/libs/map/drawingSession';
 import { sameView, validateState } from '@/libs/views/viewState';
+import { useViewLayers } from '@/composables/useViewLayers';
 
 const T = ddb.entry.type;
 const POLYGON = { type: 'Polygon', coordinates: [[[10, 45], [10.01, 45], [10.01, 45.01], [10, 45.01], [10, 45]]] };
@@ -87,6 +91,17 @@ const SplitOverlay = defineComponent({
     emits: ['remove', 'repick', 'move', 'update:positions'],
     setup() { return () => h('div', { 'data-stub': 'split' }); }
 });
+// The player is driven through methods too
+const panel = { play: vi.fn(), seekToPosition: vi.fn(() => true) };
+const VideoPanel = defineComponent({
+    name: 'MapVideoPanel',
+    props: { file: { type: Object, required: true }, startAt: { type: Number, default: null } },
+    emits: ['close'],
+    setup(props, { expose }) {
+        expose(panel);
+        return () => h('div', { 'data-stub': 'video' });
+    }
+});
 const Plain = name => defineComponent({ name, inheritAttrs: false, setup() { return () => h('div'); } });
 
 const stubs = {
@@ -94,6 +109,7 @@ const stubs = {
     RasterLayerOpacityPanel: LayerPanel,
     MapLinkPanel: LinkPanel,
     MapFilePopup: Popup,
+    MapVideoPanel: VideoPanel,
     OpacityControl: Opacity,
     RasterSplitOverlay: SplitOverlay,
     PlantHealthPanel: Plain('PlantHealthPanel'),
@@ -1908,5 +1924,226 @@ describe('the Save map image button', () => {
         wrapper.unmount();
         await mountMap([file(MAIN)], { standalone: false });
         expect(toolbar().props('saveImage')).toBe(true);
+    });
+});
+
+describe('the videos and their flight tracks on the map', () => {
+    const video = name => ({
+        path: name, type: T.GEOVIDEO, hash: `h-${name}`, properties: {},
+        point_geom: { type: 'Point', coordinates: [9, 45] },
+        artifacts: [{ role: 'video.track', url: `/orgs/acme/ds/site/build/${name}/video/track.geojson` }]
+    });
+    const tracks = {
+        ...dataset,
+        Entry: () => ({ readArtifactJson: async () => trackDocument([0, 1, 2]) })
+    };
+    const panelComponent = () => wrapper.findComponent(VideoPanel);
+    const popup = () => wrapper.vm.$refs.filePopup;
+
+    /** A map with the two videos of the dataset, their tracks read */
+    async function mountVideos(props = {}) {
+        forgetVideoTracks();
+        panel.play.mockClear();
+        panel.seekToPosition.mockClear();
+        const files = ['a.mp4', 'b.mp4'].map(name => ({ ...file(video(name)), selected: true }));
+        await mountMap(files, { dataset: tracks, standalone: false, ...props });
+        return files;
+    }
+
+    /** These features are under the pointer, top first, each on its layer */
+    function under(...hits) {
+        vi.spyOn(wrapper.vm.map, 'forEachFeatureAtPixel').mockImplementation((pixel, callback, options) => {
+            for (const [feature, layer] of hits) {
+                if (options?.layerFilter && !options.layerFilter(layer)) continue;
+                const result = callback(feature, layer);
+                if (result) return result;
+            }
+            return undefined;
+        });
+    }
+    const lineOf = name => {
+        const lines = wrapper.vm.fileLayers.videoTracks;
+        return [lines.source.getFeatures().find(f => f.file.entry.path === name), lines.layer];
+    };
+    const markerOf = name => {
+        const { shotFeatures, shotLayer } = wrapper.vm.fileLayers;
+        const shot = shotFeatures.getFeatures().find(f => f.file.entry.path === name);
+        return [new Feature({ features: [shot] }), shotLayer];
+    };
+    const event = () => ({ pixel: [5, 5], coordinate: fromLonLat([9.0001, 45]), originalEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    const doubleClick = async () => {
+        const pressed = event();
+        wrapper.vm.onMapDoubleClick(pressed);
+        await flushPromises();
+        return pressed;
+    };
+
+    it('plays a video on a double click on its marker, in the map, without zooming and without asking the page', async () => {
+        await mountVideos({ standalone: true });
+        under(markerOf('a.mp4'), lineOf('b.mp4'));
+        const pressed = await doubleClick();
+        expect(panelComponent().props('file').entry.path).toBe('a.mp4');
+        expect(panelComponent().props('startAt')).toBeNull();
+        expect(pressed.stopPropagation).toHaveBeenCalled();
+        expect(pressed.preventDefault).toHaveBeenCalled();
+        expect(wrapper.emitted('openItem')).toBeUndefined();
+    });
+
+    it('opens the popup of a video on a click on its track, and the player at that place on a double click', async () => {
+        await mountVideos();
+        const show = vi.spyOn(popup(), 'show');
+        under(lineOf('b.mp4'));
+        wrapper.vm.onMapClick(event());
+        expect(show.mock.calls[0][0].entry.path).toBe('b.mp4');
+        await doubleClick();
+        expect(panelComponent().props('file').entry.path).toBe('b.mp4');
+        expect(panelComponent().props('startAt')).toBe(1);
+    });
+
+    it('seeks the video in the player on its track, which wins over another, and a marker wins over both', async () => {
+        await mountVideos();
+        under(markerOf('a.mp4'));
+        await doubleClick();
+        const show = vi.spyOn(popup(), 'show');
+
+        under(lineOf('b.mp4'), lineOf('a.mp4'));
+        wrapper.vm.onMapClick(event());
+        expect(panel.seekToPosition).toHaveBeenCalledTimes(1);
+        await doubleClick();
+        expect(panel.seekToPosition).toHaveBeenCalledTimes(2);
+        expect(panel.play).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+
+        // A track that does not drive the video: a double click on it plays it from its start
+        panel.seekToPosition.mockReturnValueOnce(false);
+        await doubleClick();
+        expect(panel.play).toHaveBeenCalledWith(0);
+
+        under(markerOf('b.mp4'), lineOf('a.mp4'));
+        wrapper.vm.onMapClick(event());
+        expect(show.mock.calls[0][0].entry.path).toBe('b.mp4');
+        expect(panel.seekToPosition).toHaveBeenCalledTimes(3);
+    });
+
+    it('has one player: another video takes its place, and it closes with its files or when asked', async () => {
+        const [, second] = await mountVideos();
+        under(markerOf('a.mp4'));
+        await doubleClick();
+        under(markerOf('b.mp4'));
+        await doubleClick();
+        expect(wrapper.findAllComponents(VideoPanel)).toHaveLength(1);
+        expect(panelComponent().props('file').entry.path).toBe('b.mp4');
+
+        panelComponent().vm.$emit('close');
+        await nextTick();
+        expect(panelComponent().exists()).toBe(false);
+
+        await doubleClick();
+        await wrapper.setProps({ files: [MAIN].map(file) });
+        await settle();
+        expect(second.entry.path).toBe('b.mp4');
+        expect(panelComponent().exists()).toBe(false);
+    });
+
+    it('leaves the clicks and the hover to a tool of the map that is at work (Inspect, the statistics rectangle), and takes them again after it', async () => {
+        await mountVideos();
+        const show = vi.spyOn(popup(), 'show');
+        under(lineOf('b.mp4'));
+        const target = wrapper.vm.map.getTargetElement();
+        const session = startDrawingSession({ map: wrapper.vm.map, type: 'Box', source: new VectorSource(), style: [] });
+        target.style.cursor = 'crosshair';
+        wrapper.vm.onPointerMove(event());
+        wrapper.vm.onMapClick(event());
+        const pressed = await doubleClick();
+        expect(show).not.toHaveBeenCalled();
+        expect(panelComponent().exists()).toBe(false);
+        expect(target.style.cursor).toBe('crosshair');
+        // The tool hears the double click after the map
+        expect(pressed.stopPropagation).not.toHaveBeenCalled();
+
+        session.end();
+        wrapper.vm.onPointerMove(event());
+        wrapper.vm.onMapClick(event());
+        expect(target.style.cursor).toBe('pointer');
+        expect(show).toHaveBeenCalledTimes(1);
+    });
+
+    describe('with the real player', () => {
+        beforeEach(() => {
+            vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve());
+            vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+            vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+        });
+        afterEach(() => vi.restoreAllMocks());
+
+        // The viewer holds the base file as the plain object the listing gave (useViewerEntry), and useViewLayers makes
+        // the files of the map from it
+        it('draws the line and moves the drone of a video of the map viewer whose track was built after it was listed', async () => {
+            forgetVideoTracks();
+            const built = video('a.mp4');
+            const viewer = { ...tracks, listOne: vi.fn(async () => built), remoteUri: path => `ddb://acme/site/${path}` };
+            const scope = effectScope();
+            const layers = scope.run(() => useViewLayers({
+                dataset: viewer, state: shallowRef(viewOf(built, [])), setState: vi.fn(),
+                baseEntry: shallowRef({ ...video('a.mp4'), artifacts: undefined, buildStatus: 'notBuilt' }), dialogs: { open: vi.fn() }
+            }));
+            // Test Utils makes the props deeply reactive, the page does not
+            await mountMap(markRaw(layers.files.value), { dataset: viewer }, {}, ['MapVideoPanel']);
+            const lines = wrapper.vm.fileLayers.videoTracks;
+            expect(lines.source.getFeatures()).toHaveLength(0);
+
+            under(markerOf('a.mp4'));
+            await doubleClick();
+            await settle();
+            expect(wrapper.find('.video-panel-state').exists()).toBe(false);
+            expect(lines.source.getFeatures()).toHaveLength(1);
+            scope.stop();
+        });
+
+        // The player asks again for a track that could not be read; the map did not move, so nothing else draws its line
+        it('draws the line of the video in the player once its track is read, when the first read failed', async () => {
+            forgetVideoTracks();
+            const readArtifactJson = vi.fn(async () => trackDocument([0, 1, 2])).mockResolvedValue(null);
+            await mountMap([{ ...file(video('a.mp4')), selected: true }], { dataset: { ...tracks, Entry: () => ({ readArtifactJson }) } }, {}, ['MapVideoPanel']);
+            const lines = wrapper.vm.fileLayers.videoTracks;
+            under(markerOf('a.mp4'));
+            await doubleClick();
+            await settle();
+            expect(lines.source.getFeatures()).toHaveLength(0);
+
+            readArtifactJson.mockResolvedValue(trackDocument([0, 1, 2]));
+            await doubleClick();
+            await settle();
+            expect(lines.source.getFeatures()).toHaveLength(1);
+        });
+
+        it('moves the drone with the video and draws no layer of the map again for it', async () => {
+            forgetVideoTracks();
+            await mountMap([{ ...file(video('a.mp4')), selected: true }], { dataset: tracks }, {}, ['MapVideoPanel']);
+            under(markerOf('a.mp4'));
+            await doubleClick();
+            await settle();
+            const drone = () => wrapper.vm.map.getOverlays().getArray().find(o => o.getElement()?.dataset.testid === 'drone-marker')?.getPosition()?.[0];
+            const render = vi.spyOn(wrapper.vm.map, 'render');
+            const player = wrapper.find('video').element;
+            for (const seconds of [1, 2]) {
+                player.currentTime = seconds;
+                player.dispatchEvent(new Event('seeked'));
+                await flushPromises();
+                expect(drone()).toBeCloseTo(fromLonLat([9 + seconds * 0.0001, 45])[0], 4);
+            }
+            expect(render).not.toHaveBeenCalled();
+        });
+    });
+
+    it('keeps Escape for a tool of the map that is at work, also one that ends on it', async () => {
+        await mountVideos();
+        const press = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        const session = startDrawingSession({ map: wrapper.vm.map, type: 'LineString', source: new VectorSource(), style: [] });
+        press();
+        expect(wrapper.vm.toolHasEscape()).toBe(true);
+        session.end();
+        press();
+        expect(wrapper.vm.toolHasEscape()).toBe(false);
     });
 });

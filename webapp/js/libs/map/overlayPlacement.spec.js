@@ -281,7 +281,8 @@ describe('mapControlBoxes', () => {
     // On a phone the popups of points were drawn over the open panel of layers, its sliders and buttons under them
     it.each([
         ['a panel over the bottom of the map that holds controls (the layers)', 'raster-opacity-panel map-bottom-panel'],
-        ['the way back and the name of the map viewer', 'viewer-title map-title']
+        ['the way back and the name of the map viewer', 'viewer-title map-title'],
+        ['the player of a video', 'map-video-panel']
     ])('counts %s as a control', (_, className) => {
         const map = mapWith(boxed(className, [158, 560, 240, 150]));
         expect(mapControlBoxes(/** @type {any} */ (map))).toEqual([{ left: 58, top: 360, right: 298, bottom: 510 }]);

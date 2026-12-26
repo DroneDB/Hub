@@ -15,6 +15,7 @@ import { copcCrsOf, crsLabel, streamedInText } from '@/libs/build/pointCloudCrs'
 import { wktIdentity } from '@/libs/map/wktText';
 import { isPointCloudLocated } from '@/libs/map/pointCloudLocation';
 import { pointLonLat } from '@/libs/ddb/pointGeom';
+import { altitudeKindLabel, formatVideoDuration, isVideoType, telemetryLabel } from '@/libs/videoProperties';
 
 // Meta keys that hold app data (saved map views and report definitions are raw JSON), not something
 // to show users. A Registry that has not been updated still sends them in the dataset's properties.
@@ -405,6 +406,7 @@ export function buildAllProperties(file, units = 'metric', { raw = false, create
             }
         }
         formatMeasuredProperties(props, units);
+        if (isVideoType(entry.type)) formatVideoProperties(props, units);
         mergeCameraProperties(props);
         // The bands by the names Plant Health gives them (readBandNames), the colour interpretation where none is known
         if (Array.isArray(props.bands) && bandNames.length) props.bands = props.bands.map((band, i) => (bandNames[i] ? { ...band, name: bandNames[i] } : band));
@@ -442,6 +444,37 @@ function formatMeasuredProperties(props, units) {
     }
     for (const key of LENGTH_PROPERTIES) {
         if (typeof props[key] === 'number') props[key] = fixedLengthParts(props[key], units).text;
+    }
+}
+
+// The video codecs as people know them; another one is written as libddb names it
+const VIDEO_CODECS = Object.freeze({ h264: 'H.264', hevc: 'H.265 (HEVC)' });
+
+/**
+ * Turns, in place, the properties of a video into rows people read, after the other properties and in this order:
+ * duration, frame rate, codec, resolution, telemetry source, what the altitude is measured from and the height above
+ * take-off. A property the video does not have makes no row. Whether it has a cover picture is for the Hub alone.
+ * The camera (make, model, angles) and the capture time are written as those of a photo.
+ * @param {Object} props
+ * @param {string} units
+ */
+function formatVideoProperties(props, units) {
+    const { duration, frameRate, videoCodec, width, height, telemetry, altitudeKind, relativeAltitude } = props;
+    for (const key of ['duration', 'frameRate', 'videoCodec', 'width', 'height', 'telemetry', 'altitudeKind', 'relativeAltitude', 'hasCover']) {
+        delete props[key];
+    }
+    const row = (key, value) => { if (value) props[key] = value; };
+    row('duration', formatVideoDuration(duration));
+    row('frame rate', isNumber(frameRate) ? withUnit(frameRate, ' fps') : '');
+    row('codec', VIDEO_CODECS[videoCodec] ?? videoCodec);
+    row('resolution', width && height ? formatDimensions(width, height) : '');
+    row('telemetry source', telemetryLabel(telemetry));
+    row('altitude reference', altitudeKind ? altitudeKindLabel(altitudeKind) : '');
+    row('height above take-off', isNumber(relativeAltitude) ? fixedLengthParts(relativeAltitude, units).text : '');
+
+    // libddb says no orientation unless all three angles are known: those that are known are still shown
+    if (props.hasCameraOrientation === false && [props.cameraPitch, props.cameraRoll, props.cameraYaw].some(isNumber)) {
+        delete props.hasCameraOrientation;
     }
 }
 

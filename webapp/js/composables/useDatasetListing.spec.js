@@ -312,6 +312,19 @@ describe('the tree hears of entries outside the folder on show', () => {
         expect(emitter.emit).toHaveBeenCalledTimes(1);
     });
 
+    it('reads the folder again once after an upload with companion files: the entries of their main files changed', async () => {
+        const { dataset, listing } = setup(readme);
+        const video = { path: 'DJI_0316.MP4', hash: 'v', type: 10, size: 1 };
+        dataset.list = vi.fn(async () => [video]);
+        listing.uploaded([{ path: 'a.jpg', type: 3 }]);
+        expect(dataset.list).not.toHaveBeenCalled();
+
+        listing.uploaded([{ path: 'DJI_0316.SRT', type: 2 }, { path: 'DJI_0317.srt', type: 2 }]);
+        await flush();
+        expect(dataset.list).toHaveBeenCalledTimes(1);
+        expect(listing.files.value.map(f => f.entry)).toEqual([video]);
+    });
+
     it('uploads with nested paths at the root: the tree hears of each entry by its own folder, the list of the top folder', async () => {
         const emitter = (await import('@/libs/eventBus')).default;
         emitter.emit.mockClear();

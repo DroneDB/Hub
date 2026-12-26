@@ -20,11 +20,13 @@
  *   there). `useBuildCompletion` follows the layers that cannot be drawn: when the build of one
  *   ends, that layer is resolved again, so the raster is drawn without a reload (a build that failed says so), also
  *   when the build had ended before the page had the task list.
+ * - A base file that is not a layer and is not built (a video opens without its flight track) is followed too: when its
+ *   build ends, its entry takes the new build fields in place, and what draws it follows the entry.
  * - A view in Viewer only (`embed`) neither adds, replaces nor removes a layer.
  *
  *   const layers = useViewLayers({ dataset, state, setState, baseEntry, savedData, dialogs, embed });
  */
-import { shallowRef, computed, watch } from 'vue';
+import { shallowRef, computed, reactive, watch } from 'vue';
 import ddb from 'ddb';
 import { isGeoraster } from '@/libs/entryTypes';
 import { resolveLayers, toMapFiles, pickGeoraster } from '@/libs/map/georasterLayers';
@@ -32,6 +34,7 @@ import { MAX_LAYERS } from '@/libs/views/viewState';
 import { addLayer, removeLayer, replaceLayer, startSplit } from '@/libs/views/layerRules';
 import { useNotify } from '@/composables/useNotify';
 import { useBuildCompletion } from '@/composables/useBuildCompletion';
+import { hasWhatItsBuildMakes, refreshBuildFields } from '@/libs/build/entryBuild';
 
 /** @typedef {import('@/libs/views/viewState').ViewState} ViewState */
 
@@ -89,12 +92,21 @@ export function useViewLayers({ dataset, state, setState, baseEntry, savedData =
     }
     watch(layerKey, () => { if (pending.value) resolve(); }, { immediate: true });
 
-    // The layers that cannot be drawn now: one of them may be a file that is building. The dataset is followed
-    // only while there is one, so a view of rasters that all draw adds no listener. Each ended build resolves its layer
-    // once, also a build that ended before the page had the task list (it has no event: it is seen as a state)
-    const unavailablePaths = computed(() => layerPaths.value.filter(p => resolved.value.get(p)?.status === 'unavailable'));
-    useBuildCompletion(() => (unavailablePaths.value.length ? dataset : null), unavailablePaths, ({ filePath }) => {
+    // The entry of a base file that is not a layer, null when it is missing. Reactive (one proxy per entry, so the files
+    // stay the same): the map and the player of a video follow its build fields, which are read again in place
+    const baseFile = computed(() => (!baseIsRaster.value && baseEntry.value ? reactive(baseEntry.value) : null));
+
+    // The files that wait for a build: the layers that cannot be drawn now (one of them may be a file that is building)
+    // and the base file that is not built. The dataset is followed only while there is one, so a view of rasters that all
+    // draw adds no listener. Each ended build resolves its file once, also a build that ended before the page had the task
+    // list (it has no event: it is seen as a state)
+    const waitingPaths = computed(() => {
+        const paths = layerPaths.value.filter(p => resolved.value.get(p)?.status === 'unavailable');
+        return baseFile.value && !hasWhatItsBuildMakes(baseFile.value) ? [...paths, basePath.value] : paths;
+    });
+    useBuildCompletion(() => (waitingPaths.value.length ? dataset : null), waitingPaths, ({ filePath }) => {
         if (layerPaths.value.includes(filePath)) resolve([filePath]);
+        else if (baseFile.value) refreshBuildFields(dataset, baseFile.value);
     }, { once: true });
 
     // Empty until every layer is resolved, so the map builds its layers once, with all of them
@@ -102,8 +114,8 @@ export function useViewLayers({ dataset, state, setState, baseEntry, savedData =
         if (!hasState.value || pending.value) return previous && !previous.length ? previous : [];
         /** @type {any[]} */
         const list = [];
-        if (!baseIsRaster.value && baseEntry.value) {
-            list.push({ path: dataset.remoteUri(basePath.value), entry: baseEntry.value, label: ddb.pathutils.basename(basePath.value), selected: false });
+        if (baseFile.value) {
+            list.push({ path: dataset.remoteUri(basePath.value), entry: baseFile.value, label: ddb.pathutils.basename(basePath.value), selected: false });
         }
         // MapCore draws the later file above the earlier ones; index 0 of the layers is the top
         list.push(...toMapFiles(dataset, [...layerPaths.value].reverse(), resolved.value));

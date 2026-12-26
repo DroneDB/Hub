@@ -88,10 +88,9 @@ import { buildStandardContextMenu } from '@/libs/contextMenuItems';
 import { NO_PERMISSIONS, can, dragDropProps } from '@/libs/datasetPermissions';
 import { permissionsInFolder } from './folderPermissions';
 import { isBuildableFile, hasActiveBuild, isBuildLoading, getBuildBadge, getBuildBadgeTooltip } from '@/libs/build/buildHelpers';
-import { canAskForThumbnail } from '@/libs/build/entryBuild';
+import { canAskForThumbnail, willHaveThumbnail } from '@/libs/build/entryBuild';
 import { getTypeDisplayName } from '@/libs/entryTypes';
 import { sortFileRows, nextSort } from '@/libs/dataset/fileSort';
-import { hasThumbnail } from '@/libs/entryTypeCapabilities';
 import { thumbnailRequestSize, createThumbnailLoader } from '@/libs/thumbnailQueue';
 import QueuedThumbnail from '@/components/QueuedThumbnail.vue';
 
@@ -513,7 +512,7 @@ export default {
             if (!this.files) return;
 
             for (const file of this.files) {
-                if (!hasThumbnail(file.entry.type)) continue;
+                if (!willHaveThumbnail(file.entry)) continue;
                 // Skip paths whose thumbnail already failed in this component
                 // instance; they heal on remount / dataset switch.
                 if (this.failedThumbs.has(file.entry.path)) continue;

@@ -80,7 +80,7 @@ describe('VideoLightbox', () => {
             const w = await open();
             const video = await fail(w, 4);
             expect(video.style.display).toBe('none');
-            const box = document.querySelector('.video-lightbox-error');
+            const box = document.querySelector('.video-error');
             expect(box).not.toBeNull();
             expect(box.contains(video)).toBe(false);
             expect(box.getAttribute('role')).toBe('alert');
@@ -89,7 +89,7 @@ describe('VideoLightbox', () => {
         it('explains an unsupported format (code 4) and mentions H.265/HEVC', async () => {
             const w = await open();
             await fail(w, 4);
-            const text = document.querySelector('.video-lightbox-error-text').textContent;
+            const text = document.querySelector('.video-error-text').textContent;
             expect(text).toContain('not supported');
             expect(text).toContain('H.265/HEVC');
             expect(text).not.toContain('codec ');
@@ -98,13 +98,13 @@ describe('VideoLightbox', () => {
         it('names the codec when the entry has one', async () => {
             const w = await open({ entry: { path: 'flights/house.mp4', properties: { codec: 'hevc' } } });
             await fail(w, 4);
-            expect(document.querySelector('.video-lightbox-error-text').textContent).toContain('(codec hevc)');
+            expect(document.querySelector('.video-error-text').textContent).toContain('(codec hevc)');
         });
 
         it('reports a network error (code 2)', async () => {
             const w = await open();
             await fail(w, 2);
-            const text = document.querySelector('.video-lightbox-error-text').textContent;
+            const text = document.querySelector('.video-error-text').textContent;
             expect(text).toContain('Network error');
             expect(text).not.toContain('HEVC');
         });
@@ -112,21 +112,21 @@ describe('VideoLightbox', () => {
         it('is generic for the other codes, and when the code is unknown', async () => {
             const w = await open();
             await fail(w, 3);
-            expect(document.querySelector('.video-lightbox-error-text').textContent).toContain('Could not play this video');
+            expect(document.querySelector('.video-error-text').textContent).toContain('Could not play this video');
             await w.setProps({ visible: false });
             await w.setProps({ visible: true });
             await fail(w, 0);
-            expect(document.querySelector('.video-lightbox-error-text').textContent).toContain('Could not play this video');
+            expect(document.querySelector('.video-error-text').textContent).toContain('Could not play this video');
         });
 
         it('offers Open in new tab, and Download through the dataset', async () => {
             dataset.downloadWithCheck.mockClear();
             const w = await open({ dataset });
             await fail(w, 4);
-            const open_ = document.querySelector('.video-lightbox-open');
+            const open_ = document.querySelector('.video-error-open');
             expect(open_.getAttribute('href')).toBe('/video.mp4');
             expect(open_.getAttribute('target')).toBe('_blank');
-            document.querySelector('.video-lightbox-download').click();
+            document.querySelector('.video-error-download').click();
             await flushPromises();
             expect(dataset.downloadWithCheck).toHaveBeenCalledWith(['flights/house.mp4']);
         });
@@ -136,23 +136,23 @@ describe('VideoLightbox', () => {
             const limited = { downloadWithCheck: vi.fn(() => Promise.reject(Object.assign(new Error('Too many requests'), { status: 429 }))) };
             const w = await open({ dataset: limited });
             await fail(w, 4);
-            document.querySelector('.video-lightbox-download').click();
+            document.querySelector('.video-error-download').click();
             await flushPromises();
             expect(notifyError).toHaveBeenCalledWith(DOWNLOAD_LIMIT_MESSAGE, { summary: 'Download Limit' });
 
             const failed = new Error('Server error');
             limited.downloadWithCheck.mockImplementation(() => Promise.reject(failed));
-            document.querySelector('.video-lightbox-download').click();
+            document.querySelector('.video-error-download').click();
             await flushPromises();
             expect(notifyError).toHaveBeenLastCalledWith(failed, { summary: 'Download Error' });
-            expect(document.querySelector('.video-lightbox-download').disabled).toBe(false);
+            expect(document.querySelector('.video-error-download').disabled).toBe(false);
         });
 
         it('has no Download without a dataset', async () => {
             const w = await open();
             await fail(w, 4);
-            expect(document.querySelector('.video-lightbox-download')).toBeNull();
-            expect(document.querySelector('.video-lightbox-open')).not.toBeNull();
+            expect(document.querySelector('.video-error-download')).toBeNull();
+            expect(document.querySelector('.video-error-open')).not.toBeNull();
         });
 
         it('clears the message when it opens again', async () => {
@@ -160,7 +160,7 @@ describe('VideoLightbox', () => {
             await fail(w, 4);
             await w.setProps({ visible: false });
             await w.setProps({ visible: true });
-            expect(document.querySelector('.video-lightbox-error')).toBeNull();
+            expect(document.querySelector('.video-error')).toBeNull();
         });
     });
 });

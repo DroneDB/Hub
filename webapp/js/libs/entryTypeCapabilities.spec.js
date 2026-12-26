@@ -5,19 +5,20 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
-import { isBuildableType, hasThumbnail, isArchivePath } from './entryTypeCapabilities';
+import { isBuildableType, hasThumbnail, isArchivePath, fileThumbnailTypes, sidecarExtensionsOf, isSidecarPath } from './entryTypeCapabilities';
 import { isArchiveFile } from './entryTypes';
 
 const T = ddb.entry.type;
-const row = (id, name, buildable, thumbnail) => ({ id, name, buildable, thumbnail, sidecarExtensions: [], roles: [] });
+const row = (id, name, buildable, thumbnail, sidecarExtensions = []) => ({ id, name, buildable, thumbnail, sidecarExtensions, roles: [] });
 
 /** `entryTypes` of GET /sys/features as the Registry serves libddb's list (Registry golden sys-features.json). */
 const SERVED = [
     row(0, 'Undefined', false, 'none'), row(1, 'Directory', false, 'none'), row(2, 'Generic', false, 'none'),
     row(3, 'GeoImage', false, 'file'), row(4, 'GeoRaster', true, 'file'), row(5, 'PointCloud', true, 'build'),
     row(6, 'Image', false, 'file'), row(7, 'DroneDB', false, 'none'), row(8, 'Markdown', false, 'none'),
-    row(9, 'Video', false, 'none'), row(10, 'GeoVideo', false, 'none'), row(11, 'Model', true, 'none'),
-    row(12, 'Panorama', false, 'file'), row(13, 'GeoPanorama', false, 'file'), row(14, 'Vector', true, 'none'),
+    row(9, 'Video', false, 'file', ['srt']), row(10, 'GeoVideo', true, 'file', ['srt']), row(11, 'Model', true, 'none'),
+    row(12, 'Panorama', false, 'file'), row(13, 'GeoPanorama', false, 'file'),
+    row(14, 'Vector', true, 'none', ['cpg', 'dbf', 'shx', 'prj', 'xsd', 'gfs']),
     row(15, 'GaussianSplat', true, 'build'), row(16, 'Tiles3D', true, 'none')
 ];
 const SERVED_ARCHIVES = ['tar.gz', 'tar.bz2', 'tar.xz', 'tgz', 'tbz2', 'txz', 'zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'];
@@ -32,12 +33,12 @@ afterEach(() => reg.features.clear());
 describe('served by the Registry', () => {
     it('builds the types libddb builds, Tiles3D included (the two Hub copies used to disagree on it)', () => {
         const built = ALL_IDS.filter(id => isBuildableType(id));
-        expect(built).toEqual([T.GEORASTER, T.POINTCLOUD, T.MODEL, T.VECTOR, T.GAUSSIAN_SPLAT, T.TILES3D]);
+        expect(built).toEqual([T.GEORASTER, T.POINTCLOUD, T.GEOVIDEO, T.MODEL, T.VECTOR, T.GAUSSIAN_SPLAT, T.TILES3D]);
     });
 
     it('asks a thumbnail for the types whose thumbnail is "file" or "build"', () => {
-        expect(ALL_IDS.filter(id => hasThumbnail(id))).toEqual([T.GEOIMAGE, T.GEORASTER, T.POINTCLOUD, T.IMAGE, T.PANORAMA, T.GEOPANORAMA, T.GAUSSIAN_SPLAT]);
-        for (const type of [T.VIDEO, T.GEOVIDEO, T.MODEL, T.VECTOR, T.MARKDOWN, T.GENERIC, T.DIRECTORY, T.UNDEFINED, T.TILES3D]) {
+        expect(ALL_IDS.filter(id => hasThumbnail(id))).toEqual([T.GEOIMAGE, T.GEORASTER, T.POINTCLOUD, T.IMAGE, T.VIDEO, T.GEOVIDEO, T.PANORAMA, T.GEOPANORAMA, T.GAUSSIAN_SPLAT]);
+        for (const type of [T.MODEL, T.VECTOR, T.MARKDOWN, T.GENERIC, T.DIRECTORY, T.UNDEFINED, T.TILES3D]) {
             expect(hasThumbnail(type)).toBe(false);
         }
     });
@@ -67,6 +68,17 @@ describe('served by the Registry', () => {
         expect(isBuildableType(T.MODEL)).toBe(false);
     });
 
+    it('offers no video as the cover of a dataset, though a video has a thumbnail from the file', () => {
+        expect(fileThumbnailTypes()).toEqual([T.GEOIMAGE, T.GEORASTER, T.IMAGE, T.PANORAMA, T.GEOPANORAMA]);
+    });
+
+    it('knows the companion files of each type', () => {
+        expect(sidecarExtensionsOf(String(T.GEOVIDEO))).toEqual(['srt']);
+        expect(sidecarExtensionsOf(T.IMAGE)).toEqual([]);
+        for (const name of ['DJI_0316.SRT', 'a/roads.dbf', 'x.prj']) expect(isSidecarPath(name), name).toBe(true);
+        for (const name of ['srt', 'a.mp4', 'a.srt.txt', '', null]) expect(isSidecarPath(name), String(name)).toBe(false);
+    });
+
     it('takes the archive extensions of the extractor, the longest suffix first or not', () => {
         for (const name of ['a.zip', 'a.tar.gz', 'b.TGZ', 'dir/c.7z', 'd.tar.xz', 'e.bz2']) expect(isArchivePath(name)).toBe(true);
         for (const name of ['a.txt', 'zip', 'a.zipx', 'archive', 'a.gz.txt', '', null, undefined]) expect(isArchivePath(name)).toBe(false);
@@ -86,9 +98,11 @@ describe('fallback (features not loaded or their request failed)', () => {
     beforeEach(() => reg.features.clear());
 
     it('answers as the server does for every libddb type, so the file list works', () => {
-        const fallback = [answers(isBuildableType, ALL_IDS), answers(hasThumbnail, ALL_IDS), SERVED_ARCHIVES.map(e => isArchivePath(`a.${e}`))];
+        const all = () => [answers(isBuildableType, ALL_IDS), answers(hasThumbnail, ALL_IDS), answers(sidecarExtensionsOf, ALL_IDS),
+            SERVED_ARCHIVES.map(e => isArchivePath(`a.${e}`))];
+        const fallback = all();
         serve({ entryTypes: SERVED, archiveExtensions: SERVED_ARCHIVES });
-        expect([answers(isBuildableType, ALL_IDS), answers(hasThumbnail, ALL_IDS), SERVED_ARCHIVES.map(e => isArchivePath(`a.${e}`))]).toEqual(fallback);
+        expect(all()).toEqual(fallback);
     });
 
     it('treats an empty or malformed list as not loaded', () => {

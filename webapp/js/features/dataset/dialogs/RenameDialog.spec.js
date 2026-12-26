@@ -152,6 +152,21 @@ describe('RenameDialog', () => {
         expect(renameEntry).toHaveBeenCalledWith('Guide2.md', { sidecars: [] });
     });
 
+    it('offers the companion files the type of the renamed file has: the .srt of a video, not that of a photo', async () => {
+        renameEntry.mockResolvedValue(undefined);
+        const video = item('DJI_0316.MP4', T.GEOVIDEO);
+        const files = [video, item('DJI_0316.SRT'), item('DJI_0316.txt'), item('DJI_0317.SRT'), item('DJI_0316.JPG', T.IMAGE)];
+        await render({ file: video, allEntries: files, siblings: files.map(i => i.entry.path) });
+        expect(wrapper.findAll('.sidecar-list li').map(l => l.text())).toEqual(['DJI_0316.SRT']);
+        await type('flight.MP4');
+        await confirm();
+        expect(renameEntry).toHaveBeenCalledWith('flight.MP4', { sidecars: [{ oldPath: 'DJI_0316.SRT', newPath: 'flight.SRT' }] });
+        wrapper.unmount();
+
+        await render({ file: files.at(-1), allEntries: files, siblings: files.map(i => i.entry.path) });
+        expect(wrapper.find('.sidecar-list').exists()).toBe(false);
+    });
+
     // The dataset keeps its slug when the name makes none, so the rename is not refused for the Latin letter rule
     it('renames the dataset root through the page in the dialog, a name in another script included', async () => {
         const root = { label: 'My survey', entry: { path: '', type: T.DRONEDB } };

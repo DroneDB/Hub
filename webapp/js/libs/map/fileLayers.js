@@ -1,8 +1,8 @@
 /**
- * The dataset map's file layers: georasters, the footprint of a
- * clicked photo, the georeferenced Gaussian splats, invisible raster extents (so rasters can be
- * clicked), the flight path, the shot / panorama markers and the start and finish flags. Vector files are separate
- * layers (createVectorFileLayer) because they load asynchronously.
+ * The dataset map's file layers: georasters, the footprint of a clicked photo, the georeferenced Gaussian splats,
+ * invisible raster extents (so rasters can be clicked), the flight path, the flight tracks of the videos, the shot /
+ * panorama markers and the start and finish flags. Vector files are separate layers (createVectorFileLayer) because
+ * they load asynchronously.
  *
  *   const fl = new FileLayers();
  *   new Map({ layers: [basemap, ...fl.layers, measureLayer] });
@@ -25,6 +25,8 @@ import { createFileLayerStyles } from '@/libs/map/fileLayerStyles';
 import { orderFlightPath } from '@/libs/map/flightPath';
 import { createRasterTileLayer, rasterFootprint } from '@/libs/map/rasterLayers';
 import { SplatFootprints } from '@/libs/map/splatFootprints';
+import { VideoTrackLines } from '@/libs/map/videoTrackLines';
+import { videoTrackUrl } from '@/libs/map/videoTrackStore';
 import { drawnByMap } from '@/libs/map/measurementOwner';
 import { isPhotoRaster } from '@/libs/entryTypes';
 import { isCadDrawing } from '@/libs/cadCrs';
@@ -42,16 +44,17 @@ const drawsTiles = entry => !!entry.polygon_geom &&
     (entry.type === T.GEORASTER || entry.type === T.GEOIMAGE || entry.type === T.POINTCLOUD);
 
 /**
- * The files the map draws from what their build makes (the tiles of a raster or a point cloud, a vector file), each with
- * its hash and whether its build is complete. It changes when such a build ends or starts again, not when the build of a
- * file the map draws without it, or does not draw (a model), does: the layers of those files only are made again
- * (FileLayers.build), the others and the view stay.
+ * The files the map draws from what their build makes (the tiles of a raster or a point cloud, a vector file, the flight
+ * track of a video), each with its hash and whether its build is complete (for a video, the address of its track). It
+ * changes when such a build ends or starts again, not when the build of a file the map draws without it, or does not draw
+ * (a model), does: the layers of those files only are made again (FileLayers.build), the others and the view stay.
  * @param {any[]} files  the items of the map
  * @returns {string}
  */
 export function drawnBuildsKey(files) {
-    return files.filter(f => f.entry && (drawsTiles(f.entry) || (f.entry.type === T.VECTOR && drawnByMap(f))))
-        .map(f => `${f.path}\t${f.entry.hash || ''}\t${hasWhatItsBuildMakes(f.entry) ? 'built' : ''}`)
+    const made = entry => (entry.type === T.GEOVIDEO ? videoTrackUrl(entry) : hasWhatItsBuildMakes(entry) ? 'built' : '');
+    return files.filter(f => f.entry && (drawsTiles(f.entry) || f.entry.type === T.GEOVIDEO || (f.entry.type === T.VECTOR && drawnByMap(f))))
+        .map(f => `${f.path}\t${f.entry.hash || ''}\t${made(f.entry)}`)
         .join('\n');
 }
 
@@ -85,12 +88,14 @@ export class FileLayers {
         this.pathLayer = new VectorLayer({ source: this.pathFeatures });
         this.flagFeatures = new VectorSource();
         this.flagLayer = new VectorLayer({ source: this.flagFeatures });
+        // Where the videos flew, read as the map comes to them
+        this.videoTracks = new VideoTrackLines(this.styles);
     }
 
     /** The layers in map order, bottom first. */
     get layers() {
         return [this.rasters, this.footprints, this.splats.layer, this.extentLayer,
-            new LayerGroup({ layers: [this.pathLayer, this.shotLayer, this.flagLayer] })];
+            new LayerGroup({ layers: [this.pathLayer, this.videoTracks.layer, this.shotLayer, this.flagLayer, this.videoTracks.flagLayer] })];
     }
 
     /**
@@ -129,7 +134,8 @@ export class FileLayers {
                 feat.file = f;
                 shots.push(feat);
                 const props = f.entry.properties || {};
-                if (type !== T.GEOPANORAMA && props.captureTime) {
+                // Only photos are stops of the flight path: a video has a line of its own
+                if (type === T.GEOIMAGE && props.captureTime) {
                     stops.push({ coords: lonLat, captureTime: props.captureTime, flightSpeed: props.flightSpeed, feature: feat });
                 }
             } else if (drawsTiles(f.entry)) {
@@ -160,6 +166,7 @@ export class FileLayers {
         this.setRasters(slots, rasterCache);
         if (shots.length) this.shotFeatures.addFeatures(shots);
         this.splats.setFiles(files);
+        this.videoTracks.setFiles(files);
         this.drawFlightPath(stops);
         return vectorFiles;
     }
@@ -212,11 +219,14 @@ export class FileLayers {
         this.shotLayer.setStyle(this.styles.forCluster);
         this.pathFeatures.getFeatures().forEach(path => path.setStyle(this.styles.flightPath));
         this.splats.restyle();
+        this.videoTracks.restyle(this.styles);
     }
 
+    /** The flight path of the photos and the flight tracks of the videos. */
     setFlightPathVisible(on) {
         this.pathLayer.setVisible(on);
         this.flagLayer.setVisible(on);
+        this.videoTracks.setVisible(on);
     }
 
     /** Draws a clicked photo's footprint raster (one at a time). */
@@ -231,11 +241,12 @@ export class FileLayers {
         this.footprints.getLayers().clear();
     }
 
-    /** Extent of the shots, raster footprints and splats (EPSG:3857), empty when there are none. */
+    /** Extent of the shots, video tracks, raster footprints and splats (EPSG:3857), empty when there are none. */
     extent() {
         const ext = createEmptyExtent();
         if (this.shotFeatures.getFeatures().length) extendExtent(ext, this.shotFeatures.getExtent());
         if (this.splats.features.size) extendExtent(ext, this.splats.extent());
+        extendExtent(ext, this.videoTracks.extent());
         this.rasters.getLayers().forEach(layer => extendExtent(ext, rasterFootprint(layer)));
         return ext;
     }

@@ -145,3 +145,25 @@ describe('DetailPanel preview of a file that is not built', () => {
         w.unmount();
     });
 });
+
+describe('DetailPanel preview of a video', () => {
+    const video = hasCover => ({
+        label: 'a.mp4', path: 'ddb://h/o/d/a.mp4', icon: 'fa-regular fa-file-video',
+        entry: { path: 'a.mp4', type: ddb.entry.type.VIDEO, size: 5, mtime: 1, hash: 'v1', meta: {}, properties: { hasCover } }
+    });
+
+    it('shows the cover picture of a video that has one, and keeps no room for one that has none', async () => {
+        vi.stubGlobal('devicePixelRatio', 1);
+        boxWidth(400);
+        const w = mount(DetailPanel, { props: { file: video(true), dataset: { org: 'o', ds: 'd' } }, global: { plugins: [PrimeVue] } });
+        await flushPromises();
+        expect(w.find('img.detail-thumbnail').exists()).toBe(true);
+
+        thumbs.fetch.mockClear();
+        await w.setProps({ file: video(false) });
+        await flushPromises();
+        expect(w.find('.thumbnail-section').exists()).toBe(false);
+        expect(thumbs.fetch).not.toHaveBeenCalled();
+        w.unmount();
+    });
+});

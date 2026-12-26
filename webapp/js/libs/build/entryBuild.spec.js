@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { markListed, nextReadMark } from '@/libs/ddb/readOrder';
-import { isBuilt, canAskForThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS, notBuiltText, activeBuildState } from './entryBuild';
+import { isBuilt, canAskForThumbnail, willHaveThumbnail, entryBuildStatus, shownBuildStatus, isBuildStopped, applyBuildFields, currentEntry, shownBuildState, buildWord, BUILD_WORDS, notBuiltText, activeBuildState } from './entryBuild';
 
 const COG = { role: 'raster.cog', url: '/orgs/o/ds/d/build/h/cog/cog.tif', mediaType: 'image/tiff' };
 
@@ -41,6 +41,22 @@ describe('canAskForThumbnail', () => {
             // A type read from a listing as a string
             expect(canAskForThumbnail({ type: String(type), artifacts: [COG] })).toBe(true);
         }
+    });
+
+    it('asks for the cover picture of a video only when the video holds one', () => {
+        const TRACK = { role: 'video.track', url: '/b/video/track.geojson' };
+        for (const type of [9, 10]) {
+            for (const properties of [undefined, {}, { hasCover: false }]) {
+                expect(willHaveThumbnail({ type, properties, artifacts: [TRACK] }), `${type} ${JSON.stringify(properties)}`).toBe(false);
+                expect(canAskForThumbnail({ type, properties, artifacts: [TRACK] })).toBe(false);
+            }
+        }
+        const properties = { hasCover: true };
+        expect(canAskForThumbnail({ type: 9, properties })).toBe(true);
+        // A video with a position is built: room is kept for its picture, asked for once the build is complete
+        expect(willHaveThumbnail({ type: 10, properties, buildStatus: 'queued' })).toBe(true);
+        expect(canAskForThumbnail({ type: 10, properties, buildStatus: 'queued' })).toBe(false);
+        expect(canAskForThumbnail({ type: 10, properties, artifacts: [TRACK] })).toBe(true);
     });
 
     it('never asks for a type without a thumbnail, or without an entry', () => {

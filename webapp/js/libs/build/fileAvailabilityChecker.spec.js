@@ -603,3 +603,13 @@ describe('drawing viewer gate', () => {
         expect(checker.getRequiredArtifact(T.VECTOR, 'unified', dwg())).toBe('vector.local');
     });
 });
+
+// A video plays and shows on the map from its own file: its build makes the flight track only
+describe('a video with a position', () => {
+    it.each([['not built'], ['whose build failed', 'failed'], ['whose build waits', 'queued']])('%s opens', async (_, buildStatus) => {
+        const video = { path: 'DJI_0316.MP4', hash: 'v', type: T.GEOVIDEO, buildStatus };
+        const dataset = datasetListing(null);
+        expect(await checker.check(dataset, video, 'map')).toMatchObject({ available: true, status: 'ready' });
+        expect(dataset.listOne).not.toHaveBeenCalled();
+    });
+});

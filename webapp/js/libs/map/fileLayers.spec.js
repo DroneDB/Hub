@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import ddb from 'ddb';
-import { FileLayers, createVectorFileLayer, mercatorExtent } from './fileLayers';
+import { fromLonLat } from 'ol/proj';
+import { FileLayers, createVectorFileLayer, drawnBuildsKey, mercatorExtent } from './fileLayers';
+import { forgetVideoTracks } from './videoTrackStore';
+import { POINT_DOCUMENT, trackDocument } from './videoTrack.fixtures';
 import { POINT_CLOUD_EXTENT_PAD } from './rasterLayers';
 import { INITIAL_RESOLUTION, SOURCE_MIN_ZOOM } from './rasterZoom';
 
@@ -77,6 +80,99 @@ describe('FileLayers vector files', () => {
     it('loads the vector files the map draws: no measurements file, no drawing without geolocation', () => {
         const files = [vector('plans/site.dxf'), vector('plans/floor_plan.dxf', { georeferenced: false }), vector('plans/measurements.geojson')];
         expect(build(new FileLayers(), files).map(f => f.entry.path)).toEqual(['plans/site.dxf']);
+    });
+});
+
+describe('FileLayers videos', () => {
+    afterEach(() => forgetVideoTracks());
+
+    const track = name => [{ role: 'video.track', url: `/orgs/o/ds/d/build/${name}/video/track.geojson` }];
+    const media = (path, type, lon = 9, extra = {}) => ({
+        path: `ddb://hub.example.com/o/d/${path}`,
+        entry: { path, hash: path, type, point_geom: { type: 'Point', coordinates: [lon, 45, 100] }, properties: { captureTime: 1000 }, ...extra },
+        selected: false
+    });
+    const video = (path, lon = 9, artifacts = track(path)) => media(path, ddb.entry.type.GEOVIDEO, lon, { artifacts });
+    const datasetWith = document => {
+        const read = vi.fn(async () => document);
+        return { read, Entry: () => ({ readArtifactJson: read }) };
+    };
+    const around = lon => {
+        const [x, y] = fromLonLat([lon, 45]);
+        return [x - 100, y - 100, x + 100, y + 100];
+    };
+    const lines = fl => fl.videoTracks.source.getFeatures();
+    const flags = fl => fl.videoTracks.flagSource.getFeatures();
+
+    it('makes the photos alone stops of the flight path', () => {
+        const fl = new FileLayers();
+        build(fl, [media('a.jpg', ddb.entry.type.GEOIMAGE, 9), video('v.mp4', 9.5), media('b.jpg', ddb.entry.type.GEOIMAGE, 9.001, { properties: { captureTime: 2000 } })]);
+        const [path] = fl.pathFeatures.getFeatures();
+        expect(path.getGeometry().getCoordinates().map(c => c.slice(0, 2))).toEqual([fromLonLat([9, 45]), fromLonLat([9.001, 45])]);
+        // The video keeps its marker
+        expect(fl.shotFeatures.getFeatures()).toHaveLength(3);
+    });
+
+    it('draws the track of a video in view or selected, broken at its gaps, with a flag at its start, once each', async () => {
+        const fl = new FileLayers();
+        const [near, far, chosen] = [video('near.mp4', 9), video('far.mp4', 12), video('chosen.mp4', 15)];
+        chosen.selected = true;
+        const dataset = datasetWith(trackDocument([0, 1, 2, 10, 11]));
+        build(fl, [near, far, chosen]);
+        await fl.videoTracks.loadInView(around(9), dataset);
+        await fl.videoTracks.loadInView(around(9), dataset);
+        expect(dataset.read).toHaveBeenCalledTimes(2);
+        expect(lines(fl).map(f => f.file)).toEqual([near, chosen]);
+        expect(lines(fl)[0].getGeometry().getLineStrings().map(part => part.getCoordinates().length)).toEqual([3, 2]);
+        expect(flags(fl)[0].getGeometry().getCoordinates()).toEqual(fromLonLat([9, 45]));
+    });
+
+    it('keeps the lines it read when the files are drawn again, hides them with the flight path, and drops those that left', async () => {
+        const fl = new FileLayers();
+        const a = video('a.mp4');
+        build(fl, [a]);
+        await fl.videoTracks.loadInView(around(9), datasetWith(trackDocument([0, 1])));
+        const [line] = lines(fl);
+        const listedAgain = { ...a };
+        build(fl, [listedAgain]);
+        expect(lines(fl)).toEqual([line]);
+        expect(line.file).toBe(listedAgain);
+        expect(fl.extent()).toEqual(expect.arrayContaining([expect.any(Number)]));
+
+        fl.setFlightPathVisible(false);
+        expect([fl.videoTracks.layer.getVisible(), fl.videoTracks.flagLayer.getVisible()]).toEqual([false, false]);
+        build(fl, []);
+        expect(lines(fl)).toEqual([]);
+        expect(flags(fl)).toEqual([]);
+    });
+
+    it('reads a track again once its video was built again', async () => {
+        const fl = new FileLayers();
+        const a = video('a.mp4');
+        const dataset = datasetWith(trackDocument([0, 1]));
+        build(fl, [a]);
+        await fl.videoTracks.loadInView(around(9), dataset);
+        build(fl, [video('a.mp4', 9, [])]);
+        expect(lines(fl)).toEqual([]);
+        build(fl, [a]);
+        await fl.videoTracks.loadInView(around(9), dataset);
+        expect(dataset.read).toHaveBeenCalledTimes(2);
+    });
+
+    it('draws nothing but the marker for a start position, and asks again after a read that failed', async () => {
+        const fl = new FileLayers();
+        build(fl, [video('p.mp4')]);
+        const failing = datasetWith(null);
+        await fl.videoTracks.loadInView(around(9), failing);
+        await fl.videoTracks.loadInView(around(9), datasetWith(POINT_DOCUMENT));
+        expect(failing.read).toHaveBeenCalledTimes(1);
+        expect(lines(fl)).toEqual([]);
+        expect(flags(fl)).toEqual([]);
+        expect(fl.shotFeatures.getFeatures()).toHaveLength(1);
+    });
+
+    it('counts the track of a video among what the builds of the map make', () => {
+        expect(drawnBuildsKey([video('a.mp4')])).not.toBe(drawnBuildsKey([video('a.mp4', 9, [])]));
     });
 });
 

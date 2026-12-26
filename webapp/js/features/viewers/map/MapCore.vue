@@ -98,6 +98,9 @@
             <!-- The toolbar's Copy link button opens and closes it: a press on it is not a press outside -->
             <MapLinkPanel v-if="linkPanelOpen && linkTarget" :dataset="dataset" :link-target="linkTarget" :note="shareNote" :can-save="canSave"
                           toggle="[data-map-link-toggle]" @close="linkPanelOpen = false" @save="$emit('save')" />
+            <!-- The player of a video, in the map: every map has it (the viewer, a saved view, an embed), with no page to ask -->
+            <MapVideoPanel v-if="videoFile" :key="videoFile.path" ref="videoPanel" :map="map" :dataset="dataset" :file="videoFile"
+                           :start-at="videoStart" :units="currentUnitPref" :tool-has-escape="toolHasEscape" @close="closeVideo" />
             <!-- What the page puts over the map (DatasetMap: its hint): in the map, so it has its reserves -->
             <slot name="overlay" />
         </div>
@@ -130,7 +133,7 @@
         <MapSettingsDialog v-if="mapSettingsDialogOpen" :basemaps="basemaps" :selected-basemap="selectedBasemap"
                            :unit-pref="currentUnitPref" @close="mapSettingsDialogOpen = false"
                            @basemap-changed="handleBasemapChanged" @units-changed="handleUnitsChanged" />
-        <MapFilePopup ref="filePopup" :map="map" @open-item="file => $emit('openItem', file)" @dismiss="onFilePopupDismissed" />
+        <MapFilePopup ref="filePopup" :map="map" @play-video="file => openVideo(file)" @dismiss="onFilePopupDismissed" />
         <MapToolbar v-if="zones" :zones="zones" :can-save-view="standalone && canSave" :saved-view="!!viewInfo?.uid"
                     :unsaved="!!viewStateText" :saving="saving" :copy-link="!!linkTarget && !!dataset"
                     :report="canWrite && !embed && !!dataset"
@@ -162,8 +165,9 @@ import 'ol/ol.css';
 import { Map, View } from 'ol';
 import { ScaleLine } from 'ol/control';
 import { defaults as defaultInteractions } from 'ol/interaction/defaults';
+import { toLonLat } from 'ol/proj';
 import { isEmpty as isEmptyExtent, extend as extendExtent, getWidth as extentWidth, getHeight as extentHeight, intersects as extentsIntersect } from 'ol/extent';
-import { inject, provide, shallowRef } from 'vue';
+import { inject, provide, ref, shallowRef } from 'vue';
 
 import ddb from 'ddb';
 import emitter from '@/libs/eventBus';
@@ -182,7 +186,9 @@ import { readsDefaultBands } from '@/libs/map/rasterDefaultBands';
 import { featureAt, toggleSelectionAt, filesInPolygon } from '@/libs/map/fileSelection';
 import { ViewZoomCap, rasterFootprint, remadeRasterPaths } from '@/libs/map/rasterLayers';
 import { visibleBbox } from '@/libs/map/rasterExport';
-import { endSessionOf, drawingOwnsContextMenu } from '@/libs/map/drawingSession';
+import { endSessionOf, drawingOwnsContextMenu, hasDrawingSession } from '@/libs/map/drawingSession';
+import { timeNear } from '@/libs/map/videoTrack';
+import { loadedVideoTrack, videoTrackUrl } from '@/libs/map/videoTrackStore';
 import { getVectorColor, FILE_FIT_OPTIONS, POINT_FIT_MIN_RESOLUTION } from '@/libs/map/mapUtils';
 
 import { useListenerBag } from '@/composables/useEventListener';
@@ -207,6 +213,7 @@ import DialogHost from '@/components/DialogHost.vue';
 import { SAVE_HELP } from './viewSaveTexts';
 import MapToolbar from './MapToolbar.vue';
 import MapFilePopup from './MapFilePopup.vue';
+import MapVideoPanel from './MapVideoPanel.vue';
 import OpacityControl from './OpacityControl.vue';
 import RasterLayerOpacityPanel from './RasterLayerOpacityPanel.vue';
 import RasterSplitOverlay from './RasterSplitOverlay.vue';
@@ -250,7 +257,7 @@ const MAP_CONTROLS = '.ol-map-display-buttons, .ol-map-buttons, .ol-measure-cont
 export default {
     name: 'MapCore',
     components: {
-        DialogHost, ViewerTitle, MapToolbar, MapFilePopup, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, MapTimelineBar, RasterLegend, PlantHealthPanel, MapStatusChip,
+        DialogHost, ViewerTitle, MapToolbar, MapFilePopup, MapVideoPanel, OpacityControl, RasterLayerOpacityPanel, RasterSplitOverlay, MapTimelineBar, RasterLegend, PlantHealthPanel, MapStatusChip,
         RasterAnalysisControls, ContourOptionsDialog, StockpileVolumePanel, MapDialogs, ChangeUnitsDialog, MapSettingsDialog,
         MeasurementListDialog, MeasurementGroupDialog, MapLinkPanel
     },
@@ -438,6 +445,11 @@ export default {
             stopZoneFit: /** @type {(() => void) | null} */ (null),
             // Stops keeping the bottom panel as low as it fits (fitBottomPanel), set when the map is built
             stopPanelFit: /** @type {(() => void) | null} */ (null),
+            // The explorer item of the video in the player, and the time (s) it was opened at
+            videoFile: /** @type {import('vue').ShallowRef<any>} */ (shallowRef(null)),
+            videoStart: ref(/** @type {number | null} */ (null)),
+            // Whether a tool of the map was at work when the last Escape was pressed
+            escapeForTool: false,
             // Whether the map is built (its layers, controls and zones), set once when it is
             loaded: false,
             // The layers of the files of the map (FileLayers), set when the map is built
@@ -514,6 +526,10 @@ export default {
         buildsKey: function () {
             return drawnBuildsKey(this.files);
         },
+        // The flight track of the video in the player has been read, by the map or by the player
+        videoTrackRead: function () {
+            return !!this.videoFile && !!loadedVideoTrack(videoTrackUrl(this.videoFile.entry));
+        },
         // The entry of the base file of the view, when it is on the map (a missing one is a placeholder)
         baseEntry: function () {
             const path = this.view && this.view.base.path;
@@ -565,6 +581,10 @@ export default {
         buildsKey: function () {
             this.scheduleFileLayers(false);
         },
+        // A track the player read again, after a read that failed, has its line without waiting for the map to move
+        videoTrackRead: function (read) {
+            if (read) this.loadVideoTracks();
+        },
         files: {
             deep: true,
             handler: function () {
@@ -572,6 +592,9 @@ export default {
                 if (this.fileLayers) {
                     this.fileLayers.shotLayer.changed();
                     this.updateRastersOpacity();
+                    this.followVideoFile();
+                    // A selected video has its track drawn, in view or not
+                    this.loadVideoTracks();
                 }
             }
         }
@@ -718,6 +741,7 @@ export default {
                 this.map.on('dblclick', e => this.onMapDoubleClick(e)),
                 this.map.on('moveend', () => {
                     this.loadSplatFootprints();
+                    this.loadVideoTracks();
                     this.updateVisibleBbox();
                 }),
                 this.map.on('contextmenu', e => this.onContextMenu(e)),
@@ -748,6 +772,11 @@ export default {
 
             Keyboard.onKeyDown(this.handleKeyDown);
             Keyboard.onKeyUp(this.handleKeyUp);
+            // Before the tools hear Escape (this listener is older than theirs): a tool ends on it, and the video
+            // player, which hears it after them, has to know that the key was theirs
+            this.listeners.add(window, 'keydown', e => {
+                if (e.key === 'Escape') this.escapeForTool = this.toolArmed();
+            }, true);
 
             // Redraw, otherwise openlayers does not draw the map correctly
             this.later(() => this.updateSize(), 1);
@@ -787,6 +816,9 @@ export default {
                 this.onFilesFitted();
             });
             this.loadSplatFootprints();
+            // The player of a video the map no longer shows closes, and its track with it
+            this.followVideoFile();
+            this.loadVideoTracks();
             this.updateRastersOpacity();
             // A tool target that left the map is replaced
             this.reconcileAnalysisTarget();
@@ -820,6 +852,8 @@ export default {
         refreshBuiltLayers: function () {
             if (!this.loaded) return;
             const vectorFiles = this.drawFileLayers();
+            // A video whose track build ended has its line now
+            this.loadVideoTracks();
             this.updateRastersOpacity();
             this.reconcileAnalysisTarget();
             this.seedRasterDefaults();
@@ -870,6 +904,62 @@ export default {
             this.fileLayers.splats.loadInView(extent, dataset).catch(error => console.error('Error loading splat footprints:', error));
         },
 
+        // The lines of the videos that are selected, in view or in the player (those read before stay)
+        loadVideoTracks: function () {
+            if (!this.map || !this.fileLayers) return;
+            const extent = this.map.getView().calculateExtent(this.map.getSize());
+            const dataset = /** @type {import('@/libs/ddb/dataset').default | null} */ (this.dataset);
+            this.fileLayers.videoTracks.loadInView(extent, dataset, this.videoFile?.path)
+                .catch(error => console.error('Error loading flight tracks:', error));
+        },
+
+        // Plays a video in the player of the map, from `startAt` seconds when given. One player: another video takes
+        // its place
+        openVideo: function (file, startAt = null) {
+            this.popupOfFiles().close();
+            this.fileLayers.clearFootprints();
+            if (this.videoFile?.path === file.path) {
+                this.player().play(startAt);
+                return;
+            }
+            this.videoStart = startAt;
+            this.videoFile = file;
+            this.loadVideoTracks();
+        },
+
+        // The children the videos are driven through
+        popupOfFiles: function () {
+            return /** @type {any} */ (this.$refs.filePopup);
+        },
+
+        player: function () {
+            return /** @type {any} */ (this.$refs.videoPanel);
+        },
+
+        closeVideo: function () {
+            this.videoFile = null;
+        },
+
+        // The files changed: the player takes the item that stands for its video now, and closes when there is none
+        followVideoFile: function () {
+            if (this.videoFile) this.videoFile = this.files.find(/** @param {any} f */ f => f.entry && f.path === this.videoFile.path) ?? null;
+        },
+
+        // Whether the pointer is a measurement's or a drawing tool's (Inspect, a rectangle, a profile, a stockpile): nothing
+        // under it is clicked then, and the tool hears the event after the map
+        toolHasClicks: function () {
+            return !!(/** @type {any} */ (this).measuring || hasDrawingSession(this.map));
+        },
+
+        // Whether a tool of the map is at work: Escape is for it then
+        toolArmed: function () {
+            return !!(this.toolHasClicks() || this.isSelecting() || this.measureControls?.isEditMode);
+        },
+
+        toolHasEscape: function () {
+            return this.escapeForTool;
+        },
+
         addVectorLayer: async function (file, generation) {
             try {
                 const layer = await createVectorFileLayer({
@@ -893,19 +983,21 @@ export default {
         // Tooltip over vector features and shots; pointer cursor over anything clickable
         onPointerMove: function (e) {
             const target = e.originalEvent && e.originalEvent.target;
-            if (e.dragging || this.measuring || labelAt(e) || (target instanceof Element && target.closest(MAP_CONTROLS))) {
+            if (e.dragging || this.toolHasClicks() || labelAt(e) || (target instanceof Element && target.closest(MAP_CONTROLS))) {
                 this.hideFeatureTooltip();
                 return;
             }
             const vectorHit = featureAt(this.map, e.pixel, l => this.vectorLayers.includes(l));
             const shotHit = vectorHit ? null : featureAt(this.map, e.pixel, l => l === this.fileLayers.shotLayer);
             const splatHit = vectorHit || shotHit ? null : featureAt(this.map, e.pixel, l => l === this.fileLayers.splats.layer);
-            this.map.getTargetElement().style.cursor = vectorHit || shotHit || splatHit ? 'pointer' : 'inherit';
+            const trackHit = vectorHit || shotHit || splatHit ? null : this.trackAt(e.pixel);
+            this.map.getTargetElement().style.cursor = vectorHit || shotHit || splatHit || trackHit ? 'pointer' : 'inherit';
 
             const shots = shotHit && shotHit.feature.get('features');
             if (vectorHit) this.showFeatureTooltip(vectorHit.feature, e.pixel, vectorHit.layer);
             else if (shots && shots.length) this.showTextTooltip(this.shotsLabel(shots), e.pixel);
             else if (splatHit) this.showTextTooltip(ddb.pathutils.basename(splatHit.feature.file.entry.path), e.pixel);
+            else if (trackHit) this.showTextTooltip(ddb.pathutils.basename(trackHit.file.entry.path), e.pixel);
             else this.hideFeatureTooltip();
         },
 
@@ -926,7 +1018,7 @@ export default {
         },
 
         onMapClick: function (e) {
-            if (this.measuring || this.isSelecting() || labelAt(e)) return;
+            if (this.toolHasClicks() || this.isSelecting() || labelAt(e)) return;
             if (this.selectSingle) {
                 this.selectAt(e.pixel);
                 return;
@@ -938,8 +1030,31 @@ export default {
             const { shotLayer, extentLayer } = this.fileLayers;
             const hit = featureAt(this.map, e.pixel, l => l.getVisible() && (l === shotLayer || l === extentLayer));
             const shots = hit && hit.feature.get('features');
+            // A marker wins over a flight track under it
             if (shots) this.openShot(shots[0].file, e.coordinate);
+            else this.clickTrack(e);
             shotLayer.changed();
+        },
+
+        // The flight track under the pointer: that of the video in the player wins over the others
+        trackAt: function (pixel) {
+            return this.fileLayers.videoTracks.hitAt(this.map, pixel, this.videoFile?.path);
+        },
+
+        // The track of the video in the player seeks it; the track of another opens the popup of its video
+        clickTrack: function (e) {
+            const track = this.trackAt(e.pixel);
+            if (!track) return;
+            if (track.file.path === this.videoFile?.path) this.player().seekToPosition(toLonLat(e.coordinate));
+            else this.popupOfFiles().show(track.file, e.coordinate);
+        },
+
+        // As a click for the video in the player (from its start when the track does not drive it); another video opens
+        // in the player, at the place of the track that was pressed
+        doubleClickTrack: function (track, coordinate) {
+            if (track.file.path === this.videoFile?.path) {
+                if (!this.player().seekToPosition(toLonLat(coordinate))) this.player().play(0);
+            } else this.openVideo(track.file, timeNear(track.track, toLonLat(coordinate)));
         },
 
         // The user closed the photo popup (Escape, its Close button): the footprint goes. The
@@ -962,7 +1077,7 @@ export default {
 
         // Double click: a vector feature's properties, or play a video
         onMapDoubleClick: function (e) {
-            if (this.measuring || labelAt(e)) return;
+            if (this.toolHasClicks() || labelAt(e)) return;
             const vectorHit = featureAt(this.map, e.pixel, l => this.vectorLayers.includes(l));
             if (vectorHit) {
                 e.stopPropagation();
@@ -981,11 +1096,15 @@ export default {
                 e.preventDefault();
                 return;
             }
-            if (file && file.entry.type === ddb.entry.type.GEOVIDEO) {
-                this.$refs.filePopup.close();
-                this.$emit('openItem', file);
-                e.preventDefault();
-            }
+            const track = hit ? null : this.trackAt(e.pixel);
+            if (file && file.entry.type === ddb.entry.type.GEOVIDEO) this.openVideo(file);
+            else if (track) {
+                this.popupOfFiles().close();
+                this.doubleClickTrack(track, e.coordinate);
+            } else return;
+            // Stopped, so the map does not zoom in on the same double click
+            e.stopPropagation();
+            e.preventDefault();
         },
 
         // Right click. Finishing a drawing is the tool's (a measurement, the raster profile line, a stockpile outline or

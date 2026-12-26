@@ -33,6 +33,15 @@ describe('downloads of built files', () => {
         expect(offered(null)).toEqual([]);
     });
 
+    it('offers the flight track of a video, not when the video only says where it started', () => {
+        const video = telemetry => ({
+            properties: { telemetry },
+            artifacts: [{ role: ArtifactRole.VIDEO_TRACK, url: '/b/video/track.geojson', downloadName: 'DJI_0316.geojson' }]
+        });
+        for (const source of ['djmd', 'subtitle', 'srt']) expect(offered(video(source)), source).toEqual([ArtifactRole.VIDEO_TRACK]);
+        expect(offered(video('location'))).toEqual([]);
+    });
+
     it('leaves the splat roles to the downloads of a splat', () => {
         expect(BUILD_DOWNLOADS.some(d => d.role.startsWith('gsplat.'))).toBe(false);
     });

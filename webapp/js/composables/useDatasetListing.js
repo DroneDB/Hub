@@ -12,7 +12,7 @@ import ddb from 'ddb';
 import emitter from '@/libs/eventBus';
 import BuildManager from '@/libs/build/buildManager';
 import { applyBuildFields, shownBuildState } from '@/libs/build/entryBuild';
-import { isBuildableType } from '@/libs/entryTypeCapabilities';
+import { isBuildableType, isSidecarPath } from '@/libs/entryTypeCapabilities';
 import { isTerminalState } from '@/libs/tasks/taskStates';
 import { itemFor, sortItems, isInFolder, entriesInView } from '@/libs/dataset/explorerItems';
 import { markModelSet } from '@/libs/modelSet';
@@ -242,6 +242,8 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
      * event per parent folder, no entry twice (the top folder of the list stands in for a folder the entries do not name).
      * A file uploaded again under a name on show replaces its item (size, date, hash and thumbnail follow, the selection
      * stays) and its build is followed again.
+     * A companion file (the .srt of a video, the .prj of a shapefile) changes the entry of its main file, which is not
+     * among the uploaded ones: the folders of the companions are read again, once for the batch.
      */
     function uploaded(entries) {
         const shown = new Map(files.value.map(f => [f.entry.path, f]));
@@ -256,6 +258,8 @@ export function useDatasetListing(dataset, { onFolderLeft } = {}) {
         announce([...forTree.values()]);
         // Whatever the list shows: a file replaced under its name may need a build, as a new one does
         BuildManager.onFilesAdded(dataset, entries);
+        const companions = entries.filter(e => isSidecarPath(e.path));
+        if (companions.length) void rereadFolders(companions.map(e => ddb.pathutils.getParentFolder(e.path) || ''));
     }
 
     /**

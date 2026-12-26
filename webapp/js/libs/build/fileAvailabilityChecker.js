@@ -17,6 +17,7 @@ import { activeBuildState, BUILD_WORDS, currentEntry, isBuilt } from '@/libs/bui
 import { isActiveState, isWaitingBackgroundTask, latestTaskByPath } from '@/libs/tasks/taskStates';
 import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { isDwgDrawing } from '@/libs/cadCrs';
+import { isVideoType } from '@/libs/videoProperties';
 import { isAffectedEntry, noPositionText } from '@/libs/rasterCrs';
 
 // The build tasks of a dataset looked through for the one of a file, when the task list of the page does not hold it
@@ -86,9 +87,10 @@ class FileAvailabilityChecker {
         // Normalize: .3tz files indexed by older ddb versions may appear as Generic.
         if (entry.type === ddb.entry.type.GENERIC && /\.3tz$/i.test(entry.path || '')) entry = { ...entry, type: ddb.entry.type.TILES3D };
 
-        // For non-buildable files, and for a DXF in the drawing viewer (it reads the original file: its build, a running
-        // one or a failed one, does not matter), only check if they exist
-        if (!isBuildableType(entry.type) || (viewType === 'drawing' && !isDwgDrawing(entry))) {
+        // For non-buildable files, for a DXF in the drawing viewer and for a video (both are read from the original file:
+        // its build, a running one or a failed one, does not matter; that of a video only adds the flight track), only
+        // check if they exist
+        if (!isBuildableType(entry.type) || isVideoType(entry.type) || (viewType === 'drawing' && !isDwgDrawing(entry))) {
             return this.checkNonBuildableFile(dataset, entry, viewType);
         }
 

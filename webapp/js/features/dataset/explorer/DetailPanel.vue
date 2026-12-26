@@ -122,7 +122,7 @@
 import { thumbs } from 'ddb';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
 import BuildManager from '@/libs/build/buildManager';
-import { isBuildableType, hasThumbnail } from '@/libs/entryTypeCapabilities';
+import { isBuildableType } from '@/libs/entryTypeCapabilities';
 import { isGeoraster as isGeorasterEntry } from '@/libs/entryTypes';
 import { isAffectedEntry, canSetRasterCrs, noPositionText } from '@/libs/rasterCrs';
 import { openPresentation, resolveAction } from '@/libs/dataset/explorerActions';
@@ -130,7 +130,7 @@ import { NO_PERMISSIONS, can } from '@/libs/datasetPermissions';
 import { describeSelection } from '@/libs/dataset/selection';
 import { canBuildFile, isFileBuilt } from '@/libs/build/buildHelpers';
 import { describeEntryPendingBuild } from '@/libs/build/pendingBuild';
-import { shownBuildStatus, activeBuildState, canAskForThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
+import { shownBuildStatus, activeBuildState, canAskForThumbnail, willHaveThumbnail, BUILD_WORDS, notBuiltText } from '@/libs/build/entryBuild';
 import ddb from 'ddb';
 import PropsTable from '@/features/dataset/explorer/PropsTable.vue';
 import FolderBreakdown from '@/features/dataset/explorer/FolderBreakdown.vue';
@@ -259,7 +259,7 @@ export default {
         },
         hasThumbnailSupport() {
             if (!this.file || this.isDirectory) return false;
-            return hasThumbnail(this.file.entry.type);
+            return willHaveThumbnail(this.file.entry);
         },
         // The file can have its thumbnail now (it needs no build, or it is built): until then the preview is the type
         // icon and nothing is asked for (the server answers 404 for a file that is not built)
@@ -474,7 +474,7 @@ export default {
         },
 
         onPreviewBoxResize() {
-            if (!this.thumbnail || this.loading || !this.file || !hasThumbnail(this.file.entry.type)) return;
+            if (!this.thumbnail || this.loading || !this.thumbnailReady) return;
             const size = this.previewRequestSize();
             if (size <= this.thumbnailSize) return;
             this.thumbnailSize = size;

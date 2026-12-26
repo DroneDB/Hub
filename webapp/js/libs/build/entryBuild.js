@@ -11,6 +11,7 @@ import { artifactsOf } from '@/libs/ddb/buildArtifacts';
 import { isActiveState, isTerminalState } from '@/libs/tasks/taskStates';
 import { copyListedMark, listedMark } from '@/libs/ddb/readOrder';
 import { hasThumbnail, isBuildableType } from '@/libs/entryTypeCapabilities';
+import { isVideoType } from '@/libs/videoProperties';
 
 /**
  * The build job of an entry as the page has it (BuildManager.getBuildState): its task state and, for a task the page saw
@@ -32,17 +33,28 @@ export function isBuilt(entry) {
 }
 
 /**
- * Whether the thumbnail of the entry can be asked for now: its type has one, and an entry of a type libddb builds is
- * built. Registry renders the thumbnail of such an entry from its build (a raster from its COG, though libddb
+ * Whether the entry has a thumbnail, now or once it is built: its type has one, and a video holds a cover picture. A
+ * view keeps room for the picture only then. The picture of a video is the cover stored in the file (`hasCover`); one
+ * without it, or not read for it yet, never has a thumbnail, so none is waited for.
+ * @param {{ type?: number | string, properties?: { hasCover?: boolean } } | null | undefined} entry
+ * @returns {boolean}
+ */
+export function willHaveThumbnail(entry) {
+    if (!entry || entry.type === undefined || !hasThumbnail(entry.type)) return false;
+    return !isVideoType(entry.type) || entry.properties?.hasCover === true;
+}
+
+/**
+ * Whether the thumbnail of the entry can be asked for now: it has one (willHaveThumbnail), and an entry of a type libddb
+ * builds is built. Registry renders the thumbnail of such an entry from its build (a raster from its COG, though libddb
  * names the raster's thumbnail "file") and answers 404 until the build is complete, so until then the view shows the
  * type icon and asks once the entry says it is built (the listing read again when its build ends). A photo or an image
  * needs no build. The one rule of every view that shows a thumbnail of an entry.
- * @param {{ type?: number | string, artifacts?: any[], buildStatus?: string } | null | undefined} entry
+ * @param {{ type?: number | string, artifacts?: any[], buildStatus?: string, properties?: { hasCover?: boolean } } | null | undefined} entry
  * @returns {boolean}
  */
 export function canAskForThumbnail(entry) {
-    if (!entry || entry.type === undefined || !hasThumbnail(entry.type)) return false;
-    return hasWhatItsBuildMakes(entry);
+    return willHaveThumbnail(entry) && hasWhatItsBuildMakes(/** @type {NonNullable<typeof entry> & { type: number | string }} */ (entry));
 }
 
 /**
@@ -217,6 +229,19 @@ export function applyBuildFields(held, fresh) {
         else held[field] = fresh[field];
     }
     copyListedMark(held, fresh);
+}
+
+/**
+ * Lists an entry the page holds again and copies its build fields onto it. One that cannot be read keeps what it says.
+ * @param {{ listOne: (path: string) => Promise<any> }} dataset
+ * @param {Record<string, any>} held  reactive where a view follows its build
+ */
+export async function refreshBuildFields(dataset, held) {
+    try {
+        applyBuildFields(held, await dataset.listOne(held.path));
+    } catch (error) {
+        console.warn(`Could not read the build of ${held.path}:`, error);
+    }
 }
 
 /**

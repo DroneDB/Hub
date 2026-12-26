@@ -106,9 +106,20 @@ describe('groupProperties', () => {
         expect(sectionsOf(picture)[0].icon).toBe('fa-regular fa-file');
     });
 
-    it('lists each key in one section only, but the size of a file, which is a picture\'s or a raster\'s', () => {
-        const keys = PROPERTY_GROUPS.flatMap(g => g.keys).filter(k => k !== 'Dimensions');
+    it('lists each key in one section only, but the size of a file, which is a picture\'s or a raster\'s, and the resolution, which is a video\'s or a raster\'s', () => {
+        const keys = PROPERTY_GROUPS.flatMap(g => g.keys).filter(k => k !== 'Dimensions' && k !== 'resolution');
         expect(new Set(keys).size).toBe(keys.length);
+    });
+
+    it('puts the rows of a video under Video, right after File, and the resolution of a raster under Raster', () => {
+        const video = {
+            type: ddb.entry.type.GEOVIDEO, path: 'a.mp4', size: 1,
+            properties: { duration: 12, width: 1920, height: 1080, telemetry: 'srt', make: 'DJI', model: 'M3T' }
+        };
+        const sections = sectionsOf(video);
+        expect(sections.map(s => s.id)).toEqual(['file', 'video', 'camera']);
+        expect(sections[1].rows.map(r => r.key)).toEqual(['duration', 'resolution', 'telemetry source']);
+        expect(groupProperties({ resolution: '5 cm/px' }, ddb.entry.type.GEORASTER).map(s => s.id)).toEqual(['raster']);
     });
 });
 

@@ -342,3 +342,38 @@ describe('MapFilePopup photo size', () => {
         expect(css).not.toMatch(/max-width:\s*min\(20rem/);
     });
 });
+
+describe('MapFilePopup of a video', () => {
+    const video = properties => ({
+        path: 'ddb://localhost/org/ds/clip.mp4',
+        entry: { path: 'clip.mp4', hash: 'h', type: ddb.entry.type.GEOVIDEO, properties, point_geom: { type: 'Point', coordinates: [9, 45, 100] } }
+    });
+    const facts = w => Object.fromEntries(w.findAll('dt').map(term => [term.text(), term.element.nextElementSibling.textContent]));
+
+    it('says what is known of the video, with its cover as a picture, and asks for none without one', async () => {
+        thumbs.fetch.mockClear();
+        const without = await popupOf(video({ duration: 75.4, width: 3840, height: 2160, make: 'DJI', model: 'M3T', telemetry: 'srt', altitudeKind: 'absolute' }));
+        expect(facts(without)).toEqual({
+            Duration: '1:15', Resolution: '3840 x 2160', Model: 'DJI M3T', 'Telemetry source': 'SRT file', 'Altitude reference': 'reported by the drone'
+        });
+        expect(without.find('img').exists()).toBe(false);
+        expect(thumbs.fetch).not.toHaveBeenCalled();
+        without.unmount();
+
+        // The thumbnail of a video with flight data shows once its track is built, as for every type that has a build
+        const built = video({ hasCover: true });
+        built.entry.artifacts = [{ role: 'video.track', url: '/build/h/video/track.geojson' }];
+        const covered = await popupOf(built);
+        expect(covered.find('img').attributes('src')).toBe('/thumb.webp');
+        covered.unmount();
+    });
+
+    it('asks the map to play its video, and closes', async () => {
+        const file = video({});
+        const w = await popupOf(file);
+        await w.find('button[aria-label="Play video"]').trigger('click');
+        expect(w.emitted('playVideo')).toEqual([[file]]);
+        expect(w.find('.image-popup').element.style.display).toBe('none');
+        w.unmount();
+    });
+});

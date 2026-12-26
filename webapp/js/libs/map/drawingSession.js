@@ -51,7 +51,11 @@ const addsPoint = e => noModifierKeys(e) && primaryAction(e);
 /** What pans while a tool draws: a drag of the right mouse button. @param {import('ol/MapBrowserEvent').default<any>} e */
 const rightButtonPan = e => e.originalEvent?.button === RIGHT_BUTTON;
 
-/** The session that runs on each map: one at a time. @type {WeakMap<object, DrawingSession>} */
+/**
+ * The session that has each map: one at a time. One that ended stays until OpenLayers is done with the event that ended
+ * it: the release of the last point is followed, in the same dispatch, by its click and dblclick, which are the tool's too.
+ * @type {WeakMap<object, DrawingSession>}
+ */
 const sessionsByMap = new WeakMap();
 
 /** @typedef {{ setToolsDisabled?: (disabled: boolean) => void }} ToolbarLike */
@@ -113,9 +117,12 @@ function swallowNextContextMenu(viewport) {
     setTimeout(() => viewport.removeEventListener('contextmenu', guard, true), MENU_GUARD_MS);
 }
 
-/** Whether a key event is aimed at a control that keeps its keys (typing, a button that Enter and Space press). */
+/**
+ * Whether a key event is aimed at a control that keeps its keys (typing, a button that Enter and Space press, a video that
+ * Space plays).
+ */
 const keepsItsKeys = (/** @type {EventTarget | null} */ target) =>
-    target instanceof Element && !!target.closest('input, textarea, select, button, a[href], [contenteditable=""], [contenteditable="true"]');
+    target instanceof Element && !!target.closest('input, textarea, select, button, a[href], video, [contenteditable=""], [contenteditable="true"]');
 
 /** The dialog a key event is aimed at, if any. @param {EventTarget | null} target */
 const dialogOf = target =>
@@ -297,7 +304,6 @@ export class DrawingSession {
         if (!this.active) return;
         this.abortDrawing();
         this.active = false;
-        if (sessionsByMap.get(this.map) === this) sessionsByMap.delete(this.map);
         const viewport = this.viewport;
         this.detach();
         if (viewport && performance.now() - this.rightClickedAt < MENU_GUARD_MS) {
@@ -307,6 +313,7 @@ export class DrawingSession {
         this.draw.setActive(false);
         this.rightPan.setActive(false);
         const remove = () => {
+            if (sessionsByMap.get(this.map) === this) sessionsByMap.delete(this.map);
             try {
                 this.map.removeInteraction(this.draw);
                 this.map.removeInteraction(this.rightPan);
@@ -461,6 +468,16 @@ export class DrawingSession {
  */
 export function endSessionOf(map) {
     if (map) sessionsByMap.get(toRaw(map))?.end('abort');
+}
+
+/**
+ * Whether the clicks and the keys of the map are a drawing tool's: a session runs on it, or the event that ended the last
+ * one is still being dispatched. The owner of the map then does nothing of its own with them, and lets them go on to the
+ * tool.
+ * @param {import('ol/Map').default | null | undefined} map
+ */
+export function hasDrawingSession(map) {
+    return !!map && sessionsByMap.has(toRaw(map));
 }
 
 /**
