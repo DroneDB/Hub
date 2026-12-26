@@ -25,14 +25,14 @@ afterEach(() => {
 });
 
 describe('the graphics processor', () => {
-    it('is asked for again after an empty answer, by one probe that is not yet a yes', async () => {
+    it('is asked for again after an empty answer, by one probe, and counts as present until there is an answer', async () => {
         const browser = await page(null, null, gpu);
 
         const early = browser.probeWebGpu();
         const dialog = browser.probeWebGpu();
 
         expect(dialog).toBe(early);
-        expect(browser.webGpuAvailable()).toBe(false);
+        expect(browser.webGpuAvailable()).toBe(true);
         await vi.advanceTimersByTimeAsync(3000);
         expect(await dialog).toBe(true);
         expect(browser.webGpuAvailable()).toBe(true);
@@ -44,10 +44,19 @@ describe('the graphics processor', () => {
 
         expect(await answer(browser)).toBe(false);
         expect(await answer(browser)).toBe(false);
+        expect(browser.webGpuAvailable()).toBe(false);
         expect(browser.requestAdapter).toHaveBeenCalledTimes(3);
 
         await vi.advanceTimersByTimeAsync(30_000);
         expect(await answer(browser)).toBe(true);
+        expect(browser.requestAdapter).toHaveBeenCalledTimes(4);
+    });
+
+    it('is asked for within those 30 seconds by a click', async () => {
+        const browser = await page(null, null, null, gpu);
+
+        expect(await answer(browser)).toBe(false);
+        expect(await browser.probeWebGpu({ again: true })).toBe(true);
         expect(browser.requestAdapter).toHaveBeenCalledTimes(4);
     });
 

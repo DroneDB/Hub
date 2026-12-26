@@ -12,8 +12,9 @@ vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: name
 const startLaunch = vi.hoisted(() => vi.fn(() => null));
 vi.mock('@/libs/localProcessing/launch', () => ({ startLaunch, LAUNCH_PROBLEMS: { popup: 'blocked' } }));
 const missing = vi.hoisted(() => vi.fn(() => []));
+const gpu = vi.hoisted(() => ({ available: true, probe: vi.fn(async () => true) }));
 vi.mock('@/libs/localProcessing/browserSupport', () => ({
-    missingBrowserFeatures: missing, probeWebGpu: vi.fn(), reportedMemoryGb: () => 16, webGpuAvailable: () => true
+    missingBrowserFeatures: missing, probeWebGpu: gpu.probe, reportedMemoryGb: () => 16, webGpuAvailable: () => gpu.available
 }));
 const notify = vi.hoisted(() => ({ error: vi.fn() }));
 vi.mock('@/libs/notify', () => ({ notify }));
@@ -32,6 +33,7 @@ async function datasetWith(tool) {
 beforeEach(() => {
     features.values = { localProcessing: ON };
     missing.mockReturnValue([]);
+    gpu.available = true;
 });
 
 describe('the offer of local processing', () => {
@@ -64,6 +66,15 @@ describe('opening a project file', () => {
             dataset, folder: 'local_processing/site', photos: [], gcpFile: null, project: 'local_processing/site/site.websfm',
             limits: { memBudgetGb: 10, maxPhotos: 363, maxGigapixels: 0.273, detail: null, meshQuality: 'low', maxDetail: 'medium' }
         });
+    });
+
+    it.each([[true, 363], [false, 50]])('asks again for a graphics processor that was not found (found now: %s)', async (found, maxPhotos) => {
+        gpu.available = false;
+        gpu.probe.mockResolvedValueOnce(found);
+        startLaunch.mockClear();
+        await openLocalProject({ dataset, path: 'site.websfm' });
+        expect(gpu.probe).toHaveBeenLastCalledWith({ again: true });
+        expect(startLaunch.mock.calls[0][0].limits.maxPhotos).toBe(maxPhotos);
     });
 
     it('says why nothing opens: a browser that is not supported, or a launch that did not start', () => {

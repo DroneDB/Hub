@@ -96,9 +96,12 @@ describe('the local processing window', () => {
         expect(wrapper.emitted('close')).toEqual([['node']]);
     });
 
-    it('says that a browser with no WebGPU is slow', async () => {
-        await render({ count: 40, webgpu: false });
-        expect(find('no-webgpu').exists()).toBe(true);
+    it.each([
+        ['the browser has no WebGPU', false, 'This browser has no WebGPU:'],
+        ['WebGPU has no graphics processor', true, 'WebGPU finds no graphics processor on this computer:']
+    ])('says that it is slow when %s', async (_, webgpuApi, text) => {
+        await render({ count: 40, webgpu: false, webgpuApi });
+        expect(find('no-webgpu').text()).toContain(text);
     });
 
     it('asks which of several ground control files to use, or none, and shows their names as text', async () => {
