@@ -12,7 +12,7 @@ vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: name
 const startLaunch = vi.hoisted(() => vi.fn(() => null));
 vi.mock('@/libs/localProcessing/launch', () => ({ startLaunch, LAUNCH_PROBLEMS: { popup: 'blocked' } }));
 const missing = vi.hoisted(() => vi.fn(() => []));
-const gpu = vi.hoisted(() => ({ available: true, probe: vi.fn(async () => true) }));
+const gpu = vi.hoisted(() => ({ available: true, probe: vi.fn() }));
 vi.mock('@/libs/localProcessing/browserSupport', () => ({
     missingBrowserFeatures: missing, probeWebGpu: gpu.probe, reportedMemoryGb: () => 16, webGpuAvailable: () => gpu.available
 }));
@@ -68,12 +68,10 @@ describe('opening a project file', () => {
         });
     });
 
-    it.each([[true, 363], [false, 50]])('asks again for a graphics processor that was not found (found now: %s)', async (found, maxPhotos) => {
-        gpu.available = false;
-        gpu.probe.mockResolvedValueOnce(found);
+    it.each([[true, 363], [false, 50]])('launches within the click, by what is known of the graphics processor (%s)', (available, maxPhotos) => {
+        gpu.available = available;
         startLaunch.mockClear();
-        await openLocalProject({ dataset, path: 'site.websfm' });
-        expect(gpu.probe).toHaveBeenLastCalledWith({ again: true });
+        openLocalProject({ dataset, path: 'site.websfm' });
         expect(startLaunch.mock.calls[0][0].limits.maxPhotos).toBe(maxPhotos);
     });
 
