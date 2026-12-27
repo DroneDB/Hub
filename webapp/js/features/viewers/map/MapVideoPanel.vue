@@ -1,48 +1,47 @@
 <template>
-    <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- the keys of the video and of the slider stay in the panel; it has no action of its own -->
-    <section ref="root" class="map-video-panel" :aria-label="`Video ${name}`" data-testid="map-video-panel" @keydown="keepKeys">
-        <div class="video-panel-header">
-            <span class="video-panel-title" :title="name">{{ name }}</span>
-            <button type="button" class="btn-reset video-panel-close" title="Close" aria-label="Close" @click="$emit('close')">
-                <i class="fa-solid fa-xmark" aria-hidden="true" />
-            </button>
+    <Window :title="name" size-class="dialog-md" fixed-size in-place :away="!rendered" :leaves-escape="leavesEscape" :enter-confirms="false"
+            class="map-video-panel" data-testid="map-video-panel" @show="place" @dragstart="onDragStart" @close="$emit('close')">
+        <!-- eslint-disable-next-line vuejs-accessibility/no-static-element-interactions -- the keys of the video and of the slider stay in the window; it has no action of its own -->
+        <div ref="root" class="video-panel-body" @keydown="keepKeys">
+            <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- uploaded footage comes without caption files -->
+            <video v-show="!unplayable" ref="videoEl" class="video-panel-player" :src="unplayable ? undefined : src" controls playsinline data-autofocus
+                   preload="metadata" @loadedmetadata="onMetadata" @seeked="readTime" @timeupdate="onTimeUpdate" @error="onError" />
+            <VideoErrorNotice v-if="unplayable" variant="warning" :message="hevcMessage" :error-code="hevcMessage ? MEDIA_ERR_SRC_NOT_SUPPORTED : errorCode ?? 0" :src="src"
+                              :entry="file.entry" :dataset="dataset" can-retry @retry="play()" />
+            <!-- Without a picture the slider stands in for the player: it moves the drone along the track -->
+            <input v-if="unplayable && range" class="video-panel-slider" type="range" :min="range[0]" :max="range[1]" step="0.1"
+                   :value="time" aria-label="Time in the flight" :aria-valuetext="formatVideoDuration(time)" @input="onSlide">
+            <p v-if="stateText" class="video-panel-state" role="status">{{ stateText }}</p>
+            <dl v-if="rows.length" class="video-panel-values">
+                <template v-for="row in rows" :key="row.label">
+                    <dt>{{ row.label }}</dt>
+                    <dd>{{ row.value }}</dd>
+                </template>
+            </dl>
+            <VideoDroneMarker :map="map" :at="marker" />
         </div>
-        <!-- eslint-disable-next-line vuejs-accessibility/media-has-caption -- uploaded footage comes without caption files -->
-        <video v-show="!unplayable" ref="videoEl" class="video-panel-player" :src="unplayable ? undefined : src" controls playsinline
-               preload="metadata" @loadedmetadata="onMetadata" @seeked="readTime" @timeupdate="onTimeUpdate" @error="onError" />
-        <VideoErrorNotice v-if="unplayable" variant="warning" :message="hevcMessage" :error-code="errorCode ?? 0" :src="src"
-                          :entry="file.entry" :dataset="dataset" can-retry @retry="play()" />
-        <!-- Without a picture the slider stands in for the player: it moves the drone along the track -->
-        <input v-if="unplayable && range" class="video-panel-slider" type="range" :min="range[0]" :max="range[1]" step="0.1"
-               :value="time" aria-label="Time in the flight" :aria-valuetext="formatVideoDuration(time)" @input="onSlide">
-        <p v-if="stateText" class="video-panel-state" role="status">{{ stateText }}</p>
-        <dl v-if="rows.length" class="video-panel-values">
-            <template v-for="row in rows" :key="row.label">
-                <dt>{{ row.label }}</dt>
-                <dd>{{ row.value }}</dd>
-            </template>
-        </dl>
-        <VideoDroneMarker :map="map" :at="marker" />
-    </section>
+    </Window>
 </template>
 
 <script setup>
 /**
- * MapVideoPanel - the player of a video over the map, docked at the bottom, with the drone on the map at the time of the
- * video: a marker that follows the flight track, turned as the camera looked, and what the track recorded there
+ * MapVideoPanel - the player of a video in a window over the map, with the drone on the map at the time of the video: a marker that follows the flight track, turned as the camera looked, and what the track recorded there
  * (composables/useVideoTrack). A click on the track seeks (the map asks `seekToPosition`).
  *
  * The video plays whatever the state of its track, which the panel says. Where the browser cannot play it, a slider over
  * the time of the flight moves the drone instead.
  *
- * It is an overlay of the overlay stack (composables/useOverlay), not a modal one: Escape closes it when nothing above
- * it and no tool of the map takes the key.
+ * The window (components/HubWindow) is not modal and opens at the bottom left of the map, clear of its buttons; on a
+ * narrow map it takes the bottom over the whole width. It stays there when the map changes size, until the user drags it.
+ * Escape closes it when nothing above it and no tool of the map takes the key.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ddb from 'ddb';
-import VideoErrorNotice, { MEDIA_ERR_NETWORK } from '@/components/VideoErrorNotice.vue';
+import VideoErrorNotice, { MEDIA_ERR_NETWORK, MEDIA_ERR_SRC_NOT_SUPPORTED } from '@/components/VideoErrorNotice.vue';
 import { useVideoTrack } from '@/composables/useVideoTrack';
-import { useOverlay } from '@/composables/useOverlay';
+import { useResizeObserver } from '@/composables/useEventListener';
+import Window from '@/components/HubWindow.vue';
+import { mapBottomReserve, mapLeftReserve } from '@/libs/map/overlayPlacement';
 import { useRendered } from '@/libs/map/useRendered';
 import { formatVideoDuration, isHevc } from '@/libs/videoProperties';
 import { fixedLengthParts, formatNumber, formatSpeed } from '@/libs/format';
@@ -56,7 +55,10 @@ const STATE_TEXTS = Object.freeze({
     unavailable: 'The flight track is not available',
     unmatched: 'The flight track cannot be matched to the video'
 });
-// The keys the player and the slider use: the map under the panel must not pan or zoom with them
+// The part of a narrow map the window may take, and the space it leaves over it elsewhere
+const NARROW_HEIGHT = 0.7;
+const EDGE_PX = 8;
+// The keys the player and the slider use: the map under the window must not pan or zoom with them
 const PANEL_KEYS = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown', '+', '-', '=']);
 
 const props = defineProps({
@@ -72,7 +74,7 @@ const props = defineProps({
     /** Whether a tool of the map was at work when Escape was pressed: the key was for it */
     toolHasEscape: { type: Function, default: () => false }
 });
-const emit = defineEmits(['close']);
+defineEmits(['close']);
 
 /** @type {import('vue').Ref<HTMLElement | null>} */
 const root = ref(null);
@@ -201,18 +203,53 @@ defineExpose({ play, seekToPosition });
 const rendered = useRendered(root);
 watch(rendered, on => { if (!on) videoEl.value?.pause(); });
 
-useOverlay({
-    active: () => rendered.value,
-    container: () => root.value,
-    onEscape: event => {
-        // A field elsewhere on the page keeps its Escape
-        const elsewhere = isTypingTarget(event.target) && !root.value?.contains(/** @type {Node} */ (event.target));
-        if (event.defaultPrevented || elsewhere || props.toolHasEscape()) return;
-        event.preventDefault();
-        emit('close');
-    },
-    returnTo: () => props.map?.getTargetElement?.() || null
-});
+/**
+ * An Escape that is not for the player: a field elsewhere on the page or a tool of the map has it.
+ * @param {KeyboardEvent} event
+ */
+function leavesEscape(event) {
+    const elsewhere = isTypingTarget(event.target) && !root.value?.contains(/** @type {Node} */ (event.target));
+    return event.defaultPrevented || elsewhere || props.toolHasEscape();
+}
+
+/* ---- the place of the window ---- */
+
+/** @returns {HTMLElement | null | undefined} */
+const windowElement = () => root.value?.closest('[role="dialog"]');
+/** @returns {HTMLElement | null | undefined} the map with its buttons */
+const container = () => root.value?.closest('.map-container');
+let dragged = false;
+
+// At the bottom left of the map, held by its bottom edge: a window that grows (the video tells its shape) grows upwards
+function place() {
+    const element = windowElement();
+    const over = container();
+    const box = over?.getBoundingClientRect();
+    if (dragged || !element || !over || !box?.width || !box.height) return;
+    const olMap = /** @type {import('ol/Map').default} */ (props.map);
+    const narrow = over.classList.contains('is-narrow');
+    const left = narrow ? 0 : mapLeftReserve(olMap);
+    const bottom = narrow ? 0 : mapBottomReserve(olMap);
+    Object.assign(element.style, {
+        position: 'fixed',
+        left: `${box.left + left}px`,
+        bottom: `${window.innerHeight - box.bottom + bottom}px`,
+        width: narrow ? `${box.width}px` : '',
+        maxWidth: narrow ? 'none' : '',
+        maxHeight: `${narrow ? box.height * NARROW_HEIGHT : box.height - bottom - EDGE_PX}px`
+    });
+}
+
+// The user takes the window: from now on it is held by its top left corner, which the drag moves
+function onDragStart() {
+    const element = windowElement();
+    if (!element || dragged) return;
+    dragged = true;
+    element.style.top = `${element.getBoundingClientRect().top}px`;
+    element.style.bottom = 'auto';
+}
+
+onMounted(() => useResizeObserver(container(), place));
 
 /** @param {KeyboardEvent} event */
 function keepKeys(event) {
@@ -236,62 +273,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.map-video-panel {
-    position: absolute;
-    left: var(--map-left-reserve);
-    bottom: var(--map-bottom-reserve);
-    z-index: var(--map-layer-panel);
-    width: min(var(--ddb-popup-width), calc(100% - var(--map-left-reserve) - var(--map-rail-reserve)));
-    max-height: calc(100% - var(--map-bottom-reserve) - 0.5rem);
+.video-panel-body {
     display: flex;
     flex-direction: column;
-    overflow-y: auto;
-    background: var(--ddb-bg-surface);
-    color: var(--ddb-text);
-    border-radius: var(--ddb-radius-md);
-    box-shadow: var(--ddb-shadow-md);
-}
-
-/* A narrow map (a phone): along the bottom, over its whole width */
-.map-container.is-narrow .map-video-panel {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    width: auto;
-    max-height: 70%;
-    border-radius: var(--ddb-radius-md) var(--ddb-radius-md) 0 0;
-}
-
-.video-panel-header {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     gap: var(--ddb-spacing-sm);
-    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
-    background: var(--ddb-bg-subtle);
-    border-bottom: var(--ddb-border-width) solid var(--ddb-border-separator);
-}
-
-.video-panel-title {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
-}
-
-.video-panel-close {
-    min-width: 2rem;
-    min-height: 2rem;
-    border-radius: var(--ddb-radius-sm);
-    color: var(--ddb-text-secondary);
-    cursor: pointer;
-}
-
-.video-panel-close:hover {
-    background: var(--ddb-danger-bg);
-    color: var(--ddb-danger);
 }
 
 .video-panel-player {
@@ -303,7 +288,7 @@ onBeforeUnmount(() => {
 
 .video-panel-slider {
     flex: none;
-    margin: var(--ddb-spacing-sm) var(--ddb-spacing-md);
+    margin: var(--ddb-spacing-sm) 0;
     accent-color: var(--ddb-primary-500);
 }
 
@@ -315,7 +300,6 @@ onBeforeUnmount(() => {
 
 .video-panel-state {
     margin: 0;
-    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
     font-size: var(--ddb-font-size-sm);
     color: var(--ddb-text-secondary);
 }
@@ -325,7 +309,6 @@ onBeforeUnmount(() => {
     grid-template-columns: auto 1fr;
     gap: 0.15rem var(--ddb-spacing-md);
     margin: 0;
-    padding: var(--ddb-spacing-sm) var(--ddb-spacing-md);
     font-size: var(--ddb-font-size-sm);
 }
 

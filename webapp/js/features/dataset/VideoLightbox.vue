@@ -6,7 +6,7 @@
             <div class="video-lightbox-toolbar">
                 <div v-if="entry" class="video-lightbox-name">{{ entryName }}</div>
                 <div class="video-lightbox-actions">
-                    <a class="video-lightbox-action" :href="src" target="_blank" rel="noopener"
+                    <a v-if="!unsupported" class="video-lightbox-action" :href="src" target="_blank" rel="noopener"
                        title="Open in new tab" aria-label="Open in new tab">
                         <i class="fa-solid fa-up-right-from-square" aria-hidden="true" />
                     </a>
@@ -21,7 +21,8 @@
                 <video v-show="!error" ref="videoEl" :src="src" controls preload="metadata" class="video-lightbox-player"
                        @error="handleError" />
                 <!-- Beside the player, never over its controls: a video that fails is hidden -->
-                <VideoErrorNotice v-if="error" :error-code="errorCode" :src="src" :entry="entry" :dataset="dataset" />
+                <VideoErrorNotice v-if="error" :error-code="errorCode" :src="src" :entry="entry" :dataset="dataset"
+                                  :can-show-on-map="flightKnown" @show-on-map="$emit('showOnMap')" />
             </div>
         </div>
     </Teleport>
@@ -37,7 +38,8 @@
 import { ref } from 'vue';
 import ddb from 'ddb';
 import { useOverlay, vFocusTrap } from '@/composables/useOverlay';
-import VideoErrorNotice from '@/components/VideoErrorNotice.vue';
+import VideoErrorNotice, { MEDIA_ERR_SRC_NOT_SUPPORTED } from '@/components/VideoErrorNotice.vue';
+import { hasFlight } from '@/libs/videoProperties';
 
 const { pathutils } = ddb;
 
@@ -52,7 +54,8 @@ export default {
         // The dataset of the video: with it the error box offers the Download of the file
         dataset: { type: Object, default: null }
     },
-    emits: ['close'],
+    // showOnMap: the user asks for the flight of a video that does not play, on the map
+    emits: ['close', 'showOnMap'],
     setup(props, { emit }) {
         const overlay = ref(null);
         useOverlay({
@@ -75,6 +78,13 @@ export default {
         entryName() {
             if (!this.entry) return '';
             return pathutils.basename(this.entry.path || '');
+        },
+        // This browser cannot play the format, in another tab neither
+        unsupported() {
+            return this.error && this.errorCode === MEDIA_ERR_SRC_NOT_SUPPORTED;
+        },
+        flightKnown() {
+            return hasFlight(this.entry);
         }
     },
     watch: {

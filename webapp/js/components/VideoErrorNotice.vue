@@ -5,6 +5,9 @@
             {{ message || failureMessage }}
         </p>
         <div class="video-error-actions">
+            <button v-if="canShowOnMap" type="button" class="btn-reset video-error-button video-error-map" @click="$emit('showOnMap')">
+                <i class="fa-solid fa-route" aria-hidden="true" /> Show flight on the map
+            </button>
             <button v-if="canRetry && errorCode === MEDIA_ERR_NETWORK" type="button" class="btn-reset video-error-button" @click="$emit('retry')">
                 <i class="fa-solid fa-rotate-right" aria-hidden="true" /> Try again
             </button>
@@ -12,7 +15,7 @@
                     :disabled="downloading" @click="download">
                 <i class="fa-solid fa-download" aria-hidden="true" /> Download
             </button>
-            <a class="video-error-button video-error-open" :href="src" target="_blank" rel="noopener">
+            <a v-if="errorCode !== MEDIA_ERR_SRC_NOT_SUPPORTED" class="video-error-button video-error-open" :href="src" target="_blank" rel="noopener">
                 <i class="fa-solid fa-up-right-from-square" aria-hidden="true" /> Open in new tab
             </a>
         </div>
@@ -27,8 +30,9 @@ export const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 
 <script setup>
 /**
- * VideoErrorNotice - what a player shows in place of a video that does not play: why, the download of the file and the
- * file in a new tab. The video lightbox and the player of the map share it.
+ * VideoErrorNotice - what a player shows in place of a video that does not play: why, the download of the file, the
+ * file in a new tab (not for a format this browser cannot play: the tab cannot either) and, where the page has one, the
+ * way to the flight of the video on the map. The video lightbox and the player of the map share it.
  */
 import { computed, ref } from 'vue';
 import { notifyDownloadError } from '@/libs/datasetDownloads';
@@ -44,11 +48,13 @@ const props = defineProps({
     dataset: { type: Object, default: null },
     /** Offers to load the video again after a network error (`retry`) */
     canRetry: { type: Boolean, default: false },
+    /** Offers the flight of the video on the map (`showOnMap`) */
+    canShowOnMap: { type: Boolean, default: false },
     /** 'danger' over the dark lightbox, 'warning' in a panel of the page */
     variant: { type: String, default: 'danger', validator: /** @param {string} v */ v => ['danger', 'warning'].includes(v) }
 });
 
-defineEmits(['retry']);
+defineEmits(['retry', 'showOnMap']);
 
 const failureMessage = computed(() => {
     if (props.errorCode === MEDIA_ERR_SRC_NOT_SUPPORTED) {
@@ -57,7 +63,7 @@ const failureMessage = computed(() => {
         const name = p.codec || p.videoCodec || p.codecName;
         const codec = typeof name === 'string' && name ? ` (codec ${name})` : '';
         return `This video format is not supported by this browser${codec}. `
-            + 'Videos in H.265/HEVC may not play in this browser. Download the file or open it in a new tab to play it with another player.';
+            + 'Videos in H.265/HEVC may not play in this browser. Download the file to play it with another player.';
     }
     if (props.errorCode === MEDIA_ERR_NETWORK) return 'Network error: the video could not be loaded. Check the connection and try again.';
     return 'Could not play this video.';

@@ -7,7 +7,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import { defineComponent, effectScope, h, markRaw, nextTick, reactive, shallowRef } from 'vue';
-import { fromLonLat } from 'ol/proj';
+import { fromLonLat, toLonLat } from 'ol/proj';
+import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 import { ScaleLine } from 'ol/control';
 import { readSource, ruleOf } from '@/specs/cssSource';
@@ -183,7 +184,7 @@ const moved = async () => {
 async function mountMap(files, props = {}, provide = {}, real = []) {
     wrapper = mount(MapCore, {
         props: { files, dataset, standalone: true, ...props },
-        global: { stubs: { ...stubs, ...Object.fromEntries(real.map(name => [name, false])) }, provide, mocks: { $router: { push: vi.fn() } } },
+        global: { stubs: { ...stubs, ...Object.fromEntries(real.map(name => [name, false])) }, provide, plugins: [PrimeVue], mocks: { $router: { push: vi.fn() } } },
         attachTo: document.body
     });
     await settle();
@@ -2066,6 +2067,25 @@ describe('the videos and their flight tracks on the map', () => {
         wrapper.vm.onMapClick(event());
         expect(target.style.cursor).toBe('pointer');
         expect(show).toHaveBeenCalledTimes(1);
+    });
+
+    // The list asks for the flight of a video: before the map has its files, and later
+    it.each([['as it opens', true], ['when it is open', false]])('plays a video that the page asks for %s and looks at its flight', async (_, early) => {
+        forgetVideoTracks();
+        const files = ['a.mp4', 'b.mp4'].map(name => file(video(name)));
+        files[1].entry.point_geom = { type: 'Point', coordinates: [20, 45] };
+        const mounting = mountMap(files, { dataset: tracks, standalone: false });
+        if (!early) await mounting;
+        wrapper.vm.showVideo('a.mp4');
+        await mounting;
+        await settle();
+        expect(panelComponent().props('file').entry.path).toBe('a.mp4');
+        const view = wrapper.vm.map.getView();
+        expect(toLonLat(view.getCenter())[0]).toBeCloseTo(9.0001, 3);
+
+        wrapper.vm.showVideo('gone.mp4');
+        await flushPromises();
+        expect(panelComponent().props('file').entry.path).toBe('a.mp4');
     });
 
     describe('with the real player', () => {

@@ -27,6 +27,16 @@ export function isVideoType(type) {
 }
 
 /**
+ * Whether the entry is a video whose flight is known: positions over its time, not only where it started.
+ * @param {{ type?: number | string, properties?: { telemetry?: string } } | null | undefined} entry
+ * @returns {boolean}
+ */
+export function hasFlight(entry) {
+    const telemetry = entry?.properties?.telemetry;
+    return Number(entry?.type) === T.GEOVIDEO && !!telemetry && telemetry !== 'location';
+}
+
+/**
  * Whether the video is encoded in H.265 / HEVC, which many desktop browsers cannot play.
  * @param {{ properties?: { videoCodec?: string } } | null | undefined} entry
  * @returns {boolean}

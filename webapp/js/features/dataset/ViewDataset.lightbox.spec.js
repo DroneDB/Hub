@@ -9,7 +9,7 @@ import { h, defineComponent, onMounted } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import ddb from 'ddb';
 
-const h_ = vi.hoisted(() => ({ lightbox: null, openOptions: null, folder: null, dataset: null, actions: null, treeAttrs: null, treeSelection: [], panelProps: null, dialog: null, open: null, download: null }));
+const h_ = vi.hoisted(() => ({ map: { onTabActivated: vi.fn(), showVideo: vi.fn() }, activateTab: vi.fn(), lightbox: null, openOptions: null, folder: null, dataset: null, actions: null, treeAttrs: null, treeSelection: [], panelProps: null, dialog: null, open: null, download: null }));
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ params: { org: 'acme', ds: 'site' } }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
@@ -39,7 +39,11 @@ vi.mock('@/composables/useBuildEvents', () => ({ useBuildEvents: () => ({ watchB
 vi.mock('@/composables/useHeavyTask', () => ({ useHeavyTask: () => ({ runHeavyTask: vi.fn() }) }));
 vi.mock('@/features/viewers/splat/useSplatDownloads', () => ({ useSplatDownloads: () => ({ download: vi.fn() }) }));
 vi.mock('@/composables/useViewActions', () => ({ useViewActions: () => ({ rename: vi.fn(), remove: vi.fn() }) }));
-vi.mock('@/features/viewers/map/DatasetMap.vue', () => ({ default: { render: () => null } }));
+// The map that the page drives through what it exposes
+vi.mock('@/features/viewers/map/DatasetMap.vue', () => ({
+    __esModule: true,
+    default: { setup(_, { expose }) { expose(h_.map); return () => null; } }
+}));
 vi.mock('./TaskHistory.vue', () => ({ default: { render: () => null } }));
 
 const { default: ViewDataset } = await import('./ViewDataset.vue');
@@ -51,6 +55,7 @@ const ROOT = { path: 'ddb://h/acme/site', type: T.DRONEDB, size: 10, properties:
 
 // The tree keeps the events the page binds and answers for its selection; the list and the detail panel keep their props
 const DatasetLightbox = defineComponent({
+    emits: ['showOnMap'],
     setup(_, { expose }) {
         h_.lightbox = { open: vi.fn(), supports: () => true };
         expose(h_.lightbox);
@@ -70,9 +75,16 @@ const FileBrowser = defineComponent({
 const Explorer = defineComponent({ inheritAttrs: false, props: { files: { type: Array, default: () => [] } }, setup: () => () => h('div', { class: 'explorer-stub' }) });
 const DetailPanel = defineComponent({ inheritAttrs: false, setup(_, { attrs }) { h_.panelProps = attrs; return () => h('div', { class: 'panel-stub' }); } });
 const slots = { render() { return h('div', [this.$slots.first?.(), this.$slots.second?.(), this.$slots.explorer?.()]); } };
+const TabSwitcher = defineComponent({
+    emits: ['tabChange'],
+    setup(_, { expose, slots: tabs }) {
+        expose({ activateTab: key => h_.activateTab(key), activeTab: 'map' });
+        return () => h('div', [tabs.map?.(), tabs.explorer?.()]);
+    }
+});
 const nothing = { inheritAttrs: false, props: ['dataset', 'dialogs'], render: () => null };
 const stubs = {
-    FileBrowser, Panel: slots, TabSwitcher: slots, Message: nothing, Loader: nothing, RouterLink: RouterLinkStub,
+    FileBrowser, Panel: slots, TabSwitcher, Message: nothing, Loader: nothing, RouterLink: RouterLinkStub,
     DialogHost: nothing, ClipboardPanel: nothing, DatasetLightbox, DatasetHeader: nothing, DatasetReadme: nothing,
     Explorer, TableView: Explorer, DetailPanel
 };
@@ -123,6 +135,15 @@ describe('ViewDataset and the lightbox', () => {
         expect(h_.openOptions.showInLightbox(b)).toBe(true);
         expect(h_.folder).toHaveBeenCalledWith('out/b.jpg');
         expect(h_.lightbox.open).toHaveBeenCalledWith(b, [a, b, c]);
+    });
+
+    it('plays a video on the map, also when the Map tab was not open yet', async () => {
+        await open();
+        h_.activateTab.mockImplementation(key => wrapper.findComponent(TabSwitcher).vm.$emit('tabChange', key));
+        wrapper.findComponent(DatasetLightbox).vm.$emit('showOnMap', 'out/a.mp4');
+        await flushPromises();
+        expect(h_.activateTab).toHaveBeenCalledWith('map');
+        await vi.waitFor(() => expect(h_.map.showVideo).toHaveBeenCalledWith('out/a.mp4'));
     });
 
     it('shows the listing when the tree does not hold the folder', async () => {

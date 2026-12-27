@@ -1,7 +1,8 @@
 <template>
     <PhotoLightbox v-if="gallery" v-model:index="gallery.index" visible :dataset="dataset" :photos="gallery.photos"
                    @close="gallery = null" />
-    <VideoLightbox v-if="video" visible :src="video.src" :entry="video.entry" :dataset="dataset" @close="video = null" />
+    <VideoLightbox v-if="video" visible :src="video.src" :entry="video.entry" :dataset="dataset" @close="video = null"
+                   @show-on-map="showOnMap" />
 </template>
 
 <script setup>
@@ -21,6 +22,9 @@ const VideoLightbox = lazyComponent(() => import(/* webpackChunkName: "dataset-l
 const props = defineProps({
     dataset: { type: Object, required: true }
 });
+
+// showOnMap: the path of a video whose flight the user asks for on the map
+const emit = defineEmits(['showOnMap']);
 
 const T = ddb.entry.type;
 const isPhoto = entry => entry.type === T.IMAGE || entry.type === T.GEOIMAGE;
@@ -46,6 +50,12 @@ function open(node, files) {
     const photos = files.filter(f => isPhoto(f.entry)).map(f => ({ path: pathOf(f), entry: f.entry }));
     if (!photos.length) return;
     gallery.value = { photos, index: Math.max(photos.findIndex(p => p.path === pathOf(node)), 0) };
+}
+
+function showOnMap() {
+    const { path } = video.value.entry;
+    video.value = null;
+    emit('showOnMap', path);
 }
 
 defineExpose({ open, supports });

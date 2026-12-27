@@ -1,8 +1,10 @@
 <template>
-    <!-- OpenLayers moves it into the map, at the position of the drone -->
-    <div ref="element" class="drone-marker" aria-hidden="true" data-testid="drone-marker">
-        <img v-if="heading !== null" class="drone-arrow" :src="ARROW" alt="" :style="{ transform: `rotate(${heading}deg) scale(${scale})` }">
-        <span v-else class="drone-dot" :style="{ transform: `scale(${scale})` }" />
+    <div hidden>
+        <!-- The root stays where the parent has it: OpenLayers moves only this child into the map, at the position of the drone -->
+        <div ref="element" class="drone-marker" aria-hidden="true" data-testid="drone-marker">
+            <img v-if="heading !== null" class="drone-arrow" :src="ARROW" alt="" :style="{ transform: `rotate(${heading}deg) scale(${scale})` }">
+            <span v-else class="drone-dot" :style="{ transform: `scale(${scale})` }" />
+        </div>
     </div>
 </template>
 

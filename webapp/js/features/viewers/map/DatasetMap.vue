@@ -57,6 +57,7 @@ const tab = {
     onTabActivated: () => core.value && core.value.activate(),
     onPanelResized: () => core.value && core.value.updateSize(),
     openPlantHealth: (...args) => core.value && core.value.openPlantHealth(...args),
+    showVideo: path => core.value && core.value.showVideo(path),
     // The measurements on the map that are not in their file yet: the page asks about them before it is left
     hasUnsavedMeasurements: () => !!(core.value && core.value.hasUnsavedMeasurements),
     saveMeasurements: () => core.value && core.value.saveMeasurements()

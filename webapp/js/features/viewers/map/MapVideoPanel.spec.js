@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { reactive } from 'vue';
 import { fromLonLat } from 'ol/proj';
+import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
 import { forgetVideoTracks } from '@/libs/map/videoTrackStore';
 import { POINT_DOCUMENT, trackDocument } from '@/libs/map/videoTrack.fixtures';
@@ -20,6 +21,7 @@ vi.mock('@/libs/tasks/taskMonitor', () => ({
 const { default: taskMonitor } = await import('@/libs/tasks/taskMonitor');
 const { default: BuildManager } = await import('@/libs/build/buildManager');
 const { default: MapVideoPanel } = await import('./MapVideoPanel.vue');
+const { default: VideoDroneMarker } = await import('./VideoDroneMarker.vue');
 
 const URI = 'ddb+unsafe://localhost/acme/site/flights/clip.mp4';
 const ARTIFACTS = [{ role: 'video.track', url: '/orgs/acme/ds/site/build/h/video/track.geojson' }];
@@ -61,7 +63,7 @@ let play;
 let pause;
 async function open(props = {}) {
     map = fakeMap();
-    wrapper = mount(MapVideoPanel, { props: { map, dataset: datasetOf(), file: video(), ...props }, attachTo: document.body });
+    wrapper = mount(MapVideoPanel, { props: { map, dataset: datasetOf(), file: video(), ...props }, attachTo: document.body, global: { plugins: [PrimeVue] } });
     await flushPromises();
     return wrapper;
 }
@@ -331,6 +333,60 @@ describe('MapVideoPanel after an error', () => {
         await open();
         await fail(4);
         expect(again()).toBeUndefined();
+    });
+});
+
+// The map takes the marker, not what stands for it in the window: Vue adds what comes later (the slider of a track that is
+// read) before it
+it('keeps the place of the drone marker in the window when the map takes the marker', async () => {
+    await open();
+    expect(wrapper.findComponent(VideoDroneMarker).element.parentElement).toBe(wrapper.find('.video-panel-body').element);
+    expect(droneShape()).toBeTruthy();
+});
+
+describe('the window of MapVideoPanel', () => {
+    const dialog = () => wrapper.find('[role="dialog"]').element;
+    const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top });
+
+    /** In a map at (200, 100) of 1000 x 600, which the test can resize */
+    async function openIn(classes = 'map-container') {
+        const box = { now: rect(200, 100, 1000, 600) };
+        const container = document.body.appendChild(document.createElement('div'));
+        container.className = classes;
+        container.getBoundingClientRect = () => box.now;
+        let resized;
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback) { this.callback = callback; }
+            observe(element) { if (element === container) resized = () => this.callback([]); }
+            disconnect() {}
+        });
+        vi.stubGlobal('innerHeight', 800);
+        map = fakeMap();
+        wrapper = mount(MapVideoPanel, {
+            props: { map, dataset: datasetOf(), file: video() }, attachTo: container, global: { plugins: [PrimeVue], stubs: { transition: false } }
+        });
+        await flushPromises();
+        return next => { box.now = next; resized(); };
+    }
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('opens at the bottom left of the map and stays there when the map changes size, until it is dragged', async () => {
+        const resize = await openIn();
+        // 64 px for the buttons on the left and at the bottom
+        expect(dialog().style).toMatchObject({ position: 'fixed', left: '264px', bottom: '164px' });
+        resize(rect(300, 100, 900, 500));
+        expect(dialog().style).toMatchObject({ left: '364px', bottom: '264px' });
+
+        dialog().getBoundingClientRect = () => rect(364, 236, 500, 300);
+        wrapper.find('[data-pc-section="header"]').element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 400, clientY: 250 }));
+        expect(dialog().style).toMatchObject({ top: '236px', bottom: 'auto' });
+        resize(rect(0, 100, 1200, 600));
+        expect(dialog().style.left).toBe('364px');
+    });
+
+    it('takes the bottom of a narrow map over its whole width', async () => {
+        await openIn('map-container is-narrow');
+        expect(dialog().style).toMatchObject({ left: '200px', bottom: '100px', width: '1000px' });
     });
 });
 

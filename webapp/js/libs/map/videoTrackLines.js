@@ -12,7 +12,7 @@
  */
 import { Vector as VectorLayer } from 'ol/layer';
 import { Vector as VectorSource } from 'ol/source';
-import { containsCoordinate, createEmpty as createEmptyExtent } from 'ol/extent';
+import { containsCoordinate, createEmpty as createEmptyExtent, extend as extendExtent } from 'ol/extent';
 import Feature from 'ol/Feature';
 import Point from 'ol/geom/Point';
 import MultiLineString from 'ol/geom/MultiLineString';
@@ -152,6 +152,17 @@ export class VideoTrackLines {
             return open;
         }, { layerFilter: layer => layer === this.layer, hitTolerance: HIT_TOLERANCE_PX });
         return hit;
+    }
+
+    /**
+     * Where a video flew (EPSG:3857), empty while its line is not drawn.
+     * @param {string} path
+     * @returns {number[]}
+     */
+    extentOf(path) {
+        const extent = createEmptyExtent();
+        for (const feature of this.drawn.get(path)?.features ?? []) extendExtent(extent, feature.getGeometry()?.getExtent() ?? createEmptyExtent());
+        return extent;
     }
 
     /** The extent of the lines on show (EPSG:3857), empty when none is. */

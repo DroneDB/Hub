@@ -101,6 +101,22 @@ describe('VideoLightbox', () => {
             expect(document.querySelector('.video-error-text').textContent).toContain('(codec hevc)');
         });
 
+        // A new tab of this browser cannot play the format either; the flight can be followed without the picture
+        it.each([
+            ['the flight of a geo-video', { type: 10, properties: { telemetry: 'djmd' } }, 4, true, false],
+            ['no flight for a start position', { type: 10, properties: { telemetry: 'location' } }, 4, false, false],
+            ['no flight for a plain video', { type: 9, properties: {} }, 4, false, false],
+            ['a new tab for another error', { type: 9, properties: {} }, 3, false, true]
+        ])('offers %s', async (_, entry, code, onMap, inTab) => {
+            const w = await open({ entry: { path: 'flights/house.mp4', ...entry } });
+            await fail(w, code);
+            const button = document.querySelector('.video-error-map');
+            expect(!!button).toBe(onMap);
+            expect(document.querySelectorAll('a[target="_blank"]')).toHaveLength(inTab ? 2 : 0);
+            button?.click();
+            expect(w.emitted('showOnMap') ?? []).toHaveLength(onMap ? 1 : 0);
+        });
+
         it('reports a network error (code 2)', async () => {
             const w = await open();
             await fail(w, 2);
@@ -122,7 +138,7 @@ describe('VideoLightbox', () => {
         it('offers Open in new tab, and Download through the dataset', async () => {
             dataset.downloadWithCheck.mockClear();
             const w = await open({ dataset });
-            await fail(w, 4);
+            await fail(w, 3);
             const open_ = document.querySelector('.video-error-open');
             expect(open_.getAttribute('href')).toBe('/video.mp4');
             expect(open_.getAttribute('target')).toBe('_blank');
@@ -150,7 +166,7 @@ describe('VideoLightbox', () => {
 
         it('has no Download without a dataset', async () => {
             const w = await open();
-            await fail(w, 4);
+            await fail(w, 3);
             expect(document.querySelector('.video-error-download')).toBeNull();
             expect(document.querySelector('.video-error-open')).not.toBeNull();
         });

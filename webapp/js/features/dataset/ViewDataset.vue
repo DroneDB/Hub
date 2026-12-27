@@ -57,7 +57,7 @@
         <DialogHost :dialogs="dialogs" />
         <ClipboardPanel />
         <Loader v-if="busy" />
-        <DatasetLightbox ref="lightbox" :dataset="dataset" />
+        <DatasetLightbox ref="lightbox" :dataset="dataset" @show-on-map="showVideoOnMap" />
     </div>
 </template>
 
@@ -359,6 +359,12 @@ function onMapMounted() {
         if (tabs.value && tabs.value.activeTab === 'map') map.onTabActivated();
         pendingMapActions.splice(0).forEach(action => action(map));
     });
+}
+
+/** Plays a video in the player of the map, which looks at its flight. */
+function showVideoOnMap(path) {
+    tabs.value.activateTab('map');
+    withMap(map => map.showVideo(path));
 }
 
 // A file the map saved (the measurements) joins the list and the tree, or replaces its old entry

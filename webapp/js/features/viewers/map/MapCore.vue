@@ -475,6 +475,9 @@ export default {
             initialExtent: null,
             // The extent of the files of a map that was not on show when they changed: fitted when it shows (fitFiles)
             hiddenFitExtent: null,
+            // The path of a video to play once the map has the layers of its files, and whether it has them
+            videoToShow: null,
+            filesSettled: false,
             vectorLayerColors: {},
             // The number of the last build of the vector layers: a layer that finishes loading for an older one is dropped
             vectorGeneration: 0,
@@ -802,6 +805,7 @@ export default {
             this.vectorLayers.forEach(layer => this.map.removeLayer(layer));
             this.vectorLayers = [];
             const generation = ++this.vectorGeneration;
+            this.filesSettled = false;
             const vectorFiles = this.drawFileLayers();
             // The hash of each vector file whose build is complete: one whose build ends later, or that is replaced by one
             // built already (another hash, so other tiles), gets its layer then (refreshBuiltLayers). An object: Map is OpenLayers'
@@ -811,7 +815,11 @@ export default {
             // another build replaced meanwhile (another folder) are not added, and do not fit the map
             Promise.all(vectorFiles.map(f => this.addVectorLayer(f, generation))).then(() => {
                 if (generation !== this.vectorGeneration) return;
-                if (this.fitsToFiles()) this.zoomToFilesExtent();
+                this.filesSettled = true;
+                // A video that was asked for gives the map its position, else the files do
+                const video = this.takeVideoToShow();
+                if (video) this.playAndFrame(video);
+                else if (this.fitsToFiles()) this.zoomToFilesExtent();
                 // The first position is settled: the annotation the address asked for may frame the map now
                 this.onFilesFitted();
             });
@@ -904,12 +912,13 @@ export default {
             this.fileLayers.splats.loadInView(extent, dataset).catch(error => console.error('Error loading splat footprints:', error));
         },
 
-        // The lines of the videos that are selected, in view or in the player (those read before stay)
-        loadVideoTracks: function () {
+        // The lines of the videos that are selected, in view or in the player (those read before stay). Done when they are
+        // drawn
+        loadVideoTracks: async function () {
             if (!this.map || !this.fileLayers) return;
             const extent = this.map.getView().calculateExtent(this.map.getSize());
             const dataset = /** @type {import('@/libs/ddb/dataset').default | null} */ (this.dataset);
-            this.fileLayers.videoTracks.loadInView(extent, dataset, this.videoFile?.path)
+            await this.fileLayers.videoTracks.loadInView(extent, dataset, this.videoFile?.path)
                 .catch(error => console.error('Error loading flight tracks:', error));
         },
 
@@ -925,6 +934,31 @@ export default {
             this.videoStart = startAt;
             this.videoFile = file;
             this.loadVideoTracks();
+        },
+
+        // The page asks for a video of the files (its flight, from the list): it plays, and the map looks at where it flew.
+        // A map that is still reading its files does it when it has them, in place of the fit to all of them
+        showVideo: function (path) {
+            this.videoToShow = path;
+            if (!this.filesSettled) return;
+            const video = this.takeVideoToShow();
+            if (video) this.playAndFrame(video);
+        },
+
+        takeVideoToShow: function () {
+            const path = this.videoToShow;
+            this.videoToShow = null;
+            return path ? this.files.find(/** @param {any} f */ f => f.entry?.path === path && f.entry.type === ddb.entry.type.GEOVIDEO) : undefined;
+        },
+
+        // The map looks at the line of the video, or at its start while the track is not built
+        playAndFrame: async function (file) {
+            this.openVideo(file);
+            await this.loadVideoTracks();
+            if (!this.map || this.videoFile?.path !== file.path) return;
+            const flown = this.fileLayers.videoTracks.extentOf(file.path);
+            const extent = isEmptyExtent(flown) ? mercatorExtent(file.entry.point_geom) : flown;
+            if (extent) this.fitFiles(extent);
         },
 
         // The children the videos are driven through

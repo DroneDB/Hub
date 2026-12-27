@@ -2,7 +2,8 @@
     <Dialog :visible="visible" :header="title" :modal="modal" :closable="closable && !busy"
             :draggable="!fixedPosition" :maximizable="maximizable" :style="dialogStyle" :content-style="contentStyle"
             :dismissable-mask="closeModalOnClick && !busy" :close-on-escape="false"
-            :pt="dialogPt" @update:visible="v => { if (!v) close(); }" @show="onShow">
+            :append-to="inPlace ? 'self' : 'body'" :pt="dialogPt" @update:visible="v => { if (!v) close(); }" @show="onShow"
+            @dragstart="emit('dragstart')">
         <div ref="contentRoot" style="display: contents;">
             <slot />
             <div v-if="$slots.footer || confirmLabel || closeButton" class="window-footer d-flex justify-content-end gap-2 w-100">
@@ -37,6 +38,9 @@
  * - A footer, which stays in view while the content scrolls: the `footer` slot; Cancel and `confirmLabel` buttons when confirmLabel is set;
  *   just the Cancel (`cancelLabel`) button with `closeButton`. A footer of its own marks its
  *   buttons [data-cancel] and [data-confirm].
+ * - A window that belongs to a part of the page (the player of a video over its map): `in-place` keeps it in that part,
+ *   so it is hidden with it (`away` tells the window, which then leaves the keyboard alone), and `leaves-escape` says when
+ *   an Escape is for something else.
  * - The overlay stack (composables/useOverlay) owns the rest: only the topmost open overlay
  *   reacts to the keyboard, and Escape with an open Select in it only closes the Select; when
  *   shown, the focus goes to the [data-autofocus] element, for a destructive confirmation
@@ -87,9 +91,16 @@ const props = defineProps({
     /** A destructive confirmation: the focus starts on the [data-cancel] button */
     danger: { type: Boolean, default: false },
     /** A footer with only the Cancel button (labelled cancelLabel) */
-    closeButton: { type: Boolean, default: false }
+    closeButton: { type: Boolean, default: false },
+    /** Stays where it is in the page, not in the body: hidden with the part of the page that holds it */
+    inPlace: { type: Boolean, default: false },
+    /** The part of the page that holds it is hidden: Escape is not for this window */
+    away: { type: Boolean, default: false },
+    /** Whether an Escape is for something else (a tool of the map), asked for each one */
+    leavesEscape: { type: Function, default: null }
 });
-const emit = defineEmits(['update:visible', 'close', 'confirm', 'show']);
+// dragstart: the user takes the window by its header
+const emit = defineEmits(['update:visible', 'close', 'confirm', 'show', 'dragstart']);
 const contentRoot = ref(null);
 const generatedId = useId();
 
@@ -105,13 +116,13 @@ function close(result) {
 const dialogElement = () => contentRoot.value?.closest('[role="dialog"]') || contentRoot.value;
 
 const overlay = useOverlay({
-    active: () => props.visible,
+    active: () => props.visible && !props.away,
     container: dialogElement,
     focusRoot: () => contentRoot.value,
     danger: () => props.danger || props.confirmSeverity === 'danger',
     modal: () => props.modal,
     onEscape: e => {
-        if (!props.closable) return;
+        if (!props.closable || props.leavesEscape?.(e)) return;
         e.preventDefault();
         close();
     }

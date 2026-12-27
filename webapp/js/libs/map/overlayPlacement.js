@@ -15,6 +15,7 @@
 /** What the tokens are when the map does not define them (the values of css/ol-controls.css) */
 const FALLBACK_RAIL_PX = 64;
 const FALLBACK_BOTTOM_PX = 64;
+const FALLBACK_LEFT_PX = 64;
 const FALLBACK_REM_PX = 16;
 
 /** How far a popup moved clear of a control keeps from it, in px */
@@ -221,10 +222,19 @@ export function mapBottomReserve(map) {
 }
 
 /**
+ * The width the zoom and selection buttons keep on the left of the map, in px (the `--map-left-reserve` token).
+ * @param {import('ol/Map').default} map
+ * @returns {number}
+ */
+export function mapLeftReserve(map) {
+    return tokenPx(map.getTargetElement(), '--map-left-reserve', FALLBACK_LEFT_PX);
+}
+
+/**
  * The controls over a map: those of OpenLayers (zoom, rotation, attribution) and the Hub's buttons, all `.ol-control`,
- * the way back and name of the map viewer (`.map-title`), and the panels over the bottom of the map that hold controls (the layers with their opacity sliders,
- * `.map-bottom-panel`, the player of a video, `.map-video-panel`): a popup over them would hide what the user opened them
- * for, and one under them (the player is above the popups) would be hidden itself
+ * the way back and name of the map viewer (`.map-title`), and what holds controls over the map (the layers with their opacity sliders,
+ * `.map-bottom-panel`, the window of a video, `.map-video-panel`): a popup over them would hide what the user opened them
+ * for, and one under them (the window is above the popups) would be hidden itself
  */
 export const MAP_CONTROL_SELECTOR = '.ol-control, .map-bottom-panel, .map-video-panel, .map-title';
 
