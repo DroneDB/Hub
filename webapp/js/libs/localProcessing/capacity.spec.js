@@ -52,16 +52,31 @@ describe('the capacity of a computer', () => {
         expect(assess(16, 60, 20, 'medium', server)).toMatchObject({ result, limit, maxPhotosAtMedium: atMedium });
     });
 
-    // 100 photos of 20 MP and 8 MB: 1.25 x (bytes + 1.6 MB each + 26 bytes for each working pixel) is 2.2 GB (Low),
-    // 5.3 GB (Medium) and 17.5 GB (High)
+    // 100 photos of 20 MP and 8 MB take 6.4 GB (Low), 8.1 GB (Medium) and 15.1 GB (High)
     it.each([
         [18e9, false, 'high', 'fits', null],
-        [6e9, false, 'high', 'lower', 'storage'],
+        [9e9, false, 'high', 'lower', 'storage'],
         [2e9, false, 'medium', 'too-large', 'storage'],
         [9.4e9, true, 'high', 'lower', 'storage'],
         [9.4e9, true, 'medium', 'fits', null]
     ])('with %s bytes free (bounded report %s) at %s: %s', (freeBytes, storageCapped, detail, result, limit) => {
         expect(assess(32, 100, 20, detail, { freeBytes, storageCapped })).toMatchObject({ result, limit });
+    });
+
+    // Complete runs at Medium detail: the photos, their bytes together and the most disk space the browser took
+    it.each([
+        [50, 4896, 3672, 0.36e9, 2.73e9],
+        [77, 4896, 3672, 0.54e9, 4.01e9],
+        [150, 4896, 3672, 1.17e9, 10.2e9],
+        [248, 4896, 3672, 1.92e9, 15.43e9],
+        [400, 4000, 3000, 1.58e9, 8.79e9],
+        [1000, 4000, 3000, 4.15e9, 29.13e9]
+    ])('asks for more than %s photos of %s x %s really took', (count, width, height, bytes, measured) => {
+        const photos = summarizePhotos(Array.from({ length: count }, () => ({ size: bytes / count, width, height })));
+        // 32 GB: the storage alone decides
+        const needs = freeBytes => assessCapacity(photos, { memoryGb: 32, webgpu: true, ...SERVER, detail: 'medium', freeBytes });
+        expect(needs(measured).limit).toBe('storage');
+        expect(needs(2.5 * measured).result).toBe('fits');
     });
 
     it('does not limit by a bounded report of 9.5 GB or more, where it is the most a browser says', () => {

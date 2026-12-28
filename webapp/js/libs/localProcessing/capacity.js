@@ -30,11 +30,19 @@ export const COMPUTER_CLASSES = Object.freeze([
 export const LOW_MEMORY_GB = 8;
 
 /**
- * The storage a project takes in the browser: a margin over the photos, the features and matches of each photo, and the
- * depth maps and clouds of each working pixel (bytes, decimal units). Chromium never reports much more than 10 GB free,
- * so there a report of `unlimitedFromBytes` or more says nothing about the real space.
+ * The most storage a project takes at once, while the orthophoto is made (bytes, decimal units):
+ *  - `photoCopies` times the photos: the project keeps them, and the browser what it downloaded;
+ *  - `bytesPerPhoto`: the features and matches of a photo;
+ *  - `bytesPerPixel` for each working pixel: the depth maps, the dense cloud and the elevation model;
+ *  - `bytesPerPhotoPixel` for each pixel of the photos, at any detail: the decoded photos that the orthophoto keeps in
+ *    temporary files.
+ * Together they are at least the disk space measured in complete runs of 50 to 1,000 photos at Medium detail; `margin` is
+ * for what those did not cover. Chromium never reports much more than 10 GB free, so there a report of `unlimitedFromBytes`
+ * or more says nothing about the real space.
  */
-export const STORAGE_MODEL = Object.freeze({ margin: 1.25, bytesPerPhoto: 1.6e6, bytesPerPixel: 26, unlimitedFromBytes: 9.5e9 });
+export const STORAGE_MODEL = Object.freeze({
+    margin: 1.1, photoCopies: 2, bytesPerPhoto: 1.6e6, bytesPerPixel: 17, bytesPerPhotoPixel: 1.75, unlimitedFromBytes: 9.5e9
+});
 
 const rank = id => DETAILS.findIndex(d => d.id === id);
 
@@ -115,9 +123,9 @@ export function launchLimits(computer, server, detail) {
  * @param {{ count: number, bytes: number, pixels: number }} photos @param {Computer} computer @param {number} pixelDivisor
  */
 function storageLimit({ count, bytes, pixels }, { freeBytes, storageCapped }, pixelDivisor) {
-    const { margin, bytesPerPhoto, bytesPerPixel, unlimitedFromBytes } = STORAGE_MODEL;
+    const { margin, photoCopies, bytesPerPhoto, bytesPerPixel, bytesPerPhotoPixel, unlimitedFromBytes } = STORAGE_MODEL;
     if (freeBytes === null || freeBytes === undefined || (storageCapped && freeBytes >= unlimitedFromBytes)) return Infinity;
-    const all = margin * (bytes + bytesPerPhoto * count + bytesPerPixel * pixels / pixelDivisor);
+    const all = margin * (photoCopies * bytes + bytesPerPhoto * count + (bytesPerPixel / pixelDivisor + bytesPerPhotoPixel) * pixels);
     return Math.floor(freeBytes * count / all);
 }
 
