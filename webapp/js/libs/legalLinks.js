@@ -12,7 +12,7 @@ const options = () => /** @type {any} */ (globalThis).HubOptions ?? {};
 
 /** @returns {{ label: string, href: string }[]} */
 export function legalLinks(hubOptions = options()) {
-    return [['Privacy notice', hubOptions.privacyUrl], ['Terms', hubOptions.termsUrl], ['Report abuse', hubOptions.abuseUrl]]
+    return [['Privacy', hubOptions.privacyUrl], ['Terms', hubOptions.termsUrl], ['Report abuse', hubOptions.abuseUrl]]
         .flatMap(([label, href]) => (address(href) ? [{ label: String(label), href }] : []));
 }
 

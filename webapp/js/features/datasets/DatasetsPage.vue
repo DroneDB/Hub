@@ -242,6 +242,7 @@
                             :can-manage-logo="canEditOrg" @logo-changed="onLogoChanged" @close="handleOrgDialogClose" />
         <OrganizationMembersDialog v-if="membersDialogOpen"
                                    :org-slug="$route.params.org"
+                                   :org-name="orgName ?? ''"
                                    :can-manage-members="canManageMembers"
                                    @permissions-changed="reloadOrgInfo"
                                    @close="closeMembersDialog" />

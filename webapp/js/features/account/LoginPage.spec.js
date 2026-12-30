@@ -235,6 +235,19 @@ describe('LoginPage form', () => {
         expect(wrapper.find('.login-form [role="alert"]').text()).toBe(message);
     });
 
+    it('offers the plans page to an account without a plan, when the server names one', async () => {
+        const { ApiError } = await import('@/libs/ddb/apiError');
+        login.mockRejectedValue(new ApiError('Your account has no plan and is in no team.', 402));
+        globalThis.HubOptions = { plansUrl: 'https://example.com/plans' };
+        await renderForm();
+        await fill('username', 'admin');
+        await fill('password', 'x');
+        await submit();
+        const link = wrapper.find('.login-form [role="alert"] a');
+        expect(link.text()).toBe('See the plans');
+        expect(link.attributes('href')).toBe('https://example.com/plans');
+    });
+
     it('names the e-mail address too once the flags, loaded after the page is shown, say the server takes it', async () => {
         const { ApiError } = await import('@/libs/ddb/apiError');
         await renderForm();

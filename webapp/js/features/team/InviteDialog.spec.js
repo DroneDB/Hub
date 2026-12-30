@@ -5,7 +5,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
-import Select from 'primevue/select';
 import { ApiError } from '@/libs/ddb/apiError';
 
 const reg = vi.hoisted(() => ({ team: { invite: null } }));
@@ -29,17 +28,23 @@ async function render(props = {}) {
     await flushPromises();
 }
 const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+const body = () => document.body.textContent;
+/** Types into the address field and leaves it, which makes the chips */
 async function type(value) {
     const field = $('#invite-emails');
     field.value = value;
     field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new Event('blur'));
     await flushPromises();
 }
+const chips = () => $$('.address-text').map(chip => chip.textContent);
+const sendButton = () => $('#inviteDialog [data-confirm]');
 async function send() {
-    $('#inviteDialog [data-confirm]').click();
+    sendButton().click();
     await flushPromises();
 }
-const level = () => wrapper.findComponent(Select);
+const disabledLevels = () => $$('input[name="invite-level"]').filter(radio => radio.disabled).map(radio => Number(radio.id.split('-').at(-1)));
 
 beforeEach(() => {
     globalThis.HubOptions = {};
@@ -51,11 +56,39 @@ afterEach(() => {
 });
 
 describe('InviteDialog', () => {
-    it('checks the addresses before any request', async () => {
+    it('makes a chip of each address, and takes one away', async () => {
         await render();
-        await type('kim@example.com, nobody');
+        await type('kim@example.com, lee@example.com');
+        expect(chips()).toEqual(['kim@example.com', 'lee@example.com']);
+        expect(sendButton().textContent.trim()).toBe('Send 2 invitations');
+        expect($('[data-after]').textContent).toBe('After this: 1 of 5 editors, 2 of 50 viewers.');
+        $('[aria-label="Remove kim@example.com"]').click();
+        await flushPromises();
+        expect(chips()).toEqual(['lee@example.com']);
+    });
+
+    it('ends an address with Enter without sending the form', async () => {
+        await render();
+        const field = $('#invite-emails');
+        field.value = 'kim@example.com';
+        field.dispatchEvent(new Event('input'));
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+        await flushPromises();
+        expect(chips()).toEqual(['kim@example.com']);
+        expect(reg.team.invite).not.toHaveBeenCalled();
+    });
+
+    it('says which address is not complete, and sends nothing', async () => {
+        await render();
+        await type('kim@example.com nobody');
+        expect(body()).toContain('nobody is not a complete e-mail address.');
+        expect(sendButton().disabled).toBe(true);
+    });
+
+    it('asks for an address when Send is pressed without one', async () => {
+        await render();
         await send();
-        expect(document.body.textContent).toContain('Not an e-mail address: nobody');
+        expect(body()).toContain('Enter at least one e-mail address.');
         expect(reg.team.invite).not.toHaveBeenCalled();
     });
 
@@ -63,11 +96,16 @@ describe('InviteDialog', () => {
         await render();
         await type('kim@example.com');
         await send();
-        expect(reg.team.invite).toHaveBeenCalledWith(['kim@example.com'], [{ slug: 'survey', permissions: 1 }]);
-        expect(document.body.textContent).toContain('Survey: Invited');
-        expect(document.body.textContent).toContain('E-mail sent.');
+        // Read Only is chosen to start with
+        expect(reg.team.invite).toHaveBeenCalledWith(['kim@example.com'], [{ slug: 'survey', permissions: 0 }]);
+        expect(body()).toContain('1 person gets an e-mail now.');
+        expect($('.invite-results').textContent).toContain('Survey');
+        expect($('.invite-results').textContent).toContain('Invited');
         expect($('[data-copy-link]')).toBeNull();
         expect(wrapper.emitted('invited')).toHaveLength(1);
+        $('[data-more]').click();
+        await flushPromises();
+        expect(chips()).toEqual([]);
     });
 
     it('offers Copy link in place of the e-mail when the answer has the link', async () => {
@@ -79,7 +117,9 @@ describe('InviteDialog', () => {
         await send();
         expect($('.invitation-link input').value).toBe('https://hub.test/invite/t');
         expect($('[data-copy-link]')).not.toBeNull();
-        expect(document.body.textContent).not.toContain('E-mail sent.');
+        expect(body()).toContain('This server sends no e-mail.');
+        expect(body()).not.toContain('gets an e-mail');
+        expect($('.invite-results')).toBeNull();
     });
 
     it('keeps what was typed after a refusal', async () => {
@@ -87,17 +127,16 @@ describe('InviteDialog', () => {
         await render();
         await type('kim@example.com');
         await send();
-        expect(document.body.textContent).toContain('The plan allows 1 editor.');
-        expect($('#invite-emails').value).toBe('kim@example.com');
+        expect(body()).toContain('The plan allows 1 editor.');
+        expect(chips()).toEqual(['kim@example.com']);
     });
 
     it('cannot choose an editor level when no editor place is free, unless the person is an editor already', async () => {
         await render({ limits: { maxEditors: 1, maxViewers: 20, editors: 1, viewers: 0 } });
-        const disabled = () => level().props('options').filter(o => o.disabled).map(o => o.value);
-        expect(disabled()).toEqual([1, 2, 3]);
-        expect(level().find('[role="combobox"]').text()).toBe('Read Only');
-        expect(document.body.textContent).toContain('The plan has no free place for an editor.');
+        expect(disabledLevels()).toEqual([1, 2, 3]);
+        expect($('#invite-level-0').checked).toBe(true);
+        expect($('[data-full]').textContent).toContain('All 1 editor places are used. You can still invite 20 viewers.');
         await type('bob@example.com');
-        expect(disabled()).toEqual([]);
+        expect(disabledLevels()).toEqual([]);
     });
 });

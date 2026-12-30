@@ -1,6 +1,6 @@
 <template>
     <div class="invite-page page-scroll">
-        <div class="invite-box">
+        <header class="invite-bar">
             <div class="invite-brand">
                 <template v-if="logos">
                     <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="appName || 'DroneDB'">
@@ -8,126 +8,141 @@
                 </template>
                 <span v-else-if="appName" class="invite-app-name">{{ appName }}</span>
             </div>
+            <span v-if="auth.isLoggedIn" class="invite-user"><i class="fa-solid fa-user" aria-hidden="true" /> {{ auth.username }}</span>
+        </header>
 
+        <div class="invite-box">
             <LoadingSpinner v-if="state === 'loading'" size="lg" />
 
-            <div v-else-if="state === 'gone'" class="invite-message" data-state="gone">
-                <h1>This invitation is no longer open. If you already joined, sign in.</h1>
-                <Button label="Sign in" data-sign-in @click="$router.push({ name: 'Login' })" />
-            </div>
+            <!-- Why the person cannot join now -->
+            <Card v-else-if="refusal" class="invite-card invite-refusal" :data-state="state">
+                <template #content>
+                    <h1>{{ refusal.title }}</h1>
+                    <p>{{ refusal.text }}</p>
+                    <Button v-if="refusal.signIn" :severity="state === 'gone' ? 'primary' : 'secondary'" :outlined="state !== 'gone'"
+                            label="Sign in" data-sign-in @click="$router.push({ name: 'Login' })" />
+                    <Button v-else severity="secondary" outlined label="Try again" :loading="busy" data-retry @click="retry" />
+                </template>
+            </Card>
 
-            <div v-else-if="state === 'ended'" class="invite-message" data-state="ended">
-                <h1>This invitation has ended.</h1>
-                <p>Ask the person who sent it for a new one.</p>
-            </div>
-
-            <div v-else-if="state === 'full'" class="invite-message" data-state="full">
-                <h1>The team is full</h1>
-                <p>{{ invitation.customer }} has no free place now. Ask {{ invitation.invitedBy }} to free one, then open the link again.</p>
-                <Button severity="secondary" label="Try again" icon="fa-solid fa-rotate-right" @click="retry" />
-            </div>
-
-            <div v-else-if="state === 'error'" class="invite-message" data-state="error">
-                <MessageBox severity="error">{{ failure }}</MessageBox>
-                <Button label="Try again" icon="fa-solid fa-rotate-right" data-retry @click="retry" />
-            </div>
-
-            <div v-else-if="state === 'joined'" class="invite-message" data-state="joined">
-                <h1>You joined {{ invitation.customer }}</h1>
-                <p>Your user name is <strong class="text-selectable">{{ newUserName }}</strong>. You need it, or your e-mail address, to sign in.</p>
-                <Button label="Continue" data-continue @click="goToOrganizations" />
-            </div>
+            <Card v-else-if="state === 'joined'" class="invite-card invite-refusal" data-state="joined">
+                <template #content>
+                    <h1>You joined {{ invitation.customer }}</h1>
+                    <p>Your user name is <strong class="text-selectable">{{ newUserName }}</strong>. You need it, or your e-mail address, to sign in.</p>
+                    <Button label="Continue" data-continue @click="goToOrganizations" />
+                </template>
+            </Card>
 
             <div v-else class="invite-join">
-                <h1>Join {{ invitation.customer }}</h1>
-                <p class="invite-who">{{ invitation.invitedBy }} invited <strong>{{ invitation.email }}</strong>.</p>
-                <ul class="invite-organizations">
-                    <li v-for="org in invitation.organizations" :key="org.name">
-                        <strong>{{ org.name }}</strong>: {{ permissionLevelName(org.permissions) }}
-                        <span class="invite-level-text">{{ permissionLevelExplanation(org.permissions) }}</span>
-                    </li>
-                </ul>
+                <div class="invite-heading">
+                    <h1>{{ heading.title }}</h1>
+                    <p>{{ heading.text }}</p>
+                </div>
 
-                <MessageBox v-if="notice" severity="info" class="invite-text" data-notice>{{ notice }}</MessageBox>
-                <MessageBox v-if="formError" severity="error" role="alert" class="invite-text form-error">{{ formError }}</MessageBox>
-                <MessageBox v-if="unavailable" severity="error" role="alert" class="invite-text" data-unavailable>
-                    {{ unavailable }}
-                    <Button severity="secondary" size="small" label="Try again" icon="fa-solid fa-rotate-right" class="ms-2" data-retry
-                            :loading="busy" @click="send" />
-                </MessageBox>
+                <Card class="invite-card">
+                    <template #content>
+                        <!-- Another address than the invited one: which account gets the access -->
+                        <div v-if="question?.kind === 'otherAddress'" class="invite-stack" data-question="otherAddress">
+                            <dl class="invite-accounts">
+                                <dt>Invited</dt>
+                                <dd>{{ invitation.email }}</dd>
+                                <dt>{{ mode === 'session' ? 'You are signed in as' : 'You are signing in as' }} {{ question.accountName }}</dt>
+                                <dd>{{ question.accountAddress ?? 'No e-mail address' }}</dd>
+                            </dl>
+                            <p>If you continue, <strong>{{ question.accountName }}</strong> gets the access.</p>
+                            <Button :label="`Join as ${question.accountName}`" class="w-100" size="large" :loading="busy" data-confirm @click="confirm" />
+                            <Button severity="secondary" text label="Use another account" :disabled="busy" data-other-account
+                                    @click="useAnotherAccount" />
+                        </div>
 
-                <!-- What the Registry asks before it accepts -->
-                <div v-if="question" class="invite-question" role="group" aria-labelledby="invite-question-text">
-                    <MessageBox severity="warn" class="invite-text">
-                        <p v-if="question.kind === 'otherAddress'" id="invite-question-text">
-                            This invitation was sent to <strong>{{ invitation.email }}</strong>. You are joining with the account
-                            <strong>{{ question.accountName }}</strong>, which has
-                            <strong v-if="question.accountAddress">{{ question.accountAddress }}</strong>
-                            <template v-else>no e-mail address</template>.
-                        </p>
-                        <template v-else>
-                            <p id="invite-question-text">
-                                Your public and unlisted data and your share links close when you join. This applies to these organizations:
-                            </p>
-                            <ul>
-                                <li v-for="name in question.organizations" :key="name">{{ name }}</li>
+                        <!-- The acceptance closes what the person has open to others -->
+                        <div v-else-if="question?.kind === 'closesData'" class="invite-stack" data-question="closesData">
+                            <MessageBox severity="warn">
+                                When you join, the public and unlisted data and the share links of these organizations stop working:
+                                <strong v-for="name in question.organizations" :key="name" class="d-block">{{ name }}</strong>
+                            </MessageBox>
+                            <p>Nothing is deleted. They open again when you choose a plan.</p>
+                            <Button label="Join and close my data" class="w-100" size="large" :loading="busy" data-confirm @click="confirm" />
+                            <Button severity="secondary" text label="Do not join" :disabled="busy" data-dismiss @click="dismissQuestion" />
+                        </div>
+
+                        <div v-else class="invite-stack">
+                            <ul class="invite-organizations">
+                                <li v-for="org in invitation.organizations" :key="org.name">
+                                    <strong>{{ org.name }}</strong>
+                                    <!-- What the person can do, and the name the level has in the Hub -->
+                                    <span class="invite-level">
+                                        {{ permissionLevelExplanation(org.permissions) }}
+                                        <small>{{ permissionLevelName(org.permissions) }}</small>
+                                    </span>
+                                </li>
                             </ul>
-                        </template>
-                    </MessageBox>
-                    <Button :label="question.kind === 'otherAddress' ? `Join as ${question.accountName}` : 'Join and close them'" class="w-100"
-                            :loading="busy" data-confirm @click="confirm" />
-                    <Button v-if="question.kind === 'otherAddress'" severity="secondary" label="Use another account" class="w-100"
-                            :disabled="busy" data-other-account @click="useAnotherAccount" />
-                    <Button v-else severity="secondary" label="Cancel" class="w-100" :disabled="busy" data-dismiss @click="dismissQuestion" />
-                </div>
+                            <hr>
 
-                <div v-else-if="mode === 'session'" class="invite-actions">
-                    <Button :label="`Join as ${auth.username}`" class="w-100" size="large" :loading="busy" data-join @click="accept()" />
-                    <Button severity="secondary" text label="Use another account" :disabled="busy" data-other-account @click="useAnotherAccount" />
-                </div>
+                            <MessageBox v-if="notice" severity="info" data-notice>{{ notice }}</MessageBox>
+                            <MessageBox v-if="formError" severity="error" role="alert" class="form-error">{{ formError }}</MessageBox>
 
-                <div v-else class="invite-actions">
-                    <Form :key="mode" ref="formRef" :resolver="resolver" :initial-values="{ username: signInName, password: '' }"
-                          class="invite-form" :aria-label="mode === 'new' ? 'Create your account' : 'Sign in'" @submit="onSubmit">
-                        <template #default="$form">
-                            <div v-if="mode === 'new'">
-                                <!-- For the password manager: the account is the invited address -->
-                                <input type="email" :value="invitation.email" autocomplete="username" readonly tabindex="-1" aria-hidden="true"
-                                       class="visually-hidden">
-                                <NewPasswordFields id-prefix="invite" :policy="passwordPolicy" :new-password="$form.password?.value ?? ''"
-                                                   new-name="password" new-label="Password" :with-confirmation="false"
-                                                   :errors="{ password: fieldErrors.password || $form.password?.error?.message || '' }"
-                                                   :readonly="busy" />
-                            </div>
-                            <template v-else>
-                                <div>
-                                    <label for="invite-username" class="d-block mb-1 fw-semibold">
-                                        {{ takesAddress() ? 'Username or e-mail' : 'Username' }}
-                                    </label>
-                                    <InputText id="invite-username" name="username" class="w-100" autocomplete="username" autocorrect="off"
-                                               autocapitalize="none" :readonly="busy"
-                                               :invalid="!!(fieldErrors.username || $form.username?.error?.message)"
-                                               :aria-invalid="fieldErrors.username || $form.username?.error?.message ? 'true' : undefined"
-                                               :aria-describedby="fieldErrors.username || $form.username?.error?.message ? 'invite-username-error' : undefined" />
-                                    <FieldError id="invite-username-error" :message="fieldErrors.username || $form.username?.error?.message || ''" />
-                                </div>
-                                <div>
-                                    <label for="invite-password" class="d-block mb-1 fw-semibold">Password</label>
-                                    <PasswordInput name="password" input-id="invite-password" autocomplete="current-password" :readonly="busy"
-                                                   :error="fieldErrors.password || $form.password?.error?.message || ''" />
-                                </div>
+                            <template v-if="mode === 'session'">
+                                <Button :label="`Join as ${auth.username}`" class="w-100" size="large" :loading="busy" data-join @click="accept()" />
+                                <Button severity="secondary" text label="Use another account" :disabled="busy" data-other-account
+                                        @click="useAnotherAccount" />
                             </template>
-                            <Button type="submit" :label="mode === 'new' ? 'Create account and join' : 'Sign in and join'" class="w-100" size="large"
-                                    :loading="busy" />
-                        </template>
-                    </Form>
-                    <!-- A directory account cannot be made here -->
-                    <template v-if="!isDirectory()">
-                        <Button v-if="mode === 'new'" severity="secondary" text label="I already have an account" data-have-account
-                                :disabled="busy" @click="show('signin', takesAddress() ? invitation.email : '')" />
-                        <Button v-else severity="secondary" text label="I have no account" data-no-account :disabled="busy" @click="show('new')" />
+
+                            <Form v-else :key="mode" ref="formRef" :resolver="resolver" :initial-values="{ username: signInName, password: '' }"
+                                  class="invite-form" :aria-label="mode === 'new' ? 'Create your account' : 'Sign in'" @submit="onSubmit">
+                                <template #default="$form">
+                                    <div v-if="mode === 'new'">
+                                        <span class="d-block fw-semibold">Your e-mail address</span>
+                                        <p class="invite-address">{{ invitation.email }}</p>
+                                        <!-- For the password manager: the account is the invited address -->
+                                        <input type="email" :value="invitation.email" autocomplete="username" readonly tabindex="-1"
+                                               aria-hidden="true" class="visually-hidden">
+                                        <NewPasswordFields id-prefix="invite" :policy="passwordPolicy" :new-password="$form.password?.value ?? ''"
+                                                           new-name="password" new-label="Choose a password" :with-confirmation="false"
+                                                           :errors="{ password: fieldErrors.password || $form.password?.error?.message || '' }"
+                                                           :readonly="busy" />
+                                    </div>
+                                    <template v-else>
+                                        <div>
+                                            <label for="invite-username" class="d-block mb-1 fw-semibold">
+                                                {{ takesAddress() ? 'E-mail or user name' : 'User name' }}
+                                            </label>
+                                            <InputText id="invite-username" name="username" class="w-100" autocomplete="username" autocorrect="off"
+                                                       autocapitalize="none" :readonly="busy"
+                                                       :invalid="!!(fieldErrors.username || $form.username?.error?.message)"
+                                                       :aria-invalid="fieldErrors.username || $form.username?.error?.message ? 'true' : undefined"
+                                                       :aria-describedby="fieldErrors.username || $form.username?.error?.message ? 'invite-username-error' : undefined" />
+                                            <FieldError id="invite-username-error" :message="fieldErrors.username || $form.username?.error?.message || ''" />
+                                        </div>
+                                        <div>
+                                            <label for="invite-password" class="d-block mb-1 fw-semibold">Password</label>
+                                            <PasswordInput name="password" input-id="invite-password" autocomplete="current-password" :readonly="busy"
+                                                           :error="fieldErrors.password || $form.password?.error?.message || ''" />
+                                        </div>
+                                    </template>
+                                    <Button type="submit" :label="mode === 'new' ? 'Join' : 'Sign in and join'" class="w-100" size="large"
+                                            :loading="busy" />
+                                </template>
+                            </Form>
+                        </div>
                     </template>
-                </div>
+                </Card>
+
+                <!-- A directory account cannot be made here -->
+                <p v-if="!question && mode === 'new'" class="invite-below">
+                    You already have an account?
+                    <button type="button" class="invite-link" data-have-account :disabled="busy"
+                            @click="show('signin', takesAddress() ? invitation.email : '')">Sign in</button>
+                </p>
+                <template v-if="!question && mode === 'signin'">
+                    <p v-if="passwordResetUrl" class="invite-below">
+                        <a :href="passwordResetUrl" target="_blank" rel="noopener">Forgot password?</a>
+                    </p>
+                    <p v-if="!accountExists && !isDirectory()" class="invite-below">
+                        You have no account yet?
+                        <button type="button" class="invite-link" data-no-account :disabled="busy" @click="show('new')">Create one</button>
+                    </p>
+                </template>
             </div>
 
             <LegalLinks class="invite-legal" />
@@ -137,11 +152,12 @@
 
 <script setup>
 /**
- * InvitePage - the page a person opens from an invitation link (features/team/useInvitationVisit says what it does). It
- * has no header: there is nothing of the Hub to go to before the person joined.
+ * InvitePage - the page a person opens from an invitation link (features/team/useInvitationVisit says what it does). Its
+ * bar has the logo only: there is nothing of the Hub to go to before the person joined.
  */
 import { computed, ref } from 'vue';
 import Button from 'primevue/button';
+import Card from 'primevue/card';
 import InputText from 'primevue/inputtext';
 import Form from '@primevue/forms/form';
 import FieldError from '@/components/FieldError.vue';
@@ -164,15 +180,50 @@ defineOptions({ name: 'InvitePage' });
 
 const auth = useAuthStore();
 const {
-    state, mode, invitation, question, busy, formError, notice, fieldErrors, unavailable, failure, signInName, newUserName,
-    isDirectory, takesAddress, accept, confirm, send, retry, show, useAnotherAccount, goToOrganizations, dismissQuestion
+    state, mode, invitation, question, busy, formError, notice, fieldErrors, accountExists, failure, signInName, newUserName,
+    isDirectory, takesAddress, accept, confirm, retry, show, useAnotherAccount, goToOrganizations, dismissQuestion
 } = useInvitationVisit();
 
 setTitle('Invitation');
 
 const logos = headerLogos();
 const appName = /** @type {any} */ (globalThis).HubOptions?.appName ?? '';
+const passwordResetUrl = /** @type {any} */ (globalThis).HubOptions?.passwordResetUrl;
 const passwordPolicy = computed(() => reg.features.value(Features.PASSWORD_POLICY));
+
+// The cards of a person who cannot join now; none of them names the customer
+const REFUSALS = {
+    gone: { title: 'This invitation is no longer open', text: 'If you already joined, sign in.', signIn: true },
+    ended: {
+        title: 'This invitation has ended',
+        text: 'Invitations work for 7 days. Ask the person who invited you to send a new one.',
+        signIn: true
+    },
+    full: {
+        title: 'The team is full',
+        text: 'There is no free place at the moment. Tell the person who invited you. Your invitation stays open.',
+        signIn: false
+    },
+    unavailable: {
+        title: 'Joining is not available at the moment',
+        text: 'Your invitation stays open. Try again in a few minutes.',
+        signIn: false
+    }
+};
+const refusal = computed(() => (state.value === 'error'
+    ? { title: 'Cannot open the invitation', text: failure.value, signIn: false }
+    : REFUSALS[state.value] ?? null));
+
+const heading = computed(() => {
+    if (question.value?.kind === 'otherAddress') {
+        return { title: 'Is this the right account?', text: 'The invitation went to a different address.' };
+    }
+    if (question.value?.kind === 'closesData') {
+        return { title: 'Your own data closes', text: 'You have data of your own and no plan now.' };
+    }
+    const { customer, invitedBy } = invitation.value;
+    return { title: `Join ${customer}`, text: `${invitedBy} invites you to work on its drone data.` };
+});
 
 const formRef = ref(/** @type {any} */ (null));
 const resolver = createResolver(() => (mode.value === 'new'
@@ -192,26 +243,25 @@ function onSubmit({ valid, values }) {
 <style scoped>
 .invite-page {
     display: flex;
-    justify-content: center;
-    min-height: 100%;
-    padding-top: clamp(1rem, 8vh, 8rem);
-    text-align: center;
-}
-
-.invite-box {
-    width: 100%;
-    max-width: var(--ddb-login-max-width);
-    padding: 0 var(--ddb-spacing-lg) var(--ddb-spacing-lg);
-    display: flex;
     flex-direction: column;
-    gap: var(--ddb-spacing-md);
-    /* The page scrolls: the box is as tall as its content */
-    height: max-content;
+    min-height: 100%;
 }
 
+.invite-bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ddb-spacing-md);
+    min-height: 3.5rem;
+    padding: var(--ddb-spacing-xs) var(--ddb-spacing-md);
+    box-shadow: var(--ddb-shadow-md);
+}
+
+/* A height, not a largest one: an SVG banner has no size of its own to shrink from */
 .invite-brand img {
+    height: 2rem;
     max-width: 100%;
-    max-height: 3rem;
 }
 
 .invite-app-name {
@@ -219,48 +269,140 @@ function onSubmit({ valid, values }) {
     font-weight: 700;
 }
 
+.invite-user {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.invite-box {
+    flex: none;
+    width: 100%;
+    max-width: var(--ddb-login-max-width);
+    margin: 0 auto;
+    padding: var(--ddb-spacing-xl) var(--ddb-spacing-lg);
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: var(--ddb-spacing-lg);
+    text-align: center;
+}
+
 .invite-box h1 {
     margin: 0;
     overflow-wrap: anywhere;
 }
 
-.invite-message h1 {
-    font-size: var(--ddb-font-size-md);
+.invite-heading p {
+    margin: var(--ddb-spacing-xs) 0 0;
+    color: var(--ddb-text-secondary);
+    overflow-wrap: anywhere;
 }
 
 .invite-join,
-.invite-message,
-.invite-actions,
-.invite-question,
+.invite-stack,
 .invite-form {
     display: flex;
     flex-direction: column;
     gap: var(--ddb-spacing-md);
 }
 
-.invite-form {
+.invite-stack {
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+.invite-stack p {
+    margin: 0;
+}
+
+.invite-stack hr {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-top: var(--ddb-border-width) solid var(--ddb-border-light);
+    opacity: 1;
+}
+
+.invite-refusal {
     text-align: left;
 }
 
-.invite-who {
-    margin: 0;
-    overflow-wrap: anywhere;
+.invite-refusal h1 {
+    font-size: var(--ddb-font-size-md);
 }
 
 .invite-organizations {
     list-style: none;
     margin: 0;
     padding: 0;
-    overflow-wrap: anywhere;
 }
 
-.invite-level-text {
-    display: block;
-    color: var(--ddb-text-muted);
+.invite-organizations li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 var(--ddb-spacing-md);
+    padding: 0.125rem 0;
 }
 
-.invite-text {
-    text-align: left;
-    overflow-wrap: anywhere;
+.invite-organizations strong {
+    min-width: 0;
+}
+
+.invite-level {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-left: auto;
+    text-align: right;
+}
+
+/* A phone: the level is on a line of its own, under the organization */
+@media only screen and (max-width: 575.98px) {
+    .invite-level {
+        flex-basis: 100%;
+        align-items: flex-start;
+        text-align: left;
+    }
+}
+
+.invite-organizations span,
+.invite-accounts dt {
+    color: var(--ddb-text-secondary);
+}
+
+.invite-accounts {
+    margin: 0;
+}
+
+.invite-accounts dt {
+    font-weight: 400;
+    font-size: var(--ddb-font-size-sm);
+}
+
+.invite-accounts dd {
+    margin: 0 0 var(--ddb-spacing-sm);
+    font-weight: 600;
+}
+
+.invite-address {
+    margin-bottom: var(--ddb-spacing-md) !important;
+}
+
+.invite-below {
+    margin: 0;
+}
+
+/* A button that reads as a link */
+.invite-link {
+    border: 0;
+    padding: var(--ddb-spacing-xs);
+    background: none;
+    color: var(--ddb-link);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
 }
 </style>

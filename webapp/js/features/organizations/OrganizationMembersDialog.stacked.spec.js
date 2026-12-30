@@ -49,18 +49,19 @@ describe('OrganizationMembersDialog as stacked cards', () => {
         expect(table().classList.contains('stacked-table')).toBe(true);
     });
 
-    it('labels the cells of a card: name, e-mail, permissions, granted, and the actions without a label', async () => {
+    it('labels the cells of a card: the person and the actions without a label, the level and since when with one', async () => {
         await render();
         const row = table().querySelector('tbody tr');
-        expect(cells(row).map(td => td.getAttribute('data-label'))).toEqual([null, 'Email', 'Permissions', 'Granted', null]);
+        expect(cells(row).map(td => td.getAttribute('data-label'))).toEqual([null, 'Level', 'Since', null]);
+        expect(cells(row)[0].textContent).toContain('bob@example.com');
     });
 
-    it('keeps e-mail and granted for the table from sm up, where the card shows them on every phone too', async () => {
+    it('keeps since when for the table from sm up, where the card shows it on every phone too', async () => {
         await render();
         const stack = el => [...el.classList].filter(c => c.startsWith('stack-col')).join(' ');
         const row = table().querySelector('tbody tr');
-        expect(cells(row).map(stack)).toEqual(['', 'stack-col', 'stack-col', 'stack-col', '']);
-        expect([...table().querySelectorAll('thead th')].map(stack)).toEqual(['', 'stack-col', '', 'stack-col', '']);
+        expect(cells(row).map(stack)).toEqual(['', 'stack-col', 'stack-col', '']);
+        expect([...table().querySelectorAll('thead th')].map(stack)).toEqual(['', '', 'stack-col', '']);
         expect(table().querySelector('.d-none')).toBeNull();
     });
 
@@ -74,7 +75,7 @@ describe('OrganizationMembersDialog as stacked cards', () => {
 
     it('gives a reader no Actions column', async () => {
         await render(false);
-        expect(table().querySelectorAll('thead th').length).toBe(4);
+        expect(table().querySelectorAll('thead th').length).toBe(3);
         expect(table().querySelector('tbody button')).toBeNull();
     });
 });

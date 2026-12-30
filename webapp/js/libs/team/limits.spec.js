@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fullPlacesText, levelOptions, needsFullPlace, planFull, usageText } from './limits';
+import { afterInvite, fullPlacesText, levelOptions, needsFullPlace, placesNotice, planFull, usageText } from './limits';
 
 const limits = (editors, maxEditors, viewers, maxViewers) => ({ editors, maxEditors, viewers, maxViewers });
 const NO_EDITOR = limits(5, 5, 1, 50);
@@ -45,6 +45,30 @@ describe('levelOptions', () => {
         expect(fullPlacesText(UNLIMITED)).toBe('');
         expect(planFull(FULL)).toBe(true);
         expect(planFull(NO_EDITOR)).toBe(false);
+    });
+});
+
+describe('placesNotice', () => {
+    it.each([
+        [limits(5, 5, 3, 50), 'All 5 editor places are used. You can still invite 47 viewers. To add an editor, remove one, lower a level or'],
+        [limits(1, 5, 50, 50), 'All 50 viewer places are used. You can still invite 4 editors. To add a viewer, remove one or'],
+        [FULL, 'The plan has no free place. Remove a person or'],
+        [limits(1, 5, 0, 0), 'The plan has no viewer places. You can still invite 4 editors. To add a viewer, remove one or'],
+        [UNLIMITED, '']
+    ])('%o', (plan, text) => {
+        expect(placesNotice(plan, true)).toBe(text);
+    });
+
+    it('ends the sentence without a plans page', () => {
+        expect(placesNotice(NO_EDITOR, false)).toMatch(/lower a level\.$/);
+    });
+});
+
+describe('afterInvite', () => {
+    it('adds a place for a new person, and moves a viewer who becomes an editor', () => {
+        const plan = limits(2, 5, 3, 50);
+        expect(afterInvite(plan, [null, null], 0)).toMatchObject({ editors: 2, viewers: 5 });
+        expect(afterInvite(plan, [null, 0, 2], 1)).toMatchObject({ editors: 4, viewers: 2 });
     });
 });
 

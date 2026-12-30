@@ -3,7 +3,7 @@
  * The texts and rules of invitations that the People page, the Members window and the invite form share.
  */
 import { isEmail } from '@/libs/nameRules';
-import { formatDate } from '@/libs/format';
+import { countOf } from '@/libs/format';
 import { parseTimestamp } from '@/libs/utils';
 import { waitText } from '@/libs/http/retryAfter';
 import { addressKey } from './people';
@@ -17,24 +17,34 @@ export function splitAddresses(text) {
     return [...new Map(all.map(address => [addressKey(address), address])).values()];
 }
 
-/** What is wrong with the addresses of the invite form, or null. @param {unknown} text */
-export function addressesProblem(text) {
-    const addresses = splitAddresses(text);
-    if (addresses.length === 0) return 'Enter at least one e-mail address.';
-    if (addresses.length > MAX_ADDRESSES) return `Enter ${MAX_ADDRESSES} addresses at most.`;
-    const wrong = addresses.filter(address => !isEmail(address));
-    return wrong.length ? `Not an e-mail address: ${wrong.join(', ')}` : null;
-}
+/** The addresses that are not complete. @param {string[]} addresses */
+export const wrongAddresses = addresses => addresses.filter(address => !isEmail(address));
 
 /**
- * The state of an invitation, and whether it needs attention.
- * @param {{ state: string, sentAt: string|null, expiresAt: string }} invitation
- * @returns {{ text: string, attention: boolean }}
+ * What is wrong with the addresses of the invite form, or null.
+ * @param {string[]} addresses  splitAddresses
  */
-export function invitationStatus(invitation) {
-    if (invitation.state === 'ended') return { text: `Ended on ${formatDate(invitation.expiresAt)}`, attention: true };
-    if (!invitation.sentAt) return { text: 'Not sent', attention: true };
-    return { text: `Open until ${formatDate(invitation.expiresAt)}`, attention: false };
+export function addressesProblem(addresses) {
+    if (addresses.length === 0) return 'Enter at least one e-mail address.';
+    const wrong = wrongAddresses(addresses);
+    if (wrong.length === 1) return `${wrong[0]} is not a complete e-mail address.`;
+    if (wrong.length > 1) return `${wrong.join(', ')} are not complete e-mail addresses.`;
+    return addresses.length > MAX_ADDRESSES ? `Enter ${MAX_ADDRESSES} addresses at most.` : null;
+}
+
+const DAY_MS = 24 * 3600 * 1000;
+
+/**
+ * The state of an invitation as its tag shows it.
+ * @param {{ state: string, sentAt: string|null, expiresAt: string }} invitation
+ * @param {number} now  milliseconds
+ * @returns {{ text: string, severity: 'info'|'danger'|'secondary', icon?: string }}
+ */
+export function invitationStatus(invitation, now) {
+    if (invitation.state === 'ended') return { text: 'Ended', severity: 'secondary' };
+    if (!invitation.sentAt) return { text: 'Not sent', severity: 'danger', icon: 'fa-solid fa-circle-exclamation' };
+    const days = Math.max(1, Math.ceil(((parseTimestamp(invitation.expiresAt) ?? now) - now) / DAY_MS));
+    return { text: `Ends in ${countOf(days, 'day')}`, severity: 'info', icon: 'fa-solid fa-clock' };
 }
 
 /**
@@ -55,8 +65,8 @@ export function sendAgainBlock(invitation, now) {
 /** What an invitation request did for one organization. */
 export const RESULT_TEXT = Object.freeze({
     invited: 'Invited',
-    replaced: 'Invitation replaced',
-    alreadyMember: 'Already a member, level unchanged'
+    replaced: 'Invited, replaces the earlier one',
+    alreadyMember: 'Already a member, not changed'
 });
 
 /**

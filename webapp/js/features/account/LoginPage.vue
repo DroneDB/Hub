@@ -14,7 +14,11 @@
                         <Form ref="formRef" :resolver="resolver" class="login-form" aria-label="Sign in" @submit="submit(signIn, $event)">
                             <template #default="$form">
                                 <!-- Why the sign-in failed, inside the card, above the fields -->
-                                <MessageBox v-if="formError" severity="error" role="alert" class="login-error">{{ formError }}</MessageBox>
+                                <MessageBox v-if="formError" severity="error" role="alert" class="login-error">
+                                    {{ formError }}
+                                    <!-- An account without a plan: where to choose one -->
+                                    <PlansLink v-if="noPlan" class="login-plans" />
+                                </MessageBox>
                                 <div class="login-field">
                                     <IconField>
                                         <InputIcon class="fa-solid fa-user" />
@@ -63,6 +67,8 @@ import { xAuthAvailable, getXAuthToken } from '@/libs/api/xauth';
 import PasswordInput from '@/components/PasswordInput.vue';
 import FieldError from '@/components/FieldError.vue';
 import LegalLinks from '@/components/LegalLinks.vue';
+import PlansLink from '@/components/PlansLink.vue';
+import { ref } from 'vue';
 import { createResolver } from '@/libs/forms/resolver';
 import { useHubForm } from '@/composables/useHubForm';
 import { usernameProblem, loginPasswordProblem } from '@/libs/accountProblems';
@@ -105,23 +111,28 @@ function signInMessage(e) {
 export default {
     name: 'LoginPage',
     components: {
-        MessageBox, Button, InputText, Card, IconField, InputIcon, ProgressSpinner, Form, PasswordInput, FieldError, LegalLinks
+        MessageBox, Button, InputText, Card, IconField, InputIcon, ProgressSpinner, Form, PasswordInput, FieldError, LegalLinks, PlansLink
     },
     setup: function () {
         // One form: Enter and the button are one guarded submit, the fields are checked
         // before any request, and the validators are the ones of libs/accountProblems
+        // Whether the last refusal was for the plan
+        const noPlan = ref(false);
         const form = useHubForm({
             fields: ['username', 'password'],
             // A refusal of the credentials says one thing, whichever of the two is wrong: an
             // `errors` member of the answer is not shown at a field either
             fieldErrors: false,
-            formMessage: signInMessage
+            formMessage: error => {
+                noPlan.value = isPaymentRequired(error);
+                return signInMessage(error);
+            }
         });
         const resolver = createResolver({
             username: value => usernameProblem(value, { emailSignIn: takesEmail() }),
             password: loginPasswordProblem
         });
-        return { ...form, resolver };
+        return { ...form, resolver, noPlan };
     },
     data: function () {
         return {
@@ -170,7 +181,10 @@ export default {
             // No plan, or no sign-in now: the card says so. Any other refusal shows the empty form (a token works once
             // and its cookie stays, so that is a normal visit and the user typed nothing). Set once the form is there:
             // its watcher clears the message while the fields register
-            if (isPaymentRequired(failure) || isServiceUnavailable(failure)) this.formError = signInMessage(failure);
+            if (isPaymentRequired(failure) || isServiceUnavailable(failure)) {
+                this.noPlan = isPaymentRequired(failure);
+                this.formError = signInMessage(failure);
+            }
         }
     },
     methods: {
@@ -237,6 +251,10 @@ export default {
 
     .login-notice {
         margin-bottom: 1rem;
+    }
+
+    .login-plans {
+        font-weight: 600;
     }
 
     .login-legal {

@@ -1,15 +1,17 @@
 <template>
-    <Window id="invitationLinkDialog" title="Invitation link" modal size-class="dialog-lg" fixed-size cancel-label="Close" close-button
-            @close="$emit('close')">
-        <p>This server sends no e-mail. Send this link to {{ email }} yourself: it is shown only now.</p>
-        <InvitationLink :email="email" :link="link" />
+    <Window id="invitationLinkDialog" title="Invitations" modal size-class="dialog-lg" fixed-size @close="$emit('close')">
+        <InvitationLinks :links="[{ email, link }]" />
+        <template #footer>
+            <Button label="Done" data-cancel @click="$emit('close')" />
+        </template>
     </Window>
 </template>
 
 <script setup>
 /** InvitationLinkDialog - the link of an invitation that was sent again on a server without e-mail. */
+import Button from 'primevue/button';
 import Window from '@/components/HubWindow.vue';
-import InvitationLink from './InvitationLink.vue';
+import InvitationLinks from './InvitationLinks.vue';
 
 defineOptions({ name: 'InvitationLinkDialog' });
 
