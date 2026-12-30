@@ -77,6 +77,7 @@
                         </template>
                         <template v-else>
                             <UrlRow :value="legacyUrl" label="Share link" :copy-icon="copyIcon" @copy="copyToClipboard(legacyUrl)" />
+                            <p v-if="siteNote" class="site-note" data-testid="share-site-note">{{ siteNote }}</p>
                             <div v-if="canViewerOnly" class="viewer-only-option">
                                 <label class="viewer-only-label">
                                     <input v-model="viewerOnly" type="checkbox" data-testid="share-viewer-only">
@@ -128,6 +129,8 @@ import { viewerUrl, VIEWER_ONLY_HELP } from '@/libs/views/viewLinks';
 import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
+import { siteAddress, sharedOrigin } from '@/libs/branding/sharedOrigin';
+import { hostOf, mainAddress } from '@/libs/branding/site';
 import { buildOgcShareUrls, OGC_SHARE_MODES, streamableArtifactRole } from '@/libs/ogcShareUrls';
 import OgcUsageHints from './OgcUsageHints.vue';
 import MakeUnlistedPrompt from './MakeUnlistedPrompt.vue';
@@ -239,8 +242,15 @@ export default {
             if (this.scope === 'folder') return name ? `Share Folder ${name}` : 'Share Folder';
             return name ? `Share ${name}` : 'Share / Embed';
         },
+        // The origin of the addresses given: the site of the dataset when it has one
         baseUrl() {
-            return `${window.location.protocol}//${window.location.host}`;
+            return sharedOrigin(this.dataset);
+        },
+        // Beside a link that leads to the customer's site, when it has one
+        siteNote() {
+            if (!siteAddress(this.dataset) || this.shareMode !== 'link') return '';
+            const main = mainAddress();
+            return `People see this page with your brand.${main && main !== this.baseUrl ? ` Links to ${hostOf(main)} also work.` : ''}`;
         },
         org() { return this.$route.params.org; },
         ds()  { return this.$route.params.ds;  },
@@ -443,6 +453,7 @@ label { font-weight: bold; }
     margin-top: 0.5rem;
     resize: vertical;
 }
+.site-note { margin: 0.5rem 0 0; color: var(--ddb-text-secondary); }
 .viewer-only-option { margin-top: 0.5rem; }
 .viewer-only-label { display: flex; align-items: center; gap: 0.4rem; font-weight: 600; cursor: pointer; }
 .viewer-only-help { margin-top: 0.15rem; font-size: var(--ddb-font-size-sm); color: var(--ddb-text-secondary); }

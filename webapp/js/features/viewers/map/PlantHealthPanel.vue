@@ -154,6 +154,7 @@
 </template>
 
 <script>
+import { absoluteUrl } from '@/libs/views/viewLinks';
 import AnalysisPanel from './AnalysisPanel.vue';
 import PanelNote from '@/components/PanelNote.vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
@@ -677,7 +678,8 @@ export default {
             // Into the address bar, keeping the router's history state: the router's next
             // navigation would otherwise write back the address of its last one over this entry
             replaceHash(encodeVizParamsHash(this.filePath, this.vizParams()));
-            await copyLinkWithNotice(window.location.href, this.$notify, 'Plant Health');
+            const { pathname, search, hash } = window.location;
+            await copyLinkWithNotice(absoluteUrl(`${pathname}${search}${hash}`, this.dataset), this.$notify, 'Plant Health');
         },
 
         // A value of the index, with the decimals of the shared precision table

@@ -215,7 +215,7 @@ async function save() {
             emit('close');
             return;
         }
-        created.value = { address: shareAddressOf(saved.token, props.item), password };
+        created.value = { address: shareAddressOf(saved.token, props.item, props.dataset), password };
     } catch (/** @type {any} */ e) {
         const fields = fieldErrorsOf(e, {}, FIELDS);
         errors.value = fields;

@@ -48,7 +48,7 @@ const current = ref(null);
 const open = v => openInNewTab(savedViewUrl(props.dataset, v.uid, { from: returnFolderOf(route) }));
 const has = () => !!current.value;
 
-const copyLink = v => copyLinkWithNotice(absoluteUrl(savedViewUrl(props.dataset, v.uid)), notify, v.name);
+const copyLink = v => copyLinkWithNotice(absoluteUrl(savedViewUrl(props.dataset, v.uid), props.dataset), notify, v.name);
 
 // Who came by a share link shares nothing and gives no link to a page of the dataset
 const copiable = () => has() && !session.sharedLink;

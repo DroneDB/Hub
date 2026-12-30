@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { userMenuItems, primaryNavItems, storageEntry, themeEntry, versionsLine } from './userMenuItems';
 
 const run = () => ({
-    myDatasets: vi.fn(), upload: vi.fn(), people: vi.fn(), branding: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), jobs: vi.fn(), config: vi.fn(), logout: vi.fn()
+    myDatasets: vi.fn(), upload: vi.fn(), people: vi.fn(), branding: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), jobs: vi.fn(), sites: vi.fn(), config: vi.fn(), logout: vi.fn()
 });
 const state = (over = {}) => ({
     loggedIn: true, username: 'maria', isAdmin: false, accountManagement: true, usersManagement: true, fileUploads: true, storage: null, run: run(), ...over
@@ -43,6 +43,10 @@ describe('userMenuItems', () => {
         expect(admin.find(i => i.label === 'Hangfire')).toMatchObject({ url: '/hangfire', target: '_blank', rel: 'noopener' });
         expect(admin.find(i => i.label === 'API Docs')).toMatchObject({ url: '/scalar/v1', target: '_blank', rel: 'noopener' });
         expect(admin.find(i => i.label === 'System health')).toMatchObject({ url: '/health', target: '_blank', rel: 'noopener' });
+    });
+
+    it('has Sites for an administrator of a server with custom subdomains', () => {
+        expect(labels(group(userMenuItems(state({ isAdmin: true, sites: true })), 'Administration').items)).toContain('Sites');
     });
 
     it('has no Administration group for a user who is not an administrator', () => {

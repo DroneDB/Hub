@@ -31,6 +31,18 @@ export default class SysApi {
         return this.registry.putRequest('/sys/update-check/settings', settings);
     }
 
+    // ---- The custom subdomains of the customers (admin) ----
+
+    /** [{ id, name, address, customer, brandName, state: 'active'|'stopped'|'noRight', changedAt }] */
+    sites() {
+        return this.registry.getRequest('/sys/sites', { cache: false });
+    }
+
+    /** A stopped site answers "not found" until it is started again. @param {string} id @param {boolean} stopped */
+    setSiteStopped(id, stopped) {
+        return this.registry.putRequest(`/sys/sites/${encodeURIComponent(id)}`, { stopped });
+    }
+
     // ---- E-mail templates the admin can edit (admin) ----
 
     /** The editable templates: [{ name, title, isDefault }]. */

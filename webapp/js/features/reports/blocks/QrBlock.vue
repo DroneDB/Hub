@@ -22,7 +22,7 @@
  * address is the link alone.
  */
 import { ref, watch } from 'vue';
-import { isOriginUrl } from '@/libs/originUrl';
+import { isHubUrl } from '@/libs/branding/sharedOrigin';
 
 const props = defineProps({
     /** { url, label } */
@@ -36,7 +36,7 @@ const code = ref(null);
 
 watch(() => props.block.url, async url => {
     code.value = null;
-    if (!isOriginUrl(url)) return;
+    if (!isHubUrl(url)) return;
     try {
         const { qrCode } = await import('@/libs/qr');
         if (url === props.block.url) code.value = qrCode(url);

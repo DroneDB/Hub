@@ -7,7 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 const h = vi.hoisted(() => ({ used: [] }));
 vi.mock('@primevue/themes', async importOriginal => ({ ...(await importOriginal()), usePreset: preset => h.used.push(preset) }));
 
-const { applyBrandTheme, brandPreset } = await import('./brandTheme');
+const { applyBrandTheme, brandPreset, brandStyles } = await import('./brandTheme');
 const { DdbPreset } = await import('@/theme');
 const { brandColors } = await import('./accent');
 const { PRIMARY } = await import('@/libs/palette');
@@ -32,6 +32,17 @@ describe('applyBrandTheme', () => {
         applyBrandTheme(null);
         expect(h.used.at(-1)).toBe(DdbPreset);
         expect(styles()).toBeNull();
+    });
+
+    it('gives the surfaces that are dark in both themes the shades of the dark theme', () => {
+        const colors = brandColors('#111827');
+        const css = brandStyles(colors);
+        const rule = css.slice(css.indexOf(':root:root .viewer-shell.dark,'), css.indexOf('}', css.indexOf(':root:root .viewer-shell.dark,')));
+        expect(rule).toContain('.analysis-panel');
+        for (const token of ['--ddb-link', 'accent-color', '--p-button-text-primary-color', '--p-button-outlined-info-color']) {
+            expect(rule).toContain(`${token}: ${colors.dark.text};`);
+        }
+        expect(rule).toContain(`--p-button-primary-border-color: ${colors.dark.edge};`);
     });
 
     it('fills the buttons with the colour, its text and an edge, and leaves the other severities and the Hub preset alone', () => {

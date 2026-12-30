@@ -393,6 +393,20 @@ $stacked-table: '.ui.table.stacked-table, .stacked-table.p-datatable .p-datatabl
     }
 }
 
+// The square with an icon beside the heading of a page, and above the words of an empty one
+.icon-tile {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: var(--ddb-radius-md);
+    background: var(--p-primary-50);
+    color: var(--p-primary-color);
+    font-size: var(--ddb-font-size-lg);
+}
+
 // --- Top banner (heading row) ---
 .top-banner {
     margin-top: var(--ddb-spacing-md);

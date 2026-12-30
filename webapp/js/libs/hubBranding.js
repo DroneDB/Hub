@@ -99,6 +99,9 @@ function applyFavicon(favicon) {
     }
 }
 
+/** An icon with nothing in it. */
+export const BLANK_ICON = 'data:,';
+
 /** The icon links that wait while a page shows its own icon. @type {HTMLLinkElement[]} */
 let setAside = [];
 /** @type {HTMLLinkElement | null} */
@@ -123,7 +126,7 @@ export function applyPageIcon(url) {
         return;
     }
     // A tab keeps the last icon it was given until it gets another: without one of the installation, a blank one
-    if (setAside.length === 0 && !head.querySelector('link[rel="icon"]')) setAside = [link('data:,')];
+    if (setAside.length === 0 && !head.querySelector('link[rel="icon"]')) setAside = [link(BLANK_ICON)];
     setAside.forEach(node => head.appendChild(node));
     setAside = [];
 }

@@ -1,4 +1,5 @@
 import pathutils from './pathutils';
+import { noteRootAddress } from '@/libs/branding/sharedOrigin';
 import { Entry } from './entry';
 import { ApiError } from './apiError';
 import { failureMessageOf, isJsonType } from './http/httpClient';
@@ -474,7 +475,10 @@ export default class Dataset {
 
     /** @param {{signal?: AbortSignal}} [options] */
     async info(options = {}) {
-        return this.registry.getRequest(`${this.baseApi}`, options);
+        const entries = await this.registry.getRequest(`${this.baseApi}`, options);
+        // What is copied or shared of this dataset takes the address its root entry names
+        noteRootAddress(this, entries?.[0]);
+        return entries;
     }
 
     /** The share links of the dataset, newest first: read as they are now, another editor may have changed them. */

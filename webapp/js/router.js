@@ -7,6 +7,7 @@ import { releaseHiddenRouteInstances } from '@/libs/routeInstances';
 import { notify } from '@/libs/notify';
 import { DATASET_ROOT_ROUTE, DATASET_FOLDER_ROUTE } from '@/libs/dataset/datasetLinks';
 import { SHARE_ROUTE } from '@/libs/shareLinks/shareAddresses';
+import { outsideSite } from '@/libs/branding/site';
 
 // Lazy-loaded route components
 const ViewDataset = () => import(/* webpackChunkName: "dataset" */ '@/features/dataset/ViewDataset.vue');
@@ -32,6 +33,7 @@ const SharePage = () => import(/* webpackChunkName: "share" */ '@/features/share
 
 const PeoplePage = () => import(/* webpackChunkName: "people" */ '@/features/team/PeoplePage.vue');
 const InvitePage = () => import(/* webpackChunkName: "invite" */ '@/features/team/InvitePage.vue');
+const SitesPage = () => import(/* webpackChunkName: "admin" */ '@/features/admin/SitesPage.vue');
 const BrandingPage = () => import(/* webpackChunkName: "branding" */ '@/features/branding/BrandingPage.vue');
 
 // Header loaded eagerly (used on every page)
@@ -165,6 +167,7 @@ export function createAppRouter(embed = false) {
         { path: '/admin/jobs/:tab?', name: 'AdminJobs', components: viewsFor(AdminJobs), meta: { title: 'Jobs', requiresAdmin: true, onePage: true } },
         // The task list moved to a tab of the Jobs console: old links keep their query and hash
         { path: '/admin/tasks', redirect: { path: '/admin/jobs/tasks' } },
+        { path: '/admin/sites', name: 'AdminSites', components: viewsFor(SitesPage), meta: { title: 'Sites', requiresAdmin: true } },
         { path: '/admin/config', name: 'AdminConfig', components: viewsFor(AdminConfig), meta: { title: 'Configuration', requiresAdmin: true } },
         { path: '/account', name: 'Account', components: viewsFor(Account), meta: { title: 'Account', requiresAuth: true } },
         { path: '/', name: 'LoginHome', components: viewsFor(Login), meta: { title: 'Login' } },
@@ -176,17 +179,22 @@ export function createAppRouter(embed = false) {
         routes
     });
 
+    /** The "not found" page at the address asked for. @param {import('vue-router').RouteLocationNormalized} to */
+    const notFound = to => ({ name: 'NotFound', params: { pathMatch: to.path.split('/').slice(1) }, query: to.query, hash: to.hash });
+
     router.beforeEach((to, from) => {
         // An embedded page shows a viewer and nothing else: no sign-in, no account, no administration. The refusal
         // comes before the session guard, so an embedded Login or admin page is never even offered
-        if (embed && !isEmbeddable(to)) {
-            return { name: 'NotFound', params: { pathMatch: to.path.split('/').slice(1) }, query: to.query, hash: to.hash };
-        }
+        if (embed && !isEmbeddable(to)) return notFound(to);
         // Views refine the title after load; a change of query or hash on the same page must keep it.
         const title = navigationTitle(to, from);
         if (title) setTitle(title);
         return guard(to, useAuthStore());
     });
+
+    // On the custom subdomain of a customer, a page of anything else is not there. After the session guard: the
+    // question is asked as who the user is
+    router.beforeResolve(async to => (await outsideSite(to) ? notFound(to) : true));
 
     // The one-shot notices (why the app brought the user here): shown once, then removed
     router.afterEach((to, from, failure) => {

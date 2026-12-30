@@ -87,7 +87,7 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
     const { org, ds: slug } = route.params;
     const ds = reg.Organization(String(org)).Dataset(String(slug));
     // The header's breadcrumb names the dataset from its root entry, as on the dataset page
-    const { readRoot, endBrandWait } = usePageRoot(ds);
+    const { readRoot, settleRoot } = usePageRoot(ds);
     const linked = !!tokenFor({ org: String(org), ds: String(slug) });
     // The root entry read ahead of everything else, for a dataset with a remembered link
     /** @type {any[]|null} */
@@ -156,7 +156,7 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         // Null: the page is leaving, and keeps its loading indicator
         if (loaded !== null) {
             loading.value = false;
-            endBrandWait();
+            settleRoot();
         }
         return !!loaded;
     });

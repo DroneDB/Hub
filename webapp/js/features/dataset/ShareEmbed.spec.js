@@ -21,6 +21,7 @@ vi.mock('ddb', async importOriginal => {
 
 const { default: ShareEmbed } = await import('./ShareEmbed.vue');
 const { VIEWER_ONLY_HELP } = await import('@/libs/views/viewLinks');
+const { noteRootAddress } = await import('@/libs/branding/sharedOrigin');
 
 const WindowStub = { props: ['title', 'sizeClass', 'fixedSize'], template: '<div :data-size-class="sizeClass"><h1 data-title>{{ title }}</h1><slot /><slot name="footer" /></div>' };
 const photo = { path: 'ddb://h/org/ds/a.jpg', entry: { path: 'a.jpg', type: ddb.entry.type.GEOIMAGE } };
@@ -104,6 +105,19 @@ describe('ShareEmbed', () => {
         await flushPromises();
         expect(h.dataset.setVisibility).toHaveBeenCalledWith(ddb.Visibility.UNLISTED);
         expect(document.body.textContent).not.toContain('This dataset is Private');
+    });
+
+    it('gives the addresses of the customer\'s site when the dataset has one, and says who sees the brand', async () => {
+        visibility = ddb.Visibility.UNLISTED;
+        h.dataset.info = vi.fn(async () => {
+            const root = { properties: { ...rootEntry().properties, brand: { id: 'a', address: 'https://acme.dronedb.app' } } };
+            noteRootAddress(h.dataset, root);
+            return [root];
+        });
+        await open(ortho);
+        expect(linkInput().value).toContain('https://acme.dronedb.app/r/org/ds/view/');
+        expect(document.body.querySelector('[data-testid="share-site-note"]').textContent).toContain('People see this page with your brand.');
+        noteRootAddress(h.dataset, null);
     });
 
     it('names the item in the title: the file, or the folder', async () => {

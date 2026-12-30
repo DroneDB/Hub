@@ -5,7 +5,7 @@
  */
 import { watch } from 'vue';
 import { brandScope } from './pageBrand';
-import { applyPageIcon, installationVersion } from '@/libs/hubBranding';
+import { applyPageIcon, BLANK_ICON, installationVersion } from '@/libs/hubBranding';
 import { setTitleBrand } from '@/libs/utils';
 import { applyBrandTheme } from './brandTheme';
 
@@ -20,10 +20,11 @@ export function startPageBrand(store, router, { embed }) {
     const stops = [
         watch(() => brandScope(router.currentRoute.value), scope => store.setScope(scope), { immediate: true }),
         // The installation too: its options were read again, and their title and icon are on the page now
-        watch([() => store.brand, installationVersion], ([brand]) => {
+        watch([() => store.brand, () => store.pending, installationVersion], ([brand, pending]) => {
             applyBrandTheme(brand?.accentColor);
-            setTitleBrand(brand?.name ?? null);
-            applyPageIcon(brand?.iconUrl ?? null);
+            // While the brand is not known, neither the title nor the icon of the tab names anybody
+            setTitleBrand(brand?.name ?? null, pending);
+            applyPageIcon(pending ? BLANK_ICON : brand?.iconUrl ?? null);
         }, { immediate: true })
     ];
     return () => stops.forEach(stop => stop());

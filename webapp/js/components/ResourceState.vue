@@ -51,6 +51,7 @@ import reg from '@/libs/api/sharedRegistry';
 import { setTitle } from '@/libs/utils';
 import { homeLocation, loginLocation } from '@/libs/authRoutes';
 import { myOrganizationSlug } from '@/libs/defaultOrganization';
+import { currentSite } from '@/libs/branding/site';
 import { currentPath } from '@/libs/routeQuery';
 import { LoadErrorKind } from '@/libs/ddb/apiError';
 import { busyLabel, busyPageText } from '@/libs/dataset/busyReason';
@@ -131,8 +132,8 @@ const icon = computed(() => ({
 // The organization the link to the user's own datasets names (one-organization installs: that one): the user name, as
 // finding the default organization takes a request, which waits for the click (openMyDatasets)
 function myOrganization() {
-    // A guest owns no organization that is open
-    if (!signedIn() || reg.account?.value?.guest) return null;
+    // A guest owns no organization that is open; on a customer's site the list of its organizations is the way
+    if (!signedIn() || reg.account?.value?.guest || currentSite()) return null;
     const single = globalThis.HubOptions?.singleOrganization;
     return single !== undefined ? single : (reg.getUsername?.() || null);
 }

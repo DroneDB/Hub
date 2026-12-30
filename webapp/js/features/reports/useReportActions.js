@@ -68,7 +68,7 @@ export function useReportActions({ dataset, org, ds, dialogs, router, route = us
     const share = report => dialogs.open(ShareEmbed, { page: { dataset, item: reportShareItem({ org, ds }, report) } });
 
     /** @param {{ uid: string, name: string }} report */
-    const copyLink = report => copyLinkWithNotice(absoluteUrl(urlOf(report.uid)), notify, report.name);
+    const copyLink = report => copyLinkWithNotice(absoluteUrl(urlOf(report.uid), { org, ds }), notify, report.name);
 
     /**
      * The editor: a report is stored and, once the user has seen the result, the page moves to it (a new report) or

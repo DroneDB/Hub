@@ -201,6 +201,7 @@ import { useChoicePreference } from '@/composables/usePreference';
 import { PREF } from '@/libs/preferences';
 import { APPEARANCES, stepAppearance } from '@/libs/colorScheme';
 import { useBrandStore } from '@/stores/brand';
+import { currentSite, ownsSite } from '@/libs/branding/site';
 import { maySeeBranding } from '@/libs/branding/access';
 import { myOrganizationSlug } from '@/libs/defaultOrganization';
 
@@ -267,6 +268,8 @@ export default {
             menuOpen: false,
             // "My datasets" is reading the organizations
             openingMyDatasets: false,
+            // On a customer's site: the signed-in user is the customer
+            siteOwner: false,
             // The menu of a visitor who is not signed in (theme, legal pages) is open
             visitorMenuOpen: false,
             usersManagement: false,
@@ -309,13 +312,20 @@ export default {
         guest: function () {
             return !!this.account?.guest;
         },
+        // On a customer's site, the pages about an account are the customer's only
         branding: function () {
-            return maySeeBranding(!!useAuthStore().feature(Features.BRANDING), this.account);
+            return this.ownAccountHere && maySeeBranding(!!useAuthStore().feature(Features.BRANDING), this.account);
+        },
+        ownAccountHere: function () {
+            return !currentSite() || this.siteOwner;
+        },
+        sites: function () {
+            return !!(this.featuresVersion, reg.features?.value(Features.SITE_DOMAIN));
         },
         // The customer's brand on the page, null for the installation's (stores/brand.js)
         ...mapState(useBrandStore, { brand: 'brand', brandPending: 'pending', headerBrand: 'header' }),
         people: function () {
-            return maySeePeople(!!useAuthStore().feature(Features.INVITATIONS), this.account);
+            return this.ownAccountHere && maySeePeople(!!useAuthStore().feature(Features.INVITATIONS), this.account);
         },
         hasLegalLinks: function () {
             return legalLinks().length > 0;
@@ -434,6 +444,7 @@ export default {
                 fileUploads: this.fileUploads,
                 people: this.people,
                 branding: this.branding,
+                sites: this.sites,
                 guest: this.guest,
                 storage: this.storageInfo,
                 versions: this.versions,
@@ -448,6 +459,7 @@ export default {
                     preferences: () => this.openPreferences(),
                     users: () => this.manageUsers(),
                     jobs: () => this.adminJobs(),
+                    sites: () => this.$router.push({ name: 'AdminSites' }),
                     config: () => this.adminConfig(),
                     logout: () => this.logout()
                 }
@@ -473,6 +485,7 @@ export default {
     },
     watch: {
         loggedIn: function (loggedIn) {
+            this.readSiteOwner();
             if (loggedIn) {
                 this.refreshStorageInfo();
                 this.openPreferencesFromLink();
@@ -522,6 +535,7 @@ export default {
         this.refreshStorageInfo();
         this.checkUserManagement();
         this.openPreferencesFromLink();
+        this.readSiteOwner();
     },
     beforeUnmount: function () {
 
@@ -532,6 +546,10 @@ export default {
     methods: {
         handleStorageInfoDialogClose: function () {
             this.storageInfoDialogOpen = false;
+        },
+
+        readSiteOwner: async function () {
+            this.siteOwner = !!currentSite() && this.loggedIn && await ownsSite();
         },
 
         refreshStorageInfo: async function () {
@@ -554,8 +572,8 @@ export default {
             }
             // A one-organization install: its datasets are home
             const home = homeLocation();
-            // A guest owns no organization that is open: the list of the ones they belong to
-            if (home.name === 'Datasets' || this.guest) {
+            // A guest owns no organization that is open, and a customer's site has its own list: the list
+            if (home.name === 'Datasets' || this.guest || currentSite()) {
                 this.$router.push(home);
                 return;
             }

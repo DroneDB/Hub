@@ -117,7 +117,7 @@ export function useReport({ org, ds, uid }) {
         const routes = new Map(await Promise.all(others.map(async file => /** @type {const} */ ([file, await findOwnerRoute(dataset, file)]))));
         const viewerUrl = itemViewerUrls({ dataset: { org, ds }, cover: definition.cover, coverState: cover.state, ownerRoutes: routes });
 
-        const pageUrl = absoluteUrl(reportUrl({ org, ds }, uid));
+        const pageUrl = absoluteUrl(reportUrl({ org, ds }, uid), { org, ds });
         model.value = buildReportModel({
             definition, sources, settings, coverView: cover, layerInfo, datasetName,
             units: getPref(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]) === 'imperial' ? 'imperial' : 'metric',

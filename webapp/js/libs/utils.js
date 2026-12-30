@@ -4,19 +4,28 @@ import { formatBytes, formatTimeAgo } from './format';
 let pageTitle = null;
 /** The name of the brand the page shows in place of the installation's */
 let brandName = null;
+/** The brand of the page is not known yet: the title names none */
+let brandUnknown = false;
 
 const titleSuffix = () => brandName || HubOptions.appName || "DroneDB";
+const titleOf = title => (brandUnknown ? title : `${title} - ${titleSuffix()}`);
 
 export function setTitle(title) {
     pageTitle = title;
-    document.title = `${title} - ${titleSuffix()}`;
+    document.title = titleOf(title);
 }
 
-/** Names the pages after the brand `name`, or after the installation again (null). @param {string|null} name */
-export function setTitleBrand(name) {
-    if (!name && !brandName) return;
+/**
+ * Names the pages after the brand `name`, after the installation again (null), or after nobody while the brand is not
+ * known yet (`unknown`).
+ * @param {string|null} name @param {boolean} [unknown]
+ */
+export function setTitleBrand(name, unknown = false) {
+    if (!name && !brandName && unknown === brandUnknown) return;
     brandName = name || null;
-    document.title = pageTitle ? `${pageTitle} - ${titleSuffix()}` : titleSuffix();
+    brandUnknown = unknown;
+    if (pageTitle) document.title = titleOf(pageTitle);
+    else if (!unknown) document.title = titleSuffix();
 }
 
 /** decodeURIComponent that keeps the text as it is when it is not valid percent-encoding (a raw `%` in a value). @param {string} text */

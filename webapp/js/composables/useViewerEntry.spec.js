@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import ddb from 'ddb';
@@ -90,28 +90,33 @@ describe('useViewerEntry from the route', () => {
         expect(session.rootEntry).toBeNull();
     });
 
-    it('says the brand the root entry carries, and that there is none when it gives up before reading the entry', async () => {
+    it('says the brand the root entry carries, reading it also when it gives up before; a passing failure says nothing', async () => {
         const brand = { id: 'b1', name: 'Acme' };
+        const said = () => pageAnswer.value?.brand;
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        // A visitor
+        dataset.registry = { isLoggedIn: () => false, invalidateCache: () => {} };
+        onTestFinished(() => { delete dataset.registry; });
         dataset.info.mockResolvedValue([{ path: '', properties: { brand, permissions: { canRead: true } } }]);
-        await useViewerEntry({ title: 'Map' }).entryLoaded;
-        expect(pageAnswer.value).toEqual({ scope: 'o/d', brand, signedInToo: false });
-
-        // A file that is not there: the page stops before the root entry, and keeps what was said of this dataset
+        // A file that is not there: the page stops before the root entry, and reads it to know whose dataset this is
         dataset.listOne.mockRejectedValue(new Error('No such file'));
         await useViewerEntry({ title: 'Map' }).entryLoaded;
-        expect(pageAnswer.value.brand).toBe(brand);
+        await vi.waitFor(() => expect(pageAnswer.value).toEqual({ scope: 'o/d', brand, signedInToo: false }));
+
+        // A passing failure keeps what was said, and says nothing where nothing was
+        dataset.listOne.mockImplementation(async path => entryOf(path));
+        dataset.info.mockRejectedValue(new ApiError('Busy', 409));
+        await useViewerEntry({ title: 'Map' }).entryLoaded;
+        expect(said()).toBe(brand);
+        pageAnswer.value = null;
+        await useViewerEntry({ title: 'Map' }).entryLoaded;
+        expect(pageAnswer.value).toBeNull();
 
         // A refusal takes it away: whoever may not read the dataset sees no brand of it
-        dataset.listOne.mockImplementation(async path => entryOf(path));
+        pageAnswer.value = { scope: 'o/d', brand, signedInToo: false };
         dataset.info.mockRejectedValue(new ApiError('Forbidden', 403));
-        vi.spyOn(console, 'warn').mockImplementation(() => {});
         await useViewerEntry({ title: 'Map' }).entryLoaded;
-        expect(pageAnswer.value.brand).toBeNull();
-
-        pageAnswer.value = null;
-        dataset.listOne.mockRejectedValue(new Error('No such file'));
-        await useViewerEntry({ title: 'Map' }).entryLoaded;
-        expect(pageAnswer.value).toEqual({ scope: 'o/d', brand: null, signedInToo: false });
+        expect(said()).toBeNull();
     });
 
     it('does not put a root entry in the session when the dataset answers after the viewer went', async () => {

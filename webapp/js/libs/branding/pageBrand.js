@@ -44,12 +44,3 @@ export function brandScope(route) {
 export function setPageBrand(scope, brand, { signedInToo = false } = {}) {
     pageAnswer.value = { scope, brand: brand ?? null, signedInToo };
 }
-
-/**
- * The page cannot say (its dataset did not load): the installation's brand shows, unless this address already has an
- * answer, which stays.
- * @param {string} scope
- */
-export function endPageBrand(scope) {
-    if (pageAnswer.value?.scope !== scope) setPageBrand(scope, null);
-}

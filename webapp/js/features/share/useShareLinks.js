@@ -14,9 +14,10 @@ import { shareAddressOf } from '@/libs/shareLinks/shareItems';
  * Copies the address of a link, for the item when there is one, and says so.
  * @param {import('@/libs/shareLinks/linkForm').ShareLink} link
  * @param {import('@/libs/shareLinks/shareItems').ShareItem | null} item
+ * @param {any} dataset  the ddb dataset of the link
  * @param {{ success: Function, error: Function }} notify
  */
-export const copyShareLink = (link, item, notify) => copyLinkWithNotice(shareAddressOf(link.token, item), notify, linkLabel(link));
+export const copyShareLink = (link, item, dataset, notify) => copyLinkWithNotice(shareAddressOf(link.token, item, dataset), notify, linkLabel(link));
 
 /** @param {any} dataset  the ddb dataset */
 export function useShareLinks(dataset) {

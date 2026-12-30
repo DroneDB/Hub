@@ -15,7 +15,7 @@ vi.mock('@/libs/branding/brandTheme', () => ({ applyBrandTheme: h.theme }));
 
 const { useBrandStore } = await import('./brand');
 const { startPageBrand } = await import('@/libs/branding/startPageBrand');
-const { endPageBrand, inviteScope, pageAnswer, setPageBrand } = await import('@/libs/branding/pageBrand');
+const { inviteScope, pageAnswer, setPageBrand } = await import('@/libs/branding/pageBrand');
 const { setTitle } = await import('@/libs/utils');
 
 const ACME = { id: 'a', name: 'Acme', logoUrl: '/brands/a/logo?v=1', logoDarkUrl: null, iconUrl: '/brands/a/icon', accentColor: '#0f766e', poweredBy: true };
@@ -70,8 +70,9 @@ describe('the brand a visitor sees', () => {
 
         await go('/r/bolt/yard');
         expect(store.pending).toBe(true);
-        expect([store.brand, ...shown()]).toEqual([null, 'Hub', 'Pit - Hub', null]);
-        expect(icons()).not.toContain('/brands/a/icon');
+        // Neither the title nor the icon names anybody meanwhile
+        expect([store.brand, ...shown()]).toEqual([null, 'Hub', 'Pit', null]);
+        expect(icons()).toEqual(['data:,']);
 
         await said('bolt/yard', BOLT);
         expect(shown()).toEqual(['Bolt', 'Pit - Bolt', '#facc15']);
@@ -81,17 +82,12 @@ describe('the brand a visitor sees', () => {
         expect(shown()).toEqual(['Hub', 'Pit - Hub', null]);
     });
 
-    it('is the installation\'s for a dataset that did not load, and a later failed read keeps what was said', async () => {
+    it('is the installation\'s for a dataset that has no brand, or that may not be read', async () => {
         await start();
         await go('/r/acme/pit');
-        endPageBrand('acme/pit');
-        await nextTick();
-        expect([store.pending, store.brand]).toEqual([false, null]);
-
-        await said('acme/pit', ACME);
-        endPageBrand('acme/pit');
-        await nextTick();
-        expect(store.brand).toStrictEqual(ACME);
+        setTitle('Pit');
+        await said('acme/pit', null);
+        expect([store.pending, store.brand, document.title]).toEqual([false, null, 'Pit - Hub']);
     });
 });
 

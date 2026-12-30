@@ -42,10 +42,11 @@ import { APPEARANCES } from '@/libs/colorScheme';
  * @property {boolean} [people]  the user has the People page (libs/team/access.js)
  * @property {boolean} [branding]  the user has the Branding page (libs/branding/access.js)
  * @property {boolean} [guest]  an account without a plan: it has no storage of its own
+ * @property {boolean} [sites]  the server has custom subdomains: an administrator has the list of them
  * @property {StorageInfo|null} storage  null: not read, or hidden
  * @property {Versions|null} [versions]  the running versions (an administrator sees them, with System health)
  * @property {string} [appearance]  the Appearance choice in force (System, Light, Dark), which the Theme row names
- * @property {Record<'myDatasets'|'upload'|'people'|'branding'|'storage'|'account'|'preferences'|'users'|'jobs'|'config'|'logout', () => void>} run
+ * @property {Record<'myDatasets'|'upload'|'people'|'branding'|'storage'|'account'|'preferences'|'users'|'jobs'|'sites'|'config'|'logout', () => void>} run
  *   what each entry does
  */
 
@@ -110,14 +111,14 @@ export function themeEntry(appearance) {
 /**
  * The user menu, in groups. The first entry names the user (disabled). The Account group has the user's datasets,
  * Upload (unless creating datasets is off), their storage (not for a guest), People and Branding (for an owner of organizations), My Account (a local user), Theme, Preferences and Logout; the
- * Administration group, for an administrator, has Users (local authentication), Jobs, Configuration, and the
+ * Administration group, for an administrator, has Users (local authentication), Jobs, Sites (custom subdomains), Configuration, and the
  * Hangfire, API documentation and System health pages, which open in a new tab (their names say so), and the
  * running versions on a line of their own.
  * @param {MenuState} state
  * @returns {MenuItem[]}  empty when nobody is signed in
  */
 export function userMenuItems(state) {
-    const { loggedIn, username, isAdmin, accountManagement, usersManagement, fileUploads, people, branding, guest, storage, versions, appearance, run } = state;
+    const { loggedIn, username, isAdmin, accountManagement, usersManagement, fileUploads, people, branding, guest, sites, storage, versions, appearance, run } = state;
     if (!loggedIn) return [];
 
     /** @type {MenuItem[]} */
@@ -144,6 +145,7 @@ export function userMenuItems(state) {
         const admin = [];
         if (usersManagement) admin.push({ label: 'Manage Users', icon: 'fa-solid fa-users', command: run.users });
         admin.push({ label: 'Jobs', icon: 'fa-solid fa-list-check', command: run.jobs });
+        if (sites) admin.push({ label: 'Sites', icon: 'fa-solid fa-globe', command: run.sites });
         admin.push({ label: 'Configuration', icon: 'fa-solid fa-gear', command: run.config });
         admin.push(externalEntry('Hangfire', 'fa-solid fa-fire', '/hangfire'));
         admin.push(externalEntry('API Docs', 'fa-solid fa-code', '/scalar/v1'));

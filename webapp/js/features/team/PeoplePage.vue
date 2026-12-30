@@ -5,15 +5,10 @@
         <ResourceState v-else-if="state === 'absent'" kind="not-found" resource="page" :name="route.path" />
 
         <template v-else>
-            <div class="people-header">
-                <span class="people-icon d-none d-sm-flex" aria-hidden="true"><i class="fa-solid fa-users" /></span>
-                <div class="people-identity">
-                    <h1>People</h1>
-                    <p class="people-description d-none d-sm-block">Everyone who can work on your organizations.</p>
-                </div>
+            <PageHeading title="People" description="Everyone who can work on your organizations." icon="fa-solid fa-users">
                 <ActionButton v-if="state === 'ready' && data" icon="fa-solid fa-user-plus" label="Invite" show-label data-invite
                               :disabled="!!inviteBlocked" :disabled-reason="inviteBlocked" @click="openInvite()" />
-            </div>
+            </PageHeading>
 
             <PlanFeatureNotice v-if="state === 'noTeam'" title="Work with colleagues and clients" :points="TEAM_POINTS" />
 
@@ -50,7 +45,7 @@
                             <PlacesNotice :limits="data.limits" class="mb-3" />
 
                             <div v-if="onlyOwner" class="people-empty">
-                                <span class="people-icon" aria-hidden="true"><i class="fa-solid fa-user-plus" /></span>
+                                <span class="icon-tile" aria-hidden="true"><i class="fa-solid fa-user-plus" /></span>
                                 <h2>Invite your first person</h2>
                                 <p>Add colleagues who edit, and clients who only view. They do not need a plan of their own.</p>
                                 <ActionButton icon="fa-solid fa-user-plus" label="Invite" show-label
@@ -89,6 +84,7 @@ import TabList from '@/components/HubTabList.js';
 import ActionButton from '@/components/ActionButton.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import EmptyState from '@/components/EmptyState.vue';
+import PageHeading from '@/components/PageHeading.vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import MessageBox from '@/components/MessageBox.vue';
 import PlanFeatureNotice from '@/components/PlanFeatureNotice.vue';
@@ -255,48 +251,6 @@ onMounted(async () => {
 <style scoped>
 .people-page {
     padding-block: var(--ddb-spacing-md);
-}
-
-.people-header {
-    display: flex;
-    align-items: center;
-    gap: var(--ddb-spacing-md);
-    padding-bottom: var(--ddb-spacing-md);
-}
-
-.people-identity {
-    flex: 1;
-    min-width: 0;
-}
-
-.people-identity h1 {
-    margin: 0;
-}
-
-.people-description {
-    margin: 0;
-    color: var(--ddb-text-secondary);
-    font-size: var(--ddb-font-size-sm);
-}
-
-.people-icon {
-    flex: none;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 3rem;
-    height: 3rem;
-    border-radius: var(--ddb-radius-md);
-    background: var(--p-primary-50);
-    color: var(--p-primary-color);
-    font-size: var(--ddb-font-size-lg);
-}
-
-/* The line under the heading; a phone has the room for the content only */
-@media only screen and (min-width: 576px) {
-    .people-header {
-        border-bottom: var(--ddb-border-width) solid var(--ddb-border-separator);
-    }
 }
 
 .people-empty {

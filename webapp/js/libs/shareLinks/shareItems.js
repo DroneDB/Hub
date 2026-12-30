@@ -9,6 +9,7 @@ import { datasetUrl } from '@/libs/dataset/datasetLinks';
 import { defaultViewFor } from '@/libs/openItemDefaults';
 import { fileViewUrl, reportUrl, savedViewUrl, viewerUrl } from '@/libs/views/viewLinks';
 import { shareLinkPath } from './shareAddresses';
+import { sharedOrigin } from '@/libs/branding/sharedOrigin';
 
 /**
  * @typedef {object} ShareItem
@@ -75,7 +76,8 @@ export function mapShareItem(dataset, { uid, path = '' }, viewName) {
  * The address of a link to copy: for the item, or for the dataset when there is none.
  * @param {string} token
  * @param {ShareItem | null | undefined} [item]
+ * @param {{ org?: string, ds?: string }} [dataset]  the dataset of the link: its site gives the origin
  */
-export function shareAddressOf(token, item) {
-    return shareLinkPath(token, item?.address, { select: item?.select, baseUrl: window.location.origin });
+export function shareAddressOf(token, item, dataset) {
+    return shareLinkPath(token, item?.address, { select: item?.select, baseUrl: sharedOrigin(dataset) });
 }

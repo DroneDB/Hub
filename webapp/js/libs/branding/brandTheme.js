@@ -65,9 +65,43 @@ export function brandPreset(colors) {
     });
 }
 
+/** The surfaces that are dark in both themes, as css/app.scss names them for the focus ring, and the panels over the map. */
+const DARK_SURFACES = ['.viewer-shell.dark', '.video-lightbox-overlay', '.lightbox-toolbar-extra', '.split-overlay', '.analysis-panel', '.map-bottom-panel'];
+/** What is inside one of them and takes the colours of the page: the bar, the settings and the page state of a viewer. */
+const PAGE_BOXES = ['.viewer-shell.dark .viewer-bar', '.viewer-shell.dark .viewer-settings-panel', '.viewer-shell.dark .resource-state'];
+
+/**
+ * What the components and the links draw with on a surface of one theme. Custom properties are worked out where they are
+ * declared, so a surface of another theme than the page declares each of them again.
+ * @param {BrandColors} colors @param {'light'|'dark'} theme
+ */
+function surfaceTokens(colors, theme) {
+    const { text, textHover, textActive, edge } = colors[theme];
+    /** @type {Record<string, string>} */
+    const tokens = {
+        '--ddb-link': text,
+        '--ddb-link-hover': textHover,
+        'accent-color': text,
+        '--p-primary-color': text,
+        '--p-primary-hover-color': textHover,
+        '--p-primary-active-color': textActive,
+        '--p-primary-contrast-color': SURFACES[theme].onText,
+        '--p-button-link-color': text,
+        '--p-button-link-hover-color': textHover,
+        '--p-button-link-active-color': textActive
+    };
+    for (const kind of ['primary', 'info']) {
+        for (const state of ['', '-hover', '-active']) tokens[`--p-button-${kind}${state}-border-color`] = edge;
+        tokens[`--p-button-text-${kind}-color`] = text;
+        tokens[`--p-button-outlined-${kind}-color`] = text;
+        tokens[`--p-button-outlined-${kind}-border-color`] = text;
+    }
+    return tokens;
+}
+
 /**
  * The tokens of css/_variables.scss that follow the accent colour. The map and the analysis panels keep the blue: the
- * tokens are set back on them.
+ * tokens are set back on them. The surfaces that are dark in both themes take the shades of the dark theme.
  * @param {BrandColors} colors
  */
 export function brandStyles(colors) {
@@ -97,8 +131,20 @@ export function brandStyles(colors) {
             '--ddb-selected-active-bg': tint(dark.text, 24),
             '--ddb-link-on-tint': scale[200]
         }),
-        keep(':root:root', 500, 600),
-        keep(`:root:root.${DARK_CLASS}`, 400, 300)
+        // Their buttons, links, spinners and check boxes: the shades of the dark theme. The analysis panels keep the blue
+        // of --ddb-primary (below)
+        block(DARK_SURFACES.map(surface => `:root:root ${surface}`).join(', '), {
+            ...surfaceTokens(colors, 'dark'),
+            '--ddb-primary': dark.text,
+            '--ddb-primary-hover': dark.textHover
+        }),
+        block(PAGE_BOXES.map(box => `:root:root:not(.${DARK_CLASS}) ${box}`).join(', '), {
+            ...surfaceTokens(colors, 'light'),
+            '--ddb-primary': light.text,
+            '--ddb-primary-hover': light.textHover
+        }),
+        keep(':root:root:root', 500, 600),
+        keep(`:root:root:root.${DARK_CLASS}`, 400, 300)
     ].join('\n');
 }
 

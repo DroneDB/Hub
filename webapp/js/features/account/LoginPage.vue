@@ -6,7 +6,7 @@
             </div>
             <div v-else>
                 <h1>Welcome Back</h1>
-                <p>Sign in with your credentials</p>
+                <p>{{ site ? `Sign in to ${site.name}` : 'Sign in with your credentials' }}</p>
                 <!-- Why the app brought the user here (the one-shot notice) -->
                 <MessageBox v-if="noticeText" severity="info" class="login-notice">{{ noticeText }}</MessageBox>
                 <Card>
@@ -77,6 +77,7 @@ import { waitText } from '@/libs/http/retryAfter';
 import { mapStores } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { Features } from '@/libs/features';
+import { currentSite } from '@/libs/branding/site';
 import { NOTICE_QUERY, Notice, homeLocation, isAppPath, noticeText, parseNotice, withoutNotice } from '@/libs/authRoutes';
 
 /**
@@ -148,8 +149,13 @@ export default {
         passwordResetUrl: function () {
             return HubOptions.passwordResetUrl;
         },
+        // The brand of the customer on their site, null on the main address
+        site: function () {
+            return currentSite();
+        },
+        // A new account is made at the main address, not on a customer's site
         showRegistrationLink: function() {
-            return HubOptions.showRegistrationLink !== false;
+            return HubOptions.showRegistrationLink !== false && !this.site;
         },
         // The router's query keeps the notice that the shared handler removed from the address:
         // shown on this visit of the page, not after a reload

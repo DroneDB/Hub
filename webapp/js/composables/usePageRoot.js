@@ -11,14 +11,15 @@
  * root entry tells whether the link hides the download buttons. The wait starts with the page and ends with the answer or
  * with the page. A request that fails says nothing about the link: the wait goes on, for a later read to end.
  *
- * The root entry also says the brand of the owner of the dataset (libs/branding/pageBrand.js). `endBrandWait()` is for a
- * page that gave up before it read the root entry: the header of a visitor waits for that answer.
+ * The root entry also says the brand of the owner of the dataset (libs/branding/pageBrand.js), which the header of a
+ * visitor waits for. A read that fails for a passing reason says nothing: the header keeps waiting, or keeps the brand it
+ * had. `settleRoot()` is for a page that gave up before it read the root entry: a visitor's header waits for it.
  */
 import { onBeforeUnmount } from 'vue';
 import { readPageRoot } from '@/libs/shareLinks/linkSession';
 import { tokenFor } from '@/libs/shareLinks/tokenMemory';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
-import { endPageBrand, setPageBrand } from '@/libs/branding/pageBrand';
+import { setPageBrand } from '@/libs/branding/pageBrand';
 
 /** @param {any} dataset  the ddb Dataset */
 export function usePageRoot(dataset) {
@@ -29,6 +30,7 @@ export function usePageRoot(dataset) {
     /** @type {any} */
     let shown = null;
     let gone = false;
+    let asked = false;
 
     const waitForLink = () => { if (tokenFor(dataset)) session.waitForRoot(page); };
 
@@ -44,16 +46,14 @@ export function usePageRoot(dataset) {
      * @returns {Promise<any[]|null>}  as readPageRoot
      */
     async function readRoot(options) {
+        asked = true;
         if (!gone) waitForLink();
         let entries;
         try {
             entries = await readPageRoot(dataset, options);
         } catch (e) {
-            if (!gone && !options?.signal?.aborted) {
-                // A refusal: whoever may not read the dataset sees no brand of it, also one said before
-                if ([401, 403, 404].includes(/** @type {any} */ (e)?.status)) setPageBrand(scope, null);
-                else endPageBrand(scope);
-            }
+            // A refusal: whoever may not read the dataset sees no brand of it, also one said before
+            if (!gone && [401, 403, 404].includes(/** @type {any} */ (e)?.status)) setPageBrand(scope, null);
             throw e;
         }
         const root = entries?.[0];
@@ -68,9 +68,10 @@ export function usePageRoot(dataset) {
         return entries;
     }
 
-    function endBrandWait() {
-        if (!gone) endPageBrand(scope);
+    function settleRoot() {
+        if (gone || asked || dataset.registry?.isLoggedIn?.() !== false) return;
+        readRoot().catch(e => console.warn('Cannot read the dataset:', e));
     }
 
-    return { readRoot, endBrandWait };
+    return { readRoot, settleRoot };
 }

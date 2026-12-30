@@ -5,18 +5,15 @@
         <ResourceState v-else-if="state === 'absent'" kind="not-found" resource="page" :name="route.path" />
 
         <template v-else>
-            <div class="top-banner branding-header">
-                <div>
-                    <h1>Branding</h1>
-                    <p class="branding-subtitle">Your name, logo and colour on the pages that you share.</p>
-                </div>
+            <PageHeading title="Branding" description="Your name, logo and colour on the pages that you share." icon="fa-solid fa-palette"
+                         class="mb-3">
                 <div v-if="editing" class="d-flex gap-2">
                     <ActionButton severity="secondary" label="Discard" show-label data-discard :disabled="!dirty || saving"
                                   disabled-reason="There are no changes" @click="form.reset()" />
                     <ActionButton icon="fa-solid fa-check" label="Save" show-label data-save :loading="saving" :disabled="!!saveReason"
                                   :disabled-reason="saveReason" @click="save" />
                 </div>
-            </div>
+            </PageHeading>
 
             <PlanFeatureNotice v-if="locked" title="Your brand on every page that you share" :points="brandingPoints"
                                detail="What you get depends on the plan." />
@@ -90,6 +87,7 @@ import DialogHost from '@/components/DialogHost.vue';
 import FieldError from '@/components/FieldError.vue';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import MessageBox from '@/components/MessageBox.vue';
+import PageHeading from '@/components/PageHeading.vue';
 import PlanFeatureNotice from '@/components/PlanFeatureNotice.vue';
 import ResourceState from '@/components/ResourceState.vue';
 import BrandColorField from './BrandColorField.vue';
@@ -164,26 +162,6 @@ onMounted(async () => {
 <style scoped>
 .branding-page {
     padding-block: var(--ddb-spacing-md);
-}
-
-.branding-header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--ddb-spacing-sm);
-    padding-bottom: var(--ddb-spacing-md);
-    border-bottom: var(--ddb-border-width) solid var(--ddb-border);
-    margin-bottom: var(--ddb-spacing-lg);
-}
-
-.branding-header h1 {
-    margin: 0;
-}
-
-.branding-subtitle {
-    margin: var(--ddb-spacing-xs) 0 0;
-    color: var(--ddb-text-secondary);
 }
 
 .branding-columns {

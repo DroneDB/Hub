@@ -5,7 +5,7 @@
             <li v-for="point in points" :key="point"><i class="fa-solid fa-check" aria-hidden="true" />{{ point }}</li>
         </ul>
         <slot />
-        <p class="plan-feature-note">Your plan does not include this.<template v-if="detail"> {{ detail }}</template></p>
+        <p class="plan-feature-note">{{ detail ? `Your plan does not include this. ${detail}` : 'Your plan does not include this.' }}</p>
         <PlansLink button />
     </section>
 </template>

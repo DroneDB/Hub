@@ -22,7 +22,8 @@ const PAGE = ['--ddb-bg', '--ddb-bg-surface'];
 const PANELS = [...PAGE, '--ddb-bg-subtle', '--ddb-bg-hover'];
 const THEMES = {
     light: { page: tokens(':root', PAGE), panels: tokens(':root', PANELS) },
-    dark: { page: tokens(':root.app-dark', PAGE), panels: tokens(':root.app-dark', PANELS) }
+    // The viewers, dark in both themes, take the shades of the dark theme
+    dark: { page: [...tokens(':root.app-dark', PAGE), ...tokens(':root', ['--ddb-viewer-bg'])], panels: tokens(':root.app-dark', PANELS) }
 };
 
 // White, black, the yellows and the greys of middle brightness (where neither white nor a dark grey reads), then a grid

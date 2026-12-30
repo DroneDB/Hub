@@ -21,6 +21,8 @@ export const SURFACES = Object.freeze({
     }),
     dark: Object.freeze({
         page: '#09090b', surface: '#18181b', ground: '#18181b', subtle: '#1f1f23', hover: '#27272a',
+        // Behind the 3D and drawing viewers, which are dark in both themes
+        viewer: '#1a1a2e',
         text: '#f4f4f5', muted: '#a1a1aa', border: '#3f3f46', onText: '#09090b'
     })
 });
@@ -90,7 +92,7 @@ function themeShades(accent, theme) {
     const on = SURFACES[theme];
     const light = theme === 'light';
     const toward = light ? BLACK : WHITE;
-    const pages = [on.page, on.surface];
+    const pages = light ? [on.page, on.surface] : [on.page, on.surface, SURFACES.dark.viewer];
     const panels = [...pages, on.subtle, on.hover];
     // The tints of a selected row and of a selected row with the focus: the light theme takes them from the accent colour,
     // the dark one from the shade itself, seen through

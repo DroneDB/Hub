@@ -13,6 +13,8 @@ export const Features = {
     BRANDING: 'branding',
     // On a custom subdomain of a customer: the brand of the customer, else null
     SITE: 'site',
+    // On a custom subdomain: the origin of the main address of the installation
+    MAIN_ADDRESS: 'mainAddress',
     // The domain of the custom subdomains, such as 'dronedb.app'; null without them
     SITE_DOMAIN: 'siteDomain',
     // Who may add a member by user name: 'managers' (whoever manages the members) or 'administrators' (of the server)

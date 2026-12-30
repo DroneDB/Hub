@@ -63,7 +63,7 @@ import PlansLink from '@/components/PlansLink.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialogs } from '@/composables/useDialogs';
 import { subdomainProblem } from '@/libs/branding/subdomain';
-import { Features } from '@/libs/features';
+import { hostOf, mainAddress } from '@/libs/branding/site';
 import { fieldErrorsOf, formMessageOf } from '@/libs/forms/serverErrors';
 import { escapeHtml } from '@/libs/sanitize';
 import reg from '@/libs/api/sharedRegistry';
@@ -106,14 +106,13 @@ const changeReason = computed(() => {
     return typed.value === current.value.name ? 'Type the new name.' : '';
 });
 
-/** The address of the installation, which keeps working; on a site of a customer the Hub does not know it. */
-const mainAddress = () => (reg.features?.value(Features.SITE) ? null : window.location.host);
 
 /** The question of a change or a removal. @param {string} change  HTML: what changes */
 function question(change) {
+    // The main address keeps working
     const main = mainAddress();
     return {
-        message: `<p><strong>${change}</strong></p>${main ? `<p>Links to ${escapeHtml(main)} continue to work.</p>` : ''}`,
+        message: `<p><strong>${change}</strong></p>${main ? `<p>Links to ${escapeHtml(hostOf(main))} continue to work.</p>` : ''}`,
         warningTitle: 'All addresses with the old name stop at once:',
         warningMessage: 'share links that you sent, open invitations, and connections from QGIS and other programs.',
         cancelText: `Keep ${current.value.name}`,

@@ -68,7 +68,7 @@ const notify = useNotify();
 const { links, error, loading, load } = useShareLinks(props.dataset);
 const active = computed(() => activeLinks(links.value ?? []));
 
-const copy = link => copyShareLink(link, props.item, notify);
+const copy = link => copyShareLink(link, props.item, props.dataset, notify);
 
 /** The window over this one adds a link: they are read again when it closes. */
 async function create() {

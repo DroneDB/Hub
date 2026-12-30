@@ -4,6 +4,7 @@
  */
 import Organization from './organization';
 import { logoProblem } from '@/libs/logoCheck';
+import { Features } from '@/libs/features';
 import { ApiError } from './apiError';
 
 /** The most the Registry takes for the logo of an organization (the logo of a report template has its own, larger limit). */
@@ -89,7 +90,9 @@ export default class OrganizationsApi {
     async getOrganizations(ownedOnly = false) {
         if (!this.registry.ensureLoggedIn()) throw new ApiError('Not signed in', 401);
         const res = await this.registry.getRequest(`/orgs${ownedOnly ? '?ownedOnly=true' : ''}`);
-        return res.map(org => new Organization(this.registry, org));
+        // On the custom subdomain of a customer, its organizations only: nothing that lists them leads elsewhere
+        const site = this.registry.features?.value?.(Features.SITE);
+        return (site ? res.filter(org => org.brandId === site.id) : res).map(org => new Organization(this.registry, org));
     }
 
     async deleteOrganization(orgSlug) {
