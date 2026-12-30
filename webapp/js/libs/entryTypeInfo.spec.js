@@ -4,6 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { createPinia, setActivePinia } from 'pinia';
 import ddb from 'ddb';
 import { getEntryTypeInfo } from './entryTypeInfo';
 import { getTypeDisplayName } from './entryTypes';
@@ -11,6 +12,9 @@ import EntryTypeInfoDialog from '@/features/dataset/explorer/EntryTypeInfoDialog
 
 const T = ddb.entry.type;
 const named = Object.values(T).filter(type => type !== T.UNDEFINED);
+
+// The page and the dialog read the session of the dataset (a share link leaves some of it out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('entry type descriptions', () => {
     it('names and describes every entry type but Undefined', () => {
@@ -24,6 +28,12 @@ describe('entry type descriptions', () => {
                 expect(list.length, `type ${type}`).toBeGreaterThan(0);
             }
             if (info.docsUrl) expect(info.docsUrl).toMatch(/^https:\/\/docs\.dronedb\.app\/docs\//);
+        }
+    });
+
+    it('advises no download where the download buttons are hidden', () => {
+        for (const type of [T.GENERIC, T.DIRECTORY]) {
+            expect(getEntryTypeInfo(type, { hideDownloads: true }).actions.join(' ')).not.toMatch(/download/i);
         }
     });
 

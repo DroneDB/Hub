@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { computed, defineComponent, h, reactive, ref, shallowRef } from 'vue';
 import PrimeVue from 'primevue/config';
+import { createPinia, setActivePinia } from 'pinia';
 import { buildReportModel } from '@/libs/reports/reportModel';
 import { NO_REF } from '@/libs/reports/reportItems';
 import { cloudFeature, definitionOf, documentOf, inputOf, mapFeature, settings, template } from '@/libs/reports/reportModel.fixtures';
@@ -19,6 +20,7 @@ vi.mock('./useReportActions', () => ({ useReportActions: () => m.actions }));
 vi.mock('@/libs/reports/photoFiles', () => ({ photoEntries: (...a) => m.photoEntries(...a) }));
 
 const { default: ReportPage } = await import('./ReportPage.vue');
+const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 
 const point = (id, ref, props = {}) => mapFeature(id, ref, 'point', { type: 'Point', coordinates: [11, 45] }, { name: `Point ${ref}`, ...props });
 const longText = '<img src=x onerror="alert(1)"> **bold** [click](javascript:alert(1)) <script>alert(2)</script>';
@@ -59,9 +61,10 @@ async function render(model, { canWrite = true, ...state } = {}) {
 }
 
 beforeEach(() => {
+    setActivePinia(createPinia());
     window.HubOptions = { appName: 'DroneDB' };
     m.route = reactive({ params: { org: 'acme', ds: 'site', uid: 'r_k3x9q2m7' }, hash: '' });
-    m.actions = { edit: vi.fn(), remove: vi.fn(async () => true) };
+    m.actions = { edit: vi.fn(), share: vi.fn(), remove: vi.fn(async () => true) };
     m.photoEntries.mockReset();
     m.push.mockReset();
     Element.prototype.scrollIntoView = vi.fn();
@@ -325,6 +328,17 @@ describe('Edit and Delete', () => {
         await wrapper.find('[data-testid="report-delete"]').trigger('click');
         await flushPromises();
         expect(m.push).not.toHaveBeenCalled();
+    });
+});
+
+describe('Share', () => {
+    it('shares the report on show, and is not offered to the visitor of a share link', async () => {
+        await render(modelOf([point('p1', '1')]), { canWrite: false });
+        await wrapper.find('[data-testid="report-share"]').trigger('click');
+        expect(m.actions.share).toHaveBeenCalledWith({ uid: 'r_k3x9q2m7', name: m.report.model.value.name });
+        useDatasetSessionStore().setRootEntry({ path: '', properties: { sharedLink: { hideDownloads: false, expiresAt: null } } });
+        await flushPromises();
+        expect(wrapper.find('[data-testid="report-share"]').exists()).toBe(false);
     });
 });
 

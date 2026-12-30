@@ -5,7 +5,9 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { SAVED_VIEWS_INFO, REPORTS_INFO, BUTTON_ICONS, GROUP_ACTION_ICONS } from './datasetGroupInfo';
+import {
+    SAVED_VIEWS_INFO, REPORTS_INFO, SHARED_SAVED_VIEWS_INFO, SHARED_REPORTS_INFO, BUTTON_ICONS, GROUP_ACTION_ICONS
+} from './datasetGroupInfo';
 import { SAVE_NEW_VIEW_ICON } from './glyphs';
 
 const source = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
@@ -22,6 +24,13 @@ describe('the dialogs about views and reports', () => {
         expect(Object.keys(reports)).toEqual(expect.arrayContaining(['New report', 'Report', 'Create report', 'Open', 'Copy Link', 'Edit',
             'Duplicate', 'Delete', 'Download PDF', 'Publish PDF']));
         expect(reports['New report']).toBe(GROUP_ACTION_ICONS.add);
+    });
+
+    it('name no button to share or to copy a link to who came by a share link', () => {
+        for (const info of [SHARED_SAVED_VIEWS_INFO, SHARED_REPORTS_INFO]) {
+            expect(buttons(info).map(b => b.label)).not.toEqual(expect.arrayContaining(['Share']));
+            expect(buttons(info).map(b => b.label)).not.toEqual(expect.arrayContaining(['Copy Link']));
+        }
     });
 
     it('show the icons the buttons of the map viewer and the report page have', () => {

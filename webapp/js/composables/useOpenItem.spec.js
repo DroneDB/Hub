@@ -3,9 +3,11 @@
  * needs; a job that succeeded can leave the build on hold, and the dialog then says so.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import ddb from 'ddb';
 import * as permissions from '@/libs/datasetPermissions';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 const actualCan = permissions.can;
 
@@ -45,8 +47,11 @@ beforeEach(() => {
     checker.check.mockReset();
     notify.success.mockReset();
     notify.warn.mockReset();
-    vi.spyOn(window, 'open').mockImplementation(() => null);
+    vi.spyOn(window, 'open').mockReset().mockImplementation(() => null);
 });
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('when the build job ends', () => {
     it('opens the viewer once the entry lists the build', async () => {
@@ -299,5 +304,24 @@ describe('the metadata.xml of a model exported in blocks', () => {
         await ctx.openItem(metadata(false));
         expect(window.open).toHaveBeenCalledTimes(1);
         expect(ctx.actions.editText).toHaveBeenCalledWith(metadata(false).entry);
+    });
+});
+
+describe('a file without a preview and a share link that hides the download buttons', () => {
+    const archive = { path: 'ddb://x/o/d/raw.zip', entry: { path: 'raw.zip', hash: 'z', type: ddb.entry.type.GENERIC } };
+
+    it.each([
+        ['is said to have none, and its address is not opened', true, 0],
+        ['opens in the browser where the link shows them', false, 1]
+    ])('%s', async (_name, hideDownloads, windows) => {
+        notify.info.mockReset();
+        useDatasetSessionStore().setRootEntry({ path: 'ddb://x/o/d', properties: { sharedLink: { hideDownloads, expiresAt: null } } });
+        const { openItem } = useOpenItem({
+            dataset: { name: 'ds' }, route: { org: 'o', ds: 'd' }, permissions: { value: permissionsOfLevel(0) },
+            dialogs: { open: vi.fn() }, actions: { showError: vi.fn(), extract: vi.fn() }, showInLightbox: () => false, openPlantHealth: vi.fn()
+        });
+        await openItem(archive);
+        expect(window.open).toHaveBeenCalledTimes(windows);
+        expect(notify.info.mock.calls).toEqual(windows ? [] : [['This file has no preview.']]);
     });
 });

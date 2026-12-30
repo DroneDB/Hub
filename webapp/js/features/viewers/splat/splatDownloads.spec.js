@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { taskToolOffered } from '@/libs/tasks/taskTools';
 import { notify } from '@/libs/notify';
 import ddb from 'ddb';
@@ -18,6 +19,9 @@ vi.mock('@/libs/tasks/taskTools', () => ({ taskToolOffered: vi.fn(() => true) })
 
 const EXPORTABLE = { canExport: true };
 const ids = list => list.map(d => d.id);
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('the downloads of a splat by state', () => {
     it('offers the original alone for a splat that was never built', () => {
@@ -57,6 +61,7 @@ describe('the downloads of a splat by state', () => {
     it('offers nothing for no entry', () => {
         expect(splatDownloadsOf(null)).toEqual([]);
         expect(splatDownloadsOf(undefined)).toEqual([]);
+        expect(splatDownloadsOf(BUILT, { ...EXPORTABLE, hidden: true })).toEqual([]);
     });
 
     it('is built from one list, so another download is one more row', () => {

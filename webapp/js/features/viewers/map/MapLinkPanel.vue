@@ -33,6 +33,11 @@
             <p v-if="isPrivate" class="hint private-note" data-testid="map-link-private-note">
                 <i class="fa-solid fa-lock" /> Only people with access to this dataset can open this link.
             </p>
+            <div v-if="isPrivate && canManage" class="section">
+                <button type="button" class="panel-btn panel-btn--primary share-btn" data-testid="map-link-share" @click="emit('share')">
+                    <i class="fa-solid fa-share-nodes" /> Share with a link...
+                </button>
+            </div>
         </div>
     </AnalysisPanel>
 </template>
@@ -43,16 +48,18 @@
  * address (not the position, the hash or the other keys of the page). When the map shows more
  * than the link opens (`note`) it says so and, for a user who can save (`canSave`), offers the
  * save there. "Viewer only" adds the option that opens it without the Hub header and back button.
+ * On a Private dataset an editor also gets "Share with a link..." (`share`), for who has no access.
  *
  * It closes with its close button, with Esc, and with a press anywhere outside it.
  */
 import { ref, computed, onMounted, onBeforeUnmount, useId, useTemplateRef } from 'vue';
-import ddb from 'ddb';
 import AnalysisPanel from './AnalysisPanel.vue';
 import Keyboard from '@/libs/keyboard';
 import { fileViewUrl, savedViewUrl, VIEWER_ONLY_HELP } from '@/libs/views/viewLinks';
 import { useCopyText } from '@/composables/useCopyText';
 import { useEventListener } from '@/composables/useEventListener';
+import { isPrivateVisibility } from '@/libs/visibility';
+import { can, permissionsOf } from '@/libs/datasetPermissions';
 
 const props = defineProps({
     /** The dataset of the map (ddb Dataset); gives the organization and the dataset of the link */
@@ -70,7 +77,7 @@ const props = defineProps({
      */
     toggle: { type: String, default: '' }
 });
-const emit = defineEmits(['close', 'save']);
+const emit = defineEmits(['close', 'save', 'share']);
 
 const SHARE_NOTE = 'Save the view to share your changes.';
 
@@ -80,6 +87,8 @@ const { copy, copied } = useCopyText();
 // Off every time the panel opens: a link that hides the Hub is the exception
 const viewerOnly = ref(false);
 const isPrivate = ref(false);
+// The user may edit the dataset, and so manage its share links
+const canManage = ref(false);
 
 const url = computed(() => {
     const options = { baseUrl: window.location.origin, viewerOnly: viewerOnly.value };
@@ -104,7 +113,9 @@ onBeforeUnmount(() => Keyboard.offKeyUp(closeOnEscape));
 
 onMounted(async () => {
     try {
-        isPrivate.value = (await props.dataset.getVisibility()) === ddb.Visibility.PRIVATE;
+        const [root] = await props.dataset.info();
+        isPrivate.value = isPrivateVisibility(root?.properties?.meta?.visibility?.data);
+        canManage.value = can('dataset.edit', permissionsOf(root));
     } catch (e) {
         // The link still works; only the note about who can open it is missing
         console.error('Cannot read the visibility of the dataset', e);
@@ -121,5 +132,6 @@ onMounted(async () => {
 .hint { margin: 0.25rem 0 0; color: var(--panel-muted); font-size: 0.75rem; line-height: 1.3; overflow-wrap: anywhere; }
 .private-note { color: var(--panel-text-soft); }
 .note-text { margin: 0 0 0.35rem; color: var(--panel-text-soft); }
-.save-btn { display: inline-flex; align-items: center; gap: 0.35rem; }
+.save-btn,
+.share-btn { display: inline-flex; align-items: center; gap: 0.35rem; }
 </style>

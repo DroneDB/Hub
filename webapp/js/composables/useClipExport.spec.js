@@ -3,8 +3,10 @@
  * dialog is told (accepted, or why not), and what the status and the messages say while the task runs and when it ends.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { effectScope, ref } from 'vue';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 const runHeavyTask = vi.fn();
 const heavyTasks = ref({});
@@ -69,6 +71,9 @@ afterEach(() => {
 const submitDownload = (over = {}) => exporter.submit({ target: 'download', keep: 'inside', name: 'a.laz', ...over });
 const submitDataset = (over = {}) => exporter.submit({ target: 'dataset', keep: 'outside', name: 'a.laz', output: 'clips/a.laz', ...over });
 
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('the targets', () => {
     it.each([
         ['an editor, on a server with both tools', 1, undefined, ['download', 'dataset']],
@@ -78,6 +83,13 @@ describe('the targets', () => {
     ])('are those of %s', (_name, level, tools, expected) => {
         start({ level, tools });
         expect(exporter.targets.value).toEqual(expected);
+    });
+
+    it('have no download for the visitor of a share link that hides the download buttons, once the root entry says so', () => {
+        start({ level: 0 });
+        expect(exporter.targets.value).toEqual(['download']);
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+        expect(exporter.targets.value).toEqual([]);
     });
 });
 

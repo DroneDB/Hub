@@ -49,6 +49,7 @@ export const PREF = Object.freeze({
     README_OPEN: 'datasetReadmeOpen', // false once the user folded the README panel of the dataset page, true when they opened it again; device only, for every dataset (as its height)
     MAP_LAYERS_FOLDED: 'mapLayersFolded', // true once the user folded the panel of the layers of a map, false when they unfolded it; device only, for every map that is not narrow or low (those start folded)
     MARKDOWN_EDITOR_MODE: 'markdownEditorMode', // 'source' | 'split' | 'preview': what the Markdown editor shows (the source, both side by side, the result); device only (a split follows the screen)
+    SHARE_LINK_TOKENS: 'ddb.shareLinks', // [[org/ds, token], ...] of the share links opened, oldest first (libs/shareLinks/tokenMemory.js); device only: a token is a secret of this browser's visitor
     // 'system' | 'light' | 'dark': the colour scheme (libs/colorScheme.js); device only. The
     // inline script of public/index.html reads it too, before the app mounts
     APPEARANCE: 'ddb.appearance',

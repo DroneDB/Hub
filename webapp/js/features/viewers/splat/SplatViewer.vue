@@ -47,7 +47,7 @@
                     @click="navMode = 'earth'">
                 <i class="fa-solid fa-arrows-spin" />
             </button>
-            <button class="btn-overlay" :class="{ active: showInfo }" title="About this splat and its downloads" aria-label="About this splat"
+            <button class="btn-overlay" :class="{ active: showInfo }" :title="downloads.length ? 'About this splat and its downloads' : 'About this splat'" aria-label="About this splat"
                     :aria-expanded="showInfo" @click="showInfo = !showInfo">
                 <i class="fa-solid fa-circle-info" />
             </button>
@@ -139,6 +139,7 @@ import { pagerMemory, sceneMemoryOf } from './splatMemory';
 import { createQualityController, describeQuality } from './qualityPresets';
 import { splatDownloadsOf, splatExportOffered } from './splatDownloads';
 import { useSplatDownloads } from './useSplatDownloads';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { SplatMeasureTool } from './measureTool';
 import { createPinLayer } from './pinLayer';
 import { tourStops } from './sceneData';
@@ -242,7 +243,8 @@ const readMemory = () => (stage ? {
     budget: stage.memoryBudget, reported: stage.memoryReported, pager: pagerMemory(stage.spark.pager),
     heapBytes: /** @type {any} */ (globalThis.performance)?.memory?.usedJSHeapSize ?? null
 } : null);
-const downloads = computed(() => splatDownloadsOf(entry.value, { canExport: splatExportOffered() }));
+const session = useDatasetSessionStore();
+const downloads = computed(() => splatDownloadsOf(entry.value, { canExport: splatExportOffered(), hidden: session.hideDownloads }));
 const tourAvailable = computed(() => tourStops(cameras.value, annotations.value).length > 0);
 const activeCameraName = computed(() => {
     const i = activeCameraIndex.value;

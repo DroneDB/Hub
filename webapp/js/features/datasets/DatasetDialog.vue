@@ -130,7 +130,8 @@ const SLUG_TAKEN = 'A dataset with this slug already exists in this organization
  *                    address of its cover, null when it has none; permissions: the user's in the dataset, which decide
  *                    what the cover field offers)
  *   editedDataset  - the dataset of an edit (a ddb Dataset): its cover and its files
- *   save           - async ({ name, slug, visibility, tagline, changeSlug, openAfterCreate, cover }) => ...; throws when it fails
+ *   save           - async ({ name, slug, visibility, tagline, changeSlug, openAfterCreate, cover }) => ...; throws when it fails,
+ *                    resolves to false when nothing was saved and the dialog is to stay open
  *   forbiddenSlugs - the slugs of the datasets of the organization (the loaded list)
  *   orgSlug        - the organization, for the URL the slug makes
  */
@@ -268,7 +269,7 @@ export default {
         },
         async saveDataset(values) {
             const slug = this.isNew || this.changeSlug ? (values.slug ?? '').trim() : this.model.slug;
-            await this.save({
+            const saved = await this.save({
                 name: values.name.trim(),
                 visibility: this.visibility,
                 slug,
@@ -278,6 +279,8 @@ export default {
                 tagline: values.tagline || '',
                 cover: this.isNew ? null : this.coverChange
             });
+            // The user did not agree to what the change does: the window stays as it is
+            if (saved === false) return;
             if (this.isNew && this.openAfterCreate !== this.openAfterCreateAtOpen) {
                 saveOpenAfterCreatePreference(this.openAfterCreate);
             }

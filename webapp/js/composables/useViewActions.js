@@ -20,6 +20,8 @@ import { MAX_NAME_LENGTH } from '@/libs/views/viewState';
 import { useConfirm } from '@/composables/useConfirm';
 import { useNotify } from '@/composables/useNotify';
 import TextPromptDialog from '@/components/TextPromptDialog.vue';
+import ShareEmbed from '@/features/dataset/ShareEmbed.vue';
+import { viewShareItem } from '@/libs/shareLinks/shareItems';
 
 /**
  * Asks for a view name: the trimmed name, or null when cancelled.
@@ -80,6 +82,9 @@ export function useViewActions({ dataset, dialogs, route = useRoute(), onChanged
         return saved;
     }
 
+    /** The Share window of a view. @param {{ uid: string, name: string }} view */
+    const share = view => dialogs.open(ShareEmbed, { page: { dataset, item: viewShareItem(dataset, view) } });
+
     /** @param {{ uid: string, name: string }} view */
     async function rename(view) {
         const name = await askViewName(dialogs, { title: 'Rename view', initialValue: view.name, confirmLabel: 'Rename' });
@@ -99,5 +104,5 @@ export function useViewActions({ dataset, dialogs, route = useRoute(), onChanged
         await attempt('Cannot delete the view', () => deleteView(dataset, view.uid));
     }
 
-    return { saveAsNew, rename, remove };
+    return { saveAsNew, share, rename, remove };
 }

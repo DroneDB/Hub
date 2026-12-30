@@ -3,7 +3,8 @@
  * BuildManager shows it as "Enqueued" (the panel says Queued) until a task list asked for after the start has no task of
  * it, then drops it without a build event. The badge of the panel must go with it, and the preview come back.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb, { thumbs } from 'ddb';
@@ -34,6 +35,9 @@ const file = {
 const spinner = w => w.find('.fa-circle-notch.massive').exists();
 
 afterEach(() => { BuildManager.cleanup(); vi.restoreAllMocks(); });
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('the details panel after a build that queued no job', () => {
     it('drops its Queued badge and shows the preview again when the BuildManager drops the build', async () => {

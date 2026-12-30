@@ -24,10 +24,11 @@
  *
  *   inside a Form:   <PasswordInput name="password" autocomplete="current-password" :error="errorOf($form, 'password')" />
  *   on its own:      <PasswordInput v-model="value" autocomplete="new-password" />
+ *   shown by code:   <PasswordInput v-model="value" v-model:shown="revealed" />
  *
  * Other attributes (v-model, placeholder, ...) go to the Password.
  */
-import { computed, ref, useId } from 'vue';
+import { computed, useId } from 'vue';
 import Password from 'primevue/password';
 import FieldError from '@/components/FieldError.vue';
 
@@ -53,8 +54,8 @@ const props = defineProps({
 const generated = useId();
 const id = computed(() => props.inputId || `password-${generated}`);
 const errorId = computed(() => `${id.value}-error`);
-/** The password is shown as text (the toggle is pressed) */
-const shown = ref(false);
+/** The password is shown as text (the toggle is pressed). A form that writes a password itself can show it (v-model:shown) */
+const shown = defineModel('shown', { type: Boolean, default: false });
 
 const inputProps = computed(() => ({
     // Password's own type follows its toggle-mask state, which the Hub does not use

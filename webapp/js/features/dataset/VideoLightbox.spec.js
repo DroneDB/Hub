@@ -3,10 +3,12 @@
  * when it is mounted visible, Tab stays inside, Escape closes it, and the focus goes back to
  * the opener.
  */
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import VideoLightbox from './VideoLightbox.vue';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { DOWNLOAD_LIMIT_MESSAGE } from '@/libs/constants';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -42,6 +44,9 @@ afterEach(() => {
     mounted.splice(0).forEach(w => w.unmount());
     document.body.innerHTML = '';
 });
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('VideoLightbox', () => {
     it('moves the focus to its Close button when it is mounted visible', async () => {
@@ -117,6 +122,15 @@ describe('VideoLightbox', () => {
             await w.setProps({ visible: true });
             await fail(w, 0);
             expect(document.querySelector('.video-lightbox-error-text').textContent).toContain('Could not play this video');
+        });
+
+        it('offers neither Download nor Open in new tab, and does not say to download, where a share link hides the download buttons', async () => {
+            useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+            const w = await open({ dataset });
+            await fail(w, 4);
+            expect(document.querySelector('.video-lightbox-download')).toBeNull();
+            expect(document.querySelector('.video-lightbox-overlay a')).toBeNull();
+            expect(document.querySelector('.video-lightbox-error-text').textContent).not.toMatch(/download|new tab/i);
         });
 
         it('offers Open in new tab, and Download through the dataset', async () => {

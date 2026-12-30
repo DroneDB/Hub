@@ -30,7 +30,7 @@ import {
     DATASET_ROOT_ROUTE, REVEAL_STATE
 } from '@/libs/dataset/datasetLinks';
 import pathutils from '@/libs/ddb/pathutils';
-import { currentLocation, readHistoryState, replacePath, writeHistoryState } from '@/libs/routeQuery';
+import { currentLocation, keepHash, readHistoryState, replacePath, writeHistoryState } from '@/libs/routeQuery';
 
 /** Why a tree load or a walk starts. */
 export const CAUSE = Object.freeze({ NAVIGATION: 'navigation', RELOAD: 'reload', USER: 'user', SEARCH: 'search' });
@@ -54,7 +54,7 @@ export const FOLDER_NOT_FOUND = Object.freeze({
 /**
  * @param {object} options
  * @param {{ params: Record<string, any>, name?: any, path: string, query?: any, hash?: string }} options.route  the reactive route of the page
- * @param {{ push: (to: any) => Promise<any> | any, replace: (to: any) => Promise<any> | any }} options.router
+ * @param {{ push: (to: any) => Promise<any> | any, replace: (to: any) => Promise<any> | any, afterEach: import('vue-router').Router['afterEach'] }} options.router
  * @param {{ org: string, ds: string }} options.dataset
  * @param {(folder: string, cause: Cause) => unknown} options.walk  asks the tree that is on the page to walk to a folder
  * @param {{ info: (message: string, options?: { summary?: string }) => void }} options.notify
@@ -89,12 +89,14 @@ export function useFolderAddress({ route, router, dataset, walk, notify, reveal 
     const locationOf = (to, updates) => ({ ...datasetLocation(dataset, { folder: to }), ...currentLocation(updates) });
 
     /**
+     * Goes to the folder, with the hash of the address bar as it is written there.
      * @param {'push' | 'replace'} how
      * @param {string} to
      * @param {object} [extra]  more of the location (its state, `force`)
      */
     async function goTo(how, to, extra = {}) {
-        const failure = await router[how]({ ...locationOf(to), ...extra });
+        const location = { ...locationOf(to), ...extra };
+        const failure = await keepHash(router, location.hash, at => at.path === location.path && at.hash === location.hash, () => router[how](location));
         // The router reads a different spelling of the folder it is at (`a+b` for `a%2Bb`) as the same location and does
         // nothing: the address is written as it is, the router's state kept
         if (how === 'replace' && isNavigationFailure(failure, NavigationFailureType.duplicated)) replacePath(datasetUrl(dataset, { folder: to }));

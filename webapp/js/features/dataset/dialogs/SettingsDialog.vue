@@ -63,6 +63,16 @@
                     </div>
                 </div>
 
+                <div v-if="canWrite" class="settings-field">
+                    <span class="settings-label"><i class="fa-solid fa-share-nodes" aria-hidden="true" />Share links</span>
+                    <div class="settings-control">
+                        <!-- The window opens over this one, whose changes stay as they are -->
+                        <Button severity="secondary" icon="fa-solid fa-link" label="Manage share links" class="settings-select"
+                                aria-describedby="settings-links-hint" :disabled="saving" @click="$emit('shareLinks')" />
+                        <small id="settings-links-hint" class="field-hint">Links for clients without an account, with a password and an end date.</small>
+                    </div>
+                </div>
+
                 <div class="settings-field">
                     <label id="settings-license-label" for="settings-license" class="settings-label">
                         <i class="fa-solid fa-scale-balanced" aria-hidden="true" />License
@@ -210,14 +220,17 @@ export default {
     },
     // close: the window closes ('saved' after a Save); changed: a setting was saved (the page reads the dataset again);
     // slugRenamed: the URL changed, the page goes to it; openReadme / editReadme: the README opens in its viewer / in the
-    // editor; fileSaved / filesRemoved: files of the dataset were written / deleted (the thumbnail), the file list shows it
-    emits: ['close', 'rescanRequested', 'addMarkdown', 'openReadme', 'editReadme', 'changed', 'slugRenamed', 'fileSaved', 'filesRemoved'],
+    // editor; fileSaved / filesRemoved: files of the dataset were written / deleted (the thumbnail), the file list shows it;
+    // shareLinks: the share links of the dataset are asked for
+    emits: ['close', 'shareLinks', 'rescanRequested', 'addMarkdown', 'openReadme', 'editReadme', 'changed', 'slugRenamed', 'fileSaved', 'filesRemoved'],
     data: function () {
         return {
             taglineMaxLength: TAGLINE_MAX_LENGTH,
             error: "",
             loading: true,
             saving: false,
+            // Save waits for the answer to its questions
+            asking: false,
             readme: null,
             // The fields: a draft until Save
             name: "",
@@ -331,16 +344,19 @@ export default {
          * settings written before it are no longer changes. All saved: the window closes, or the page goes to the new URL.
          */
         save: async function () {
-            if (!this.dirty || this.saving) return;
+            if (!this.dirty || this.saving || this.asking) return;
             this.error = '';
             if (!this.validate()) return;
             const changes = this.changes;
             const draft = { ...this.draft };
             const renames = changes.some(s => s.key === 'slug');
             const revisibles = changes.some(s => s.key === 'visibility');
-            if (revisibles && this.confirmVisibilityChange
-                && !await this.confirmVisibilityChange(draft.name || this.dataset.ds, this.saved.visibility, draft.visibility)) return;
-            if (renames && this.confirmSlugChange && !await this.confirmSlugChange(this.dataset.ds, draft.slug)) return;
+            this.asking = true;
+            const agreed = (!(revisibles && this.confirmVisibilityChange)
+                    || await this.confirmVisibilityChange(draft.name || this.dataset.ds, this.saved.visibility, draft.visibility))
+                && (!(renames && this.confirmSlugChange) || await this.confirmSlugChange(this.dataset.ds, draft.slug));
+            this.asking = false;
+            if (!agreed) return;
 
             this.saving = true;
             let written = 0;

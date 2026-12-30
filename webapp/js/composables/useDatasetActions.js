@@ -28,7 +28,7 @@ import { skippedSentence } from '@/libs/tasks/extractSummary';
 import { isCancelled } from '@/libs/tasks/taskFormat';
 import { useNotify } from '@/composables/useNotify';
 import { useConfirm } from '@/composables/useConfirm';
-import { visibilityChangeConfirmation } from '@/libs/visibility';
+import { confirmVisibilityChange } from '@/libs/shareLinks/visibilityQuestion';
 import { useUploadsStore } from '@/stores/uploads';
 import { useConfirmReplace, existingItem, replaceConflictPath, conflictIsFolder } from '@/composables/useConfirmReplace';
 import { namesClash, nameClashMessage } from '@/libs/nameRules';
@@ -47,6 +47,7 @@ import TransferDialog from '@/features/dataset/dialogs/TransferDialog.vue';
 import SettingsDialog from '@/features/dataset/dialogs/SettingsDialog.vue';
 import Properties from '@/features/dataset/explorer/EntryProperties.vue';
 import ShareEmbed from '@/features/dataset/ShareEmbed.vue';
+import { ShareLinksWindow } from '@/features/share/windows';
 
 const lazy = loader => lazyComponent(loader);
 const AddToDatasetDialog = lazy(() => import(/* webpackChunkName: "dataset-upload" */ '@/features/dataset/dialogs/AddToDatasetDialog.vue'));
@@ -405,7 +406,8 @@ export function useDatasetActions({ dataset, listing, dialogs, busy, permissions
             onRescanRequested: () => rescan(dialog),
             onChanged: () => rootChanged?.(),
             confirmSlugChange,
-            confirmVisibilityChange: (name, from, to) => confirm(visibilityChangeConfirmation({ name, from, to })),
+            confirmVisibilityChange: (name, from, to) => confirmVisibilityChange(confirm, dataset, { name, from, to }),
+            onShareLinks: () => dialogs.open(ShareLinksWindow, { dataset }),
             confirmDiscard: confirmDiscardSettings,
             onFileSaved: path => showCoverFiles(path, []),
             onFilesRemoved: paths => showCoverFiles(null, paths),

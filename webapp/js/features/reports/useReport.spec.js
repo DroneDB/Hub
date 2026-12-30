@@ -12,6 +12,8 @@ import { defaultState, newLayer } from '@/libs/views/viewState';
 import { DEFAULT_SCHEMA, DEFAULT_TEMPLATE } from '@/libs/reports/reportSettings';
 import { definitionOf, documentOf, mapFeature, cloudFeature } from '@/libs/reports/reportModel.fixtures';
 import { can } from '@/libs/datasetPermissions';
+import { bindLinkRouter } from '@/libs/shareLinks/linkSession';
+import { rememberToken } from '@/libs/shareLinks/tokenMemory';
 
 const m = vi.hoisted(() => ({ dataset: null, listReports: vi.fn(), listViews: vi.fn(), settings: vi.fn() }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
@@ -233,5 +235,27 @@ describe('a report that cannot be shown', () => {
         await open();
         expect(report.loadError.value).toBe(failure);
         expect(report.errorMessage.value).toBe('boom');
+    });
+});
+
+describe('a report of a share link', () => {
+    afterEach(() => { bindLinkRouter(null); localStorage.clear(); });
+
+    it('names the dataset from its root entry: a visitor may not list the datasets of the organization', async () => {
+        const link = root(false);
+        Object.assign(link.properties, { sharedLink: { hideDownloads: false, expiresAt: null }, meta: { name: { data: 'Quarry' } } });
+        m.dataset.info.mockResolvedValue([link]);
+        await open();
+        expect(report.model.value.datasetName).toBe('Quarry');
+    });
+
+    it('goes to the link when the root entry is refused', async () => {
+        const router = { currentRoute: { value: { name: 'Report' } }, replace: vi.fn(async () => undefined), afterEach: () => () => {} };
+        bindLinkRouter(router);
+        rememberToken({ org: 'acme', ds: 'site' }, 'tok');
+        m.dataset.info.mockRejectedValue(new ApiError('no', 401));
+        await open();
+        expect(router.replace).toHaveBeenCalledWith('/s/tok/reports/r_k3x9q2m7');
+        expect([report.loading.value, report.loadError.value]).toEqual([true, null]);
     });
 });

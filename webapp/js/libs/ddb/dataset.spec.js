@@ -658,3 +658,22 @@ describe('Dataset.downloadWithCheck', () => {
         expect(cancelled).toBe(true);
     });
 });
+
+describe('Dataset share links', () => {
+    it('reads the links past the short cache and writes them as JSON', async () => {
+        const registry = { getRequest: vi.fn(), postRequest: vi.fn(), putRequest: vi.fn(), deleteRequest: vi.fn() };
+        const ds = new Dataset(/** @type {any} */ (registry), 'o', 'd');
+        const link = { name: null, expiresAt: null, hideDownloads: false };
+
+        ds.getShareLinks();
+        ds.createShareLink(link);
+        ds.updateShareLink('a/b', { ...link, version: 2 });
+        ds.deleteShareLink('a/b');
+
+        const base = '/orgs/o/ds/d/links';
+        expect(registry.getRequest).toHaveBeenCalledWith(base, { cache: false });
+        expect(registry.postRequest).toHaveBeenCalledWith(base, link);
+        expect(registry.putRequest).toHaveBeenCalledWith(`${base}/a%2Fb`, { ...link, version: 2 });
+        expect(registry.deleteRequest).toHaveBeenCalledWith(`${base}/a%2Fb`);
+    });
+});

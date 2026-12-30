@@ -70,6 +70,16 @@ describe('createAppRouter: the report route', () => {
 });
 
 
+describe('createAppRouter: the page of a share link', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+
+    it.each(['/s/tok', '/s/tok/views/v_aaaaaaaa', '/s/tok//a/'])('serves %s as a chunk of its own, without the header', address => {
+        const route = createAppRouter().resolve(address);
+        expect([route.name, route.params.token, Object.keys(route.matched[0].components)]).toEqual(['Share', 'tok', ['content']]);
+        expect(String(route.matched[0].components.content)).toContain('SharePage');
+    });
+});
+
 describe('createAppRouter: the folder route of a dataset', () => {
     beforeEach(() => setActivePinia(createPinia()));
 
@@ -130,7 +140,7 @@ describe('createAppRouter: embedded pages', () => {
     });
 
     const refused = ['/login', '/', '/upload', '/account', '/admin/users', '/admin/jobs', '/admin/jobs/tasks', '/admin/config', '/r', '/r/acme',
-        '/r/acme/site', '/r/acme/site/reports/r_k3x9q2m7'];
+        '/r/acme/site', '/r/acme/site/reports/r_k3x9q2m7', '/s/tok', '/s/tok/view/abc/map'];
 
     it.each(refused)('refuses %s: the page shows Not Found, not the page or the sign-in', async path => {
         const router = createAppRouter(true);

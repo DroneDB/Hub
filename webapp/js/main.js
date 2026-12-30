@@ -37,6 +37,8 @@ import { datasetLocation } from '@/libs/dataset/datasetLinks';
 import { createPinia } from 'pinia';
 import { useAuthStore } from '@/stores/auth';
 import { startAppStores } from '@/stores/appStores';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
+import { startLinkWatch } from '@/libs/shareLinks/linkWatch';
 
 import reg from '@/libs/api/sharedRegistry';
 import { bootSession } from '@/libs/appBoot';
@@ -91,6 +93,8 @@ window.addEventListener('load', function () {
         // The server rejected the session or a private page needs one: one place
         // decides - end the session and sign in, then come back here
         reg.onUnauthorized(error => handleUnauthorized(router, useAuthStore(pinia), error));
+        // The pages of a dataset opened with a share link follow it (an embedded view has no link session)
+        if (!embed) startLinkWatch({ router, registry: reg, session: useDatasetSessionStore(pinia) });
         // A sign-out in another tab: this one says so and offers Sign in
         useAuthStore(pinia).bindRouter(router);
         // An import that runs in the background says when it ends, on any page

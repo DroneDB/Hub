@@ -27,6 +27,7 @@ import {
     clipExportRefusal
 } from '@/libs/potree/clipExport';
 import { formMessageOf } from '@/libs/forms/serverErrors';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 /**
  * @param {object} options
@@ -42,7 +43,10 @@ export function useClipExport({ dataset, entry, permissions, viewer, srs, dialog
     const { cancelHeavyTask, cancelling } = useHeavyTaskCancel(dataset, dialogs);
 
     const sourcePath = () => /** @type {string} */ (entry()?.path ?? '');
-    const targets = computed(() => availableClipTargets({ offered: taskToolOffered, canUpload: can('entry.upload', permissions()) }));
+    const session = useDatasetSessionStore();
+    // A share link that hides the download buttons leaves no download target, so a visitor has no Export at all
+    const targets = computed(() => availableClipTargets({ offered: taskToolOffered, canUpload: can('entry.upload', permissions()) })
+        .filter(target => !(session.hideDownloads && target === ClipTarget.DOWNLOAD)));
     const fileNote = computed(() => clipFileNote(clipCrsOf(entry(), srs())));
 
     /** The task is queued or runs (a submit that has not been answered yet too) */

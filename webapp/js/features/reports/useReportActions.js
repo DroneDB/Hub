@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The actions on the reports of a dataset that the dataset page, the live page and the map share: open, copy the link,
+ * The actions on the reports of a dataset that the dataset page, the live page and the map share: open, share, copy the link,
  * make a new one, edit, duplicate and delete. Each asks the user first where it must; errors are shown and `onChanged`
  * runs after a change that was made. Names reach dialogs and toasts as text only: a ConfirmDialog renders its message
  * as HTML, so a name is in its title, never in its message.
@@ -17,6 +17,8 @@ import { absoluteUrl, openInNewTab, reportUrl } from '@/libs/views/viewLinks';
 import { returnFolderOf } from '@/libs/dataset/datasetLinks';
 import { deleteReport, deleteUnreadableReport, saveNewReport, MAX_REPORT_NAME_LENGTH, NEWER_REPORT_TEXT } from '@/libs/reports/reportStore';
 import { lazyComponent } from '@/libs/lazyComponent';
+import ShareEmbed from '@/features/dataset/ShareEmbed.vue';
+import { reportShareItem } from '@/libs/shareLinks/shareItems';
 
 // The editor's code loads the first time it opens, not with the dataset page or the map
 const ReportEditorDialog = lazyComponent(() => import(/* webpackChunkName: "report-editor" */ './ReportEditorDialog.vue'));
@@ -61,6 +63,9 @@ export function useReportActions({ dataset, org, ds, dialogs, router, route = us
 
     /** Opens a report's live page in a new tab. @param {{ uid: string }} report */
     const open = report => openInNewTab(openedUrlOf(report.uid));
+
+    /** The Share window of a report. @param {{ uid: string, name: string }} report */
+    const share = report => dialogs.open(ShareEmbed, { page: { dataset, item: reportShareItem({ org, ds }, report) } });
 
     /** @param {{ uid: string, name: string }} report */
     const copyLink = report => copyLinkWithNotice(absoluteUrl(urlOf(report.uid)), notify, report.name);
@@ -128,5 +133,5 @@ export function useReportActions({ dataset, org, ds, dialogs, router, route = us
             : deleteUnreadableReport(dataset, /** @type {any} */ (report))));
     }
 
-    return { open, copyLink, create, edit, duplicate, remove };
+    return { open, share, copyLink, create, edit, duplicate, remove };
 }

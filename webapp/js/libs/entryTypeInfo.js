@@ -17,6 +17,7 @@ const T = ddb.entry.type;
  * @property {string} detection  how DroneDB decides a file is of this type
  * @property {string[]} contains what the properties of an entry of this type show
  * @property {string[]} actions  what the Hub does with it
+ * @property {string[]} [withoutDownloads]  the actions where the download buttons are hidden, when they differ
  * @property {string[]} examples typical files
  * @property {string} [docsUrl]  the documentation page that covers the type
  */
@@ -180,6 +181,7 @@ const ENTRY_TYPE_INFO = {
         detection: 'Any file that is not of another type.',
         contains: ['Size, modification date and hash'],
         actions: ['Download it; PDF files open in the browser', 'Archives (ZIP, TAR, 7Z...) can be extracted into the dataset'],
+        withoutDownloads: ['PDF files open in the browser', 'Archives (ZIP, TAR, 7Z...) can be extracted into the dataset'],
         examples: ['A report (report.pdf)', 'A spreadsheet (gcp_list.xlsx)', 'An archive of photos (flight.zip)'],
         docsUrl: docsUrl('reference/formats', 'other')
     },
@@ -188,6 +190,7 @@ const ENTRY_TYPE_INFO = {
         detection: 'A folder of the dataset.',
         contains: ['Path and modification date'],
         actions: ['Browse it, move files in and out of it, download it as a ZIP'],
+        withoutDownloads: ['Browse it, move files in and out of it'],
         examples: ['images/', 'odm_orthophoto/'],
         docsUrl: docsUrl('hub-guide/files/folders')
     }
@@ -196,8 +199,11 @@ const ENTRY_TYPE_INFO = {
 /**
  * The description of an entry type, or null for a type without one.
  * @param {number} type
+ * @param {{ hideDownloads?: boolean }} [options]  hideDownloads: the download buttons do not show (a share link), so
+ *   nothing advises to download
  * @returns {EntryTypeInfo | null}
  */
-export function getEntryTypeInfo(type) {
-    return ENTRY_TYPE_INFO[type] || null;
+export function getEntryTypeInfo(type, { hideDownloads = false } = {}) {
+    const info = ENTRY_TYPE_INFO[type] || null;
+    return info && hideDownloads && info.withoutDownloads ? { ...info, actions: info.withoutDownloads } : info;
 }

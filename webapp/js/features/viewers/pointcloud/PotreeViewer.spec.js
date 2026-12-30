@@ -5,6 +5,7 @@
  * is shown: the views, Colour by and the unit. Potree is a stand-in that records what it is asked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import { ref } from 'vue';
 import { readSource } from '@/specs/cssSource';
@@ -147,6 +148,9 @@ afterEach(() => {
     delete globalThis.THREE;
     delete globalThis.$;
 });
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('PotreeViewer on a HiDPI screen', () => {
     afterEach(() => vi.unstubAllGlobals());

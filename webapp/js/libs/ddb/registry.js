@@ -145,6 +145,17 @@ export default class Registry {
         return this.getRequest('/users/notifications/status', { cache: false });
     }
 
+    /**
+     * Opens a share link: `{ state: 'open', orgSlug, dsSlug }`, with the cookie of the link session, or
+     * `{ state: 'password-required' }`. Its refusals are for the page of the link to show: none ends the account
+     * session or sends to Login.
+     * @param {string} token
+     * @param {string} [password]
+     */
+    openShareLink(token, password) {
+        return this.makeRequest('/share/links/open', { method: 'POST', body: { token, password }, skipUnauthorized: true });
+    }
+
     // ==================== Features ====================
 
     // ==================== Organization Member Management ==
@@ -320,6 +331,16 @@ export default class Registry {
      */
     onUnauthorized(handler) {
         this.http.onUnauthorized(handler);
+    }
+
+    /**
+     * Tells `listener` the endpoint of each parsed request the server refused (401, or a 403 that is not a session end),
+     * apart from blob reads. Raw requests (`fetchRaw`) are not told.
+     * @param {(endpoint: string) => void} listener
+     * @returns {() => void}  removes the listener
+     */
+    onRefused(listener) {
+        return this.http.onRefused(listener);
     }
 
     /**

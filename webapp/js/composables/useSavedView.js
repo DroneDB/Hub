@@ -148,6 +148,8 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
     // A saved view names its base file in its data: read it first, the file follows
     /** @type {Promise<{ view: SavedView|null, problem: string|null }>|null} */
     const savedLookup = uid ? lookup(uid) : null;
+    // Its failure is told by loadSaved, which waits for the root entry when a share link is remembered
+    savedLookup?.catch(() => { });
     // The map opens what the explorer offers to open in it, and refuses any other file with one message
     const viewerEntry = useViewerEntry({
         accepts: canOpenInMap,
@@ -296,14 +298,15 @@ export function useSavedView({ route, router, dialogs, embed = false, hashOf, me
         pickOnLoad.value = pick && !embed && !restored;
     }
 
-    const loaded = (uid ? loadSaved() : loadFile()).then(() => {
+    // A page that leaves for a share link shows nothing of its own answers, and keeps its loading indicator
+    const loaded = viewerEntry.movedToLink.then(moved => (moved ? false : (uid ? loadSaved() : loadFile()).then(() => {
         persist();
         return true;
     }, e => {
         loadError.value = e;
         error.value = e.message;
         return false;
-    }).finally(() => { loading.value = false; });
+    }).finally(() => { loading.value = false; })));
 
     // ---- Save ------------------------------------------------------------------------------
 

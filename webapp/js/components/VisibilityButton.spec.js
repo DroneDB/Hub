@@ -29,7 +29,7 @@ const rule = selector => style.slice(style.indexOf(`${selector} {`)).split('}')[
 const MenuStub = {
     props: ['model'],
     methods: { toggle() {} },
-    template: '<ul class="menu-stub"><li v-for="item in model" :key="item.label"><slot name="item" :item="item" :props="{ action: { onClick: item.command } }" /></li></ul>'
+    template: '<ul class="menu-stub"><template v-for="item in model" :key="item.label"><li v-if="!item.separator"><slot name="item" :item="item" :props="{ action: { onClick: item.command } }" /></li></template></ul>'
 };
 const WindowStub = { props: ['title'], emits: ['close'], template: '<div class="window-stub"><h2>{{ title }}</h2><slot /><slot name="footer" /></div>' };
 
@@ -55,7 +55,7 @@ const dialogButton = text => [...document.body.querySelectorAll('.window-stub bu
 
 beforeEach(() => {
     setActivePinia(createPinia());
-    h.dataset = { setVisibility: vi.fn(to => Promise.resolve({ id: 'v', data: to })) };
+    h.dataset = { getVisibility: vi.fn(() => Promise.resolve(0)), setVisibility: vi.fn(to => Promise.resolve({ id: 'v', data: to })), getShareLinks: vi.fn(() => Promise.resolve([])) };
     h.Organization.mockClear();
     h.notify = { success: vi.fn(), error: vi.fn() };
 });
@@ -104,12 +104,21 @@ describe('VisibilityButton', () => {
         expect(button.find('.p-tag .fa-caret-down').exists()).toBe(true);
     });
 
-    it('lists Private, Unlisted and Public with what each means, the current one checked', async () => {
+    it('lists Private, Unlisted and Public with what each means, the current one checked, then the share links', async () => {
         await render(rootEntry({ visibility: 1 }));
-        expect(options().map(o => o.find('.visibility-option-label').text())).toEqual(['Private', 'Unlisted (current)', 'Public']);
-        expect(options().map(o => o.find('.visibility-option-description').text()))
+        expect(options().map(o => o.find('.visibility-option-label').text())).toEqual(['Private', 'Unlisted (current)', 'Public', 'Share links']);
+        expect(options().map(o => o.find('.visibility-option-description').text()).slice(0, 3))
             .toEqual([0, 1, 2].map(visibilityDescription));
-        expect(options().map(o => o.find('.visibility-option-check').exists())).toEqual([false, true, false]);
+        expect(options().map(o => o.find('.visibility-option-check').exists())).toEqual([false, true, false, false]);
+    });
+
+    it('opens the share links of the dataset from its menu', async () => {
+        await render(rootEntry({ visibility: 0 }));
+        await option('Share links').trigger('click');
+        await vi.dynamicImportSettled();
+        await flushPromises();
+        expect(document.body.querySelector('.window-stub h2').textContent).toBe('Share links');
+        expect(h.dataset.getShareLinks).toHaveBeenCalled();
     });
 
     it('asks before it changes, and changes nothing on Cancel', async () => {

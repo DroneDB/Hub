@@ -477,6 +477,31 @@ export default class Dataset {
         return this.registry.getRequest(`${this.baseApi}`, options);
     }
 
+    /** The share links of the dataset, newest first: read as they are now, another editor may have changed them. */
+    getShareLinks() {
+        return this.registry.getRequest(`${this.baseApi}/links`, { cache: false });
+    }
+
+    /** @param {{ name: string|null, password?: string, expiresAt: string|null, hideDownloads: boolean }} link */
+    createShareLink(link) {
+        return this.registry.postRequest(`${this.baseApi}/links`, link);
+    }
+
+    /**
+     * Replaces the name, the end date and the option of a link. Without `password` and `removePassword` the password
+     * stays.
+     * @param {string} id
+     * @param {{ name: string|null, expiresAt: string|null, hideDownloads: boolean, version: number, password?: string, removePassword?: boolean }} link
+     */
+    updateShareLink(id, link) {
+        return this.registry.putRequest(`${this.baseApi}/links/${encodeURIComponent(id)}`, link);
+    }
+
+    /** @param {string} id */
+    deleteShareLink(id) {
+        return this.registry.deleteRequest(`${this.baseApi}/links/${encodeURIComponent(id)}`);
+    }
+
     async update(name, visibility) {
         const formData = new FormData();
         if (name !== undefined) formData.append('name', name);

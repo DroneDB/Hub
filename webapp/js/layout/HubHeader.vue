@@ -24,11 +24,13 @@
 
         <!-- Where the user is: organization / dataset, after the Organizations link of the main navigation, which is its
              root; an anonymous visitor has no such link, so the trail has an Organizations crumb.
-             The visibility of the dataset follows its name: the dataset page has no title block of its own -->
+             The visibility of the dataset follows its name: the dataset page has no title block of its own. Who came by
+             a share link reads "Shared with you" there instead -->
         <HubBreadcrumb v-if="params.org" class="header-crumbs" :org="String(params.org)" :ds="params.ds ? String(params.ds) : ''"
                        :home-in-nav="primaryNav.length > 0">
             <template v-if="params.ds" #after>
-                <VisibilityButton :org="String(params.org)" :ds="String(params.ds)" />
+                <SharedLinkTag v-if="sharedLink && !unavailable" :expires-at="sharedLink.expiresAt" />
+                <VisibilityButton v-else :org="String(params.org)" :ds="String(params.ds)" />
             </template>
         </HubBreadcrumb>
 
@@ -154,6 +156,7 @@ import Alert from '@/components/HubAlert';
 import ActionButton from '@/components/ActionButton.vue';
 import HubBreadcrumb from '@/components/HubBreadcrumb.vue';
 import VisibilityButton from '@/components/VisibilityButton.vue';
+import SharedLinkTag from '@/layout/SharedLinkTag.vue';
 import UploadIndicator from '@/layout/UploadIndicator.vue';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import ShareEmbed from '@/features/dataset/ShareEmbed.vue';
@@ -206,6 +209,7 @@ export default {
         ActionButton,
         HubBreadcrumb,
         VisibilityButton,
+        SharedLinkTag,
         UploadIndicator,
         Alert,
         ConfirmDialog,
@@ -287,7 +291,7 @@ export default {
         },
         ...mapState(useAuthStore, { username: 'username', loggedIn: 'isLoggedIn', isAdmin: 'isAdmin', featuresVersion: 'featuresVersion' }),
         // `unavailable`: the dataset did not load (ResourceState), so it has no Download, Share or Settings
-        ...mapState(useDatasetSessionStore, ['selectedFiles', 'activeTab', 'activeBulkDownload', 'unavailable', 'rootEntry']),
+        ...mapState(useDatasetSessionStore, ['selectedFiles', 'activeTab', 'activeBulkDownload', 'unavailable', 'rootEntry', 'sharedLink']),
         // Download, Share/Embed and Settings as the registry resolves them for the dataset and the
         // selection (the 'header' surface: shown where they apply, Download disabled with its reason)
         datasetActions: function () {

@@ -303,6 +303,24 @@ describe('DatasetsPage map view', () => {
         expect(wrapper.vm.datasets[0]).toMatchObject({ slug: 'ds', name: 'Roof 2026' });
     });
 
+    it('asks before a dataset with share links opens by its address, and writes nothing on Cancel', async () => {
+        pendingLocations();
+        datasetApi.getShareLinks = vi.fn(() => Promise.resolve([{ state: 'active' }]));
+        await render();
+        for (const fn of Object.values(datasetApi)) fn.mockClear();
+        wrapper.vm.handleEdit(wrapper.vm.datasets[0]);
+        const saving = wrapper.vm.saveDataset({ name: 'Roof 2026', visibility: 1, tagline: '', slug: 'ds', changeSlug: false });
+        await flushPromises();
+        const question = wrapper.vm.dialogs.stack.value.at(-1);
+        expect(question.props.warningTitle).toMatch(/1 active share link/);
+        question.finish('cancel');
+        // False: the dialog stays open
+        expect(await saving).toBe(false);
+        expect(datasetApi.metaSet).not.toHaveBeenCalled();
+        expect(datasetApi.update).not.toHaveBeenCalled();
+        delete datasetApi.getShareLinks;
+    });
+
     it('renames the dataset only when the user asked to change the URL', async () => {
         pendingLocations();
         await render();

@@ -6,6 +6,7 @@ import { navigationTitle } from '@/libs/routeTitle';
 import { releaseHiddenRouteInstances } from '@/libs/routeInstances';
 import { notify } from '@/libs/notify';
 import { DATASET_ROOT_ROUTE, DATASET_FOLDER_ROUTE } from '@/libs/dataset/datasetLinks';
+import { SHARE_ROUTE } from '@/libs/shareLinks/shareAddresses';
 
 // Lazy-loaded route components
 const ViewDataset = () => import(/* webpackChunkName: "dataset" */ '@/features/dataset/ViewDataset.vue');
@@ -27,6 +28,7 @@ const Panorama = () => import(/* webpackChunkName: "panorama" */ '@/features/vie
 const Drawing = () => import(/* webpackChunkName: "drawing" */ '@/features/viewers/drawing/DrawingViewer.vue');
 const Report = () => import(/* webpackChunkName: "report" */ '@/features/reports/ReportPage.vue');
 const Markdown = () => import(/* webpackChunkName: "markdown" */ '@/features/viewers/markdown/MarkdownViewer.vue');
+const SharePage = () => import(/* webpackChunkName: "share" */ '@/features/share/SharePage.vue');
 
 // Header loaded eagerly (used on every page)
 import Header from '@/layout/HubHeader.vue';
@@ -142,6 +144,9 @@ export function createAppRouter(embed = false) {
         { path: '/r/:org/:ds/view/:encodedPath/splat', name: 'Splat', components: viewsFor(Splat), meta: { title: 'Gaussian Splat', viewer: true, embeddable: true } },
         { path: '/r/:org/:ds/view/:encodedPath/panorama', name: 'Panorama', components: viewsFor(Panorama), meta: { title: 'Panorama', viewer: true, embeddable: true } },
         { path: '/r/:org/:ds/view/:encodedPath/drawing', name: 'DrawingViewer', components: viewsFor(Drawing), meta: { title: 'Drawing', viewer: true, embeddable: true } },
+        // The page of a share link, and what it opens first (a page of the dataset, as after /r/:org/:ds): no header, not
+        // embeddable (the cookie of a link session does not travel into a frame of another site)
+        { path: '/s/:token/:rest(.*)*', name: SHARE_ROUTE, components: { content: SharePage }, meta: { title: 'Shared link' } },
         { path: '/login', name: 'Login', components: viewsFor(Login), meta: { title: 'Login' } },
         { path: '/r/:org', name: 'Datasets', components: viewsFor(Datasets), meta: { title: 'Datasets' } },
         { path: '/r', name: 'Organizations', components: viewsFor(Organizations), meta: { title: 'Organizations' } },
