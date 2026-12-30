@@ -18,7 +18,8 @@
                 </div>
             </div>
 
-            <PlanFeatureNotice v-if="locked" title="Your brand on every page that you share" heading="h2" :items="brandingItems" />
+            <PlanFeatureNotice v-if="locked" title="Your brand on every page that you share" :points="brandingPoints"
+                               detail="What you get depends on the plan." />
 
             <MessageBox v-else-if="loadError" severity="error">
                 {{ loadError }}
@@ -119,7 +120,7 @@ const state = computed(() => brandingPageState(!!auth.feature(Features.BRANDING)
 const locked = computed(() => state.value === 'noBranding' || saved.value?.plan?.branding === false);
 const editing = computed(() => !locked.value && !loading.value && !loadError.value);
 const busy = computed(() => saving.value || preparing.value !== null);
-const brandingItems = computed(() => {
+const brandingPoints = computed(() => {
     auth.featuresVersion;
     const domain = reg.features?.value(Features.SITE_DOMAIN);
     return [

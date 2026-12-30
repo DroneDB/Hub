@@ -76,7 +76,7 @@ describe('PeoplePage states', () => {
     it('explains a team, with the plans page, to a plan without one, and reads nothing', async () => {
         h.auth.account = { ...ACCOUNT, team: false };
         await render();
-        expect(body()).toContain('Your plan does not include it.');
+        expect(body()).toContain('Your plan does not include this.');
         expect($('a.plans-link').getAttribute('href')).toBe('https://example.com/plans');
         expect(h.reg.team.getPeople).not.toHaveBeenCalled();
     });
@@ -104,22 +104,29 @@ describe('PeoplePage states', () => {
 });
 
 describe('PeoplePage list', () => {
-    it('shows the use of the plan, and each person once with the open invitations of their address', async () => {
-        h.reg.team.getPeople = vi.fn(async () => data({ invitations: [invitation('i1'), invitation('i2', { email: 'BOB@example.com' })] }));
+    it('shows the use of the plan, each member once, and the invitations of an address together', async () => {
+        h.reg.team.getPeople = vi.fn(async () => data({
+            invitations: [invitation('i1'), invitation('i2', { email: 'bob@example.com' }), invitation('i3', { email: 'KIM@example.com' })]
+        }));
         await render();
-        expect($('[data-usage]').textContent).toBe('2 of 5 editors, 1 of 50 viewers');
-        expect([...document.querySelectorAll('tbody tr')].map(tr => tr.dataset.person)).toEqual(['ann', 'bob', 'kim@example.com']);
-        expect($('[data-person="bob"] .invitation-line')).not.toBeNull();
+        expect($('[data-usage]').textContent).toContain('2 of 5');
+        expect($('[data-usage]').textContent).toContain('1 of 50');
+        expect([...document.querySelectorAll('tr[data-person]')].map(tr => tr.dataset.person)).toEqual(['ann', 'bob']);
+        expect($('[data-person="bob"]').textContent).toContain('Editor');
         // The owner has no action
         expect($('[data-person="ann"] button')).toBeNull();
+        // The two of kim are one block, which names the address once
+        const blocks = [...document.querySelectorAll('.invitation-table tbody')];
+        expect(blocks.map(block => block.querySelectorAll('tr').length)).toEqual([2, 1]);
+        expect(blocks[0].querySelectorAll('strong:not(.visually-hidden)')).toHaveLength(1);
     });
 
     it('disables Invite, with the reason and the plans page, when no place is free', async () => {
         h.reg.team.getPeople = vi.fn(async () => data({ limits: { maxEditors: 1, maxViewers: 0, editors: 1, viewers: 0 } }));
         await render();
         expect($('[data-invite]').getAttribute('aria-disabled')).toBe('true');
-        expect($('[data-full]').textContent).toContain('no free place');
-        expect($('[data-full] a.plans-link')).not.toBeNull();
+        expect($('[data-full]').textContent).toContain('The plan has no free place.');
+        expect($('[data-full] a').getAttribute('href')).toBe('https://example.com/plans');
     });
 
     it('keeps Invite while a viewer place is free', async () => {
@@ -131,6 +138,7 @@ describe('PeoplePage list', () => {
 
     it('removes a person from one organization, or from all, after a question', async () => {
         await render();
+        await press('[data-manage]');
         await press('[data-remove]');
         expect(h.reg.orgs.removeOrganizationMember).not.toHaveBeenCalled();
         await press('#confirmDialog [data-confirm]');

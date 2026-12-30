@@ -3,8 +3,9 @@
  * useInvitationVisit - what the page of an invitation link does (/invite/{token}).
  *
  * The state is 'loading', 'form', 'gone' (unknown, cancelled or used: the Registry does not say which), 'ended', 'full'
- * (the team has no free place), 'error' (no answer to the opening: `retry` asks again) or 'joined' (a new local account:
- * its user name is shown before going on).
+ * (the team has no free place), 'unavailable' (no answer: the service behind the sign-in is down, or the network),
+ * 'error' (the invitation cannot be opened) or 'joined' (a new local account: its user name is shown before going on).
+ * `retry` sends again what was not accepted: the opening, or the acceptance.
  *
  * In the form, `mode` is how the person joins: 'new' (a password for a new account), 'signin' (an existing account) or
  * 'session' (the account signed in now). `question` is what the Registry asks before it accepts: another address than
@@ -21,7 +22,7 @@ import { Features } from '@/libs/features';
 import { EXPIRED_TEXT, homeLocation } from '@/libs/authRoutes';
 import { notify } from '@/libs/notify';
 
-export const ACCOUNT_EXISTS_TEXT = 'This address already has an account. Sign in with it to join.';
+export const ACCOUNT_EXISTS_TEXT = 'This address already has an account. Sign in with its password.';
 export const SIGN_IN_AGAIN_TEXT = 'Sign in again to accept the invitation.';
 
 /** @param {any} e */
@@ -35,7 +36,7 @@ export function useInvitationVisit() {
     const auth = useAuthStore();
     const token = String(route.params.token);
 
-    const state = ref(/** @type {'loading'|'form'|'gone'|'ended'|'full'|'error'|'joined'} */ ('loading'));
+    const state = ref(/** @type {'loading'|'form'|'gone'|'ended'|'full'|'unavailable'|'error'|'joined'} */ ('loading'));
     const mode = ref(/** @type {'new'|'signin'|'session'} */ ('new'));
     const invitation = ref(/** @type {any} */ (null));
     const question = ref(/** @type {Question|null} */ (null));
@@ -44,8 +45,8 @@ export function useInvitationVisit() {
     const formError = ref('');
     const notice = ref('');
     const fieldErrors = ref(/** @type {Record<string, string>} */ ({}));
-    // The sign-in service did not answer: the same request can be sent again
-    const unavailable = ref('');
+    // The sign-in form is there because the address has an account: there is none to create
+    const accountExists = ref(false);
     const failure = ref('');
     // What the user name field of the sign-in form starts with
     const signInName = ref('');
@@ -54,6 +55,8 @@ export function useInvitationVisit() {
     let request = {};
     /** @type {string[]} */
     let joined = [];
+    // Whether an acceptance was sent and not answered with a yes: Try again sends it again
+    let accepting = false;
 
     let left = false;
     onBeforeUnmount(() => { left = true; });
@@ -67,7 +70,7 @@ export function useInvitationVisit() {
         formError.value = '';
         notice.value = '';
         fieldErrors.value = {};
-        unavailable.value = '';
+        accountExists.value = false;
         question.value = null;
     }
 
@@ -84,6 +87,7 @@ export function useInvitationVisit() {
     }
 
     async function open() {
+        accepting = false;
         state.value = 'loading';
         try {
             const answer = await reg.team.openInvitation(token);
@@ -101,6 +105,7 @@ export function useInvitationVisit() {
                 await open();
             } else if (isNotFound(error)) state.value = 'gone';
             else if (error.status === 410) state.value = 'ended';
+            else if (isServiceUnavailable(error) || isUnanswered(error)) state.value = 'unavailable';
             else {
                 failure.value = isTooManyRequests(error) ? throttledText(error) : formMessageOf(error, 'Cannot open the invitation.');
                 state.value = 'error';
@@ -117,11 +122,14 @@ export function useInvitationVisit() {
     /** @param {any} e  the refusal of an acceptance */
     async function refused(e) {
         question.value = null;
+        // What a refusal does not replace is the form, with what it says
+        state.value = 'form';
         if (isNotFound(e)) state.value = 'gone';
         else if (e.status === 410) state.value = 'ended';
         else if (e.status === 409 && e.code === 'limit') state.value = 'full';
         else if (e.status === 409 && e.code === 'accountExists') {
             show('signin', takesAddress() ? invitation.value.email : '');
+            accountExists.value = true;
             notice.value = ACCOUNT_EXISTS_TEXT;
         } else if (e.status === 409 && e.code === 'otherAddress') {
             question.value = { kind: 'otherAddress', accountName: e.accountName, accountAddress: e.accountAddress ?? null };
@@ -136,9 +144,8 @@ export function useInvitationVisit() {
         } else if (e.status === 401 && mode.value === 'signin') {
             formError.value = takesAddress() ? 'Incorrect username, e-mail or password.' : 'Incorrect username or password.';
         } else if (isTooManyRequests(e)) formError.value = throttledText(e);
-        else if (isServiceUnavailable(e) || isUnanswered(e)) {
-            unavailable.value = formMessageOf(e, 'The service is not available now.');
-        } else {
+        else if (isServiceUnavailable(e) || isUnanswered(e)) state.value = 'unavailable';
+        else {
             const byField = e.status === 400 ? fieldErrorsOf(e, { newPassword: 'password' }, ['username', 'password']) : {};
             if (Object.keys(byField).length) fieldErrors.value = byField;
             else formError.value = formMessageOf(e, 'Cannot accept the invitation.');
@@ -154,10 +161,10 @@ export function useInvitationVisit() {
     async function send() {
         if (busy.value) return;
         busy.value = true;
+        accepting = true;
         formError.value = '';
         fieldErrors.value = {};
-        unavailable.value = '';
-        // A question stays on the screen until the answer: the form must not show again in between
+        // What is on the screen (a question, a card with Try again) stays until the answer
         const newAccount = 'newPassword' in request;
         try {
             const answer = await auth.acceptInvitation({ ...request });
@@ -188,6 +195,8 @@ export function useInvitationVisit() {
         return send();
     }
 
+    const retry = () => (accepting ? send() : open());
+
     /** The person said yes to the question shown. */
     function confirm() {
         if (question.value?.kind === 'otherAddress') request.confirmAddress = true;
@@ -204,8 +213,8 @@ export function useInvitationVisit() {
     void open();
 
     return {
-        state, mode, invitation, question, busy, formError, notice, fieldErrors, unavailable, failure, signInName, newUserName,
-        isDirectory, takesAddress, accept, confirm, send, retry: open, show, useAnotherAccount, goToOrganizations,
+        state, mode, invitation, question, busy, formError, notice, fieldErrors, accountExists, failure, signInName, newUserName,
+        isDirectory, takesAddress, accept, confirm, retry, show, useAnotherAccount, goToOrganizations,
         dismissQuestion: () => { question.value = null; }
     };
 }

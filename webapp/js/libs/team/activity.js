@@ -1,7 +1,7 @@
 // @ts-check
 /**
- * The activity records as sentences. `target` is the person or the thing; `oldValue` and `newValue` are texts, a level
- * as its number.
+ * The activity records as their columns say them: what happened, to whom, and the details. `target` is the person or the
+ * thing; `oldValue` and `newValue` are texts, a level as its number.
  */
 import { permissionLevelName } from '@/libs/datasetPermissions';
 
@@ -11,30 +11,40 @@ import { permissionLevelName } from '@/libs/datasetPermissions';
 /** @param {string|null|undefined} value */
 const level = value => (value === null || value === undefined || value === '' ? '' : permissionLevelName(Number(value)) || value);
 
-/** @param {string|null|undefined} value */
-const asLevel = value => (level(value) ? ` as ${level(value)}` : '');
+/** Two values as a change, or the one there is. @param {string} from @param {string} to */
+const change = (from, to) => (from && to ? `${from} to ${to}` : to || from);
 
 /** @param {ActivityRecord} r */
-const fromTo = r => (level(r.oldValue) && level(r.newValue) ? ` from ${level(r.oldValue)} to ${level(r.newValue)}` : '');
+const levelChange = r => change(level(r.oldValue), level(r.newValue));
 
-/** @type {Record<string, (r: ActivityRecord) => string>} */
-const SENTENCES = {
-    'invitation.sent': r => `Invited ${r.target}${asLevel(r.newValue)}`,
-    'invitation.changed': r => `Changed the invitation of ${r.target}${fromTo(r)}`,
-    'invitation.resent': r => `Sent the invitation to ${r.target} again`,
-    'invitation.cancelled': r => `Cancelled the invitation of ${r.target}`,
-    'invitation.accepted': r => `Accepted the invitation of ${r.target}${asLevel(r.newValue)}`,
-    'member.added': r => `Added ${r.target}${asLevel(r.newValue)}`,
-    'member.changed': r => `Changed ${r.target}${fromTo(r)}`,
-    'member.removed': r => `Removed ${r.target}`,
-    'brand.changed': () => 'Changed the brand',
-    'subdomain.set': r => `Set the custom subdomain to ${r.newValue ?? r.target}`,
-    'subdomain.removed': r => `Removed the custom subdomain ${r.oldValue ?? r.target ?? ''}`.trim(),
-    'site.stopped': r => `Stopped the site ${r.target ?? ''}`.trim(),
-    'site.started': r => `Started the site ${r.target ?? ''}`.trim()
+/** @typedef {{ text: string, subject: string, details: string }} ActivityParts */
+
+/**
+ * @param {string} text  what happened
+ * @param {string|null} [subject]  to whom
+ * @param {string|null} [details]
+ * @returns {ActivityParts}
+ */
+const parts = (text, subject, details) => ({ text, subject: subject ?? '', details: details ?? '' });
+
+/** @type {Record<string, (r: ActivityRecord) => ActivityParts>} */
+const ACTIONS = {
+    'invitation.sent': r => parts('Invited', r.target, level(r.newValue)),
+    'invitation.changed': r => parts('Changed the invitation of', r.target, levelChange(r)),
+    'invitation.resent': r => parts('Sent the invitation again to', r.target, level(r.newValue)),
+    'invitation.cancelled': r => parts('Cancelled the invitation of', r.target, level(r.oldValue ?? r.newValue)),
+    'invitation.accepted': r => parts('Accepted the invitation', '', level(r.newValue)),
+    'member.added': r => parts('Added', r.target, level(r.newValue)),
+    'member.changed': r => parts('Changed the level of', r.target, levelChange(r)),
+    'member.removed': r => parts('Removed', r.target, level(r.oldValue)),
+    'brand.changed': r => parts('Changed the brand', '', change(r.oldValue ?? '', r.newValue ?? '')),
+    'subdomain.set': r => parts('Set the custom subdomain', '', r.newValue ?? r.target),
+    'subdomain.removed': r => parts('Removed the custom subdomain', '', r.oldValue ?? r.target),
+    'site.stopped': r => parts('Stopped the site', '', r.target),
+    'site.started': r => parts('Started the site', '', r.target)
 };
 
-/** What happened, or the name of an action this Hub does not know yet. @param {ActivityRecord} record */
-export function activityText(record) {
-    return SENTENCES[record.action]?.(record) ?? [record.action, record.target].filter(Boolean).join(' ');
+/** An action this Hub does not know yet is shown by its name. @param {ActivityRecord} record */
+export function activityParts(record) {
+    return ACTIONS[record.action]?.(record) ?? parts(record.action, record.target);
 }

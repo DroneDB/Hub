@@ -71,8 +71,9 @@ afterEach(() => {
 
 describe('InvitePage: the link', () => {
     it.each([
-        [404, 'gone', 'This invitation is no longer open. If you already joined, sign in.'],
-        [410, 'ended', 'This invitation has ended.'],
+        [404, 'gone', 'This invitation is no longer openIf you already joined, sign in.'],
+        [410, 'ended', 'This invitation has ended'],
+        [503, 'unavailable', 'Joining is not available at the moment'],
         [500, 'error', 'The server says no']
     ])('answered with %i shows the "%s" state', async (status, state, text) => {
         h.reg.team.openInvitation = vi.fn(() => Promise.reject(refusal(status)));
@@ -91,9 +92,11 @@ describe('InvitePage: the link', () => {
     it('shows who invites, the organization, the level in words and the address', async () => {
         await render();
         expect(wrapper.text()).toContain('Join Acme');
-        expect(wrapper.text()).toContain('ann invited kim@example.com');
-        expect(wrapper.text()).toContain('Survey: Read Only');
-        expect(wrapper.text()).toContain('You can view the data.');
+        expect(wrapper.text()).toContain('ann invites you');
+        expect(wrapper.text()).toContain('kim@example.com');
+        expect(find('.invite-organizations').text()).toContain('Survey');
+        expect(find('.invite-level').text()).toContain('View and download');
+        expect(find('.invite-level small').text()).toBe('Read Only');
     });
 });
 
@@ -146,20 +149,17 @@ describe('InvitePage: a new account', () => {
 });
 
 describe('InvitePage: refusals of the acceptance', () => {
-    it('says the team is full, and lets the person try again', async () => {
-        h.auth.acceptInvitation = vi.fn(() => Promise.reject(refusal(409, { code: 'limit' })));
-        await render();
-        await join();
-        expect(find('[data-state="full"]').text()).toContain('ann');
-    });
-
-    it('keeps the form and sends the same request again when the service does not answer', async () => {
+    it.each([
+        [409, { code: 'limit' }, 'full', 'The team is full'],
+        [503, {}, 'unavailable', 'Joining is not available at the moment']
+    ])('answered with %i says so, and Try again sends the same request', async (status, extra, state, title) => {
         h.auth.acceptInvitation = vi.fn()
-            .mockRejectedValueOnce(refusal(503))
+            .mockRejectedValueOnce(refusal(status, extra))
             .mockResolvedValue({ username: 'kim', organizations: ['survey'] });
         await render();
         await join();
-        expect(find('[data-unavailable]').exists()).toBe(true);
+        expect(find(`[data-state="${state}"]`).text()).toContain(title);
+        expect(wrapper.text()).not.toContain('Acme');
         await click('[data-retry]');
         expect(h.auth.acceptInvitation).toHaveBeenLastCalledWith({ token: 'tok', newPassword: 'secret-1' });
         expect(h.replace).toHaveBeenCalled();

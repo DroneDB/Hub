@@ -70,7 +70,7 @@ describe('OrganizationMembersDialog', () => {
             { userName: 'Zed', permissions: 1 }, { userName: 'bob', permissions: 1 }, { userName: 'Alice', permissions: 1 }, { userName: 'me', permissions: ADMIN }
         ]));
         await render();
-        const names = [...document.body.querySelectorAll('.members-scroll tbody tr td:first-child')].map(td => td.textContent.trim());
+        const names = [...document.body.querySelectorAll('.members-scroll tbody tr td:first-child strong')].map(td => td.textContent.trim());
         expect(names).toEqual(['Alice', 'bob', 'me', 'Zed']);
         expect(wrapper.vm.members.map(m => m.userName)).toEqual(['Alice', 'bob', 'me', 'Zed']);
     });
@@ -223,7 +223,7 @@ describe('the confirmations name a member as text', () => {
             global: { plugins: [PrimeVue], mocks: { $notify: { success: vi.fn() } } }
         });
         await flushPromises();
-        const cells = [...document.querySelectorAll('td[data-label="Permissions"]')].map(td => td.textContent.trim());
+        const cells = [...document.querySelectorAll('td[data-label="Level"]')].map(td => td.textContent.trim());
         expect(cells).toEqual(['Read/Write', 'Admin', 'Read Only']); // bob, me, zed
     });
 

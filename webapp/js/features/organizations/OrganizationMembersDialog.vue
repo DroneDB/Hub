@@ -1,6 +1,7 @@
 <template>
     <div>
-        <Window id="organizationMembersDialog" title="Manage Members" modal size-class="dialog-xl" fixed-size @close="$emit('close')">
+        <Window id="organizationMembersDialog" :title="`Members of ${orgName || orgSlug}`" modal size-class="dialog-xl" fixed-size
+                @close="$emit('close')">
             <div class="members-dialog">
                 <!-- Loading state -->
                 <div v-if="loading" class="ui active centered inline loader" />
@@ -29,13 +30,11 @@
                 <div v-else-if="featureEnabled">
                     <!-- The use of the plan, and Invite -->
                     <div v-if="team" class="team-bar mb-3">
-                        <span data-usage>{{ usageText(team.limits) }}</span>
+                        <span class="team-usage" data-usage>{{ usageText(team.limits) }} in the whole account</span>
                         <ActionButton icon="fa-solid fa-user-plus" label="Invite" show-label data-invite
                                       :disabled="planFull(team.limits)" :disabled-reason="fullPlacesText(team.limits)" @click="openInvite" />
                     </div>
-                    <MessageBox v-if="team && fullPlacesText(team.limits)" severity="warn" class="mb-3" data-full>
-                        {{ fullPlacesText(team.limits) }} <PlansLink />
-                    </MessageBox>
+                    <PlacesNotice v-if="team" :limits="team.limits" class="mb-3" />
                     <MessageBox v-if="teamError" severity="warn" class="mb-3" data-team-error>
                         {{ teamError }} <PlansLink />
                     </MessageBox>
@@ -65,26 +64,26 @@
                         </div>
                     </div>
 
-                    <!-- Current members table -->
-                    <h3>Current Members</h3>
+                    <!-- The members, then the invitations -->
                     <!-- The table scrolls in a box of its own with a sticky header: what is above and the Close button in
                          the footer stay in view however many members there are -->
-                    <div v-if="members.length > 0" class="members-scroll">
-                        <table class="ui celled table stacked-table">
+                    <div v-if="members.length > 0 || invited.length > 0" class="members-scroll">
+                        <table class="ui table stacked-table">
                             <thead>
                                 <tr>
-                                    <th>Username</th>
-                                    <th :class="stackedFrom('sm')">Email</th>
-                                    <th>Permissions</th>
-                                    <th :class="stackedFrom('sm')">Granted</th>
-                                    <th v-if="canManageMembers">Actions</th>
+                                    <th>Person</th>
+                                    <th>Level</th>
+                                    <th :class="stackedFrom('sm')">Since</th>
+                                    <th v-if="canManageMembers"><span class="visually-hidden">Actions</span></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr v-for="member in members" :key="member.userName">
-                                    <td><strong>{{ member.userName }}</strong></td>
-                                    <td v-bind="stackedCell('Email', 'sm')">{{ member.email }}</td>
-                                    <td v-bind="stackedCell('Permissions')">
+                                    <td class="member-person">
+                                        <strong>{{ member.userName }}</strong>
+                                        <small v-if="member.email" class="member-detail">{{ member.email }}</small>
+                                    </td>
+                                    <td v-bind="stackedCell('Level')" class="level-cell">
                                         <Select v-if="canManageMembers"
                                                 :model-value="member.permissions"
                                                 :aria-label="`Permissions of ${member.userName}`"
@@ -96,17 +95,36 @@
                                                 @update:model-value="value => changePermission(member, value)" />
                                         <span v-else>{{ permissionLabel(member) }}</span>
                                     </td>
-                                    <td v-bind="stackedCell('Granted', 'sm')">
+                                    <td v-bind="stackedCell('Since', 'sm')">
                                         <span v-if="member.grantedAt">
-                                            {{ formatDate(member.grantedAt) }}
+                                            {{ formatDayMonth(member.grantedAt) }}
                                             <span v-if="member.grantedBy"> by {{ member.grantedBy }}</span>
                                         </span>
                                         <span v-else>-</span>
                                     </td>
                                     <td v-if="canManageMembers" class="cell-actions">
                                         <!-- On a phone only the icon, named for the member -->
-                                        <Button severity="danger" size="small" class="member-remove" :disabled="removingMember === member.userName"
+                                        <Button severity="danger" text size="small" class="member-remove" :disabled="removingMember === member.userName"
                                                 icon="fa-solid fa-trash" label="Remove" :aria-label="`Remove ${member.userName}`" @click="removeMember(member)" />
+                                    </td>
+                                </tr>
+                                <tr v-for="invitation in invited" :key="invitation.id" data-invitation>
+                                    <td class="member-person">
+                                        <strong>{{ invitation.email }}</strong>
+                                        <small class="member-detail">Invitation, {{ invitationStatus(invitation, now).text.toLowerCase() }}</small>
+                                    </td>
+                                    <td v-bind="stackedCell('Level')" class="level-cell">
+                                        <InvitationLevel :invitation="invitation" :options="optionsOfAddress(invitation.email)"
+                                                         :busy="invitationBusy !== null"
+                                                         @change-level="value => invitationActions.changeLevel(invitation, value)" />
+                                    </td>
+                                    <td v-bind="stackedCell('Since', 'sm')">
+                                        {{ formatDayMonth(invitation.createdAt) }} by {{ invitation.invitedBy }}
+                                    </td>
+                                    <td v-bind="stackedCell()" class="cell-actions">
+                                        <InvitationButtons :invitation="invitation" :busy="invitationBusy !== null"
+                                                           @send-again="invitationActions.sendAgain(invitation)"
+                                                           @cancel="invitationActions.cancel(invitation)" />
                                     </td>
                                 </tr>
                             </tbody>
@@ -118,19 +136,6 @@
                             No members in this organization yet.
                         </MessageBox>
                     </div>
-
-                    <template v-if="team && team.invitations.length > 0">
-                        <h3 class="mt-3">Invitations</h3>
-                        <ul class="invitations">
-                            <li v-for="invitation in team.invitations" :key="invitation.id">
-                                <InvitationLine :invitation="invitation" :options="optionsOfAddress(invitation.email)"
-                                                :busy="invitationBusy !== null" show-address
-                                                @change-level="value => invitationActions.changeLevel(invitation, value)"
-                                                @send-again="invitationActions.sendAgain(invitation)"
-                                                @cancel="invitationActions.cancel(invitation)" />
-                            </li>
-                        </ul>
-                    </template>
                 </div>
 
             </div>
@@ -173,11 +178,15 @@ import ActionButton from '@/components/ActionButton.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import PlansLink from '@/components/PlansLink.vue';
 import ActivityList from '@/features/team/ActivityList.vue';
-import InvitationLine from '@/features/team/InvitationLine.vue';
+import InvitationButtons from '@/features/team/InvitationButtons.vue';
+import InvitationLevel from '@/features/team/InvitationLevel.vue';
+import PlacesNotice from '@/features/team/PlacesNotice.vue';
 import InviteDialog from '@/features/team/InviteDialog.vue';
 import { useInvitationActions } from '@/features/team/useInvitationActions';
 import { useDialogs } from '@/composables/useDialogs';
 import { fullPlacesText, levelOptions, planFull, usageText } from '@/libs/team/limits';
+import { invitationStatus } from '@/libs/team/invitations';
+import { useNow } from '@/composables/useTimers';
 import { buildPeople, highestLevel, levelOfAddress } from '@/libs/team/people';
 import { notify } from '@/libs/notify';
 import MessageBox from '@/components/MessageBox.vue';
@@ -185,7 +194,7 @@ import FieldError from '@/components/FieldError.vue';
 import { fieldErrorsOf } from '@/libs/forms/serverErrors';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
-import { formatDate } from '@/libs/format';
+import { formatDayMonth } from '@/libs/format';
 import { escapeHtml } from '@/libs/sanitize';
 import { stackedFrom, stackedCell } from '@/libs/responsiveColumns';
 import { ADMIN_LEVEL, DEFAULT_PERMISSION_LEVEL, PERMISSION_LEVEL_OPTIONS } from '@/libs/datasetPermissions';
@@ -197,11 +206,13 @@ const sortByUserName = members => [...members].sort((a, b) => a.userName.localeC
 export default {
     components: {
         Window, ConfirmDialog, Select, InputText, Button, MessageBox, FieldError, Tab, Tabs, TabList, ActionButton, DialogHost,
-        PlansLink, ActivityList, InvitationLine
+        PlansLink, PlacesNotice, ActivityList, InvitationButtons, InvitationLevel
     },
 
     props: {
         orgSlug: { type: String, required: true },
+        // The name of the organization, for the title
+        orgName: { type: String, default: '' },
         canManageMembers: { type: Boolean, default: false }
     },
     // permissions-changed: the user changed their own permissions or left the organization (the parent
@@ -218,8 +229,8 @@ export default {
             dialogs, notify, changed: () => after.changed(), failed: message => after.failed(message)
         });
         return {
-            stackedFrom, stackedCell, usageText, planFull, fullPlacesText, dialogs, after, invitationActions,
-            invitationBusy: invitationActions.busy
+            stackedFrom, stackedCell, usageText, planFull, fullPlacesText, invitationStatus, formatDayMonth, dialogs, after,
+            invitationActions, invitationBusy: invitationActions.busy, now: useNow()
         };
     },
 
@@ -261,6 +272,10 @@ export default {
         mayAddByName() {
             return this.canManageMembers
                 && (reg.features.value(Features.ADD_MEMBER_BY_NAME) !== 'administrators' || reg.isAdmin());
+        },
+        // The open and ended invitations of the organization
+        invited() {
+            return this.team?.invitations ?? [];
         },
         // The members and the invited addresses of this organization, each once
         persons() {
@@ -353,14 +368,13 @@ export default {
         },
 
         openInvite() {
-            const name = this.team.invitations[0]?.organization.name ?? this.orgSlug;
-            this.dialogs.open(InviteDialog, {
-                organizations: [{ slug: this.orgSlug, name }],
+            this.dialogs.open(InviteDialog, () => ({
+                organizations: [{ slug: this.orgSlug, name: this.orgName || this.orgSlug }],
                 fixedOrganization: this.orgSlug,
-                limits: this.team.limits,
+                limits: this.team?.limits,
                 people: this.persons,
                 onInvited: () => this.loadTeam()
-            });
+            }));
         },
 
         // The user list is not exposed to organization owners: the name is typed and the
@@ -473,9 +487,7 @@ export default {
                 this.removingMember = null;
                 this.memberToRemove = null;
             }
-        },
-
-        formatDate,
+        }
 
     }
 };
@@ -496,15 +508,29 @@ table.ui.celled.table {
     gap: var(--ddb-spacing-sm);
 }
 
-.invitations {
-    list-style: none;
-    margin: 0;
-    padding: 0;
+.team-usage {
+    color: var(--ddb-text-secondary);
 }
 
-.invitations > li {
-    padding: var(--ddb-spacing-sm) 0;
-    border-top: var(--ddb-border-width) solid var(--ddb-border-light);
+.member-person {
+    overflow-wrap: anywhere;
+}
+
+.member-detail {
+    display: block;
+    color: var(--ddb-text-secondary);
+}
+
+/* A phone card: the level select goes under its label, where it has the width to show the level. The selectors
+   outrank the ones of the stacked cards (css/app.scss) */
+@media only screen and (max-width: 575.98px) {
+    .members-scroll .ui.table.stacked-table tbody > tr > td.level-cell[data-label] {
+        flex-wrap: wrap;
+    }
+
+    .members-scroll .ui.table.stacked-table tbody > tr > td.level-cell[data-label] > * {
+        flex: 1 1 100%;
+    }
 }
 
 .members-scroll {

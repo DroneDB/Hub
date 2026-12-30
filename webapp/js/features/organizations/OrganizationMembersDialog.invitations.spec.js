@@ -59,9 +59,11 @@ describe('OrganizationMembersDialog with invitations', () => {
         await render();
         expect(addByName()).toBeNull();
         expect($('[data-invite]')).not.toBeNull();
-        expect($('[data-usage]').textContent).toBe('1 of 1 editor, 2 of 20 viewers');
-        expect($('.invitations').textContent).toContain('kim@example.com');
-        expect($('.invitations').textContent).toContain('Not sent');
+        expect($('[data-usage]').textContent).toBe('1 of 1 editor, 2 of 20 viewers in the whole account');
+        const invitation = $('tr[data-invitation]').textContent;
+        expect(invitation).toContain('kim@example.com');
+        expect(invitation).toContain('Invitation, not sent');
+        expect(document.querySelector('.p-dialog-title').textContent).toBe('Members of acme');
     });
 
     it.each([
@@ -79,7 +81,7 @@ describe('OrganizationMembersDialog with invitations', () => {
         await render();
         const select = wrapper.findAllComponents(Select).find(s => s.props('ariaLabel') === 'Permissions of bob');
         expect(select.props('options').filter(o => o.disabled).map(o => o.value)).toEqual([1, 2, 3]);
-        expect($('[data-full]').textContent).toContain('no free place for an editor');
+        expect($('[data-full]').textContent).toContain('All 1 editor places are used.');
     });
 
     it('leaves the editor levels of a person who is an editor in another organization', async () => {
@@ -94,7 +96,7 @@ describe('OrganizationMembersDialog with invitations', () => {
         await wrapper.setProps({ canManageMembers: false });
         await flushPromises();
         expect($('[data-invite]')).toBeNull();
-        expect($('.invitations')).toBeNull();
+        expect($('tr[data-invitation]')).toBeNull();
     });
 
     it('keeps the members, and says why, when the plan of the owner has no team', async () => {

@@ -94,7 +94,7 @@ afterEach(() => {
 describe('what the page shows', () => {
     it('explains branding, and reads no brand, when the plan has none', async () => {
         await render(BRAND, { branding: false });
-        expect(find('.plan-feature').text()).toContain('Your plan does not include it.');
+        expect(find('.plan-feature').text()).toContain('Your plan does not include this.');
         expect(find('.plan-feature').text()).toContain('Your custom subdomain, such as your-name.dronedb.app.');
         expect(h.reg.brand.get).not.toHaveBeenCalled();
         expect(find('#brand-name').exists()).toBe(false);

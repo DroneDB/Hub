@@ -6,6 +6,7 @@
  * place (a lower level of a person always works).
  */
 import { PERMISSION_LEVEL_OPTIONS, READ_ONLY_LEVEL } from '@/libs/datasetPermissions';
+import { countOf } from '@/libs/format';
 
 /** @typedef {{ maxEditors: number|null, maxViewers: number|null, editors: number, viewers: number }} Limits */
 
@@ -51,6 +52,51 @@ export function fullPlacesText(limits) {
     if (planFull(limits)) return 'The plan has no free place.';
     if (editorsFull(limits)) return 'The plan has no free place for an editor.';
     return viewersFull(limits) ? 'The plan has no free place for a viewer.' : '';
+}
+
+/**
+ * What the invite form and the lists of levels say when a kind of place is missing, or '' when none is: the text, and
+ * what can be done. `plans`: the sentence ends with the link to the plans page, which the caller adds.
+ * @param {Limits|null|undefined} limits
+ * @param {boolean} plans  there is a plans page to link to
+ * @returns {string}
+ */
+export function placesNotice(limits, plans) {
+    if (!limits) return '';
+    const or = plans ? ' or' : '.';
+    if (planFull(limits)) return `The plan has no free place. Remove a person${or}`;
+    const missing = editorsFull(limits) ? 'editor' : viewersFull(limits) ? 'viewer' : '';
+    if (!missing) return '';
+    const [max, other, otherMax, otherCount] = missing === 'editor'
+        ? [limits.maxEditors, 'viewer', limits.maxViewers, limits.viewers]
+        : [limits.maxViewers, 'editor', limits.maxEditors, limits.editors];
+    const used = max === 0 ? `The plan has no ${missing} places.` : `All ${max} ${missing} places are used.`;
+    const left = otherMax == null ? `${other}s` : countOf(otherMax - otherCount, other);
+    const remedy = missing === 'editor' ? `To add an editor, remove one, lower a level${or}` : `To add a viewer, remove one${or}`;
+    return `${used} You can still invite ${left}. ${remedy}`;
+}
+
+/**
+ * The counts once an invitation of one level went out: a new person takes a place, a viewer who becomes an editor moves
+ * from one count to the other.
+ * @param {Limits} limits
+ * @param {(number|null)[]} currents  the highest level of each invited person now (null: a new one)
+ * @param {number} level
+ * @returns {Limits}
+ */
+export function afterInvite(limits, currents, level) {
+    const editor = level > READ_ONLY_LEVEL;
+    let { editors, viewers } = limits;
+    for (const current of currents) {
+        if (current === null) {
+            if (editor) editors++;
+            else viewers++;
+        } else if (editor && !(current > READ_ONLY_LEVEL)) {
+            editors++;
+            viewers--;
+        }
+    }
+    return { ...limits, editors, viewers };
 }
 
 /** @param {number} count @param {number|null} max @param {string} word */
