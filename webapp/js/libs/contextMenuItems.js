@@ -46,8 +46,8 @@ import { useDatasetSessionStore } from '@/stores/datasetSession';
 // adds a file is an upload, one that changes a file is an edit
 const allowed = (ctx, action) => can(action, ctx.permissions);
 
-// A tool that takes a file of the dataset away is not shown to the visitor of a share link that hides the download
-// buttons. Read when the menu opens: the root entry that says so can arrive, or change, after the items were made
+// A tool that takes a file of the dataset away (a download, a copy to another dataset) is not shown to the visitor of a
+// share link that hides the download buttons. Read when the menu opens: the root entry that says so can arrive, or change, after the items were made
 const downloadItem = item => ({ ...item, isVisible: () => !useDatasetSessionStore().hideDownloads && item.isVisible() });
 
 function openUnifiedItem(ctx) {
@@ -443,7 +443,7 @@ function toolsItem(ctx) {
     const build = buildItem(ctx);
     const photogrammetry = photogrammetryItem(ctx);
     const rescan = rescanItem(ctx);
-    const transfer = transferItem(ctx);
+    const transfer = downloadItem(transferItem(ctx));
 
     return {
         label: 'Tools',

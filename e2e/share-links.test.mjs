@@ -231,9 +231,9 @@ async function copyFromShare(page) {
 const downloadControls = page => page.evaluate(() => {
     const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
     const name = e => [e.innerText, e.getAttribute('aria-label'), e.getAttribute('title')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
-    return [...document.querySelectorAll('a[download], button, [role=menuitem], [data-testid="raster-export"], [data-testid="clip-export"]')]
+    return [...document.querySelectorAll('a[download], a[aria-label="Open in new tab"], button, [role=menuitem], [data-testid="raster-export"], [data-testid="clip-export"]')]
         .filter(shown)
-        .filter(e => e.matches('a[download], [data-testid="raster-export"], [data-testid="clip-export"]')
+        .filter(e => e.matches('a[download], a[aria-label="Open in new tab"], [data-testid="raster-export"], [data-testid="clip-export"]')
             || /download|export splat|\.spz\b|\.rad\b|export the raster|export clipped/i.test(name(e)))
         .filter(e => !/PDF/.test(name(e)))
         .map(e => name(e) || e.outerHTML.slice(0, 80));
@@ -827,6 +827,18 @@ test('with the option no menu and no viewer offers a download; without it they d
         { onlyWithout: [], onlyWith: [] }, 'the viewers send the same requests');
 });
 
+test('with the option a signed-in visitor gets no copy to another dataset; without it they do', async t => {
+    for (const hideDownloads of [false, true]) {
+        const link = await createLink(DS, { hideDownloads });
+        const page = await newPage(t);
+        await signIn(page, OUTSIDER, USER_PASS);
+        await openLink(page, link);
+        await listed(page);
+        const labels = await menuOf(page, thumb(page, ORTHO));
+        assert.equal(labels.some(l => l.includes('Copy to another dataset')), !hideDownloads, labels.join(' | '));
+    }
+});
+
 test('a member who opens a link with hidden downloads keeps every button, the visibility tag and the editing', async t => {
     const link = await createLink(DS, { hideDownloads: true });
     const page = await editor(t);
@@ -957,7 +969,7 @@ test('with the option the visitor makes a profile, a volume and contour lines on
 });
 
 // A photo far from every other file, alone: the map centres on it
-test('with the option the popup of a file on the map has no Download', async t => {
+test('with the option the popup of a file on the map has no Download and no Open in new tab', async t => {
     const slug = `links-popup-${SUFFIX}`;
     await registry.call('POST', `/orgs/${USER}/ds`, form({ slug, name: slug }));
     try {
@@ -978,6 +990,7 @@ test('with the option the popup of a file on the map has no Download', async t =
             }
             await popup.waitFor({ timeout: 5000 });
             assert.equal(await popup.getByRole('link', { name: 'Download' }).count(), hideDownloads ? 0 : 1, `hidden: ${hideDownloads}`);
+            assert.equal(await popup.getByRole('link', { name: 'Open in new tab' }).count(), hideDownloads ? 0 : 1, `hidden: ${hideDownloads}`);
         }
     } finally {
         await api('DELETE', slug).catch(() => {});

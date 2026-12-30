@@ -6,7 +6,7 @@
             <div class="video-lightbox-toolbar">
                 <div v-if="entry" class="video-lightbox-name">{{ entryName }}</div>
                 <div class="video-lightbox-actions">
-                    <a class="video-lightbox-action" :href="src" target="_blank" rel="noopener"
+                    <a v-if="!hideDownloads" class="video-lightbox-action" :href="src" target="_blank" rel="noopener"
                        title="Open in new tab" aria-label="Open in new tab">
                         <i class="fa-solid fa-up-right-from-square" aria-hidden="true" />
                     </a>
@@ -26,8 +26,8 @@
                         <i class="fa-solid fa-triangle-exclamation" aria-hidden="true" />
                         {{ errorMessage }}
                     </p>
-                    <div class="video-lightbox-error-actions">
-                        <button v-if="dataset && entry && !hideDownloads" type="button" class="btn-reset video-lightbox-error-button video-lightbox-download"
+                    <div v-if="!hideDownloads" class="video-lightbox-error-actions">
+                        <button v-if="dataset && entry" type="button" class="btn-reset video-lightbox-error-button video-lightbox-download"
                                 :disabled="downloading" @click="download">
                             <i class="fa-solid fa-download" aria-hidden="true" /> Download
                         </button>
@@ -106,7 +106,7 @@ export default {
         errorMessage() {
             if (this.errorCode === MEDIA_ERR_SRC_NOT_SUPPORTED) {
                 const codec = this.codec ? ` (codec ${this.codec})` : '';
-                // Where the download buttons are hidden the user is not told to download the file
+                // Where the download buttons are hidden, so are these two ways to the file
                 const advice = this.hideDownloads ? '' : ' Download the file or open it in a new tab to play it with another player.';
                 return `This video format is not supported by this browser${codec}. `
                     + `Videos in H.265/HEVC may not play in this browser.${advice}`;

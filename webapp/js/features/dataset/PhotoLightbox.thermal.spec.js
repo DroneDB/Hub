@@ -7,6 +7,7 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { createPinia, setActivePinia } from 'pinia';
 import PhotoLightbox from './PhotoLightbox.vue';
 
 const INFO = {
@@ -63,6 +64,7 @@ async function pointerAt(x, y) {
 }
 
 beforeEach(() => {
+    setActivePinia(createPinia());
     window.innerWidth = 1920;
     window.innerHeight = 1080;
     Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });

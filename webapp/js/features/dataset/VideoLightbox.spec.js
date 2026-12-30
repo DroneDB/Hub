@@ -124,13 +124,13 @@ describe('VideoLightbox', () => {
             expect(document.querySelector('.video-lightbox-error-text').textContent).toContain('Could not play this video');
         });
 
-        it('neither offers Download nor says to download where a share link hides the download buttons', async () => {
+        it('offers neither Download nor Open in new tab, and does not say to download, where a share link hides the download buttons', async () => {
             useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
             const w = await open({ dataset });
             await fail(w, 4);
             expect(document.querySelector('.video-lightbox-download')).toBeNull();
-            expect(document.querySelector('.video-lightbox-open')).not.toBeNull();
-            expect(document.querySelector('.video-lightbox-error-text').textContent).not.toMatch(/download/i);
+            expect(document.querySelector('.video-lightbox-overlay a')).toBeNull();
+            expect(document.querySelector('.video-lightbox-error-text').textContent).not.toMatch(/download|new tab/i);
         });
 
         it('offers Open in new tab, and Download through the dataset', async () => {

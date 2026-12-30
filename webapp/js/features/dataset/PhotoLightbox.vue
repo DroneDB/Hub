@@ -25,7 +25,7 @@
                             aria-label="Information" :aria-pressed="showInfo" @click="showInfo = !showInfo">
                         <i class="fa-solid fa-circle-info" aria-hidden="true" />
                     </button>
-                    <a class="photo-lightbox-action" :href="fullUrl" target="_blank" rel="noopener"
+                    <a v-if="!session.hideDownloads" class="photo-lightbox-action" :href="fullUrl" target="_blank" rel="noopener"
                        title="Open in new tab" aria-label="Open in new tab">
                         <i class="fa-solid fa-up-right-from-square" aria-hidden="true" />
                     </a>
@@ -139,6 +139,7 @@ import { useOverlay, vFocusTrap } from '@/composables/useOverlay';
 import { useEventListener } from '@/composables/useEventListener';
 import { useThermalImage } from '@/composables/useThermalImage';
 import { usePanZoom, MAX_SCALE } from '@/composables/usePanZoom';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { usePreference } from '@/composables/usePreference';
 import { PREF, PREF_DEFAULTS } from '@/libs/preferences';
 import { thumbnailRequestSize } from '@/libs/thumbnailQueue';
@@ -194,6 +195,8 @@ useOverlay({
 const zoom = usePanZoom({ element: () => stage.value });
 const { scale, transform, isZoomed, dragging } = zoom;
 const maxScale = MAX_SCALE;
+// A share link that hides the download buttons leaves out Open in new tab: the browser downloads a photo it cannot show
+const session = useDatasetSessionStore();
 const zoomPercent = computed(() => `${Math.round(scale.value * 100)}%`);
 
 const photo = computed(() => props.photos[props.index] || null);

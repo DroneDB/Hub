@@ -483,7 +483,7 @@ describe('Set as Dataset Thumbnail', () => {
     });
 });
 
-describe('the downloads of the menu and a share link that hides the download buttons', () => {
+describe('the downloads and the copy to another dataset of the menu and a share link that hides the download buttons', () => {
     const T = ddb.entry.type;
     const cog = { role: ArtifactRole.RASTER_COG, downloadName: 'ortho.cog.tif' };
 
@@ -495,12 +495,12 @@ describe('the downloads of the menu and a share link that hides the download but
     afterEach(() => isBuildComplete.mockReturnValue(false));
 
     it.each([
-        ['a built raster', { path: 'ortho.tif', type: T.GEORASTER, artifacts: [cog] }, ['Download', 'Download COG']],
-        ['a splat', { path: 'site.ply', type: T.GAUSSIAN_SPLAT }, ['Download', 'Download original']],
-        ['an ODM project folder', { path: 'odm', type: T.DIRECTORY }, ['Download', 'Export splat training data']]
+        ['a built raster', { path: 'ortho.tif', type: T.GEORASTER, artifacts: [cog] }, ['Download', 'Copy to another dataset...', 'Download COG']],
+        ['a splat', { path: 'site.ply', type: T.GAUSSIAN_SPLAT }, ['Download', 'Copy to another dataset...', 'Download original']],
+        ['an ODM project folder', { path: 'odm', type: T.DIRECTORY }, ['Download', 'Copy to another dataset...', 'Export splat training data']]
     ])('leaves out those of %s once the root entry says so, with their separator', (_name, entry, downloads) => {
         const { all, tools } = menu(false, [{ path: `ddb://h/org/ds/${entry.path}`, entry }]);
-        const shown = () => all.filter(i => /^(Download|Export splat)/.test(i.label ?? '') && visible(i)).map(i => i.label);
+        const shown = () => all.filter(i => /^(Download|Export splat|Copy to another)/.test(i.label ?? '') && visible(i)).map(i => i.label);
         expect(shown()).toEqual(downloads);
 
         useDatasetSessionStore().setRootEntry({ path: 'ddb://h/org/ds', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });

@@ -3,7 +3,7 @@
         <div class="image-popup-header" title="Drag to move" @pointerdown="startDrag">
             <span class="image-popup-title">{{ popup.name }}</span>
             <div class="image-popup-actions">
-                <a v-if="popup.kind === 'image'" :href="popup.openUrl" target="_blank" class="image-popup-btn"
+                <a v-if="popup.kind === 'image' && !session.hideDownloads" :href="popup.openUrl" target="_blank" class="image-popup-btn"
                    title="Open in new tab" aria-label="Open in new tab">
                     <i style="margin: 0; height: auto" class="fa-solid fa-image" />
                 </a>

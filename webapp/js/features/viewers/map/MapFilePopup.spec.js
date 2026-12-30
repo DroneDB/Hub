@@ -51,13 +51,14 @@ async function popupOf(file, coordinate = [0, 0], maxWidth = '') {
 beforeEach(() => setActivePinia(createPinia()));
 
 describe('MapFilePopup', () => {
-    it('has no Download where a share link hides the download buttons, also once the root entry comes later', async () => {
+    it('has no Download and no Open in new tab where a share link hides the download buttons, also once the root entry comes later', async () => {
         const w = await popupOf(photo('a.jpg'));
         expect(w.find('a[title="Download"]').exists()).toBe(true);
+        expect(w.find('a[title="Open in new tab"]').exists()).toBe(true);
         useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
         await flushPromises();
         expect(w.find('a[title="Download"]').exists()).toBe(false);
-        expect(w.find('a[title="Open in new tab"]').exists()).toBe(true);
+        expect(w.find('a[title="Open in new tab"]').exists()).toBe(false);
         w.unmount();
     });
 

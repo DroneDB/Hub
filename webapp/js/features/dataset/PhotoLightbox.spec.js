@@ -6,6 +6,8 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { createPinia, setActivePinia } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import PhotoLightbox from './PhotoLightbox.vue';
 import VideoLightbox from './VideoLightbox.vue';
 import { pointCoordinatesText } from '@/libs/propertiesUtils';
@@ -42,7 +44,10 @@ function setScreen(width, height, ratio) {
     Object.defineProperty(window, 'devicePixelRatio', { value: ratio, configurable: true });
 }
 
-beforeEach(() => setScreen(1920, 1080, 1));
+beforeEach(() => {
+    setScreen(1920, 1080, 1);
+    setActivePinia(createPinia());
+});
 afterEach(() => {
     mounted.splice(0).forEach(w => w.unmount());
     document.body.innerHTML = '';
@@ -80,11 +85,15 @@ describe('PhotoLightbox: the dialog', () => {
         expect(w.emitted('close')).toHaveLength(1);
     });
 
-    it('keeps Open in new tab: the file itself, inline', async () => {
-        await open();
+    it('has Open in new tab, the file itself inline, unless a share link hides the download buttons', async () => {
+        const w = await open();
         const link = q('a[aria-label="Open in new tab"]');
         expect(link.getAttribute('href')).toBe('/download/a.jpg?inline=1');
         expect(link.getAttribute('target')).toBe('_blank');
+
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+        await w.vm.$nextTick();
+        expect(q('.photo-lightbox-overlay a')).toBeNull();
     });
 
     it('shows the position in the gallery, and the place and altitude over the photo', async () => {
