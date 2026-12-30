@@ -16,8 +16,9 @@ import { safeColour } from '@/libs/map/measurementColour';
 import { isAnnotationType } from '@/libs/map/annotationIds';
 import { ANALYSIS_MEASUREMENT_TYPES } from '@/libs/map/analysisStyles';
 import {
-    placeOverlay, overlayBox, overlapsAny, placementArea, clearSpotMove, mapRailReserve, mapControlBoxes, visibleMapBox, observeMapControls
+    placeOverlay, overlayBox, overlapsAny, placementArea, moveIntoView, mapRailReserve, mapControlBoxes, visibleMapBox, observeMapControls
 } from '@/libs/map/overlayPlacement';
+import { lineInView, areaInView } from '@/libs/map/partInView';
 
 export const LABEL_CLASS = 'ol-label';
 /** The class of a label that shows its description and buttons: its annotation is hovered, tapped or selected */
@@ -29,7 +30,7 @@ export const LABEL_HOVER_ONLY_CLASS = 'ol-label-hover-only';
 /** The class of a label below its anchor: its arrow points up */
 export const LABEL_BELOW_CLASS = 'ol-label-below';
 /**
- * The class of a label left out while its anchor is outside the visible map, or while no place beside it keeps it off the
+ * The class of a label left out while nothing of its annotation is in view, or while no place beside it keeps it off the
  * controls and the other labels: as the names of a map that would overlap are left out, it shows again once the view or
  * the controls leave it a place. Its shape and its reference stay on the map.
  */
@@ -117,7 +118,8 @@ export function labelFeatureAt(event, source) {
 }
 
 /**
- * Where the label of a measurement hangs: a point, the inside of an area, the end of a line.
+ * Where the label of a measurement hangs while that place is in view (anchorInView): a point, the inside of an area, the
+ * end of a line.
  * @param {import('ol/geom').Geometry | undefined} geometry
  * @returns {number[] | undefined}
  */
@@ -374,10 +376,40 @@ function labelRoom(map) {
 }
 
 /**
+ * Where a label hangs now. The usual place (labelAnchor) while it is in view; else, for a line or an area of which only a
+ * part is in view, a place on that part, so whoever looks at a detail of a large shape reads its name and value without
+ * a zoom out. Null when nothing of it is in view: a point outside it, a shape somewhere else.
+ * @param {import('ol/Map').default} map
+ * @param {import('ol/geom').Geometry | undefined} geometry
+ * @param {LabelRoom} room
+ * @returns {{ coordinate: number[], pixel: number[] } | null | undefined}  undefined while the map cannot tell (not laid out)
+ */
+function anchorInView(map, geometry, { visible, mapSize, railReserve }) {
+    const coordinate = labelAnchor(geometry);
+    const pixel = coordinate && map.getPixelFromCoordinate(coordinate);
+    if (!coordinate || !pixel) return undefined;
+    const within = (/** @type {import('./overlayPlacement').Box} */ box) =>
+        pixel[0] >= box.left && pixel[0] <= box.right && pixel[1] >= box.top && pixel[1] <= box.bottom;
+    const usual = { coordinate, pixel };
+    if (geometry instanceof Point) return within(visible) ? usual : null;
+    // The arrow of a label reaches no nearer to the sides than its end (ARROW_END_PX)
+    const area = placementArea(mapSize, railReserve, visible);
+    const reached = { ...area, left: area.left + ARROW_END_PX, right: area.right - ARROW_END_PX };
+    if (within(reached)) return usual;
+    const pixels = (/** @type {number[][]} */ line) => line.map(c => map.getPixelFromCoordinate(c));
+    let part = null;
+    if (geometry instanceof Polygon) part = areaInView(geometry.getCoordinates().map(pixels), reached);
+    else if (geometry instanceof LineString) part = lineInView(pixels(geometry.getCoordinates()), reached);
+    if (part) return { coordinate: map.getCoordinateFromPixel(part), pixel: part };
+    return within(visible) ? usual : null;
+}
+
+/**
  * Where a label goes: above its anchor, or below it when there is no room above, off the controls of the map and off the
  * labels placed before it, moved sideways only as far as its arrow reaches its anchor; else left out (`covers`). An open
- * label keeps the place it has while it holds (heldAt). The one the user is at (`first`) is always shown: it grows from
- * where it was at rest, over the other labels, moved only as far as it takes to be on the screen and off the controls.
+ * label keeps the place it has while it holds (heldAt) and is whole in view there, off the controls. The one the user is
+ * at (`first`) is always shown: it grows from where it was at rest, over the other labels, moved only as far as it takes
+ * to be on the screen and off the controls.
  * @param {{ element: HTMLElement, feature: OlFeature, pixel: number[], size: number[] }} label
  * @param {LabelRoom} room
  * @param {Iterable<import('./overlayPlacement').Box>} others  the labels it keeps off
@@ -396,13 +428,17 @@ function placementOf({ element, feature, pixel, size }, { resolution, ...room },
         base: { positioning: 'bottom-center', offset: [0, -LABEL_GAP_PX], oppositeOffsetY: below }
     });
     if (!element.classList.contains(LABEL_OPEN_CLASS)) return usual();
+    const visible = placementArea(room.mapSize, room.railReserve, room.visible);
     const held = heldAt.get(element);
-    if (held && held.resolution === resolution && !overlapsAny(overlayBox(pixel, size, held.placement), nearby)) return held.placement;
+    if (held && held.resolution === resolution) {
+        const box = overlayBox(pixel, size, held.placement);
+        const whole = box.left >= visible.left && box.right <= visible.right && box.top >= visible.top && box.bottom <= visible.bottom;
+        if (whole && !overlapsAny(box, [...room.controls, ...nearby])) return held.placement;
+    }
     let placement = (first && restingAt.get(element)) || usual();
     if (first) {
         const { positioning, offset } = placement;
-        const visible = placementArea(room.mapSize, room.railReserve, room.visible);
-        const [dx, dy] = clearSpotMove({ box: overlayBox(pixel, size, placement), visible, controls: room.controls }) ?? [0, 0];
+        const [dx, dy] = moveIntoView({ box: overlayBox(pixel, size, placement), visible, controls: room.controls });
         placement = { positioning, offset: [offset[0] + dx, offset[1] + dy] };
     }
     if (!placement.covers) heldAt.set(element, { placement, resolution });
@@ -412,8 +448,8 @@ function placementOf({ element, feature, pixel, size }, { resolution, ...room },
 /**
  * Places the labels of the map (placementOf), each off those placed before it (byRank), or, with `only`, those alone:
  * what opens or closes under the pointer moves no other label, and one that closes goes back where it was at rest.
- * A label whose anchor is not on the screen is left out without being measured. Every size and pixel is read before any
- * placement is written, so hundreds of labels cost one layout, not one each.
+ * A label hangs from the part of its annotation in view (anchorInView); one with none is left out without being measured.
+ * Every size and pixel is read before any placement is written, so hundreds of labels cost one layout, not one each.
  * @param {import('ol/Map').default} map
  * @param {MapLabels} entry
  * @param {[Overlay, MapLabel][] | null} [only]
@@ -423,7 +459,6 @@ function placeNow(map, entry, only = null) {
     const room = labelRoom(map);
     if (!room) return false;
     const viewport = map.getViewport?.();
-    const { visible } = room;
     const { boxes, placedOpen } = entry;
     if (!only) {
         boxes.clear();
@@ -442,20 +477,20 @@ function placeNow(map, entry, only = null) {
             forget(overlay, element);
             continue;
         }
-        const coordinate = overlay.getPosition();
-        const pixel = coordinate && map.getPixelFromCoordinate(coordinate);
-        if (pixel && (pixel[0] < visible.left || pixel[0] > visible.right || pixel[1] < visible.top || pixel[1] > visible.bottom)) {
+        const anchor = anchorInView(map, feature.getGeometry(), room);
+        if (anchor === null) {
             outside.push(element);
             forget(overlay, element);
             continue;
         }
-        const size = pixel ? [element.offsetWidth, element.offsetHeight] : [0, 0];
-        if (pixel && size[0] > 0 && size[1] > 0) measured.push({ overlay, element, feature, pixel, size });
+        const size = anchor ? [element.offsetWidth, element.offsetHeight] : [0, 0];
+        if (anchor && size[0] > 0 && size[1] > 0) measured.push({ overlay, element, feature, ...anchor, size });
         else complete = false;
     }
     for (const element of outside) element.classList.add(LABEL_LEFT_OUT_CLASS);
     measured.forEach((label, i) => {
-        const { overlay, element, pixel, size } = label;
+        const { overlay, element, coordinate, pixel, size } = label;
+        if (String(overlay.getPosition()) !== String(coordinate)) overlay.setPosition(coordinate);
         const open = element.classList.contains(LABEL_OPEN_CLASS);
         const first = open && (only ? element.classList.contains(LABEL_HOVERED_CLASS) : i === 0);
         if (only && first) {
@@ -547,8 +582,8 @@ function forgetLabel(map, overlay) {
 }
 
 /**
- * Keeps a label with the others of its map: placed again every time the view moves (the anchor may come near an edge) or
- * the controls change (a panel unfolded) until its overlay leaves the map.
+ * Keeps a label with the others of its map: placed again every time the view moves (the anchor may come near an edge or
+ * leave the view) or the controls change (a panel unfolded) until its overlay leaves the map.
  * @param {import('ol/Map').default} map
  * @param {Overlay} overlay
  * @param {MapLabel} label

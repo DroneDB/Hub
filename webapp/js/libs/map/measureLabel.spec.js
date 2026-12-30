@@ -732,6 +732,46 @@ describe('the labels of a map together', () => {
         expect(element.classList.contains(LABEL_LEFT_OUT_CLASS)).toBe(false);
     });
 
+    /** A map of 800 x 600 whose view starts at the pixel `origin` of its coordinates, 1 px each */
+    function pannedMap(origin) {
+        const map = fakeMap();
+        return Object.assign(map, {
+            origin,
+            getPixelFromCoordinate: ([x, y]) => [x - map.origin[0], y - map.origin[1]],
+            getCoordinateFromPixel: ([x, y]) => [x + map.origin[0], y + map.origin[1]]
+        });
+    }
+
+    it.each([
+        ['a line', new LineString([[0, 300], [5000, 300]]), [5000, 300]],
+        ['an area', new Polygon([[[0, 0], [5000, 0], [5000, 5000], [0, 5000], [0, 0]]]), [2500, 2500]]
+    ])('hangs the label of %s from the part in view while its usual place is outside, at rest and under the pointer', (_, geometry, usual) => {
+        sized();
+        const map = pannedMap([100, 100]);
+        const feature = new Feature({ geometry, measurementType: geometry instanceof Polygon ? 'area' : 'length', tooltipText: '5 km' });
+        const label = showLabel(map, feature);
+        const inView = () => {
+            const { left, top, right, bottom } = boxOf(label, map.getPixelFromCoordinate(label.overlay.getPosition()));
+            return !label.element.classList.contains(LABEL_LEFT_OUT_CLASS) && left >= 0 && top >= 0 && right <= 800 - 64 && bottom <= 600;
+        };
+        const onIt = () => geometry.intersectsCoordinate(label.overlay.getPosition());
+        expect([inView(), onIt()]).toEqual([true, true]);
+
+        setLabelOpen(feature, true, true);
+        placeHoveredLabel(map, feature);
+        expect([inView(), onIt()]).toEqual([true, true]);
+
+        // The usual place comes into view: the label hangs from it again
+        map.origin = [usual[0] - 400, usual[1] - 300];
+        map.dispatchEvent('moveend');
+        expect(label.overlay.getPosition().slice(0, 2)).toEqual(usual);
+
+        // Nothing of it in view
+        map.origin = [9000, 9000];
+        map.dispatchEvent('moveend');
+        expect(label.element.classList.contains(LABEL_LEFT_OUT_CLASS)).toBe(true);
+    });
+
     it('never puts the label of a point and that of an area over each other', () => {
         sized();
         const map = fakeMap();
@@ -777,11 +817,17 @@ describe('the labels of a map together', () => {
         expect(gate.overlay.getOffset()).toEqual([0, -12]);
         expect(meet(boxOf(gate, low, [200, 100]), boxOf(other, high))).toBe(false);
 
-        // Its point near the top of the map: the label stays on its side and at its place while open
-        map.pixels.set(low, [400, 60]);
+        // A pan that leaves it whole in the map: the label stays on its side and at its place while open
+        map.pixels.set(low, [400, 120]);
         map.dispatchEvent('moveend');
         expect(gate.overlay.getPositioning()).toBe('bottom-center');
         expect(gate.overlay.getOffset()).toEqual([0, -12]);
+
+        // Its point near the top of the map, where the label would be cut: it goes below its point
+        map.pixels.set(low, [400, 60]);
+        map.dispatchEvent('moveend');
+        expect(gate.overlay.getPositioning()).toBe('top-center');
+        expect(gate.overlay.getOffset()).toEqual([0, 12]);
 
         setLabelOpen(feature, false);
         placeLabels(map);
