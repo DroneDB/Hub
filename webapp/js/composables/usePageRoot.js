@@ -10,15 +10,20 @@
  * While a dataset this browser opened with a share link has no answer yet, the session says so (waitForRoot): only the
  * root entry tells whether the link hides the download buttons. The wait starts with the page and ends with the answer or
  * with the page. A request that fails says nothing about the link: the wait goes on, for a later read to end.
+ *
+ * The root entry also says the brand of the owner of the dataset (libs/branding/pageBrand.js). `endBrandWait()` is for a
+ * page that gave up before it read the root entry: the header of a visitor waits for that answer.
  */
 import { onBeforeUnmount } from 'vue';
 import { readPageRoot } from '@/libs/shareLinks/linkSession';
 import { tokenFor } from '@/libs/shareLinks/tokenMemory';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
+import { endPageBrand, setPageBrand } from '@/libs/branding/pageBrand';
 
 /** @param {any} dataset  the ddb Dataset */
 export function usePageRoot(dataset) {
     const session = useDatasetSessionStore();
+    const scope = `${dataset.org}/${dataset.ds}`;
     // Names this page in the session: a page that ends its wait late does not end the one of the page after it
     const page = {};
     /** @type {any} */
@@ -40,7 +45,17 @@ export function usePageRoot(dataset) {
      */
     async function readRoot(options) {
         if (!gone) waitForLink();
-        const entries = await readPageRoot(dataset, options);
+        let entries;
+        try {
+            entries = await readPageRoot(dataset, options);
+        } catch (e) {
+            if (!gone && !options?.signal?.aborted) {
+                // A refusal: whoever may not read the dataset sees no brand of it, also one said before
+                if ([401, 403, 404].includes(/** @type {any} */ (e)?.status)) setPageBrand(scope, null);
+                else endPageBrand(scope);
+            }
+            throw e;
+        }
         const root = entries?.[0];
         // An answer that comes after the page went stays out of the session: nothing would take it out, and the
         // breadcrumb of the next page would name this dataset
@@ -48,9 +63,14 @@ export function usePageRoot(dataset) {
             shown = root;
             session.setRootEntry(root);
             session.endRootWait(page);
+            setPageBrand(scope, root.properties?.brand);
         }
         return entries;
     }
 
-    return { readRoot };
+    function endBrandWait() {
+        if (!gone) endPageBrand(scope);
+    }
+
+    return { readRoot, endBrandWait };
 }

@@ -31,7 +31,8 @@
                     <TabPanels>
                         <TabPanel value="templates">
                             <ReportTemplatesTab v-model="draft.templates" v-model:selected="selectedTemplate" :read-only="!canEdit" :errors="errors"
-                                                :saved-ids="saved.templates" :logo-url="logoUrl" :organization-logo-url="organizationLogoUrl" :logo-busy="logoBusy"
+                                                :saved-ids="saved.templates" :logo-url="logoUrl" :organization-logo-url="organizationLogoUrl"
+                                                :customer-logo-url="customerLogoUrl" :logo-busy="logoBusy"
                                                 @upload-logo="uploadLogo" @remove-logo="askRemoveLogo" />
                         </TabPanel>
                         <TabPanel value="schema">
@@ -100,6 +101,7 @@ import {
     SCHEMA_LISTS, breakdownChartOf, cloneSettings, deleteTemplateLogo, keyProblems, orgReportSettings, problemPathsOf, saveOrgReportSettings,
     settingsProblems, templateLogoUrl, uploadTemplateLogo
 } from '@/libs/reports/reportSettings';
+import { brandLogoUrl } from '@/libs/ddb/brandApi';
 
 const props = defineProps({
     orgSlug: { type: String, required: true },
@@ -139,6 +141,8 @@ const discardOpen = ref(false);
 const logoRemoval = ref(null);
 // Where the logo of the organization is (the Registry says it with the settings), '' without one
 const organizationLogoUrl = ref('');
+// Where the logo of the brand of its owner is, '' without a brand that shows: only the preview needs it
+const customerLogoUrl = ref('');
 
 // The logo does not count: it is saved by its own requests
 const snapshot = () => JSON.stringify({
@@ -180,7 +184,17 @@ function apply(settings) {
     if (selectedTemplate.value >= draft.templates.length) selectedTemplate.value = 0;
 }
 
+/** The brand of the organization's owner: without it the preview shows the logo of the site, as before. */
+async function readCustomerLogo() {
+    try {
+        customerLogoUrl.value = brandLogoUrl((await organization.info())?.brandId) ?? '';
+    } catch (e) {
+        console.warn('Cannot read the organization:', e);
+    }
+}
+
 async function load() {
+    void readCustomerLogo();
     loading.value = true;
     loadError.value = '';
     formError.value = '';

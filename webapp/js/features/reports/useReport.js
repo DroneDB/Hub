@@ -122,6 +122,8 @@ export function useReport({ org, ds, uid }) {
             definition, sources, settings, coverView: cover, layerInfo, datasetName,
             units: getPref(PREF.MEASURE_UNIT, PREF_DEFAULTS[PREF.MEASURE_UNIT]) === 'imperial' ? 'imperial' : 'metric',
             currency: getPref(PREF.CURRENCY, PREF_DEFAULTS[PREF.CURRENCY]),
+            // The owner's brand, for whoever reads the report, signed in or not
+            customerLogoUrl: datasetRoot?.properties?.brand?.logoUrl ?? null,
             brandingLogoUrl: instanceLogoUrl(),
             now: new Date(),
             links: {

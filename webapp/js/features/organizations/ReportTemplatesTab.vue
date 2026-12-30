@@ -90,7 +90,7 @@
                     </div>
                     <div v-if="logoMode === 'organization'" class="d-flex flex-wrap align-items-center gap-2" data-test="organization-logo">
                         <img v-if="organizationLogoUrl" :src="organizationLogoUrl" alt="Logo of the organization" class="logo-image">
-                        <span v-else class="text-muted">The organization has no logo: reports show the logo of the site, if it has one. Add one with Edit organization.</span>
+                        <span v-else class="text-muted">The organization has no logo: reports show the logo of your brand or of the site, if there is one. Add one with Edit organization.</span>
                     </div>
                     <template v-else>
                         <div class="d-flex flex-wrap align-items-center gap-2" data-test="custom-logo">
@@ -157,6 +157,8 @@ const props = defineProps({
     logoUrl: { type: Function, default: () => '' },
     /** The address of the logo of the organization, or '' (it has none) */
     organizationLogoUrl: { type: String, default: '' },
+    /** The address of the logo of the brand of the organization's owner, or '' (no brand that shows) */
+    customerLogoUrl: { type: String, default: '' },
     /** A logo is being sent or removed */
     logoBusy: { type: Boolean, default: false }
 });
@@ -193,7 +195,7 @@ const logoSrc = computed(() => (template.value?.logo ? props.logoUrl(template.va
 const logoWorking = computed(() => props.logoBusy || preparing.value);
 const logoMode = computed(() => (template.value?.logo || (customChosen.value !== null && customChosen.value === template.value?.id) ? 'custom' : 'organization'));
 const previewLogoSrc = computed(() => resolveLogo(template.value ?? {},
-    { organizationLogoUrl: props.organizationLogoUrl, brandingLogoUrl: instanceLogoUrl() },
+    { organizationLogoUrl: props.organizationLogoUrl, customerLogoUrl: props.customerLogoUrl, brandingLogoUrl: instanceLogoUrl() },
     { templateLogoUrl: props.logoUrl })?.url ?? '');
 
 // A template that goes (or a list that is read again) can leave the index beyond the end

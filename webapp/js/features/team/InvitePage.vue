@@ -1,12 +1,14 @@
 <template>
     <div class="invite-page page-scroll">
         <div class="invite-box">
-            <div class="invite-brand">
+            <!-- Unseen until the invitation says whose it is: no other brand shows first -->
+            <div class="invite-brand" :class="{ invisible: state === 'loading' }">
                 <template v-if="logos">
-                    <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="appName || 'DroneDB'">
-                    <img v-if="logos.dark !== logos.light" class="scheme-dark" :src="logos.dark" :alt="appName || 'DroneDB'">
+                    <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="logoAlt">
+                    <img v-if="logos.dark !== logos.light" class="scheme-dark" :src="logos.dark" :alt="logoAlt">
                 </template>
-                <span v-else-if="appName" class="invite-app-name">{{ appName }}</span>
+                <!-- A customer's brand is its logo and its name -->
+                <span v-if="(ownBrand || !logos) && appName" class="invite-app-name">{{ appName }}</span>
             </div>
 
             <LoadingSpinner v-if="state === 'loading'" size="lg" />
@@ -140,7 +142,8 @@
  * InvitePage - the page a person opens from an invitation link (features/team/useInvitationVisit says what it does). It
  * has no header: there is nothing of the Hub to go to before the person joined.
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import Button from 'primevue/button';
 import InputText from 'primevue/inputtext';
 import Form from '@primevue/forms/form';
@@ -154,7 +157,8 @@ import { useInvitationVisit } from './useInvitationVisit';
 import { useAuthStore } from '@/stores/auth';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
-import { headerLogos } from '@/libs/hubBranding';
+import { inviteScope, setPageBrand } from '@/libs/branding/pageBrand';
+import { brandLogos, headerLogos } from '@/libs/hubBranding';
 import { createResolver } from '@/libs/forms/resolver';
 import { usernameProblem, loginPasswordProblem, newPasswordProblem } from '@/libs/accountProblems';
 import { permissionLevelExplanation, permissionLevelName } from '@/libs/datasetPermissions';
@@ -170,8 +174,15 @@ const {
 
 setTitle('Invitation');
 
-const logos = headerLogos();
-const appName = /** @type {any} */ (globalThis).HubOptions?.appName ?? '';
+// The customer's brand takes the page, also for a person who is signed in: the invitation is the customer's page. The
+// colours, the title and the icon follow it (libs/branding/startPageBrand)
+const ownBrand = computed(() => invitation.value?.brand ?? null);
+const scope = inviteScope(useRoute().params.token);
+watch(ownBrand, brand => setPageBrand(scope, brand, { signedInToo: true }), { immediate: true });
+const logos = computed(() => (ownBrand.value ? brandLogos(ownBrand.value) : headerLogos()));
+const appName = computed(() => (ownBrand.value ? ownBrand.value.name : /** @type {any} */ (globalThis).HubOptions?.appName ?? ''));
+// A customer's logo has its name written beside it
+const logoAlt = computed(() => (ownBrand.value ? '' : appName.value || 'DroneDB'));
 const passwordPolicy = computed(() => reg.features.value(Features.PASSWORD_POLICY));
 
 const formRef = ref(/** @type {any} */ (null));
@@ -207,6 +218,13 @@ function onSubmit({ valid, values }) {
     gap: var(--ddb-spacing-md);
     /* The page scrolls: the box is as tall as its content */
     height: max-content;
+}
+
+.invite-brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ddb-spacing-sm);
 }
 
 .invite-brand img {

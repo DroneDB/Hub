@@ -3,7 +3,7 @@
  * The sections of a report model and their blocks. A block is plain data (text already formatted, nothing to
  * compute) that the live page and the PDF both draw:
  *
- *   logo          { type, source: 'template' | 'instance', url, alt }   the logo of the report, first on the cover
+ *   logo          { type, source: ReportLogo source, url, alt }   the logo of the report, first on the cover
  *   heading       { type, level 1-3, text, anchor: 'item-<id>' | null, itemId, viewerUrl }; an item's heading also has
  *                   ref, name, kind ("Volume · 2D"), colour (of its category) and badges [{ key, label, colour, tone }]
  *   kpis          { type, tiles: [{ key, label, value, detail, tone }] }   the headline figures (cover and summary)
@@ -170,7 +170,7 @@ function problemNotes(ctx) {
 /**
  * The logo of a report and where it comes from: the custom logo of its template (an endpoint of the Registry), the logo
  * of its organization (also the Registry's) or the logo of the instance (a file of the site).
- * @typedef {{ source: 'template' | 'organization' | 'instance', url: string }} ReportLogo
+ * @typedef {{ source: 'template' | 'organization' | 'customer' | 'instance', url: string }} ReportLogo
  */
 
 /** The text of the logo block, by where the logo comes from */

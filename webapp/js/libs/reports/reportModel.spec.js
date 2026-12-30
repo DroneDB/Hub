@@ -70,12 +70,16 @@ describe('the cover section', () => {
 });
 
 describe('the logo', () => {
-    it('is the custom logo of the template, else the one of the organization, else the one of the instance, else none', () => {
+    it('is the custom logo of the template, else the one of the organization, else of the customer, else of the instance, else none', () => {
         const withLogo = template({ logo: 'report-logo-standard.png' });
         const links = { templateLogoUrl: t => `/logo/${t.id}` };
         const both = { organizationLogoUrl: '/orgs/acme/ds/pit/organization-logo?v=1', brandingLogoUrl: '/branding/logo.png' };
         expect(resolveLogo(withLogo, both, links)).toEqual({ source: 'template', url: '/logo/standard' });
         expect(resolveLogo(template(), both, links)).toEqual({ source: 'organization', url: '/orgs/acme/ds/pit/organization-logo?v=1' });
+        const customer = { customerLogoUrl: '/brands/7/logo?v=2', brandingLogoUrl: '/branding/logo.png' };
+        expect(resolveLogo(withLogo, customer, links).source).toBe('template');
+        expect(resolveLogo(template(), { ...both, ...customer }, links).source).toBe('organization');
+        expect(resolveLogo(template(), customer, links)).toEqual({ source: 'customer', url: '/brands/7/logo?v=2' });
         expect(resolveLogo(template(), { organizationLogoUrl: null, brandingLogoUrl: '/branding/logo.png' }, links)).toEqual({ source: 'instance', url: '/branding/logo.png' });
         expect(resolveLogo(template(), { brandingLogoUrl: null }, links)).toBeNull();
         expect(resolveLogo(template(), { organizationLogoUrl: '', brandingLogoUrl: '' }, {})).toBeNull();

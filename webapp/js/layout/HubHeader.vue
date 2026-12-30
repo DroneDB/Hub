@@ -1,17 +1,19 @@
 <template>
-    <header id="header">
+    <header id="header" :class="{ 'brand-pending': brandPending }">
         <!-- Home without a reload: the same place as after sign-in -->
-        <RouterLink :to="homeTarget" class="logo">
+        <RouterLink :to="homeTarget" class="logo" :class="{ 'brand-logo': brand }">
             <!-- One banner per colour scheme when they differ: the stylesheet shows the one of the scheme (css/app.scss) -->
             <template v-if="logos">
-                <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="appName || 'Home'">
-                <img v-if="logos.dark !== logos.light" class="scheme-dark" :src="logos.dark" :alt="appName || 'Home'">
+                <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="logoAlt">
+                <img v-if="logos.dark !== logos.light" class="scheme-dark" :src="logos.dark" :alt="logoAlt">
             </template>
             <template v-else>
                 <img v-if="appIconUrl" class="app-icon-img" :src="appIconUrl" alt="">
-                <i v-else class="app-icon" :class="appIcon" />
+                <i v-else-if="!brand" class="app-icon" :class="appIcon" />
                 <div v-if="appName" class="app-name">{{ appName }}</div>
             </template>
+            <!-- A customer's brand is its logo and its name -->
+            <span v-if="brand && logos" class="brand-name">{{ brand.name }}</span>
         </RouterLink>
 
         <!-- The main destinations, always in view; the current one says so (aria-current) -->
@@ -35,6 +37,10 @@
         </HubBreadcrumb>
 
         <nav class="right" aria-label="Page actions and account">
+
+            <a v-if="brand?.poweredBy" class="powered-by" href="https://dronedb.app" target="_blank" rel="noopener">
+                Powered by <strong>DroneDB</strong>
+            </a>
 
             <!-- The uploads of the dataset page go on while the user is on another page -->
             <UploadIndicator />
@@ -194,7 +200,8 @@ import { userMenuItems, primaryNavItems } from '@/libs/userMenuItems';
 import { useChoicePreference } from '@/composables/usePreference';
 import { PREF } from '@/libs/preferences';
 import { APPEARANCES, stepAppearance } from '@/libs/colorScheme';
-import { headerLogos } from '@/libs/hubBranding';
+import { useBrandStore } from '@/stores/brand';
+import { maySeeBranding } from '@/libs/branding/access';
 import { myOrganizationSlug } from '@/libs/defaultOrganization';
 
 // The dataset actions of the header, in the registry (libs/dataset/explorerActions.js)
@@ -302,6 +309,11 @@ export default {
         guest: function () {
             return !!this.account?.guest;
         },
+        branding: function () {
+            return maySeeBranding(!!useAuthStore().feature(Features.BRANDING), this.account);
+        },
+        // The customer's brand on the page, null for the installation's (stores/brand.js)
+        ...mapState(useBrandStore, { brand: 'brand', brandPending: 'pending', headerBrand: 'header' }),
         people: function () {
             return maySeePeople(!!useAuthStore().feature(Features.INVITATIONS), this.account);
         },
@@ -365,7 +377,11 @@ export default {
 
         // The banner for the light and the dark scheme, or null: the icon and the name instead
         logos: function () {
-            return headerLogos(HubOptions);
+            return this.headerBrand.logos;
+        },
+        // A customer's logo has its name written beside it
+        logoAlt: function () {
+            return this.brand ? '' : this.appName || 'Home';
         },
         appIcon: function () {
             return (HubOptions.appIcon === "dronedb" || HubOptions.appIcon === undefined) ?
@@ -373,6 +389,7 @@ export default {
                 `icon ${HubOptions.appIcon}`;
         },
         appIconUrl: function () {
+            if (this.brand) return this.brand.iconUrl ?? null;
             // When AppIcon is a URL or absolute/relative path (starts with
             // "/", "http://", "https://" or "data:"), render it as an <img>
             // instead of treating it as a CSS icon class.
@@ -385,7 +402,7 @@ export default {
             // No hardcoded fallback: when AppName is not configured the
             // logo banner alone is shown (the banner already carries the
             // wordmark).
-            return HubOptions.appName !== undefined ? HubOptions.appName : null;
+            return this.headerBrand.name;
         },
         updateTitle: function () {
             const { latestVersion, currentVersion } = this.updateInfo;
@@ -416,6 +433,7 @@ export default {
                 usersManagement: this.usersManagement,
                 fileUploads: this.fileUploads,
                 people: this.people,
+                branding: this.branding,
                 guest: this.guest,
                 storage: this.storageInfo,
                 versions: this.versions,
@@ -424,6 +442,7 @@ export default {
                     myDatasets: () => this.myDatasets(),
                     upload: () => this.$router.push({ name: 'Upload' }),
                     people: () => this.$router.push({ name: 'People' }),
+                    branding: () => this.$router.push({ name: 'Branding' }),
                     storage: () => { this.storageInfoDialogOpen = true; },
                     account: () => this.manageAccount(),
                     preferences: () => this.openPreferences(),
@@ -780,6 +799,53 @@ export default {
 
         .icon-dronedb {
             margin-right: 1.25rem;
+        }
+    }
+
+    /* Unseen, not absent, while a visitor's dataset has not said whose it is: the page keeps its layout, and no header
+       of the wrong brand shows first */
+    &.brand-pending {
+        visibility: hidden;
+    }
+
+    /* A customer's brand: a long name is cut, and never pushes the buttons out */
+    .logo.brand-logo {
+        min-width: 0;
+        max-width: 100%;
+        gap: var(--ddb-spacing-sm);
+
+        &>img {
+            object-fit: contain;
+            max-width: 12rem;
+        }
+
+        .app-name,
+        .brand-name {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: var(--ddb-font-size-md);
+            font-weight: bold;
+            color: var(--ddb-text);
+        }
+    }
+
+    .powered-by {
+        font-size: var(--ddb-font-size-sm);
+        color: var(--ddb-text-muted);
+        text-decoration: none;
+        white-space: nowrap;
+        padding: var(--ddb-spacing-xs);
+    }
+
+    @media screen and (max-width: 575.98px) {
+        .logo.brand-logo {
+            max-width: calc(100vw - 2 * var(--ddb-spacing-md));
+
+            &>img {
+                max-width: 8rem;
+            }
         }
     }
 

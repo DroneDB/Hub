@@ -32,6 +32,7 @@ const SharePage = () => import(/* webpackChunkName: "share" */ '@/features/share
 
 const PeoplePage = () => import(/* webpackChunkName: "people" */ '@/features/team/PeoplePage.vue');
 const InvitePage = () => import(/* webpackChunkName: "invite" */ '@/features/team/InvitePage.vue');
+const BrandingPage = () => import(/* webpackChunkName: "branding" */ '@/features/branding/BrandingPage.vue');
 
 // Header loaded eagerly (used on every page)
 import Header from '@/layout/HubHeader.vue';
@@ -155,6 +156,7 @@ export function createAppRouter(embed = false) {
         { path: '/invite/:token', name: 'Invite', components: { content: InvitePage }, meta: { title: 'Invitation', signsIn: true } },
         // The people of the organizations the user owns; its tabs are one page
         { path: '/people/:tab?', name: 'People', components: viewsFor(PeoplePage), meta: { title: 'People', requiresAuth: true, onePage: true } },
+        { path: '/branding', name: 'Branding', components: viewsFor(BrandingPage), meta: { title: 'Branding', requiresAuth: true } },
         { path: '/login', name: 'Login', components: viewsFor(Login), meta: { title: 'Login' } },
         { path: '/r/:org', name: 'Datasets', components: viewsFor(Datasets), meta: { title: 'Datasets' } },
         { path: '/r', name: 'Organizations', components: viewsFor(Organizations), meta: { title: 'Organizations' } },

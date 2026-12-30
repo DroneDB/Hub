@@ -27,6 +27,7 @@ vi.mock('@/libs/utils', () => ({ setTitle: (...args) => setTitle(...args) }));
 vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => session }));
 
 const { useViewerEntry } = await import('./useViewerEntry');
+const { pageAnswer } = await import('@/libs/branding/pageBrand');
 
 const entryOf = path => ({ path, type: ddb.entry.type.GEORASTER, hash: `h-${path}` });
 const rootWith = permissions => [{ path: '', properties: { permissions } }];
@@ -37,6 +38,7 @@ beforeEach(() => {
     window.history.replaceState(null, '', '/');
     session.rootEntry = null;
     session.wait = null;
+    pageAnswer.value = null;
     route.params = { org: 'o', ds: 'd', encodedPath: b64encode('f/a.tif') };
     dataset.listOne.mockImplementation(async path => entryOf(path));
     dataset.info.mockResolvedValue(rootWith({ canRead: true, canWrite: true, canDelete: false }));
@@ -86,6 +88,30 @@ describe('useViewerEntry from the route', () => {
         expect(session.rootEntry).toBe(root);
         wrapper.unmount();
         expect(session.rootEntry).toBeNull();
+    });
+
+    it('says the brand the root entry carries, and that there is none when it gives up before reading the entry', async () => {
+        const brand = { id: 'b1', name: 'Acme' };
+        dataset.info.mockResolvedValue([{ path: '', properties: { brand, permissions: { canRead: true } } }]);
+        await useViewerEntry({ title: 'Map' }).entryLoaded;
+        expect(pageAnswer.value).toEqual({ scope: 'o/d', brand, signedInToo: false });
+
+        // A file that is not there: the page stops before the root entry, and keeps what was said of this dataset
+        dataset.listOne.mockRejectedValue(new Error('No such file'));
+        await useViewerEntry({ title: 'Map' }).entryLoaded;
+        expect(pageAnswer.value.brand).toBe(brand);
+
+        // A refusal takes it away: whoever may not read the dataset sees no brand of it
+        dataset.listOne.mockImplementation(async path => entryOf(path));
+        dataset.info.mockRejectedValue(new ApiError('Forbidden', 403));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        await useViewerEntry({ title: 'Map' }).entryLoaded;
+        expect(pageAnswer.value.brand).toBeNull();
+
+        pageAnswer.value = null;
+        dataset.listOne.mockRejectedValue(new Error('No such file'));
+        await useViewerEntry({ title: 'Map' }).entryLoaded;
+        expect(pageAnswer.value).toEqual({ scope: 'o/d', brand: null, signedInToo: false });
     });
 
     it('does not put a root entry in the session when the dataset answers after the viewer went', async () => {

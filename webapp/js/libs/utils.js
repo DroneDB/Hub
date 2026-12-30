@@ -1,7 +1,22 @@
 import { formatBytes, formatTimeAgo } from './format';
 
+/** The page part of the title, as the page last set it */
+let pageTitle = null;
+/** The name of the brand the page shows in place of the installation's */
+let brandName = null;
+
+const titleSuffix = () => brandName || HubOptions.appName || "DroneDB";
+
 export function setTitle(title) {
-    document.title = `${title} - ${HubOptions.appName || "DroneDB"}`;
+    pageTitle = title;
+    document.title = `${title} - ${titleSuffix()}`;
+}
+
+/** Names the pages after the brand `name`, or after the installation again (null). @param {string|null} name */
+export function setTitleBrand(name) {
+    if (!name && !brandName) return;
+    brandName = name || null;
+    document.title = pageTitle ? `${pageTitle} - ${titleSuffix()}` : titleSuffix();
 }
 
 /** decodeURIComponent that keeps the text as it is when it is not valid percent-encoding (a raw `%` in a value). @param {string} text */
