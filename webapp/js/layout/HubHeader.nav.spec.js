@@ -43,6 +43,7 @@ vi.mock('@/stores/preferences', async () => {
 
 const { default: HubHeader } = await import('./HubHeader.vue');
 const { useDatasetSessionStore } = await import('@/stores/datasetSession');
+const { formatDateTime } = await import('@/libs/format');
 const { resetUpdateCheck } = await import('@/composables/useUpdateCheck');
 
 const Blank = { template: '<div />' };
@@ -189,6 +190,34 @@ describe('the breadcrumb of the header', () => {
         const after = wrapper.find('.hub-breadcrumb > .crumbs-after');
         expect(after.find('.p-tag').text()).toBe('Unlisted');
         expect(crumbs()).toEqual(['T Orgs Bulk', 'Bulk dataset 26']);
+    });
+
+    it('says Shared with you in place of it to who came by a share link, with the end of the link when it has one', async () => {
+        await renderAt('/r/t-orgs-bulk/bulk-dataset-26');
+        const session = useDatasetSessionStore();
+        session.setActiveTab('explorer');
+        const through = sharedLink => session.setRootEntry({
+            path: 'x', properties: { meta: { visibility: { data: 0 } }, permissions: { canRead: true }, sharedLink }
+        });
+        const after = () => wrapper.find('.hub-breadcrumb > .crumbs-after');
+        const download = () => wrapper.find('button[aria-label="Download entire dataset"]');
+
+        through({ hideDownloads: true, expiresAt: '2027-01-31T22:59:59.000Z' });
+        await flushPromises();
+        expect(after().find('.p-tag').text()).toBe('Shared with you');
+        expect(after().find('.shared-link-end').text()).toBe(`until ${formatDateTime('2027-01-31T22:59:59.000Z')}`);
+        expect(after().text()).not.toContain('Private');
+        expect(download().exists()).toBe(false);
+
+        // The page reads the root entry again: the header follows, with no end and the download back
+        through({ hideDownloads: false, expiresAt: null });
+        await flushPromises();
+        expect(after().text()).toBe('Shared with you');
+        expect(download().exists()).toBe(true);
+
+        through(undefined);
+        await flushPromises();
+        expect(after().text()).toBe('Private');
     });
 
     it('has no visibility on the page of an organization', async () => {

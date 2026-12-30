@@ -433,11 +433,11 @@ export function keepOverlayInView(map, overlay, element, base, { clearOfControls
  * How far a placed overlay has to go ([dx, dy] in px, + to the right and down) to be whole in the part of the map on the
  * screen, `margin` px inside its edges: as little as it takes; for an overlay placed off the controls (its `controls`),
  * to the nearest place there that is off them too (clearSpotMove), when there is one. [0, 0] when it is whole there.
- * @param {PlacedOverlay} placed
- * @param {number} margin
+ * @param {{ box: Box, visible: Box, controls?: Box[] }} placed
+ * @param {number} [margin]
  * @returns {number[]}
  */
-function moveIntoView({ box, visible, controls = [] }, margin) {
+export function moveIntoView({ box, visible, controls = [] }, margin = 0) {
     const along = (/** @type {number} */ start, /** @type {number} */ end, /** @type {number} */ low, /** @type {number} */ high) => {
         if (start < low) return low + margin - start;
         if (end > high) return high - margin - end;

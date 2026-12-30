@@ -3,6 +3,7 @@
  * last, opening in a new tab, Copy Link for readers, and New, Edit, Duplicate and Delete for writers only. Names are text.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { h, reactive } from 'vue';
 import { routeLocationKey } from 'vue-router';
@@ -17,6 +18,7 @@ vi.mock('clipboard-copy', () => ({ default: m.copyText }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({ success: m.success, error: m.error }) }));
 
 const ReportsList = (await import('./ReportsList.vue')).default;
+const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 
 const dataset = { org: 'org', ds: 'ds' };
 const reports = [
@@ -52,7 +54,18 @@ afterEach(() => {
     m.error.mockClear();
 });
 
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('ReportsList', () => {
+    it('has no Share and no Copy Link for who came by a share link', async () => {
+        const w = mountList();
+        await rows(w)[0].trigger('contextmenu');
+        expect(visibleLabels(w)).toEqual(['Open', 'Share', 'Copy Link']);
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: false, expiresAt: null } } });
+        expect(visibleLabels(w)).toEqual(['Open']);
+    });
+
     it('groups the reports under "Reports" with the glyph of the group, each report with the report glyph, in the order given', () => {
         const w = mountList();
         expect(w.find('button.group').text()).toBe('Reports');
@@ -123,10 +136,10 @@ describe('ReportsList', () => {
         expect(m.copyText).toHaveBeenCalledWith(`${window.location.origin}/r/org/ds/reports/r_aaaaaaaa`);
     });
 
-    it('offers only Open and Copy Link to a reader, and no New report', async () => {
+    it('offers only Open, Share and Copy Link to a reader, and no New report', async () => {
         const w = mountList({ permissions: permissionsOfLevel(0) });
         await rows(w)[0].trigger('contextmenu');
-        expect(visibleLabels(w)).toEqual(['Open', 'Copy Link']);
+        expect(visibleLabels(w)).toEqual(['Open', 'Share', 'Copy Link']);
         expect(w.find('[data-testid="group-action"]').exists()).toBe(false);
     });
 
@@ -137,7 +150,7 @@ describe('ReportsList', () => {
     it('lets a writer edit, duplicate and delete, asking the page to do it', async () => {
         const w = mountList({ permissions: permissionsOfLevel(1) });
         await rows(w)[0].trigger('contextmenu');
-        expect(visibleLabels(w)).toEqual(['Open', 'Copy Link', 'Edit', 'Duplicate', 'Delete']);
+        expect(visibleLabels(w)).toEqual(['Open', 'Share', 'Copy Link', 'Edit', 'Duplicate', 'Delete']);
         item(w, 'Edit').click();
         item(w, 'Duplicate').click();
         item(w, 'Delete').click();
@@ -149,7 +162,7 @@ describe('ReportsList', () => {
     it('offers no Edit or Duplicate for a report of a newer version: saving it would lose what this version does not know', async () => {
         const w = mountList({ permissions: permissionsOfLevel(1), reports: [{ ...reports[0], newerVersion: true }] });
         await rows(w)[0].trigger('contextmenu');
-        expect(visibleLabels(w)).toEqual(['Open', 'Copy Link', 'Delete']);
+        expect(visibleLabels(w)).toEqual(['Open', 'Share', 'Copy Link', 'Delete']);
     });
 
     it('lets a writer only delete a report that cannot be read', async () => {

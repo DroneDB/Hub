@@ -25,6 +25,7 @@ import { actionMenuItem } from '@/libs/dataset/explorerActions';
 import { COMPARE_ICON, RESCAN_ICON } from '@/libs/glyphs';
 import { RESCAN_ENTRIES_TOOL_ID } from '@/libs/tasks/taskMonitor';
 import { photogrammetryOffer } from '@/composables/usePhotogrammetry';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 /**
  * The context menu of the file explorer (grid, table and tree). The actions that other surfaces
@@ -45,6 +46,10 @@ import { photogrammetryOffer } from '@/composables/usePhotogrammetry';
 // The menu's tools that no row of the permission matrix names take the row of what they do to the dataset: a tool that
 // adds a file is an upload, one that changes a file is an edit
 const allowed = (ctx, action) => can(action, ctx.permissions);
+
+// A tool that takes a file of the dataset away (a download, a copy to another dataset) is not shown to the visitor of a
+// share link that hides the download buttons. Read when the menu opens: the root entry that says so can arrive, or change, after the items were made
+const downloadItem = item => ({ ...item, isVisible: () => !useDatasetSessionStore().hideDownloads && item.isVisible() });
 
 function openUnifiedItem(ctx) {
     const T = ddb.entry.type;
@@ -364,7 +369,7 @@ function setCoordinateSystemItem(ctx) {
  * @param {object} ctx - Context menu context object
  */
 function buildDownloadItems(ctx) {
-    return BUILD_DOWNLOADS.map(row => ({
+    return BUILD_DOWNLOADS.map(row => downloadItem({
         label: row.label,
         icon: row.icon,
         isVisible: () => {
@@ -393,7 +398,7 @@ function splatDownloadItems(ctx) {
         return sel.length === 1 && sel[0].entry.type === ddb.entry.type.GAUSSIAN_SPLAT ? sel[0] : null;
     };
     const available = (file, row) => splatDownloadsOf(file.entry, { building: hasActiveBuild(ctx.dataset, file), canExport: splatExportOffered() }).find(d => d.id === row.id);
-    return SPLAT_DOWNLOADS.map(row => ({
+    return SPLAT_DOWNLOADS.map(row => downloadItem({
         label: row.label,
         icon: row.icon,
         isVisible: () => {
@@ -417,7 +422,7 @@ function splatDownloadItems(ctx) {
  * @param {object} ctx - Context menu context object
  */
 function splatTrainingExportItem(ctx) {
-    return {
+    return downloadItem({
         label: 'Export splat training data',
         icon: 'fa-solid fa-camera',
         isVisible: () => {
@@ -425,7 +430,7 @@ function splatTrainingExportItem(ctx) {
             return sel.length === 1 && isTrainingExportFolder(sel[0].entry) && taskToolOffered(TRAINING_EXPORT_TOOL);
         },
         click: () => ctx.emit('exportSplatTrainingData', ctx.getSelectedEntries()[0])
-    };
+    });
 }
 
 function toolsItem(ctx) {
@@ -441,7 +446,7 @@ function toolsItem(ctx) {
     const build = buildItem(ctx);
     const photogrammetry = photogrammetryItem(ctx);
     const rescan = rescanItem(ctx);
-    const transfer = transferItem(ctx);
+    const transfer = downloadItem(transferItem(ctx));
 
     return {
         label: 'Tools',

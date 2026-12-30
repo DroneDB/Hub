@@ -8,6 +8,7 @@ import InfoDialog from '@/components/InfoDialog.vue';
 import { getEntryTypeInfo } from '@/libs/entryTypeInfo';
 import { getTypeDisplayName } from '@/libs/entryTypes';
 import icons from '@/libs/icons';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 /**
  * EntryTypeInfoDialog - explains an entry type (GeoRaster, Point Cloud...): what it is,
@@ -25,7 +26,7 @@ export default {
     emits: ['close'],
     computed: {
         info() {
-            return getEntryTypeInfo(this.type);
+            return getEntryTypeInfo(this.type, { hideDownloads: useDatasetSessionStore().hideDownloads });
         },
         title() {
             return `Type: ${getTypeDisplayName(this.type)}`;

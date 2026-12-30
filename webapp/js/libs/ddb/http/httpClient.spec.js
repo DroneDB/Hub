@@ -400,3 +400,34 @@ describe('httpClient 401 of an old session', () => {
         expect(onUnauthorized).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('httpClient and the refusals it tells', () => {
+    const PLAIN = { title: 'Refused' };
+
+    it.each([
+        ['a 401', 401, PLAIN, {}, true],
+        ['a plain 403', 403, PLAIN, {}, true],
+        ['a 401 of a silent request', 401, PLAIN, { skipUnauthorized: true }, true],
+        ['a session the server ended', 403, { sessionEnded: true }, {}, false],
+        ['a 404', 404, PLAIN, {}, false],
+        ['a refused blob read', 401, PLAIN, { responseType: 'blob' }, false]
+    ])('%s: %s', async (_, status, body, options, told) => {
+        respondWith(status, body, 'application/problem+json');
+        const http = client();
+        const listener = vi.fn();
+        http.onRefused(listener);
+        await http.send('/orgs/o/ds/d/list', { method: 'POST', ...options }).catch(() => { });
+        expect(listener.mock.calls).toEqual(told ? [['/orgs/o/ds/d/list']] : []);
+    });
+
+    it('does not tell of a raw request, nor a listener that was removed', async () => {
+        respondWith(401, PLAIN, 'application/problem+json');
+        const http = client();
+        const listener = vi.fn();
+        const remove = http.onRefused(listener);
+        await http.fetchRaw('/orgs/o/ds/d/thumb');
+        remove();
+        await http.send('/orgs/o/ds/d/list').catch(() => { });
+        expect(listener).not.toHaveBeenCalled();
+    });
+});

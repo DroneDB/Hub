@@ -342,3 +342,26 @@ describe('the dataset actions of the header', () => {
         });
     });
 });
+
+const through = sharedLink => useDatasetSessionStore().setRootEntry({ path: 'ddb://h/o/d', properties: { sharedLink } });
+
+// The controls are built before the root entry that says how the dataset is read arrives: they follow it
+describe('the visitor of a share link', () => {
+    beforeEach(() => { setActivePinia(createPinia()); flags.clear(); });
+
+    it.each([
+        ['hides the download buttons', true],
+        ['shows them', false]
+    ])('has no Share/Embed, and Download unless the link %s', (_name, hideDownloads) => {
+        const ctx = context(SELECTIONS.image);
+        const shown = (id, surface) => resolveAction(id, ctx, surface).visible;
+        const inMenu = () => menu(ctx).map(i => i.id);
+        expect(inMenu()).toEqual(expect.arrayContaining(['share-embed', 'download']));
+
+        through({ hideDownloads, expiresAt: null });
+        for (const surface of ['header', 'toolbar', 'menu']) expect(shown('share-embed', surface)).toBe(false);
+        for (const surface of ['header', 'panel', 'menu']) expect(shown('download', surface)).toBe(!hideDownloads);
+        expect(inMenu()).not.toContain('share-embed');
+        expect(inMenu().includes('download')).toBe(!hideDownloads);
+    });
+});

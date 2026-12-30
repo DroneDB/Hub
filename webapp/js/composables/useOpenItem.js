@@ -3,7 +3,8 @@
  * a folder opens, a viewer opens in a new tab once its build output exists (or the build
  * dialog explains why not), archives extract, text opens in the editor, PDFs in the
  * viewer, photos and videos in the lightbox, a file named as a 3D model that is none (isUnreadableModel) is said to
- * be one that cannot be opened, anything else opens in the browser.
+ * be one that cannot be opened, anything else opens in the browser (where a share link hides the download buttons, it is
+ * said to have no preview).
  */
 import ddb from 'ddb';
 import emitter from '@/libs/eventBus';
@@ -19,6 +20,7 @@ import { openModelSet } from '@/libs/modelSet';
 import { can } from '@/libs/datasetPermissions';
 import { canSetRasterCrs } from '@/libs/rasterCrs';
 import { useNotify } from '@/composables/useNotify';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import FileAvailabilityDialog from '@/features/dataset/dialogs/FileAvailabilityDialog.vue';
 
 const { pathutils } = ddb;
@@ -93,6 +95,13 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
         });
     }
 
+    // A file no viewer, editor or window shows. The browser would download it, which a share link that hides the
+    // download buttons does not offer
+    function openWithoutViewer(node) {
+        if (useDatasetSessionStore().hideDownloads) notify.info('This file has no preview.');
+        else openInBrowser(node.path);
+    }
+
     /**
      * @param {{ path: string, entry: any, label?: string }} node  an explorer item
      * @param {string} [view]  a viewer ('map', 'pointcloud', ...); the type's default otherwise
@@ -117,7 +126,7 @@ export function useOpenItem({ dataset, route, permissions, dialogs, actions, sho
             else if (isPdfFile(entry)) actions.viewPdf(entry);
             // Said here, as the model viewer says it: the browser would download it in a window that closes itself
             else if (isUnreadableModel(entry)) notify.warn(`${cannotOpenAs(pathutils.basename(entry.path), 'a 3D model')}: DroneDB found no 3D model it can show in it.`, { summary: 'Cannot open' });
-            else if (!showInLightbox(node)) openInBrowser(node.path);
+            else if (!showInLightbox(node)) openWithoutViewer(node);
             return;
         }
         // The Map tab draws a photo as a camera marker, with no tiles to style: Plant Health of a photo opens on the map of

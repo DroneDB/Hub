@@ -54,6 +54,12 @@ export function visibilityName(visibility) {
     return NAMES[/** @type {number} */ (visibility)] ?? NAMES[DEFAULT_VISIBILITY];
 }
 
+/**
+ * Whether the dataset is Private; an unknown or missing visibility is, as the server treats it.
+ * @param {unknown} visibility
+ */
+export const isPrivateVisibility = visibility => visibilityLook(visibility) === LOOKS[Visibility.PRIVATE];
+
 /** @param {unknown} visibility */
 export const visibilityLabel = visibility => visibilityLook(visibility).label;
 

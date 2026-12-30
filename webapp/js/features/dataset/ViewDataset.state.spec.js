@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
-import { ref, h, defineComponent, onMounted, effectScope } from 'vue';
+import { ref, h, defineComponent, onMounted, effectScope, watch } from 'vue';
 import PrimeVue from 'primevue/config';
 import Observable from 'ol/Observable';
 import { createPinia, setActivePinia } from 'pinia';
@@ -13,7 +13,7 @@ import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
 const h_ = vi.hoisted(() => ({ dataset: null, showError: null, importFromUrl: null, loggedIn: true, gone: null, uploads: null, uploaded: null }));
 
-vi.mock('vue-router', () => ({ useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ params: { org: 'r3sharing', ds: 'brighton-beach' } }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }));
+vi.mock('vue-router', async importOriginal => ({ ...(await importOriginal()), useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ params: { org: 'r3sharing', ds: 'brighton-beach' } }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
     default: {
         Organization: () => ({ Dataset: () => h_.dataset }),
@@ -65,6 +65,8 @@ const { default: ViewDataset } = await import('./ViewDataset.vue');
 const { ApiError } = await import('@/libs/ddb/apiError');
 const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 const { useDatasetShortcuts } = await import('@/composables/useDatasetShortcuts');
+const { bindLinkRouter } = await import('@/libs/shareLinks/linkSession');
+const { rememberToken } = await import('@/libs/shareLinks/tokenMemory');
 const { default: PhotoLightbox } = await import('./PhotoLightbox.vue');
 const { default: MapFilePopup } = await import('@/features/viewers/map/MapFilePopup.vue');
 const { hasOpenOverlay } = await import('@/composables/useOverlay');
@@ -87,7 +89,7 @@ const stubs = {
 let wrapper;
 let pinia;
 async function open(infoResult, extraStubs = {}) {
-    h_.dataset = { baseApi: 'r3sharing/brighton-beach', info: vi.fn(() => infoResult), metaGet: vi.fn(() => Promise.resolve([])) };
+    h_.dataset = { org: 'r3sharing', ds: 'brighton-beach', baseApi: 'r3sharing/brighton-beach', info: vi.fn(() => infoResult), metaGet: vi.fn(() => Promise.resolve([])) };
     document.body.insertAdjacentHTML('beforeend', '<div id="app"></div>');
     wrapper = mount(ViewDataset, { global: { stubs: { ...stubs, ...extraStubs }, plugins: [pinia] } });
     await flushPromises();
@@ -298,5 +300,84 @@ describe('ViewDataset empty folder', () => {
         await open(Promise.resolve([{ path: '', type: 1, properties: { permissions: { canRead: true, canWrite: true } } }]), { Explorer: Grid, TabSwitcher: { render() { return h('div', this.$slots.explorer?.()); } } });
         wrapper.findComponent(Grid).vm.$emit('importFromUrl');
         expect(h_.importFromUrl).toHaveBeenCalledWith('');
+    });
+});
+
+describe('ViewDataset of a renamed dataset opened with a share link', () => {
+    afterEach(() => { bindLinkRouter(null); localStorage.clear(); window.history.replaceState(null, '', '/'); });
+
+    it('goes from the folder to the link, with no page state', async () => {
+        const router = { currentRoute: { value: { name: 'DatasetFolder' } }, replace: vi.fn(async () => undefined), afterEach: () => () => {} };
+        bindLinkRouter(router);
+        rememberToken({ org: 'r3sharing', ds: 'brighton-beach' }, 'tok');
+        window.history.replaceState(null, '', '/r/r3sharing/brighton-beach/files/a');
+        const refused = Promise.reject(new ApiError('Not found', 404));
+        refused.catch(() => { });
+
+        await open(refused);
+
+        expect(router.replace).toHaveBeenCalledWith('/s/tok/files/a');
+        expect(wrapper.find('.resource-state').exists()).toBe(false);
+    });
+});
+
+// The header is on show before the root entry says whether the link hides the download buttons
+describe('ViewDataset until the root entry of a dataset opened with a share link arrives', () => {
+    const rootOf = properties => [{ path: 'ddb://h/r3sharing/brighton-beach', type: 3, properties, size: 0 }];
+    /** Opens the page; every value of `hideDownloads` from then on, seen at once and not only by the next render */
+    async function openWatched() {
+        const session = useDatasetSessionStore();
+        const answer = Promise.withResolvers();
+        const seen = [];
+        const stop = watch(() => session.hideDownloads, value => seen.push(value), { flush: 'sync' });
+        await open(answer.promise);
+        return { session, answer, seen, stop };
+    }
+    beforeEach(() => rememberToken({ org: 'r3sharing', ds: 'brighton-beach' }, 'tok'));
+    afterEach(() => { bindLinkRouter(null); localStorage.clear(); window.history.replaceState(null, '', '/'); });
+
+    it.each([
+        ['hides them', { sharedLink: { hideDownloads: true, expiresAt: null } }, [true]],
+        ['shows them', { sharedLink: { hideDownloads: false, expiresAt: null } }, [true, false]],
+        ['is not used: a member', { permissions: permissionsOfLevel(1) }, [true, false]]
+    ])('there is no download button, then the link %s', async (_, properties, expected) => {
+        const { answer, seen, stop } = await openWatched();
+        expect(seen).toEqual([true]);
+        answer.resolve(rootOf(properties));
+        await flushPromises();
+        expect(seen).toEqual(expected);
+        stop();
+    });
+
+    const fail = ({ answer }) => answer.reject(new ApiError('Server error', 500));
+    const leave = () => { wrapper.unmount(); wrapper = null; };
+    // The tree of a page that shows the failure asks again (Refresh)
+    const answerAgain = () => {
+        h_.dataset.info.mockResolvedValue(rootOf({ sharedLink: { hideDownloads: false, expiresAt: null } }));
+        return wrapper.findComponent(FileBrowserStub).props('rootNodes')();
+    };
+    it.each([
+        ['goes on when the request fails', [fail], true],
+        ['ends when a later request is answered', [fail, answerAgain], false],
+        ['ends when the page is left', [leave], false],
+        ['ends when the page is left after a failure', [fail, leave], false],
+        ['ends when no page of a dataset is on show', [({ session }) => session.reset()], false]
+    ])('the wait %s', async (_, steps, waiting) => {
+        const opened = await openWatched();
+        for (const step of steps) {
+            await step(opened);
+            await flushPromises();
+        }
+        expect(opened.session.hideDownloads).toBe(waiting);
+        opened.stop();
+    });
+
+    it('nothing waits without a remembered link', async () => {
+        localStorage.clear();
+        const { answer, seen, stop } = await openWatched();
+        answer.resolve(rootOf({}));
+        await flushPromises();
+        expect(seen).toEqual([]);
+        stop();
     });
 });

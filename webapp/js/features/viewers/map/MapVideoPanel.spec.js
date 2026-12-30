@@ -5,6 +5,8 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
+import { setActivePinia, createPinia } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { reactive } from 'vue';
 import { fromLonLat } from 'ol/proj';
 import PrimeVue from 'primevue/config';
@@ -85,6 +87,8 @@ const stateText = () => wrapper.find('.video-panel-state').exists() ? wrapper.fi
 const press = (key, target = document.body) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 
 beforeEach(() => {
+    // The session of the dataset says whether the download buttons show
+    setActivePinia(createPinia());
     BuildManager.cleanup();
     forgetVideoTracks();
     taskMonitor.getTasks.mockReturnValue([]);
@@ -240,6 +244,15 @@ describe('MapVideoPanel with a video the browser cannot play', () => {
         wrapper.vm.seekToPosition([9.0002, 45]);
         await flushPromises();
         expect(slider().element.value).toBe('2');
+    });
+
+    it('says nothing of a download where a share link hides the download buttons', async () => {
+        vi.spyOn(HTMLMediaElement.prototype, 'canPlayType').mockReturnValue('');
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+        await open({ file: video({ properties: { videoCodec: 'hevc' } }) });
+        expect(wrapper.find('.video-error-text').text()).toBe('This browser cannot play HEVC.');
+        expect(wrapper.find('.video-error-download').exists()).toBe(false);
+        expect(slider().exists()).toBe(true);
     });
 
     it('does the same when the player raises an error', async () => {

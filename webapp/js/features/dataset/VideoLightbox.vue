@@ -6,7 +6,7 @@
             <div class="video-lightbox-toolbar">
                 <div v-if="entry" class="video-lightbox-name">{{ entryName }}</div>
                 <div class="video-lightbox-actions">
-                    <a v-if="!unsupported" class="video-lightbox-action" :href="src" target="_blank" rel="noopener"
+                    <a v-if="!unsupported && !hideDownloads" class="video-lightbox-action" :href="src" target="_blank" rel="noopener"
                        title="Open in new tab" aria-label="Open in new tab">
                         <i class="fa-solid fa-up-right-from-square" aria-hidden="true" />
                     </a>
@@ -37,6 +37,8 @@
  */
 import { ref } from 'vue';
 import ddb from 'ddb';
+import { mapState } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { useOverlay, vFocusTrap } from '@/composables/useOverlay';
 import VideoErrorNotice, { MEDIA_ERR_SRC_NOT_SUPPORTED } from '@/components/VideoErrorNotice.vue';
 import { hasFlight } from '@/libs/videoProperties';
@@ -75,6 +77,7 @@ export default {
         };
     },
     computed: {
+        ...mapState(useDatasetSessionStore, ['hideDownloads']),
         entryName() {
             if (!this.entry) return '';
             return pathutils.basename(this.entry.path || '');

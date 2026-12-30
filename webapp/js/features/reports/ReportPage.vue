@@ -1,7 +1,7 @@
 <template>
     <ViewerShell v-model:error="error" class="report-viewer" :loading="loading" :load-error="loadError" :name="model?.name || null">
         <template v-if="model" #bar>
-            <ReportBar :name="model.name" :can-write="canEdit" @edit="edit" @delete="remove">
+            <ReportBar :name="model.name" :can-write="canEdit" :can-share="!session.sharedLink" @share="share" @edit="edit" @delete="remove">
                 <template #export>
                     <ReportExport :model="model" :dataset="dataset" :uid="String(uid)" :can-write="canPublish" :dialogs="dialogs" />
                 </template>
@@ -58,12 +58,14 @@ import ReportSection from './ReportSection.vue';
 import { provideReportContext } from './reportContext';
 import { useReport } from './useReport';
 import { can } from '@/libs/datasetPermissions';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 defineOptions({ name: 'ReportPage' });
 
 const route = useRoute();
 const router = useRouter();
 const dialogs = useDialogs();
+const session = useDatasetSessionStore();
 const { org, ds, uid } = route.params;
 // The folder the report was opened from (`from`) leaves the address, and stays in the history entry: a reload keeps it
 takeReturnFolderFromAddress(route);
@@ -89,6 +91,7 @@ watch(model, async current => {
 
 // The actions on the report: Edit saves through the editor and the page shows the new values; Delete goes back to the folder it was opened from
 const actions = useReportActions({ dataset, org: String(org), ds: String(ds), dialogs, router, onChanged: () => report.reload() });
+const share = () => actions.share({ uid: String(uid), name: model.value?.name ?? '' });
 const edit = async () => {
     const saved = await actions.edit(report.entry.value);
     // "Save as new" after another session's change stores a second report and leaves this one as it was: the page moves

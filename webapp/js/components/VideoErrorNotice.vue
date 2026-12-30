@@ -11,11 +11,11 @@
             <button v-if="canRetry && errorCode === MEDIA_ERR_NETWORK" type="button" class="btn-reset video-error-button" @click="$emit('retry')">
                 <i class="fa-solid fa-rotate-right" aria-hidden="true" /> Try again
             </button>
-            <button v-if="dataset && entry" type="button" class="btn-reset video-error-button video-error-download"
+            <button v-if="dataset && entry && !session.hideDownloads" type="button" class="btn-reset video-error-button video-error-download"
                     :disabled="downloading" @click="download">
                 <i class="fa-solid fa-download" aria-hidden="true" /> Download
             </button>
-            <a v-if="errorCode !== MEDIA_ERR_SRC_NOT_SUPPORTED" class="video-error-button video-error-open" :href="src" target="_blank" rel="noopener">
+            <a v-if="errorCode !== MEDIA_ERR_SRC_NOT_SUPPORTED && !session.hideDownloads" class="video-error-button video-error-open" :href="src" target="_blank" rel="noopener">
                 <i class="fa-solid fa-up-right-from-square" aria-hidden="true" /> Open in new tab
             </a>
         </div>
@@ -32,10 +32,12 @@ export const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
 /**
  * VideoErrorNotice - what a player shows in place of a video that does not play: why, the download of the file, the
  * file in a new tab (not for a format this browser cannot play: the tab cannot either) and, where the page has one, the
- * way to the flight of the video on the map. The video lightbox and the player of the map share it.
+ * way to the flight of the video on the map. A share link that hides the download buttons hides both ways to the file. The
+ * video lightbox and the player of the map share it.
  */
 import { computed, ref } from 'vue';
 import { notifyDownloadError } from '@/libs/datasetDownloads';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 const props = defineProps({
     /** The MediaError code of the failure (MediaError.MEDIA_ERR_*), 0 when unknown */
@@ -56,6 +58,8 @@ const props = defineProps({
 
 defineEmits(['retry', 'showOnMap']);
 
+const session = useDatasetSessionStore();
+
 const failureMessage = computed(() => {
     if (props.errorCode === MEDIA_ERR_SRC_NOT_SUPPORTED) {
         // The codec, when the entry says it (the video properties of the index)
@@ -63,7 +67,8 @@ const failureMessage = computed(() => {
         const name = p.codec || p.videoCodec || p.codecName;
         const codec = typeof name === 'string' && name ? ` (codec ${name})` : '';
         return `This video format is not supported by this browser${codec}. `
-            + 'Videos in H.265/HEVC may not play in this browser. Download the file to play it with another player.';
+            + 'Videos in H.265/HEVC may not play in this browser.'
+            + (session.hideDownloads ? '' : ' Download the file to play it with another player.');
     }
     if (props.errorCode === MEDIA_ERR_NETWORK) return 'Network error: the video could not be loaded. Check the connection and try again.';
     return 'Could not play this video.';
@@ -121,6 +126,11 @@ async function download() {
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
+}
+
+/* No button to show: no gap under the text */
+.video-error-actions:empty {
+    display: none;
 }
 
 .video-error-button {

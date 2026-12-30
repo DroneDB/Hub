@@ -38,6 +38,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ddb from 'ddb';
 import VideoErrorNotice, { MEDIA_ERR_NETWORK, MEDIA_ERR_SRC_NOT_SUPPORTED } from '@/components/VideoErrorNotice.vue';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { useVideoTrack } from '@/composables/useVideoTrack';
 import { useResizeObserver } from '@/composables/useEventListener';
 import Window from '@/components/HubWindow.vue';
@@ -50,6 +51,8 @@ import VideoDroneMarker from './VideoDroneMarker.vue';
 
 const HEVC_CODEC = 'video/mp4; codecs="hvc1"';
 const HEVC_MESSAGE = 'This browser cannot play HEVC; download the file to watch it.';
+// Where the download buttons are hidden
+const HEVC_MESSAGE_NO_DOWNLOAD = 'This browser cannot play HEVC.';
 const STATE_TEXTS = Object.freeze({
     preparing: 'The flight track is being prepared',
     unavailable: 'The flight track is not available',
@@ -95,7 +98,11 @@ const errorCode = ref(/** @type {number | null} */ (null));
 // A browser that says it cannot play HEVC is not given the file to try
 const hevcUnsupported = isHevc(props.file.entry) && document.createElement('video').canPlayType(HEVC_CODEC) === '';
 const unplayable = computed(() => hevcUnsupported || errorCode.value !== null);
-const hevcMessage = computed(() => (isHevc(props.file.entry) && errorCode.value !== MEDIA_ERR_NETWORK ? HEVC_MESSAGE : ''));
+const session = useDatasetSessionStore();
+const hevcMessage = computed(() => {
+    if (!isHevc(props.file.entry) || errorCode.value === MEDIA_ERR_NETWORK) return '';
+    return session.hideDownloads ? HEVC_MESSAGE_NO_DOWNLOAD : HEVC_MESSAGE;
+});
 
 const stateText = computed(() => STATE_TEXTS[state.value] ?? '');
 

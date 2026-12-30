@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
+import { setActivePinia, createPinia } from 'pinia';
 import ddb from 'ddb';
 import * as permissions from '@/libs/datasetPermissions';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
@@ -35,6 +36,9 @@ const mountBrowser = (props = {}) => mount(FileBrowser, {
 });
 
 const searchBox = (w) => w.find('input[aria-label="Search files"]');
+
+// The groups under the tree read the session of the dataset (a share link leaves some of their actions out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('FileBrowser search box', () => {
     let searchEntries;

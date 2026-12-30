@@ -19,7 +19,7 @@ beforeEach(() => {
     notify.error.mockClear();
     root = { path: '', properties: { meta: { visibility: { id: 'v', data: 0 } } } };
     useDatasetSessionStore().setRootEntry(root);
-    dataset = { setVisibility: vi.fn(to => Promise.resolve({ id: 'v', data: to })) };
+    dataset = { setVisibility: vi.fn(to => Promise.resolve({ id: 'v', data: to })), getShareLinks: vi.fn(() => Promise.resolve([])) };
 });
 
 describe('useVisibilityChange', () => {
@@ -65,5 +65,25 @@ describe('useVisibilityChange', () => {
         expect(root.properties.meta.visibility.data).toBe(0);
         expect(notify.error).toHaveBeenCalledWith('Failed to update visibility: Forbidden');
         expect(notify.success).not.toHaveBeenCalled();
+    });
+
+    const links = (...states) => () => Promise.resolve(states.map(state => ({ state })));
+    it.each([
+        ['counts the active links', 2, links('active', 'ended', 'active'), /2 active share links/],
+        ['says nothing of links that have all ended', 1, links('ended'), null],
+        ['does not take links it cannot read for none', 1, () => Promise.reject(new Error('No answer')), /could not be read/],
+        ['says nothing of links for Private, and reads none', 0, links('active'), null]
+    ])('%s', async (_, to, read, warning) => {
+        dataset.getShareLinks.mockImplementation(read);
+        const confirm = vi.fn(() => Promise.resolve(false));
+        await useVisibilityChange(confirm)(dataset, { name: 'Brighton', from: to === 0 ? 1 : 0, to });
+        const question = confirm.mock.calls[0][0];
+        if (warning) {
+            expect(question.warningTitle).toMatch(warning);
+            expect(question.warningMessage).toMatch(/without their password and end date/);
+        } else {
+            expect(question.warningTitle).toBeUndefined();
+        }
+        if (to === 0) expect(dataset.getShareLinks).not.toHaveBeenCalled();
     });
 });

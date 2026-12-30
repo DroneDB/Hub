@@ -1,4 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import ddb from 'ddb';
 import {
     TRAINING_DEFAULTS, TRAINING_LIMITS, isTrainingExportFolder, trainingExportPath, defaultTrainingFileName,
@@ -14,6 +15,9 @@ const folder = path => ({ path, type: T.DIRECTORY });
 const file = path => ({ path, type: T.GENERIC });
 // The root of the folder tree as the server lists it: the dataset, named by its address
 const treeRoot = { path: 'ddb+unsafe://localhost:5180/odm/langley', type: T.DRONEDB };
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('the options of the training-data export', () => {
     const valid = { maxImageSize: TRAINING_DEFAULTS.maxImageSize, maxPoints: TRAINING_DEFAULTS.maxPoints, fileName: 'project-training-data.zip' };

@@ -11,7 +11,7 @@
  * Every authenticated request goes through here, so the Authorization header is built
  * in one place.
  */
-import { ApiError, endsSession, isSessionEnded, isUnauthorized, sessionEndedError } from '../apiError';
+import { ApiError, endsSession, isForbidden, isSessionEnded, isUnauthorized, sessionEndedError } from '../apiError';
 import { parseRetryAfterSeconds } from '@/libs/http/retryAfter';
 
 const DEFAULT_TIMEOUT_MS = 300000;
@@ -251,6 +251,8 @@ function encodeBody(headers, body, contentType) {
  */
 export function createHttpClient({ baseUrl, getToken, onUnauthorized, onSessionEnded, timeoutMs = DEFAULT_TIMEOUT_MS }) {
     let unauthorizedHandler = onUnauthorized || null;
+    /** @type {Set<(endpoint: string) => void>} */
+    const refusalListeners = new Set();
 
     /** @param {Record<string, string>} [extra] @returns {Record<string, string>} */
     function authHeaders(extra = {}) {
@@ -349,6 +351,8 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, onSessionE
             return await handleResponse(response, method, options.responseType ?? null);
         } catch (error) {
             reportEnd(error, endpoint, sentWith, options.skipUnauthorized);
+            if (options.responseType !== 'blob' && (error.status === 401 || isForbidden(error)))
+                refusalListeners.forEach(listener => listener(endpoint));
             if (error.status !== undefined || error.name === 'AbortError') throw error;
             fail(`Request failed: ${error.message}`, 0, { originalError: error });
         }
@@ -360,6 +364,11 @@ export function createHttpClient({ baseUrl, getToken, onUnauthorized, onSessionE
         authHeaders,
         /** @param {((error: Error) => void)|null} handler */
         onUnauthorized(handler) { unauthorizedHandler = handler; },
+        /** @param {(endpoint: string) => void} listener  told each refusal of `send` (401, plain 403) but of a blob read */
+        onRefused(listener) {
+            refusalListeners.add(listener);
+            return () => { refusalListeners.delete(listener); };
+        },
         /** A session end (401, or a session-ended 403) of a request made elsewhere (token refresh, uploads, range reads). @param {Error} error */
         reportUnauthorized(error) {
             if (isSessionEnded(error)) onSessionEnded?.();

@@ -20,11 +20,11 @@
         <TreeView v-show="!noResults" ref="treeView" :nodes="nodes" :get-children="getChildren"
                   :can-write="canMove" @selection-changed="handleSelectionChanged" @opened="handleOpen" />
         <SavedViews v-if="(views.length || canEditDataset) && dataset && !loading && searchStaticPaths == null" :views="views"
-                    :dataset="dataset" :permissions="permissions" @rename="v => $emit('renameView', v)"
+                    :dataset="dataset" :permissions="permissions" @share="v => $emit('shareView', v)" @rename="v => $emit('renameView', v)"
                     @delete="v => $emit('deleteView', v)" />
         <ReportsList v-if="(reports.length || unreadableReports.length || canEditDataset) && dataset && !loading && searchStaticPaths == null"
                      :reports="reports" :unreadable="unreadableReports" :dataset="dataset" :permissions="permissions"
-                     @new="$emit('newReport')" @edit="r => $emit('editReport', r)" @duplicate="r => $emit('duplicateReport', r)"
+                     @new="$emit('newReport')" @share="r => $emit('shareReport', r)" @edit="r => $emit('editReport', r)" @duplicate="r => $emit('duplicateReport', r)"
                      @delete="r => $emit('deleteReport', r)" />
         <LoadingSpinner v-if="loading" />
         <EmptyState v-if="!loading && noResults" title="No files found" items="files" :query="filter || ''" @clear="clearSearch(); $refs.searchField?.focus()" />
@@ -105,7 +105,7 @@ export default {
             default: null
         }
     },
-    emits: ['upload', 'refresh', 'renameView', 'deleteView', 'newReport', 'editReport', 'duplicateReport', 'deleteReport', 'openItem', 'openAsText', 'selectionChanged', 'openProperties', 'downloadItems', 'moveSelectedItems', 'transferSelectedItems', 'setAsCover', 'deleteSelecteditems', 'error', 'currentUriChanged', 'treeLoadStarted', 'walkEnded', 'createFolder', 'selectAll', 'shareEmbed', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadSplat', 'exportSplatTrainingData', 'runPhotogrammetry'],
+    emits: ['upload', 'refresh', 'shareView', 'shareReport', 'renameView', 'deleteView', 'newReport', 'editReport', 'duplicateReport', 'deleteReport', 'openItem', 'openAsText', 'selectionChanged', 'openProperties', 'downloadItems', 'moveSelectedItems', 'transferSelectedItems', 'setAsCover', 'deleteSelecteditems', 'error', 'currentUriChanged', 'treeLoadStarted', 'walkEnded', 'createFolder', 'selectAll', 'shareEmbed', 'buildStarted', 'buildError', 'mergeMultispectral', 'maskBorders', 'rescanEntries', 'extractItem', 'setCrs', 'copySelectedItems', 'cutSelectedItems', 'pasteFromClipboard', 'downloadSplat', 'exportSplatTrainingData', 'runPhotogrammetry'],
     setup() {
         // The folders (their URIs) whose last listing failed: not reactive, the walk reads it right after a listing
         const unreadFolders = new Set();

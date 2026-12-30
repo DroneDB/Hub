@@ -4,6 +4,7 @@
  * of a dataset with no view is told how to make one.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { h, reactive } from 'vue';
 import { routeLocationKey } from 'vue-router';
@@ -19,6 +20,7 @@ vi.mock('clipboard-copy', () => ({ default: m.copyText }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => ({ success: m.success, error: m.error }) }));
 
 const SavedViews = (await import('./SavedViews.vue')).default;
+const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 
 const dataset = { org: 'org', ds: 'ds' };
 const views = [
@@ -47,7 +49,25 @@ const menuItems = w => w.findComponent(ContextMenuStub).props('items');
 const visibleLabels = w => menuItems(w).filter(i => i.label && (!i.isVisible || i.isVisible())).map(i => i.label);
 const item = (w, label) => menuItems(w).find(i => i.label === label);
 
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
+
 describe('SavedViews', () => {
+    it('has no Share and no Copy Link for who came by a share link', async () => {
+        const w = mountViews();
+        await rows(w)[0].trigger('contextmenu');
+        expect(visibleLabels(w)).toEqual(['Open', 'Share', 'Copy Link']);
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: false, expiresAt: null } } });
+        expect(visibleLabels(w)).toEqual(['Open']);
+    });
+
+    it('asks the page to share the view of the row', async () => {
+        const w = mountViews();
+        await rows(w)[1].trigger('contextmenu');
+        item(w, 'Share').click();
+        expect(w.emitted('share')).toEqual([[views[1]]]);
+    });
+
     it('tells a writer of a dataset with no view how to make one, and says nothing to a reader nor with views', () => {
         const empty = w => w.find('[data-testid="group-empty"]');
         expect(empty(mountViews({ views: [], permissions: permissionsOfLevel(1) })).text()).toContain('use Save view');
@@ -170,10 +190,10 @@ describe('SavedViews', () => {
         expect(m.error).toHaveBeenCalledWith('The link could not be copied', { summary: 'Beta' });
     });
 
-    it('offers only Open and Copy Link to a reader', async () => {
+    it('offers only Open, Share and Copy Link to a reader', async () => {
         const w = mountViews({ permissions: permissionsOfLevel(0) });
         await rows(w)[0].trigger('contextmenu');
-        expect(visibleLabels(w)).toEqual(['Open', 'Copy Link']);
+        expect(visibleLabels(w)).toEqual(['Open', 'Share', 'Copy Link']);
     });
 
     it('offers nothing before a view is chosen', () => {
@@ -183,7 +203,7 @@ describe('SavedViews', () => {
     it('lets a writer rename and delete, asking the page to do it', async () => {
         const w = mountViews({ permissions: permissionsOfLevel(1) });
         await rows(w)[1].trigger('contextmenu');
-        expect(visibleLabels(w)).toEqual(['Open', 'Copy Link', 'Rename', 'Delete']);
+        expect(visibleLabels(w)).toEqual(['Open', 'Share', 'Copy Link', 'Rename', 'Delete']);
         item(w, 'Rename').click();
         item(w, 'Delete').click();
         expect(w.emitted('rename')[0][0]).toEqual(views[1]);
@@ -194,7 +214,7 @@ describe('SavedViews', () => {
         for (const level of [0, 1, 2, 3]) {
             const w = mountViews({ permissions: permissionsOfLevel(level) });
             await rows(w)[1].trigger('contextmenu');
-            expect(visibleLabels(w), `level ${level}`).toEqual(level === 0 ? ['Open', 'Copy Link'] : ['Open', 'Copy Link', 'Rename', 'Delete']);
+            expect(visibleLabels(w), `level ${level}`).toEqual(level === 0 ? ['Open', 'Share', 'Copy Link'] : ['Open', 'Share', 'Copy Link', 'Rename', 'Delete']);
         }
     });
 

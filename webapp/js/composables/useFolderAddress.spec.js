@@ -11,7 +11,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createRouter, createWebHistory, useRoute, useRouter } from 'vue-router';
 import { useFolderAddress, CAUSE, ORIGIN, FOLDER_NOT_FOUND } from './useFolderAddress';
 import { datasetLocation, datasetUrl } from '@/libs/dataset/datasetLinks';
-import { replaceHash, readHistoryState, writeHistoryState, currentPath } from '@/libs/routeQuery';
+import { replaceHash, replaceRoute, readHistoryState, writeHistoryState, currentPath } from '@/libs/routeQuery';
 
 const DATASET = { org: 'o', ds: 'd' };
 
@@ -28,7 +28,8 @@ function page(path = '/r/o/d') {
     const go = to => { Object.assign(route, routeOf(to.path)); };
     const router = {
         push: vi.fn(async to => { go(to); }),
-        replace: vi.fn(async to => { go(to); })
+        replace: vi.fn(async to => { go(to); }),
+        afterEach: () => () => {}
     };
     const walk = vi.fn();
     const notify = { info: vi.fn() };
@@ -528,6 +529,40 @@ describe('useFolderAddress: the address as the router reads it', () => {
         // Nothing of this added an entry: the root, a, b
         expect(tab.length).toBe(3);
         expect(window.location.pathname).toBe('/r/o/d/files/a');
+    });
+
+    // The style of a raster in the map (libs/map/vizParamsHash): the router encodes its `%` again
+    const STYLE = '#path=a%26b%2Bc.tif&formula=NDVI&rescale=0%2C1';
+
+    it('keeps the hash as it is written when it selects the file an address carries and when the folder changes', async () => {
+        // A share link with a file to select: the page of the link goes to the folder, the file in the state of the entry
+        await replaceRoute(router, `/r/o/d/files/a${STYLE}`, { reveal: 'a/x.jpg' });
+        const p = pageOn(router);
+        p.address.walkEnded({ folder: 'a', file: null, reached: true });
+        await flushPromises();
+        expect(p.reveal).toHaveBeenCalledExactlyOnceWith('a/x.jpg');
+        expect(currentPath()).toBe(`/r/o/d/files/a${STYLE}`);
+
+        p.address.folderReported('b', ORIGIN.USER);
+        await flushPromises();
+        expect(currentPath()).toBe(`/r/o/d/files/b${STYLE}`);
+        expect(window.history.state.current).toBe(currentPath());
+    });
+
+    it('leaves the hash of a navigation that overtook its own, to the same folder, alone', async () => {
+        await replaceRoute(router, `/r/o/d/files/a${STYLE}`);
+        const p = pageOn(router);
+        const held = Promise.withResolvers();
+        router.beforeEach(to => (to.hash === '#other' ? true : held.promise));
+        p.address.folderReported('b', ORIGIN.USER);
+        // It waits in the guard
+        await flushPromises();
+        await router.push('/r/o/d/files/b#other');
+        expect(currentPath()).toBe('/r/o/d/files/b#other');
+
+        held.resolve(true);
+        await flushPromises();
+        expect(currentPath()).toBe('/r/o/d/files/b#other');
     });
 
     it('a change of the query only writes the canonical path of the folder, with the hash of the address bar', async () => {

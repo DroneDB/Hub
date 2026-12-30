@@ -5,6 +5,8 @@
  * OpenLayers is real.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils';
 import { defineComponent, effectScope, h, markRaw, nextTick, reactive, shallowRef } from 'vue';
 import { fromLonLat, toLonLat } from 'ol/proj';
@@ -76,7 +78,7 @@ const Opacity = defineComponent({
 const LinkPanel = defineComponent({
     name: 'MapLinkPanel',
     props: { dataset: { type: Object, default: null }, linkTarget: { type: Object, default: null }, note: Boolean, canSave: Boolean },
-    emits: ['close', 'save'],
+    emits: ['close', 'save', 'share'],
     setup(props, { emit }) {
         return () => h('div', { 'data-stub': 'link' }, [
             `${props.linkTarget.uid || props.linkTarget.path}|${props.note}|${props.canSave}`,
@@ -254,6 +256,9 @@ const SAVED_POSITION = { center: [123, 456], zoom: 7, rotation: 0 };
 
 afterEach(() => reported.splice(0));
 
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('the canvas ratio of the map', () => {
     afterEach(() => vi.unstubAllGlobals());
@@ -1226,6 +1231,16 @@ describe('the toolbar', () => {
         expect(toolbar().props('copyLink')).toBe(false);
     });
 
+    it('does not offer Copy link to who came by a share link, and closes its panel', async () => {
+        await mountView([MAIN], { extra: { linkTarget: { path: MAIN.path } } });
+        await wrapper.find('[data-copy]').trigger('click');
+        expect(linkPanel().exists()).toBe(true);
+        useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: false, expiresAt: null } } });
+        await flushPromises();
+        expect(toolbar().props('copyLink')).toBe(false);
+        expect(linkPanel().exists()).toBe(false);
+    });
+
     it('does not offer Copy link on the dataset tab', async () => {
         await mountMap([file(MAIN)], { standalone: false });
         expect(toolbar().props('copyLink')).toBe(false);
@@ -1405,6 +1420,16 @@ describe('the link panel and the analysis panels', () => {
         expect(linkPanel().text()).toBe('v_k3j9x2ab|true|true');
         await copyLink();
         expect(linkPanel().exists()).toBe(false);
+    });
+
+    it('opens the Share window for what it links to, and closes', async () => {
+        await mountView([ADDED, MAIN], { extra: link });
+        await copyLink();
+        linkPanel().vm.$emit('share');
+        await nextTick();
+        expect(linkPanel().exists()).toBe(false);
+        const [shareWindow] = wrapper.vm.dialogs.stack.value;
+        expect(shareWindow.props.page.item).toMatchObject({ kind: 'view', address: expect.stringContaining('/views/v_k3j9x2ab') });
     });
 
     it('links to the file of a new view', async () => {

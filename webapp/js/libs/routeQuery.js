@@ -52,6 +52,16 @@ export function applyQueryUpdates(search, updates) {
 }
 
 /**
+ * The parts of an address inside the app, each as it is written there (nothing is decoded).
+ * @param {string} address  path, query and hash, as currentPath gives it
+ * @returns {{ path: string, search: string, hash: string }}  search and hash with their "?" and "#", empty when absent
+ */
+export function splitAddress(address) {
+    const [, path, search = '', hash = ''] = /** @type {RegExpExecArray} */ (/^([^?#]*)(\?[^#]*)?(#[^]*)?$/.exec(address));
+    return { path, search, hash };
+}
+
+/**
  * Puts `url` in place of the current address; nothing happens when it is the same.
  * The router keeps the address it believes it is at in the history state (`current`), so that is
  * written too, with the rest of its state: a later navigation or back then starts from this
@@ -86,6 +96,46 @@ export function replaceHash(hash) {
     const { pathname, search } = window.location;
     const fragment = hash.replace(/^#/, '');
     replaceAddress(`${pathname}${search}${fragment ? `#${fragment}` : ''}`);
+}
+
+/**
+ * A navigation whose hash stays as it is written. The router encodes the `%` of a hash again, or, for an address given as
+ * text, keeps the hash decoded and leaves its `&` and `+` as they are: a hash that holds several values
+ * (libs/map/vizParamsHash) would arrive changed or cut. The address is put right as soon as the router has written it,
+ * before the page that comes is set up; that page reads the hash from the address bar, not from the route.
+ * @template T
+ * @param {Pick<import('vue-router').Router, 'afterEach'>} router
+ * @param {string} hash  as it has to be in the address
+ * @param {(to: import('vue-router').RouteLocationNormalized) => boolean} isTarget  whether a navigation that ends is this
+ *   one: another one can end first, and has a hash of its own
+ * @param {() => Promise<T> | T} navigate
+ * @returns {Promise<T>}  what `navigate` gives
+ */
+export async function keepHash(router, hash, isTarget, navigate) {
+    const stop = router.afterEach((to, from, failure) => {
+        if (!failure && isTarget(to)) replaceHash(hash);
+    });
+    try {
+        return await navigate();
+    } finally {
+        stop();
+    }
+}
+
+/**
+ * router.replace to an address whose hash stays as it is written (keepHash).
+ * @param {import('vue-router').Router} router
+ * @param {string} address  path, query and hash
+ * @param {import('vue-router').HistoryState} [state]  for the history entry
+ * @returns {ReturnType<import('vue-router').Router['replace']>}
+ */
+export async function replaceRoute(router, address, state) {
+    const { path, hash } = splitAddress(address);
+    return keepHash(router, hash, to => to.path === path, () => {
+        if (!state) return router.replace(address);
+        const target = router.resolve(address);
+        return router.replace({ path: target.path, query: target.query, hash: target.hash, state });
+    });
 }
 
 /**

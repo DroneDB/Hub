@@ -11,7 +11,7 @@
  *   const report = useReport({ org, ds, uid });
  *   await report.loaded;
  */
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
 import reg from '@/libs/api/sharedRegistry';
 import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 import { getPref, PREF, PREF_DEFAULTS } from '@/libs/preferences';
@@ -23,7 +23,7 @@ import { datasetReportSettings, datasetTemplateLogoUrl } from '@/libs/reports/re
 import { loadReportSources } from '@/libs/reports/reportSources';
 import { buildReportModel } from '@/libs/reports/reportModel';
 import { findOwnerRoute, itemViewerUrls, viewMeasurementFile } from '@/libs/reports/reportViewerLinks';
-import { useDatasetSessionStore } from '@/stores/datasetSession';
+import { usePageRoot } from '@/composables/usePageRoot';
 import { pathutils } from 'ddb';
 
 /** The most layers whose value info is asked for (a view has at most this many layers). */
@@ -70,7 +70,8 @@ async function readCover(dataset, cover) {
  */
 export function useReport({ org, ds, uid }) {
     const dataset = reg.Organization(org).Dataset(ds);
-    const session = useDatasetSessionStore();
+    // The root entry names the dataset in the header's breadcrumb, as the viewers do
+    const { readRoot } = usePageRoot(dataset);
 
     const loading = ref(true);
     /** @type {import('vue').ShallowRef<unknown>} */
@@ -85,11 +86,18 @@ export function useReport({ org, ds, uid }) {
     /** @type {import('vue').ShallowRef<ReturnType<typeof buildReportModel> | null>} */
     const model = shallowRef(null);
 
-    // The root entry names the dataset in the header's breadcrumb, as the viewers do; it goes with the page
-    let sessionRoot = null;
-    onBeforeUnmount(() => {
-        if (sessionRoot && session.rootEntry === sessionRoot) session.setRootEntry(null);
-    });
+    /** @type {any} */
+    let datasetRoot = null;
+
+    /**
+     * The name of the dataset, else its slug. A visitor of a share link may not list the datasets of the organization:
+     * the root entry names it.
+     * @returns {Promise<string>}
+     */
+    async function readDatasetName() {
+        if (datasetRoot?.properties?.sharedLink) return datasetRoot.properties.meta?.name?.data || ds;
+        return reg.Organization(org).datasets({ slugs: [ds] }).then(/** @param {any} list */ list => (Array.isArray(list) ? list.find(d => d.slug === ds)?.name : null) || ds, () => ds);
+    }
 
     /** The model from what was read. */
     async function build() {
@@ -100,7 +108,7 @@ export function useReport({ org, ds, uid }) {
             datasetReportSettings(dataset),
             loadReportSources(dataset, definition.sources),
             readLayerInfo(dataset, layerPaths),
-            reg.Organization(org).datasets({ slugs: [ds] }).then(/** @param {any} list */ list => (Array.isArray(list) ? list.find(d => d.slug === ds)?.name : null) || ds, () => ds)
+            readDatasetName()
         ]);
 
         // The map each other 2D source opens in: the cover's own file needs none
@@ -126,15 +134,20 @@ export function useReport({ org, ds, uid }) {
     }
 
     async function load() {
+        // A page that leaves for a share link keeps its loading indicator
+        let leaving = false;
         loading.value = true;
         loadError.value = null;
         missing.value = false;
         unreadable.value = '';
         try {
-            const root = (await dataset.info())[0];
-            permissions.value = permissionsOf(root);
-            session.setRootEntry(root);
-            sessionRoot = root;
+            const entries = await readRoot();
+            if (!entries) {
+                leaving = true;
+                return;
+            }
+            datasetRoot = entries[0];
+            permissions.value = permissionsOf(datasetRoot);
 
             const { reports, unreadable: broken } = await listReports(dataset, { fresh: true });
             entry.value = reports.find(r => r.uid === uid) ?? null;
@@ -153,7 +166,7 @@ export function useReport({ org, ds, uid }) {
             console.error('Cannot open the report:', e);
             loadError.value = e;
         } finally {
-            loading.value = false;
+            if (!leaving) loading.value = false;
         }
     }
 

@@ -6,6 +6,8 @@ import { defaultState, buildEntryState, newLayer, validateState, MAX_VIEWS, MAX_
 import { removeLayer, addLayer } from '@/libs/views/layerRules';
 import { can, permissionsOf, permissionsOfLevel } from '@/libs/datasetPermissions';
 import { returnFolderOf } from '@/libs/dataset/datasetLinks';
+import { bindLinkRouter } from '@/libs/shareLinks/linkSession';
+import { rememberToken, forgetToken } from '@/libs/shareLinks/tokenMemory';
 
 const ctx = vi.hoisted(() => ({ route: null, dataset: null }));
 const notify = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn(), success: vi.fn() }));
@@ -19,7 +21,7 @@ vi.mock('vue-router', async importOriginal => ({
     onBeforeRouteUpdate: fn => { guards.update = fn; }
 }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { Organization: () => ({ Dataset: () => ctx.dataset }), getUsername: () => 'user' } }));
-vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => ({ setSelectedFiles: vi.fn() }) }));
+vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => ({ setSelectedFiles: vi.fn(), setRootEntry: vi.fn(), waitForRoot: vi.fn(), endRootWait: vi.fn() }) }));
 vi.mock('@/libs/utils', () => ({ setTitle: vi.fn() }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
 vi.mock('@/components/ConfirmDialog.vue', () => ({ default: { name: 'ConfirmDialog' } }));
@@ -1430,5 +1432,23 @@ describe('useSavedView return folder', () => {
         expect(location.path).toBe(`/r/o/d/views/${view.saved.value.uid}`);
         expect(location.state.returnFolder).toBe('images');
         expect(returnFolderOf(route)).toBe('images');
+    });
+});
+
+describe('useSavedView of a renamed dataset opened with a share link', () => {
+    afterEach(() => forgetToken({ org: 'o', ds: 'd' }));
+
+    it('goes to the link, not to "this view does not exist"', async () => {
+        const linkRouter = { currentRoute: { value: { name: 'SavedView' } }, replace: vi.fn(async () => undefined), afterEach: () => () => {} };
+        bindLinkRouter(linkRouter);
+        rememberToken({ org: 'o', ds: 'd' }, 'tok');
+        const gone = () => Promise.reject(Object.assign(new Error('Not found'), { status: 404 }));
+        const dataset = Object.assign(fakeDataset(), { org: 'o', ds: 'd', info: vi.fn(gone), metaGet: vi.fn(gone) });
+
+        const { view } = await open(viewUrl('v_aaaaaaaa'), { dataset });
+
+        expect(linkRouter.replace).toHaveBeenCalledWith('/s/tok/views/v_aaaaaaaa');
+        expect([view.loadError.value, view.error.value, view.loading.value]).toEqual([null, '', true]);
+        bindLinkRouter(null);
     });
 });

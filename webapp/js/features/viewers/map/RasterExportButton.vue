@@ -1,7 +1,7 @@
 <template>
     <!-- No box of its own: its parts are items of the footer row the panel draws (.panel-footer-row), so the menu and the
          status take a row of their own above the button and the button stays at the end of the row -->
-    <div ref="root" class="raster-export" data-testid="raster-export" @focusout="onFocusOut">
+    <div v-if="!session.hideDownloads" ref="root" class="raster-export" data-testid="raster-export" @focusout="onFocusOut">
         <div v-if="open" class="export-menu" data-testid="raster-export-menu">
             <div :id="menuId" ref="list" role="menu" tabindex="-1" aria-label="Export" @keydown="onKey">
                 <button type="button" role="menuitem" tabindex="-1" class="export-item" :class="{ 'is-disabled': wholeDisabled }"
@@ -79,6 +79,7 @@ import DialogHost from '@/components/DialogHost.vue';
 import { useDialogs } from '@/composables/useDialogs';
 import { useRasterExport } from '@/composables/useRasterExport';
 import { exportLabel, exportNote, EXPORT_EXTENT_LABEL, EXPORT_PHASES } from '@/libs/map/rasterExport';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 defineOptions({ name: 'RasterExportButton' });
 
@@ -101,6 +102,7 @@ const props = defineProps({
     readEstimate: { type: Boolean, default: true }
 });
 
+const session = useDatasetSessionStore();
 const dialogs = useDialogs();
 const exporter = useRasterExport({
     dataset: () => props.dataset, path: () => props.filePath, vizParams: () => props.vizParams,

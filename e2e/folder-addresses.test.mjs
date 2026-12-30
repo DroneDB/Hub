@@ -41,7 +41,7 @@ const registry = createRegistryApi();
 let browser, signedIn;
 const contexts = [];
 
-const upload = (ds, filePath, content) => registry.call('POST', `/orgs/${USER}/ds/${ds}/obj`, form({ path: filePath, file: new Blob([content]) }));
+const setVisibility = (ds, visibility) => registry.call('PUT', `/orgs/${USER}/ds/${ds}`, form({ visibility }));
 const addMeta = (ds, key, data) => registry.call('POST', `/orgs/${USER}/ds/${ds}/meta/add`, form({ key, data: JSON.stringify(data), path: '' }));
 
 const zones = () => JSON.stringify({
@@ -64,7 +64,7 @@ const report = () => ({
 
 async function createDataset(slug, { withMeta = false } = {}) {
     await registry.call('POST', `/orgs/${USER}/ds`, form({ slug, name: slug }));
-    for (const file of FILES) await upload(slug, file, file.endsWith('.geojson') ? zones() : `# ${file}\n`);
+    for (const file of FILES) await registry.upload(slug, file, file.endsWith('.geojson') ? zones() : `# ${file}\n`);
     if (withMeta) {
         await addMeta(slug, 'views', savedView());
         await addMeta(slug, 'reports', report());
@@ -513,7 +513,10 @@ test('the link copied for a report or a saved view has no "from"', async () => {
 
 // ---- Share ----------------------------------------------------------------------------------------------------------
 
-test('the Share window of a folder offers the Link to the absolute folder address, selected', async () => {
+test('the Share window of a folder offers the Link to the absolute folder address, selected', async t => {
+    // A Private dataset offers its share links there instead of the address
+    await setVisibility(DS, 'Unlisted');
+    t.after(() => setVisibility(DS, 'Private'));
     const page = await newPage();
     await openAddress(page, folderPath(DS, 'survey'), 'survey');
     await gridView(page);

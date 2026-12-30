@@ -19,6 +19,7 @@ vi.mock('@/libs/build/buildHelpers', () => ({
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { isLoggedIn: () => true, features: { get: () => false, value: () => null } } }));
 
 const DetailPanel = (await import('./DetailPanel.vue')).default;
+const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 
 const MB = 1048576;
 const T = ddb.entry.type;
@@ -108,6 +109,27 @@ describe('DetailPanel with several items selected', () => {
         await flushPromises();
         expect(w.find('[aria-label="File details"]').exists()).toBe(true);
         expect(w.find('[aria-label="Selection"]').exists()).toBe(false);
+    });
+});
+
+describe('DetailPanel for the visitor of a share link that hides the download buttons', () => {
+    const through = () => useDatasetSessionStore().setRootEntry({ path: 'x', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+
+    it('has no Share/Embed on a file, and Open stays', async () => {
+        const w = mountPanel({ file: four[0], selection: [four[0]], permissions: permissionsOfLevel(0) });
+        expect(button(w, 'Share/Embed')).toBeDefined();
+        through();
+        await flushPromises();
+        expect(button(w, 'Share/Embed')).toBeUndefined();
+        expect(w.find('.actions-section button').exists()).toBe(true);
+    });
+
+    it('leaves no empty section of actions for several items', async () => {
+        const w = mountPanel({ file: four[0], selection: four, permissions: permissionsOfLevel(0) });
+        expect(button(w, 'Download')).toBeDefined();
+        through();
+        await flushPromises();
+        expect(w.find('.actions-section').exists()).toBe(false);
     });
 });
 

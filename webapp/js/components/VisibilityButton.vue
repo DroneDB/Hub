@@ -31,7 +31,8 @@
 /**
  * VisibilityButton - the visibility of the open dataset, in the header after its name. For a user who
  * can write the dataset it is a button: its menu lists Private, Unlisted and Public with what each means, and picking
- * another one asks first, then changes it (composables/useVisibilityChange.js). Anyone else sees the tag only.
+ * another one asks first, then changes it (composables/useVisibilityChange.js); under them, the share links of the
+ * dataset. Anyone else sees the tag only.
  *
  * It reads the dataset's root entry from the session (the dataset page and the viewers put it there): its
  * visibility, its permissions and its name. Nothing shows until the entry is read, nor for a dataset that did not load.
@@ -44,6 +45,7 @@ import ddb from 'ddb';
 import reg from '@/libs/api/sharedRegistry';
 import VisibilityTag from '@/components/VisibilityTag.vue';
 import DialogHost from '@/components/DialogHost.vue';
+import { ShareLinksWindow } from '@/features/share/windows';
 import { useDialogs } from '@/composables/useDialogs';
 import { useConfirm } from '@/composables/useConfirm';
 import { useVisibilityChange } from '@/composables/useVisibilityChange';
@@ -82,14 +84,23 @@ const menuId = useId();
 const menuOpen = ref(false);
 const busy = ref(false);
 
-const items = computed(() => VISIBILITY_OPTIONS.map(option => ({
-    label: option.label,
-    icon: visibilityLook(option.value).icon,
-    description: visibilityDescription(option.value),
-    // The one the tag shows (a missing or unknown visibility shows as Private)
-    current: option.label === label.value,
-    command: () => pick(option.value)
-})));
+const items = computed(() => [
+    ...VISIBILITY_OPTIONS.map(option => ({
+        label: option.label,
+        icon: visibilityLook(option.value).icon,
+        description: visibilityDescription(option.value),
+        // The one the tag shows (a missing or unknown visibility shows as Private)
+        current: option.label === label.value,
+        command: () => pick(option.value)
+    })),
+    { separator: true },
+    {
+        label: 'Share links',
+        icon: 'fa-solid fa-link',
+        description: 'Links for clients without an account, with a password and an end date.',
+        command: () => dialogs.open(ShareLinksWindow, { dataset: reg.Organization(props.org).Dataset(props.ds) })
+    }
+]);
 
 async function pick(to) {
     const root = currentRoot();

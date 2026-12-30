@@ -9,6 +9,8 @@ import { buildStandardContextMenu } from './contextMenuItems';
 import { MAX_LAYERS } from './views/viewLimits';
 import { RESCAN_ICON } from './glyphs';
 import { can, permissionsOfLevel } from './datasetPermissions';
+import { ArtifactRole } from './ddb/buildArtifacts';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 
 vi.mock('@/libs/build/buildManager', () => ({ default: { getBuildState: () => null }, BUILD_STATES: {} }));
 vi.mock('@/libs/tasks/taskMonitor', () => ({ default: {}, RESCAN_ENTRIES_TOOL_ID: 'rescan-entries' }));
@@ -19,8 +21,9 @@ const photogrammetryOffer = vi.hoisted(() => vi.fn(() => ({ visible: true, disab
 vi.mock('@/composables/usePhotogrammetry', () => ({ photogrammetryOffer }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { isLoggedIn: () => true, features: { get: () => false, value: () => null } } }));
 const canBuildFile = vi.hoisted(() => vi.fn(() => false));
+const isBuildComplete = vi.hoisted(() => vi.fn(() => false));
 vi.mock('@/libs/build/buildHelpers', () => ({
-    isBuildableFile: () => false, hasActiveBuild: () => false, canBuildFile, buildFile: vi.fn(), isFileBuilt: vi.fn(), isBuildComplete: () => false
+    isBuildableFile: () => false, hasActiveBuild: () => false, canBuildFile, buildFile: vi.fn(), isFileBuilt: vi.fn(), isBuildComplete
 }));
 
 const raster = path => ({ path: `ddb://h/org/ds/${path}`, entry: { path, type: ddb.entry.type.GEORASTER } });
@@ -482,5 +485,31 @@ describe('Set as Dataset Thumbnail', () => {
             Object.assign(unbuilt.entry, { buildStatus, artifacts: [COG] });
             expect(visible(item(unbuilt)), buildStatus).toBe(false);
         }
+    });
+});
+
+describe('the downloads and the copy to another dataset of the menu and a share link that hides the download buttons', () => {
+    const T = ddb.entry.type;
+    const cog = { role: ArtifactRole.RASTER_COG, downloadName: 'ortho.cog.tif' };
+
+    beforeEach(() => {
+        setActivePinia(createPinia());
+        taskToolOffered.mockReturnValue(true);
+        isBuildComplete.mockReturnValue(true);
+    });
+    afterEach(() => isBuildComplete.mockReturnValue(false));
+
+    it.each([
+        ['a built raster', { path: 'ortho.tif', type: T.GEORASTER, artifacts: [cog] }, ['Download', 'Copy to another dataset...', 'Download COG']],
+        ['a splat', { path: 'site.ply', type: T.GAUSSIAN_SPLAT }, ['Download', 'Copy to another dataset...', 'Download original']],
+        ['an ODM project folder', { path: 'odm', type: T.DIRECTORY }, ['Download', 'Copy to another dataset...', 'Export splat training data']]
+    ])('leaves out those of %s once the root entry says so, with their separator', (_name, entry, downloads) => {
+        const { all, tools } = menu(false, [{ path: `ddb://h/org/ds/${entry.path}`, entry }]);
+        const shown = () => all.filter(i => /^(Download|Export splat|Copy to another)/.test(i.label ?? '') && visible(i)).map(i => i.label);
+        expect(shown()).toEqual(downloads);
+
+        useDatasetSessionStore().setRootEntry({ path: 'ddb://h/org/ds', properties: { sharedLink: { hideDownloads: true, expiresAt: null } } });
+        expect(shown()).toEqual([]);
+        expect(tools.items.filter(i => i.type === 'separator' && visible(i))).toEqual([]);
     });
 });

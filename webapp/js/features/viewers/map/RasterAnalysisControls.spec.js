@@ -4,7 +4,8 @@
  * read with Inspect is shown with where it was read. The values of an elevation model are in
  * metres, those of a raster of raw values have no unit.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 
 // The server features: no export limit of its own (the value info says it)
@@ -44,6 +45,9 @@ const dataRange = () => byId('rescale-data-range').find('span').text();
 const statRows = () => byId('raster-area-stats').findAll('dl > div').map(d => `${d.find('dt').text()} ${d.find('dd').text()}`);
 
 afterEach(() => wrapper?.unmount());
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('RasterAnalysisControls area statistics', () => {
     it('Area asks the host to draw a rectangle, and to stop while it draws', async () => {

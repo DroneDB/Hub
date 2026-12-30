@@ -21,7 +21,7 @@ const dialogs = vi.hoisted(() => ({ open: vi.fn(), stack: { value: [] } }));
 
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: { Organization: () => ({ Dataset: () => ctx.dataset }), getUsername: () => 'user', features: { value: () => null } } }));
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ isLoggedIn: false, isAdmin: false }) }));
-vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => ({ setSelectedFiles: vi.fn() }) }));
+vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => ({ setSelectedFiles: vi.fn(), setRootEntry: vi.fn(), waitForRoot: vi.fn(), endRootWait: vi.fn() }) }));
 vi.mock('@/libs/utils', async importOriginal => ({ ...(await importOriginal()), setTitle: ctx.setTitle }));
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }));
 vi.mock('@/composables/useDialogs', () => ({ useDialogs: () => dialogs }));

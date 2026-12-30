@@ -276,6 +276,8 @@ import { getDatasetTablePreferences, saveDatasetTablePreferences, followDatasetT
 import { shallowRef } from 'vue';
 import DialogHost from '@/components/DialogHost.vue';
 import { useDialogs } from '@/composables/useDialogs';
+import { useConfirm } from '@/composables/useConfirm';
+import { shareLinksWarning } from '@/libs/shareLinks/visibilityQuestion';
 import { useEntityDelete } from '@/composables/useEntityDelete';
 import DatasetDialog from './DatasetDialog.vue';
 import { applyCoverChange } from '@/libs/datasetCover';
@@ -303,7 +305,7 @@ import { ref } from 'vue';
 // Typing in the search box asks the server once the user pauses
 const SEARCH_DELAY_MS = 300;
 import { Visibility } from 'ddb';
-import { visibilityLabel } from '@/libs/visibility';
+import { visibilityLabel, visibilityChangeConfirmation } from '@/libs/visibility';
 import { formatDateTime, countOf } from '@/libs/format';
 import taskMonitor, { BUSY_TOOLS, BUSY_DELETING, IMPORT_TOOL_ID, datasetKey } from '@/libs/tasks/taskMonitor';
 import { busyLabel, busyBlockReason, busyDeleteWarning } from '@/libs/dataset/busyReason';
@@ -367,7 +369,7 @@ export default {
             initial: getDatasetTablePreferences().itemsPerPage
         });
         // The locations are many small objects the map reads whole: not made reactive
-        return { dialogs, deleteEntity: useEntityDelete(dialogs), columnFrom, COLUMNS_FROM, locationGroups: shallowRef([]), ...sizing, table, page };
+        return { dialogs, confirm: useConfirm(dialogs), deleteEntity: useEntityDelete(dialogs), columnFrom, COLUMNS_FROM, locationGroups: shallowRef([]), ...sizing, table, page };
     },
     data: function () {
         // Load preferences from Local Storage
@@ -878,14 +880,29 @@ export default {
             }
         },
 
+        /**
+         * A dataset that opens by its address makes the password and the end date of its share links useless: a new
+         * visibility that does so is asked about first when the dataset has links. False when the user does not agree.
+         */
+        async agreesToVisibility(dataset, model, newds) {
+            if (Number(newds.visibility) === Number(model.visibility)) return true;
+            const warning = await shareLinksWarning(dataset, newds.visibility);
+            if (!warning.warningMessage) return true;
+            return this.confirm({
+                ...visibilityChangeConfirmation({ name: model.name || model.slug, from: model.visibility, to: newds.visibility }),
+                ...warning
+            });
+        },
+
+        // False: the user did not agree to the change, nothing was written and the dialog stays open
         async updateDataset(model, newds) {
+            let dsobj = this.org.Dataset(model.slug);
+            if (!await this.agreesToVisibility(dsobj, model, newds)) return false;
             const dsitem = this.datasets.find(o => o.slug == model.slug);
             if (dsitem) dsitem['editing'] = true;
             let renamed = false;
 
             try {
-                let dsobj = this.org.Dataset(model.slug);
-
                 // Only a new slug the user asked for (Change URL) renames the dataset: its links change.
                 // It goes first, so a refused slug sends nothing else and the dataset stays as it was.
                 if (newds.changeSlug && newds.slug && newds.slug !== model.slug) {

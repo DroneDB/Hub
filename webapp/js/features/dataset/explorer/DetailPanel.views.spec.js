@@ -3,6 +3,7 @@
  * show the file, and "Compare to" opens the map of the file with its file picker.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import { mount, flushPromises } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 import ddb from 'ddb';
@@ -42,6 +43,9 @@ function mountPanel(props, route = pageAt()) {
     return mount(DetailPanel, { props: { dataset, ...props }, global: { plugins: [PrimeVue], mocks: { $route: route } } });
 }
 const buttonByLabel = (w, label) => w.findAll('button').find(b => b.text() === label);
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('the details panel and saved views', () => {
     beforeEach(() => {

@@ -11,7 +11,7 @@
                     <p class="text-muted">Maximum size: {{ formattedMaxSize }}</p>
                     <div class="d-flex flex-wrap justify-content-end gap-2 mt-3 w-100">
                         <Button severity="secondary" label="Close" @click="close" />
-                        <Button severity="primary" icon="fa-solid fa-download" label="Download Instead" @click="downloadFile" />
+                        <Button v-if="!hideDownloads" severity="primary" icon="fa-solid fa-download" label="Download Instead" @click="downloadFile" />
                     </div>
                 </MessageBox>
 
@@ -60,6 +60,8 @@
 
 <script>
 import { defineAsyncComponent } from 'vue';
+import { mapState } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import LoadingSpinner from '@/components/LoadingSpinner.vue';
 import Window from '@/components/HubWindow.vue';
 import Message from '@/components/HubMessage.vue';
@@ -122,6 +124,7 @@ export default {
     },
 
     computed: {
+        ...mapState(useDatasetSessionStore, ['hideDownloads']),
         isReadonly() {
             return this.readonly || this.binaryDetected;
         },

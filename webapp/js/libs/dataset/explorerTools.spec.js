@@ -3,7 +3,8 @@
  * whatever is selected (an action that does not apply is disabled, with its reason); a reader has
  * no write actions; the Open slot is labelled by the viewer table.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { setActivePinia, createPinia } from 'pinia';
 import ddb from 'ddb';
 import { explorerTools, locationTools } from './explorerTools';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
@@ -31,6 +32,9 @@ const WRITER_IDS = {
     grid: [...WRITER_START, ...GRID_OPTIONS, ...VIEW_END],
     table: [...WRITER_START, ...LIST_OPTIONS, ...VIEW_END]
 };
+
+// The controls read the session of the dataset (a share link leaves some of them out)
+beforeEach(() => setActivePinia(createPinia()));
 
 describe('explorerTools', () => {
     const a = file(T.GENERIC, 'a.bin'), b = file(T.GEOIMAGE, 'b.jpg'), c = file(T.IMAGE, 'c.png');

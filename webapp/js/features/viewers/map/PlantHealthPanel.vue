@@ -136,7 +136,8 @@
             <div class="panel-footer-row">
                 <StyleViewActions :original-view="originalView" reset-title="Reset visualization parameters to defaults"
                                   @reset="reset" @toggle-original="toggleOriginalView" />
-                <button type="button" class="panel-btn footer-btn" title="Copy a shareable link with the current settings"
+                <!-- Who came by a share link gives no link to a page of the dataset -->
+                <button v-if="!sharedLink" type="button" class="panel-btn footer-btn" title="Copy a shareable link with the current settings"
                         aria-label="Copy a shareable link with the current settings" @click="copyLink">
                     <i class="fas fa-link" />
                     <span class="footer-label">Link</span>
@@ -164,6 +165,8 @@ import PlantHealthFormulasDialog from './PlantHealthFormulasDialog.vue';
 import RescaleFields from './RescaleFields.vue';
 import StyleViewActions from './StyleViewActions.vue';
 import RasterExportButton from './RasterExportButton.vue';
+import { mapState } from 'pinia';
+import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { copyLinkWithNotice } from '@/composables/useCopyText';
 import { encodeVizParamsHash } from '@/libs/map/vizParamsHash';
 import { formatNumber } from '@/libs/format';
@@ -244,6 +247,7 @@ export default {
     },
 
     computed: {
+        ...mapState(useDatasetSessionStore, ['sharedLink']),
         // The bands the map draws the raster with while no bands are chosen (what the band selector shows), '' for the
         // first three
         // What the map waits for, for the indicator over it

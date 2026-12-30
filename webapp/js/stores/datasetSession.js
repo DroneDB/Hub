@@ -5,7 +5,7 @@
  * instead of a copy kept in step through events.
  */
 import { defineStore } from 'pinia';
-import { ref, shallowRef, triggerRef } from 'vue';
+import { computed, ref, shallowRef, triggerRef } from 'vue';
 
 export const useDatasetSessionStore = defineStore('datasetSession', () => {
     // Selected explorer items ({ path, entry, ... }); shallow: the page owns the objects
@@ -26,6 +26,13 @@ export const useDatasetSessionStore = defineStore('datasetSession', () => {
     // When the dataset was created, from the Registry's dataset list (the root entry does not carry it): the
     // Created row of its Properties. Null until it is read.
     const creationDate = ref(/** @type {number|string|null} */ (null));
+    // How the visitor of a share link reads the dataset ({ hideDownloads, expiresAt }); null for whoever may read it
+    // without the link. The root entry is the only source, so every control follows one rule, also after a reload.
+    const sharedLink = computed(() => rootEntry.value?.properties?.sharedLink ?? null);
+    // The page that waits for the root entry of a dataset this browser opened with a share link (composables/usePageRoot)
+    const rootWait = shallowRef(/** @type {object|null} */ (null));
+    // The link asks for no download buttons, or the root entry has not said yet whether it does
+    const hideDownloads = computed(() => (rootEntry.value ? sharedLink.value?.hideDownloads === true : rootWait.value !== null));
 
     /** @param {Array<object>} files */
     function setSelectedFiles(files) {
@@ -61,6 +68,16 @@ export const useDatasetSessionStore = defineStore('datasetSession', () => {
         rootEntry.value = entry || null;
     }
 
+    /** @param {object} page  the page that waits for the root entry of a dataset with a share link */
+    function waitForRoot(page) {
+        rootWait.value = page;
+    }
+
+    /** @param {object} page  the page whose wait is over; the wait of another page goes on */
+    function endRootWait(page) {
+        if (rootWait.value === page) rootWait.value = null;
+    }
+
     /**
      * A meta value of the dataset changed (its visibility, from the header): the root entry takes it. The entry is
      * changed in place, not replaced: the page and the viewer that put it in the session hold the same object (a
@@ -79,6 +96,20 @@ export const useDatasetSessionStore = defineStore('datasetSession', () => {
         triggerRef(rootEntry);
     }
 
+    /**
+     * What the share link of the visitor says now (an open page read it again). The root entry is changed in place, as in
+     * setRootMeta: the page that put it in the session takes it out only if it is still that object, and reads nothing
+     * again.
+     * @param {object|null|undefined} value  the `sharedLink` of the entry just read; none when it has none
+     */
+    function setSharedLink(value) {
+        const entry = rootEntry.value;
+        if (!entry?.properties) return;
+        if (value) entry.properties.sharedLink = value;
+        else delete entry.properties.sharedLink;
+        triggerRef(rootEntry);
+    }
+
     /** @param {number|string|null} value */
     function setCreationDate(value) {
         creationDate.value = value ?? null;
@@ -92,11 +123,12 @@ export const useDatasetSessionStore = defineStore('datasetSession', () => {
         unavailable.value = false;
         canWrite.value = false;
         rootEntry.value = null;
+        rootWait.value = null;
         creationDate.value = null;
     }
 
     return {
-        selectedFiles, activeTab, activeBulkDownload, settingsRequests, unavailable, canWrite, rootEntry, creationDate,
-        setSelectedFiles, setActiveTab, setActiveBulkDownload, requestSettings, setUnavailable, setCanWrite, setRootEntry, setRootMeta, setCreationDate, reset
+        selectedFiles, activeTab, activeBulkDownload, settingsRequests, unavailable, canWrite, rootEntry, creationDate, sharedLink, hideDownloads,
+        setSelectedFiles, setActiveTab, setActiveBulkDownload, requestSettings, setUnavailable, setCanWrite, setRootEntry, waitForRoot, endRootWait, setRootMeta, setSharedLink, setCreationDate, reset
     };
 });
