@@ -28,6 +28,10 @@ describe('fieldErrorsOf', () => {
         expect(fieldErrorsOf(upper, {}, ['name', 'slug'])).toEqual({ name: 'The name is too long: use 1 to 256 characters', slug: 'Taken' });
     });
 
+    it('maps a refused element of a list to the field of the list', () => {
+        expect(fieldErrorsOf({ errors: { 'emails[1]': ['Not an address'] } }, {}, ['emails'])).toEqual({ emails: 'Not an address' });
+    });
+
     it('never maps by the text of the message', () => {
         const e = new ApiError('Cannot change user password: PasswordMismatch - Incorrect password.', 400);
         expect(fieldErrorsOf(e, { currentPassword: 'oldPassword' }, ['oldPassword'])).toEqual({});

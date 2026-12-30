@@ -21,7 +21,7 @@
                         </div>
                     </div>
                 </div>
-                <div v-if="!readyOnly" class="org-actions">
+                <div v-if="canCreate" class="org-actions">
                     <Button severity="primary" size="small" icon="fa-solid fa-plus" aria-label="Create organization" class="d-inline-flex d-sm-none"
                             :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
                     <Button severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization" class="d-none d-sm-inline-flex"
@@ -75,7 +75,7 @@
                     <!-- The default list holds the organizations the user owns or belongs to -->
                     <p v-if="!showAll" data-org-empty-hint>You don't own or belong to any organization yet. Turn on {{ showAllLabel }} to see {{ isAdmin ? 'every organization' : 'the public ones' }}.</p>
                     <p v-else data-org-empty-hint>No organizations yet.</p>
-                    <Button v-if="!readyOnly" severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization"
+                    <Button v-if="canCreate" severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization"
                             data-org-empty-create :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
                 </EmptyState>
                 <!-- lazy: the list is sorted by sortOrganizations before it is paged; a header only chooses the sort -->
@@ -360,8 +360,9 @@ export default {
         loadKind: function () {
             return loadErrorKind(this.loadError);
         },
-        readyOnly: function () {
-            return HubOptions.readOnlyOrgs;
+        // The Create action: not on a server with read-only organizations, nor for an account without a plan
+        canCreate: function () {
+            return !HubOptions.readOnlyOrgs && !reg.account?.value?.guest;
         },
         // Whether each action of a row, in the order of its buttons, applies to an organization: the rules of
         // libs/organizationList, which the datasets page of an organization follows too

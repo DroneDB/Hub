@@ -30,6 +30,9 @@ const Report = () => import(/* webpackChunkName: "report" */ '@/features/reports
 const Markdown = () => import(/* webpackChunkName: "markdown" */ '@/features/viewers/markdown/MarkdownViewer.vue');
 const SharePage = () => import(/* webpackChunkName: "share" */ '@/features/share/SharePage.vue');
 
+const PeoplePage = () => import(/* webpackChunkName: "people" */ '@/features/team/PeoplePage.vue');
+const InvitePage = () => import(/* webpackChunkName: "invite" */ '@/features/team/InvitePage.vue');
+
 // Header loaded eagerly (used on every page)
 import Header from '@/layout/HubHeader.vue';
 
@@ -147,6 +150,11 @@ export function createAppRouter(embed = false) {
         // The page of a share link, and what it opens first (a page of the dataset, as after /r/:org/:ds): no header, not
         // embeddable (the cookie of a link session does not travel into a frame of another site)
         { path: '/s/:token/:rest(.*)*', name: SHARE_ROUTE, components: { content: SharePage }, meta: { title: 'Shared link' } },
+        // The page of an invitation link: no header (nothing of the Hub to go to before the person joined), and it signs
+        // the person in itself
+        { path: '/invite/:token', name: 'Invite', components: { content: InvitePage }, meta: { title: 'Invitation', signsIn: true } },
+        // The people of the organizations the user owns; its tabs are one page
+        { path: '/people/:tab?', name: 'People', components: viewsFor(PeoplePage), meta: { title: 'People', requiresAuth: true, onePage: true } },
         { path: '/login', name: 'Login', components: viewsFor(Login), meta: { title: 'Login' } },
         { path: '/r/:org', name: 'Datasets', components: viewsFor(Datasets), meta: { title: 'Datasets' } },
         { path: '/r', name: 'Organizations', components: viewsFor(Organizations), meta: { title: 'Organizations' } },

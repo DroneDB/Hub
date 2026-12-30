@@ -13,6 +13,7 @@ import { loginLocation, SIGNED_OUT_TEXT } from '@/libs/authRoutes';
 import { currentPath } from '@/libs/routeQuery';
 import { notify } from '@/libs/notify';
 import { clearXAuthSignedOut } from '@/libs/api/xauth';
+import { OWNED_ORGANIZATIONS_CHANGED } from '@/libs/ddb/organizationsApi';
 
 export const useAuthStore = defineStore('auth', () => {
     const username = ref(reg.getUsername() || '');
@@ -20,6 +21,12 @@ export const useAuthStore = defineStore('auth', () => {
     const isAdmin = ref(reg.isAdmin());
     // Bumped when the feature flags are (re)loaded, so `feature()` readers update
     const featuresVersion = ref(0);
+    // What the account may do (libs/ddb/accountService.js); null: nobody, or a Registry that does not say
+    const account = ref(reg.account?.value ?? null);
+
+    async function refreshAccount() {
+        account.value = (await reg.account?.load()) ?? null;
+    }
 
     function sync() {
         username.value = reg.getUsername() || '';
@@ -44,8 +51,11 @@ export const useAuthStore = defineStore('auth', () => {
     // A sign-out empties the feature flags (they were the user's): anonymous browsing reads the anonymous ones
     reg.addEventListener('logout', () => {
         sync();
+        account.value = null;
         void refreshFeatures().catch(() => { });
     });
+    // lifetime: app (the store lives as long as the page)
+    reg.addEventListener(OWNED_ORGANIZATIONS_CHANGED, () => { void refreshAccount(); });
 
     /** @type {import('vue-router').Router | null} */
     let router = null;
@@ -74,7 +84,12 @@ export const useAuthStore = defineStore('auth', () => {
         sync();
         if (wasLoggedIn && !isLoggedIn.value)
             notify.info(SIGNED_OUT_TEXT, { summary: 'Signed out', life: 'long', action: { label: 'Sign in', run: signIn } });
-        if (wasLoggedIn !== isLoggedIn.value || userBefore !== username.value) void refreshFeatures().catch(() => { });
+        if (wasLoggedIn !== isLoggedIn.value || userBefore !== username.value) {
+            account.value = null;
+            reg.account?.clear();
+            void refreshAccount();
+            void refreshFeatures().catch(() => { });
+        }
     }
     // lifetime: app (the store lives as long as the page)
     if (typeof window !== 'undefined') window.addEventListener('storage', onStorage);
@@ -89,8 +104,26 @@ export const useAuthStore = defineStore('auth', () => {
     async function login(user, password, xAuthToken = null) {
         await reg.login(user, password, xAuthToken);
         if (!xAuthToken) clearXAuthSignedOut();
+        await signedIn();
+    }
+
+    /** What a new session brings: the user, the feature flags and what the account may do. */
+    async function signedIn() {
         sync();
-        await refreshFeatures();
+        account.value = null;
+        await Promise.all([refreshFeatures(), refreshAccount()]);
+    }
+
+    /**
+     * Accepts an invitation, which signs the person in (libs/ddb/authSession.js).
+     * @param {Record<string, any>} request
+     * @returns {Promise<{ username: string, organizations: string[] }>}
+     */
+    async function acceptInvitation(request) {
+        const answer = await reg.acceptInvitation(request);
+        clearXAuthSignedOut();
+        await signedIn();
+        return answer;
     }
 
     /** @returns {Promise<void>} the server's cookie is expired (or could not be) */
@@ -115,5 +148,5 @@ export const useAuthStore = defineStore('auth', () => {
         return reg.features.get(name);
     }
 
-    return { username, isLoggedIn, isAdmin, featuresVersion, sync, login, logout, endServerSession, refreshFeatures, feature, bindRouter };
+    return { username, isLoggedIn, isAdmin, featuresVersion, account, refreshAccount, acceptInvitation, sync, login, logout, endServerSession, refreshFeatures, feature, bindRouter };
 });

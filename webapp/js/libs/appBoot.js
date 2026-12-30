@@ -76,5 +76,8 @@ export async function bootSession(reg, { embed, isProduction }) {
         reg.clearCredentials();
     }
 
+    // What the account may do, before the first page is drawn: a page does not offer what is then taken away
+    await reg.account.load();
+
     return { reloading: false, features, updateNotice, hadSession, sessionEnded };
 }

@@ -148,6 +148,19 @@ describe('the feature flags follow the session', () => {
     });
 });
 
+describe('what the account may do follows the session', () => {
+    afterEach(() => { delete reg.account; });
+
+    it('is read after a sign-in, and gone after a sign-out', async () => {
+        reg.account = { value: null, load: vi.fn(() => Promise.resolve({ guest: true })), clear: vi.fn() };
+        await auth.login('bob', 'pw');
+        expect(auth.account).toEqual({ guest: true });
+        reg.session = { user: '', loggedIn: false, admin: false };
+        reg.emit('logout');
+        expect(auth.account).toBeNull();
+    });
+});
+
 describe('the website\'s single sign-on after a sign-out on purpose', () => {
     const cookie = token => { document.cookie = `xAuthToken=${encodeURIComponent(`${token}|https://dronedb.app/wp-login.php?action=logout&_wpnonce=abc`)};path=/`; };
     beforeEach(() => {

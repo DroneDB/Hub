@@ -43,6 +43,7 @@
                 <a v-if="passwordResetUrl" class="login-reset" :href="passwordResetUrl" target="_blank" rel="noopener">Forgot password?</a>
                 <div v-if="showRegistrationLink" style="margin-top:1rem">If you don't have an account, you can register for free on <a
                     class="d-inline-block py-1" target="_blank" href="https://dronedb.app/register/">dronedb.app</a></div>
+                <LegalLinks class="login-legal" />
             </div>
         </div>
     </div>
@@ -61,6 +62,7 @@ import reg from '@/libs/api/sharedRegistry';
 import { xAuthAvailable, getXAuthToken } from '@/libs/api/xauth';
 import PasswordInput from '@/components/PasswordInput.vue';
 import FieldError from '@/components/FieldError.vue';
+import LegalLinks from '@/components/LegalLinks.vue';
 import { createResolver } from '@/libs/forms/resolver';
 import { useHubForm } from '@/composables/useHubForm';
 import { usernameProblem, loginPasswordProblem } from '@/libs/accountProblems';
@@ -103,7 +105,7 @@ function signInMessage(e) {
 export default {
     name: 'LoginPage',
     components: {
-        MessageBox, Button, InputText, Card, IconField, InputIcon, ProgressSpinner, Form, PasswordInput, FieldError
+        MessageBox, Button, InputText, Card, IconField, InputIcon, ProgressSpinner, Form, PasswordInput, FieldError, LegalLinks
     },
     setup: function () {
         // One form: Enter and the button are one guarded submit, the fields are checked
@@ -235,6 +237,10 @@ export default {
 
     .login-notice {
         margin-bottom: 1rem;
+    }
+
+    .login-legal {
+        margin-top: var(--ddb-spacing-lg);
     }
 
     /* A line of its own under the card, tall enough to tap */

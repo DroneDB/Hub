@@ -64,6 +64,14 @@ describe('OrganizationsPage of a visitor', () => {
         expect(wrapper.find('.org-list').exists()).toBe(false);
     });
 
+    it('offers no new organization to an account without a plan', async () => {
+        reg.signedIn = true;
+        reg.account = { value: { guest: true } };
+        await render();
+        expect(wrapper.text()).not.toContain('Create Organization');
+        delete reg.account;
+    });
+
     it('asks for the list of a signed-in user', async () => {
         reg.signedIn = true;
         await render();

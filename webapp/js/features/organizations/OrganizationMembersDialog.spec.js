@@ -11,7 +11,8 @@ import PrimeVue from 'primevue/config';
 import { ApiError } from '@/libs/ddb/apiError';
 
 const reg = vi.hoisted(() => ({
-    features: { get: () => true },
+    // A server that does not invite (the invitations of the window have their own cases)
+    features: { get: name => name !== 'invitations', value: () => null },
     admin: { users: null },
     getUsername: () => 'me',
     orgs: { getOrganizationMembers: null, addOrganizationMember: null, updateMemberPermissions: null, removeOrganizationMember: null }

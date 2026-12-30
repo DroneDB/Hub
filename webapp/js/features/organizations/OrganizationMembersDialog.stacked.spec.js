@@ -8,7 +8,8 @@ import { flushPromises, mount } from '@vue/test-utils';
 import PrimeVue from 'primevue/config';
 
 const reg = vi.hoisted(() => ({
-    features: { get: () => true },
+    // A server that does not invite (the invitations of the window have their own cases)
+    features: { get: name => name !== 'invitations', value: () => null },
     admin: {},
     getUsername: () => 'me',
     orgs: { getOrganizationMembers: null }

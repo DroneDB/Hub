@@ -143,6 +143,26 @@ export const PERMISSION_LEVEL_OPTIONS = /** @type {any} */ (Object.freeze(PERMIS
 /** The level a new member gets: Read/Write. */
 export const DEFAULT_PERMISSION_LEVEL = (PERMISSION_LEVELS.find(l => l.key === 'ReadWrite') ?? PERMISSION_LEVELS[1]).value;
 
+/** The value of the lowest level, Read Only: a person who has only it is a viewer. */
+export const READ_ONLY_LEVEL = (PERMISSION_LEVELS.find(l => l.key === 'ReadOnly') ?? PERMISSION_LEVELS[0]).value;
+
+/** What each level lets a person do, in plain words. */
+const LEVEL_EXPLANATIONS = Object.freeze({
+    ReadOnly: 'You can view the data.',
+    ReadWrite: 'You can view, add and change data.',
+    ReadWriteDelete: 'You can view, add, change and delete data.',
+    Admin: 'You can view, add, change and delete data, and manage the members.'
+});
+
+/**
+ * What a level value lets a person do, or '' for a value that is none.
+ * @param {number} value
+ */
+export function permissionLevelExplanation(value) {
+    const level = PERMISSION_LEVELS.find(l => l.value === value);
+    return level ? LEVEL_EXPLANATIONS[level.key] ?? '' : '';
+}
+
 /** The value of the highest level, Admin. */
 export const ADMIN_LEVEL = (PERMISSION_LEVELS.find(l => l.key === 'Admin') ?? PERMISSION_LEVELS[PERMISSION_LEVELS.length - 1]).value;
 

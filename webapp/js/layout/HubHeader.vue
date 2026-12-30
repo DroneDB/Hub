@@ -106,14 +106,18 @@
                 </div>
             </Alert>
 
-            <!-- A visitor who is not signed in has no user menu: the theme switch opens from its own button -->
+            <!-- A visitor who is not signed in has no user menu: the theme switch and the legal pages open from their own button -->
             <template v-if="!loggedIn">
-                <Button class="theme-button" severity="secondary" size="small" text :title="themeName" :aria-label="themeName"
-                        aria-haspopup="dialog" :aria-expanded="themeOpen" @click="toggleThemePanel">
+                <Button class="theme-button" severity="secondary" size="small" text :title="visitorMenuName" :aria-label="visitorMenuName"
+                        aria-haspopup="dialog" :aria-expanded="visitorMenuOpen" @click="toggleVisitorMenu">
                     <i :class="themeIcon" aria-hidden="true" />
                 </Button>
-                <Popover ref="themePanel" aria-label="Theme" @show="themeOpen = true" @hide="themeOpen = false">
-                    <ThemeSwitch />
+                <Popover ref="visitorMenu" :aria-label="hasLegalLinks ? 'Theme and legal pages' : 'Theme'"
+                         @show="visitorMenuOpen = true" @hide="visitorMenuOpen = false">
+                    <div class="visitor-menu">
+                        <ThemeSwitch />
+                        <LegalLinks />
+                    </div>
                 </Popover>
             </template>
             <!-- Not on Login itself: there it would start again without the page to come back to -->
@@ -170,6 +174,9 @@ import Menu from 'primevue/menu';
 import Popover from 'primevue/popover';
 import ThemeSwitch from '@/components/ThemeSwitch.vue';
 import ProgressBar from 'primevue/progressbar';
+import LegalLinks from '@/components/LegalLinks.vue';
+import { legalLinks } from '@/libs/legalLinks';
+import { maySeePeople } from '@/libs/team/access';
 import MessageBox from '@/components/MessageBox.vue';
 import { useHeavyTask } from '@/composables/useHeavyTask';
 import { useUpdateCheck } from '@/composables/useUpdateCheck';
@@ -221,7 +228,8 @@ export default {
         Popover,
         ThemeSwitch,
         ProgressBar,
-        MessageBox
+        MessageBox,
+        LegalLinks
     },
     // The versions of the software that runs (from /sys/features, provided by main.js), for the administrator's menu
     inject: { versions: { from: 'versions', default: () => ({}) } },
@@ -252,8 +260,8 @@ export default {
             menuOpen: false,
             // "My datasets" is reading the organizations
             openingMyDatasets: false,
-            // The theme switch of a visitor who is not signed in is open
-            themeOpen: false,
+            // The menu of a visitor who is not signed in (theme, legal pages) is open
+            visitorMenuOpen: false,
             usersManagement: false,
             accountManagement: false,
             shareFile: null,
@@ -289,7 +297,17 @@ export default {
                 }
             };
         },
-        ...mapState(useAuthStore, { username: 'username', loggedIn: 'isLoggedIn', isAdmin: 'isAdmin', featuresVersion: 'featuresVersion' }),
+        ...mapState(useAuthStore, { username: 'username', loggedIn: 'isLoggedIn', isAdmin: 'isAdmin', featuresVersion: 'featuresVersion', account: 'account' }),
+        // An account without a plan (libs/ddb/accountService.js): no storage of its own
+        guest: function () {
+            return !!this.account?.guest;
+        },
+        people: function () {
+            return maySeePeople(!!useAuthStore().feature(Features.INVITATIONS), this.account);
+        },
+        hasLegalLinks: function () {
+            return legalLinks().length > 0;
+        },
         // `unavailable`: the dataset did not load (ResourceState), so it has no Download, Share or Settings
         ...mapState(useDatasetSessionStore, ['selectedFiles', 'activeTab', 'activeBulkDownload', 'unavailable', 'rootEntry', 'sharedLink']),
         // Download, Share/Embed and Settings as the registry resolves them for the dataset and the
@@ -397,12 +415,15 @@ export default {
                 accountManagement: this.accountManagement,
                 usersManagement: this.usersManagement,
                 fileUploads: this.fileUploads,
+                people: this.people,
+                guest: this.guest,
                 storage: this.storageInfo,
                 versions: this.versions,
                 appearance: this.appearance,
                 run: {
                     myDatasets: () => this.myDatasets(),
                     upload: () => this.$router.push({ name: 'Upload' }),
+                    people: () => this.$router.push({ name: 'People' }),
                     storage: () => { this.storageInfoDialogOpen = true; },
                     account: () => this.manageAccount(),
                     preferences: () => this.openPreferences(),
@@ -422,6 +443,9 @@ export default {
         },
         themeName: function () {
             return `Theme: ${this.themeChoice.label}`;
+        },
+        visitorMenuName: function () {
+            return this.hasLegalLinks ? `${this.themeName}, privacy and terms` : this.themeName;
         },
         // Organizations, as a link of the header (Upload is in the user menu); not on the page it leads to
         primaryNav: function () {
@@ -511,7 +535,8 @@ export default {
             }
             // A one-organization install: its datasets are home
             const home = homeLocation();
-            if (home.name === 'Datasets') {
+            // A guest owns no organization that is open: the list of the ones they belong to
+            if (home.name === 'Datasets' || this.guest) {
                 this.$router.push(home);
                 return;
             }
@@ -675,8 +700,8 @@ export default {
             this.$refs.userMenu.toggle(event);
         },
         /** @param {Event} event */
-        toggleThemePanel: function (event) {
-            /** @type {import('primevue/popover').default} */ (this.$refs.themePanel).toggle(event);
+        toggleVisitorMenu: function (event) {
+            /** @type {import('primevue/popover').default} */ (this.$refs.visitorMenu).toggle(event);
         },
 
         // A key on the open user menu, before the menu reads it. On the Theme row (the item the list points to)
@@ -869,5 +894,12 @@ export default {
 
 .user-menu-theme-switch {
     margin-inline-start: auto;
+}
+
+.visitor-menu {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ddb-spacing-sm);
+    align-items: center;
 }
 </style>

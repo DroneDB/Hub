@@ -59,15 +59,7 @@ export default class AuthSession {
             const res = await this.registry.postFormData('/users/authenticate', formData);
 
             if (res && res.token) {
-                // A server-set (HttpOnly) cookie of the previous user would silently win over the
-                // one setCredentials writes: have it expired first
-                await this.expireServerCookie();
-                this._epoch++;
-                this.setCredentials(res.username, res.token, res.expires);
-                this.setAutoRefreshToken();
-                this.registry.emit("login", res.username);
-
-                return res;
+                return await this._startSession(res);
             } else {
                 throw new Error(res?.error || "Cannot login: Invalid response");
             }
@@ -79,6 +71,32 @@ export default class AuthSession {
                 throw new Error(`Cannot login: ${e.message}`, { cause: e });
             }
         }
+    }
+
+    /**
+     * Accepts an invitation. The answer is the one of a sign-in (with the `organizations` joined), and it starts the
+     * session as one does. A refusal is for the page of the invitation to show: none ends the current session or sends
+     * to Login.
+     * @param {Record<string, any>} request  token, and how the person joins (libs/team, useInvitationVisit)
+     */
+    async acceptInvitation(request) {
+        const res = await this.registry.makeRequest('/invitations/accept', { method: 'POST', body: request, skipUnauthorized: true });
+        if (!res?.token) throw new Error('Cannot accept the invitation: Invalid response');
+        return this._startSession(res);
+    }
+
+    /** Starts the session of the answer of a sign-in: `{ username, token, expires }`. */
+    async _startSession(res) {
+        // A server-set (HttpOnly) cookie of the previous user would silently win over the
+        // one setCredentials writes: have it expired first
+        await this.expireServerCookie();
+        this._epoch++;
+        // What was read of the account belongs to the session before
+        this.registry.account?.clear();
+        this.setCredentials(res.username, res.token, res.expires);
+        this.setAutoRefreshToken();
+        this.registry.emit("login", res.username);
+        return res;
     }
 
     async changePwd(oldPassword, newPassword) {
@@ -192,8 +210,9 @@ export default class AuthSession {
             clearTimeout(refreshTimers[this.registry.url]);
             delete refreshTimers[this.registry.url];
         }
-        // Clear cached features
+        // Clear cached features, and what was read of the account
         this.registry.features.clear();
+        this.registry.account?.clear();
         this.clearCredentials();
         const cookieExpired = this.expireServerCookie();
         this.registry.emit("logout");

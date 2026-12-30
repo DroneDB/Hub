@@ -13,7 +13,7 @@
                 </li>
             </ul>
         </div>
-        <div class="mb-3">
+        <div v-if="withConfirmation" class="mb-3">
             <label :for="confirmId" class="d-block mb-1 fw-semibold">{{ confirmLabel }}</label>
             <PasswordInput :name="confirmName" :input-id="confirmId" :autocomplete="autocomplete" :placeholder="confirmPlaceholder"
                            :error="errors[confirmName] || ''" :readonly="readonly" />
@@ -57,6 +57,8 @@ const props = defineProps({
     idPrefix: { type: String, default: 'new-password' },
     newName: { type: String, default: 'newPassword' },
     confirmName: { type: String, default: 'confirmPassword' },
+    /** false: the new password alone, typed once (a new account of an invitation, where the toggle shows it) */
+    withConfirmation: { type: Boolean, default: true },
     newLabel: { type: String, default: 'New Password' },
     confirmLabel: { type: String, default: 'Confirm New Password' },
     newPlaceholder: { type: String, default: '' },
