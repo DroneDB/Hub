@@ -59,7 +59,17 @@ const definition = {
                 if (resolvedLayer || properties.Layer) content = unnamedFeatureLabel(properties, resolvedLayer ? this.getLayerDisplayName(resolvedLayer) : '');
             }
 
-            this.tooltipElement.textContent = content;
+            this.showTextTooltip(content, pixel);
+        },
+
+        /**
+         * Display tooltip with a text at the given pixel.
+         * @param {string} text
+         * @param {number[]} pixel
+         */
+        showTextTooltip(text, pixel) {
+            if (!this.tooltipElement || !this.tooltipOverlay) return;
+            this.tooltipElement.textContent = text;
             this.tooltipElement.style.display = 'block';
             this.tooltipOverlay.setPosition(this.map.getCoordinateFromPixel(pixel));
             // The label has its content and its place: it stays out of the toolbar rail and inside the map

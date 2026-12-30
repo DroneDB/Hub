@@ -919,12 +919,6 @@ export default {
                 : label;
         },
 
-        showTextTooltip: function (text, pixel) {
-            this.tooltipElement.textContent = text;
-            this.tooltipElement.style.display = 'block';
-            this.tooltipOverlay.setPosition(this.map.getCoordinateFromPixel(pixel));
-        },
-
         onMapClick: function (e) {
             if (this.measuring || this.isSelecting() || labelAt(e)) return;
             if (this.selectSingle) {

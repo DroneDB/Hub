@@ -46,6 +46,16 @@ describe('showFeatureTooltip', () => {
         expect(labelAt([570, 300]).getPositioning()).toBe('center-left');
     });
 
+    it('places the name of a photo as it places that of a feature', () => {
+        const tooltip = useMapTooltip({ map: ref(map), vectorLayers: () => [], dialogs: () => ({}) });
+        tooltip.setupTooltipOverlay();
+        vi.spyOn(tooltip.tooltipElement.value, 'offsetWidth', 'get').mockReturnValue(150);
+        vi.spyOn(tooltip.tooltipElement.value, 'offsetHeight', 'get').mockReturnValue(30);
+        tooltip.showTextTooltip('DJI_0001.JPG', [700, 300]);
+        expect(tooltip.tooltipElement.value.textContent).toBe('DJI_0001.JPG');
+        expect(tooltip.tooltipOverlay.value.getPositioning()).toBe('center-right');
+    });
+
     it('shows the label of the feature at the pointer', () => {
         const overlay = labelAt([300, 300]);
         expect(overlay.getElement().innerHTML).toBe('Union Army, 1862');
