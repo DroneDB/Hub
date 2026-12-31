@@ -96,6 +96,9 @@ describe('guard', () => {
         expect(guard(router.resolve('/r/acme?notice=ended'), { isLoggedIn: false, isAdmin: false }))
             .toEqual({ name: 'Login', query: { redirect: '/r/acme', notice: 'ended' } });
         expect(guard(router.resolve('/login?notice=ended&redirect=%2Fr%2Facme'), { isLoggedIn: false, isAdmin: false })).toBe(true);
+        // A page that signs the person in itself (an invitation) stays
+        router.addRoute({ path: '/invite/:token', name: 'Invite', component: Page, meta: { signsIn: true } });
+        expect(guard(router.resolve('/invite/abc?notice=ended'), { isLoggedIn: false, isAdmin: false })).toBe(true);
         // An expired token on a page that needs no session stays there (a toast says it)
         expect(guard(router.resolve('/r/acme?notice=expired'), { isLoggedIn: false, isAdmin: false })).toBe(true);
     });

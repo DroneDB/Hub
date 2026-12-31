@@ -23,6 +23,12 @@ export const orgLogoProblem = file => logoProblem(file, ORG_LOGO_BYTES);
  */
 export const ORGANIZATION_CHANGED = 'organizationChanged';
 
+/**
+ * Event of the Registry client after an organization was made or deleted: what depends on whether the user owns one
+ * reads the account again.
+ */
+export const OWNED_ORGANIZATIONS_CHANGED = 'ownedOrganizationsChanged';
+
 export default class OrganizationsApi {
     /** @param {import('./registry').default} registry */
     constructor(registry) {
@@ -50,7 +56,9 @@ export default class OrganizationsApi {
             if (isPublic !== undefined) formData.append('isPublic', isPublic);
         }
 
-        return await this.registry.postFormData('/orgs', formData);
+        const answer = await this.registry.postFormData('/orgs', formData);
+        this.registry.emit?.(OWNED_ORGANIZATIONS_CHANGED);
+        return answer;
     }
 
     async updateOrganization(slug, name, description, isPublic) {
@@ -89,7 +97,9 @@ export default class OrganizationsApi {
         if (!this.registry.ensureLoggedIn())
             throw new Error("not logged in");
 
-        return await this.registry.deleteRequest(`/orgs/${orgSlug}`);
+        const answer = await this.registry.deleteRequest(`/orgs/${orgSlug}`);
+        this.registry.emit?.(OWNED_ORGANIZATIONS_CHANGED);
+        return answer;
     }
 
     /**

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { userMenuItems, primaryNavItems, storageEntry, themeEntry, versionsLine } from './userMenuItems';
 
 const run = () => ({
-    myDatasets: vi.fn(), upload: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), jobs: vi.fn(), config: vi.fn(), logout: vi.fn()
+    myDatasets: vi.fn(), upload: vi.fn(), people: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), jobs: vi.fn(), config: vi.fn(), logout: vi.fn()
 });
 const state = (over = {}) => ({
     loggedIn: true, username: 'maria', isAdmin: false, accountManagement: true, usersManagement: true, fileUploads: true, storage: null, run: run(), ...over
@@ -72,6 +72,17 @@ describe('userMenuItems', () => {
         expect(labels(account).slice(0, 3)).toEqual(['My Datasets', 'Upload', 'Storage: 100 B of 1,000 B · 10%']);
         account[2].command();
         expect(s.run.storage).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('userMenuItems of a team', () => {
+    const storage = { total: 1000, used: 100, usedPercentage: 0.1 };
+    const account = over => labels(group(userMenuItems(state({ storage, ...over })), 'Account').items);
+
+    it('has People for who has the page, and no storage for a guest', () => {
+        expect(account({ people: true })).toContain('People');
+        expect(account({})).not.toContain('People');
+        expect(account({ guest: true }).some(label => label.startsWith('Storage'))).toBe(false);
     });
 });
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { showFrom, columnFrom, stackedFrom, stackedCell, stackedColumn, STACK_BELOW, STACKED_TABLE_CLASS, STACKED_MEDIA_QUERY, sortableHeaderPt, BREAKPOINT_PX, WIDE_MEDIA_QUERY, XWIDE_MEDIA_QUERY, breakAfterHyphens, breakAfterPathSeparators, breakInFileName } from './responsiveColumns';
+import { showFrom, columnFrom, stackedFrom, stackedCell, stackedColumn, STACK_BELOW, STACKED_TABLE_CLASS, STACKED_MEDIA_QUERY, sortableHeaderPt, BREAKPOINT_PX, WIDE_MEDIA_QUERY, XWIDE_MEDIA_QUERY, breakAfterHyphens, breakAfterPathSeparators, breakInAddress, breakInFileName } from './responsiveColumns';
 
 describe('responsiveColumns', () => {
     it('hides a cell below the breakpoint and shows it as a table cell from it up', () => {
@@ -77,6 +77,10 @@ describe('responsiveColumns: stacked cards', () => {
         expect(breakInFileName('a\\b__c')).toEqual(['a\\', 'b__', 'c']);
         expect(breakInFileName('orthophoto')).toEqual(['orthophoto']);
         expect(breakInFileName(undefined)).toEqual([]);
+    });
+
+    it('breaks an e-mail address after its @ and dots, never inside a word', () => {
+        expect(breakInAddress('kim.lee@mail-1.example.com')).toEqual(['kim.', 'lee@', 'mail-1.', 'example.', 'com']);
     });
 });
 

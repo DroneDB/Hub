@@ -131,7 +131,8 @@ const icon = computed(() => ({
 // The organization the link to the user's own datasets names (one-organization installs: that one): the user name, as
 // finding the default organization takes a request, which waits for the click (openMyDatasets)
 function myOrganization() {
-    if (!signedIn()) return null;
+    // A guest owns no organization that is open
+    if (!signedIn() || reg.account?.value?.guest) return null;
     const single = globalThis.HubOptions?.singleOrganization;
     return single !== undefined ? single : (reg.getUsername?.() || null);
 }

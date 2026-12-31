@@ -75,7 +75,9 @@ export function guard(to, auth) {
     const signInNotice = SIGN_IN_NOTICES.find(n => n === to.query?.[NOTICE_QUERY]);
     if (needsAuth && !auth.isLoggedIn) return loginLocation(to.fullPath, signInNotice);
     // A session the server ended goes to the sign-in page from any page, saying so (boot ended it: markStaleSession)
-    if (signInNotice === Notice.ENDED && !auth.isLoggedIn && to.name !== 'Login' && to.name !== 'LoginHome') {
+    // A page that signs the person in itself stays: an invitation also lets a disabled account back in
+    const signsIn = !!to.matched.some(r => r.meta.signsIn);
+    if (signInNotice === Notice.ENDED && !auth.isLoggedIn && !signsIn && to.name !== 'Login' && to.name !== 'LoginHome') {
         return loginLocation(to.fullPath, Notice.ENDED);
     }
     if (needsAdmin && !auth.isAdmin) return deniedLocation(typeof to.name === 'string' ? to.name : undefined);

@@ -16,6 +16,8 @@ import SysApi from './sysApi';
 import ShareApi from './shareApi';
 import AuthSession from './authSession';
 import FeaturesService from './featuresService';
+import AccountService from './accountService';
+import TeamApi from './teamApi';
 import AdminApi from './adminApi';
 import OrganizationsApi from './organizationsApi';
 import ProcessingNodesApi from './processingNodesApi';
@@ -60,6 +62,8 @@ export default class Registry {
         this.share = new ShareApi(this);
         this.session = new AuthSession(this);
         this.features = new FeaturesService(this);
+        this.account = new AccountService(this);
+        this.team = new TeamApi(this);
         this.admin = new AdminApi(this);
         this.orgs = new OrganizationsApi(this);
     }
@@ -79,6 +83,7 @@ export default class Registry {
 
     login(username, password, xAuthToken = null) { return this.session.login(username, password, xAuthToken); }
     logout() { return this.session.logout(); }
+    acceptInvitation(request) { return this.session.acceptInvitation(request); }
     changePwd(oldPassword, newPassword) { return this.session.changePwd(oldPassword, newPassword); }
     refreshToken() { return this.session.refreshToken(); }
     setAutoRefreshToken(seconds) { return this.session.setAutoRefreshToken(seconds); }

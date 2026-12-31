@@ -152,6 +152,38 @@ describe('AuthSession sign-in', () => {
     });
 });
 
+describe('AuthSession: an accepted invitation', () => {
+    beforeEach(() => localStorage.clear());
+
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+    it('starts the session of its answer, as a sign-in does, and forgets the account read before', async () => {
+        const reg = new Registry(window.location.origin);
+        reg.account.value = /** @type {any} */ ({ guest: false });
+        const answer = { username: 'bob', token: 'x.e30.y', expires: Math.floor(Date.now() / 1000) + 3600, organizations: ['acme'] };
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => (String(url).endsWith('/invitations/accept') ? json(answer) : new Response(null)));
+        const onLogin = vi.fn();
+        reg.addEventListener('login', onLogin);
+
+        await expect(reg.acceptInvitation({ token: 't', newPassword: 'p' })).resolves.toEqual(answer);
+        expect(reg.getUsername()).toBe('bob');
+        expect(onLogin).toHaveBeenCalledWith('bob');
+        expect(reg.account.value).toBeNull();
+        expect(logoutCalls(fetchSpy)).toHaveLength(1);
+    });
+
+    it('leaves the session and the page alone when it is refused', async () => {
+        const reg = signedIn(window.location.origin);
+        const unauthorized = vi.fn();
+        reg.onUnauthorized(unauthorized);
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async () => json({ title: 'Unauthorized' }, 401));
+
+        await expect(reg.acceptInvitation({ token: 't' })).rejects.toMatchObject({ status: 401 });
+        expect(unauthorized).not.toHaveBeenCalled();
+        expect(reg.getUsername()).toBe('ann');
+    });
+});
+
 describe('AuthSession: a refused token refresh ends the session', () => {
     beforeEach(() => localStorage.clear());
 

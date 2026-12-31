@@ -36,7 +36,9 @@ export function fieldErrorsOf(error, fields = {}, known = []) {
     /** @type {Record<string, string>} */
     const result = {};
     for (const [member, value] of Object.entries(errors)) {
-        const field = byLower.get(member.toLowerCase()) ?? knownByLower.get(member.toLowerCase());
+        // A refused element of a list ("emails[1]") belongs to the field of the list
+        const name = member.replace(/\[\d+\]$/, '').toLowerCase();
+        const field = byLower.get(name) ?? knownByLower.get(name);
         const message = textOf(value);
         if (field && message) result[field] = result[field] ? `${result[field]} ${message}` : message;
     }

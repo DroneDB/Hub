@@ -39,10 +39,12 @@ import { APPEARANCES } from '@/libs/colorScheme';
  * @property {boolean} accountManagement  the user manages their account here (a local user)
  * @property {boolean} usersManagement  users are managed here (local authentication)
  * @property {boolean} [fileUploads]  the user may create datasets: the menu has Upload
+ * @property {boolean} [people]  the user has the People page (libs/team/access.js)
+ * @property {boolean} [guest]  an account without a plan: it has no storage of its own
  * @property {StorageInfo|null} storage  null: not read, or hidden
  * @property {Versions|null} [versions]  the running versions (an administrator sees them, with System health)
  * @property {string} [appearance]  the Appearance choice in force (System, Light, Dark), which the Theme row names
- * @property {Record<'myDatasets'|'upload'|'storage'|'account'|'preferences'|'users'|'jobs'|'config'|'logout', () => void>} run
+ * @property {Record<'myDatasets'|'upload'|'people'|'storage'|'account'|'preferences'|'users'|'jobs'|'config'|'logout', () => void>} run
  *   what each entry does
  */
 
@@ -106,7 +108,7 @@ export function themeEntry(appearance) {
 
 /**
  * The user menu, in groups. The first entry names the user (disabled). The Account group has the user's datasets,
- * Upload (unless creating datasets is off), their storage, My Account (a local user), Theme, Preferences and Logout; the
+ * Upload (unless creating datasets is off), their storage (not for a guest), People (for an owner of organizations), My Account (a local user), Theme, Preferences and Logout; the
  * Administration group, for an administrator, has Users (local authentication), Jobs, Configuration, and the
  * Hangfire, API documentation and System health pages, which open in a new tab (their names say so), and the
  * running versions on a line of their own.
@@ -114,14 +116,15 @@ export function themeEntry(appearance) {
  * @returns {MenuItem[]}  empty when nobody is signed in
  */
 export function userMenuItems(state) {
-    const { loggedIn, username, isAdmin, accountManagement, usersManagement, fileUploads, storage, versions, appearance, run } = state;
+    const { loggedIn, username, isAdmin, accountManagement, usersManagement, fileUploads, people, guest, storage, versions, appearance, run } = state;
     if (!loggedIn) return [];
 
     /** @type {MenuItem[]} */
     const account = [{ label: 'My Datasets', icon: 'fa-solid fa-database', command: run.myDatasets }];
     if (fileUploads) account.push({ label: 'Upload', icon: 'fa-solid fa-cloud-arrow-up', command: run.upload });
-    const storageRow = storageEntry(storage, run.storage);
+    const storageRow = guest ? null : storageEntry(storage, run.storage);
     if (storageRow) account.push(storageRow);
+    if (people) account.push({ label: 'People', icon: 'fa-solid fa-user-group', command: run.people });
     if (accountManagement) account.push({ label: 'My Account', icon: 'fa-solid fa-user', command: run.account });
     account.push(themeEntry(appearance));
     account.push({ label: 'Preferences', icon: 'fa-solid fa-sliders', command: run.preferences });

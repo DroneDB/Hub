@@ -143,6 +143,27 @@ export const PERMISSION_LEVEL_OPTIONS = /** @type {any} */ (Object.freeze(PERMIS
 /** The level a new member gets: Read/Write. */
 export const DEFAULT_PERMISSION_LEVEL = (PERMISSION_LEVELS.find(l => l.key === 'ReadWrite') ?? PERMISSION_LEVELS[1]).value;
 
+/** The value of the lowest level, Read Only: a person who has only it is a viewer. */
+export const READ_ONLY_LEVEL = (PERMISSION_LEVELS.find(l => l.key === 'ReadOnly') ?? PERMISSION_LEVELS[0]).value;
+
+/** What each level lets a person do, in plain words: to the person invited, and to the one who chooses it. */
+const LEVEL_WORDS = Object.freeze({
+    ReadOnly: { own: 'View and download', given: 'Views and downloads' },
+    ReadWrite: { own: 'View, upload and edit', given: 'Also uploads and edits' },
+    ReadWriteDelete: { own: 'View, edit and delete files', given: 'Also deletes files' },
+    Admin: { own: 'Manage datasets and people', given: 'Also manages datasets and people' }
+});
+
+/**
+ * What a level value lets a person do, or '' for a value that is none.
+ * @param {number} value
+ * @param {'own'|'given'} [voice]  own: told to the person who gets the level; given: to the one who chooses it
+ */
+export function permissionLevelExplanation(value, voice = 'own') {
+    const level = PERMISSION_LEVELS.find(l => l.value === value);
+    return level ? LEVEL_WORDS[level.key]?.[voice] ?? '' : '';
+}
+
 /** The value of the highest level, Admin. */
 export const ADMIN_LEVEL = (PERMISSION_LEVELS.find(l => l.key === 'Admin') ?? PERMISSION_LEVELS[PERMISSION_LEVELS.length - 1]).value;
 

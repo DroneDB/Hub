@@ -410,6 +410,20 @@ export function formatDate(value, { placeholder = '' } = {}) {
 }
 
 /**
+ * A short date of a list of recent things: "28 Dec", with the year when it is not this one; `time` adds the time.
+ * @param {DateInput} value
+ * @param {{ time?: boolean, now?: Date }} [options]
+ */
+export function formatDayMonth(value, { time = false, now = new Date() } = {}) {
+    const d = toDate(value);
+    if (!d) return '';
+    return dateTimeFormat({
+        day: 'numeric', month: 'short', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+        ...(time ? { hour: '2-digit', minute: '2-digit' } : {})
+    }).format(d);
+}
+
+/**
  * Locale date and time with 2-digit fields, in local time: "10/20/2026, 02:05 PM" in en-US,
  * "20/10/2026, 14:05" in it. Every date of the app is written so (Modified, Capture Time, Created).
  * @param {DateInput} value
