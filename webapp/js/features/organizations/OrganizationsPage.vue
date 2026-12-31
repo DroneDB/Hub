@@ -1,180 +1,190 @@
 <template>
     <!-- The page scrolls when its header leaves the map, or the list and its pager, less than their least height (fill-column, app.scss) -->
     <div id="organizations" ref="page" class="fill-column">
-        <!-- The list and the map take the whole width of the screen -->
+        <!-- A customer's site: a user of no team of the customer is told where their own data is -->
+        <SiteMessage v-if="siteEmpty" title="You have no organization here" icon="fa-solid fa-sitemap">
+            Your account is not in a team of {{ site.name }}.<template v-if="mainHost"> Your own data is at {{ mainHost }}.</template>
+            <template v-if="mainHost" #action>
+                <Button as="a" :href="mainHref" :label="`Open ${mainHost}`" class="site-action" />
+            </template>
+        </SiteMessage>
 
-        <div v-if="!loadKind" class="org-page-header">
-            <div class="org-header-layout">
-                <div class="org-identity">
-                    <div class="d-flex align-items-center gap-3">
-                        <div class="org-icon-wrapper d-flex align-items-center justify-content-center">
-                            <i class="fa-solid fa-sitemap" />
-                        </div>
-                        <div>
-                            <div class="org-title-row">
-                                <h1 class="my-0">Organizations</h1>
-                                <Tag rounded severity="info" icon="fa-solid fa-layer-group">
-                                    {{ filteredOrganizations.length }}
-                                </Tag>
+        <template v-else>
+            <!-- The list and the map take the whole width of the screen -->
+
+            <div v-if="!loadKind" class="org-page-header">
+                <div class="org-header-layout">
+                    <div class="org-identity">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="org-icon-wrapper d-flex align-items-center justify-content-center">
+                                <i class="fa-solid fa-sitemap" />
                             </div>
-                            <p class="org-description mt-1 mb-0">{{ guest ? 'These organizations are shared with you.' : 'Organize your datasets into groups and manage team access.' }}</p>
+                            <div>
+                                <div class="org-title-row">
+                                    <h1 class="my-0">Organizations</h1>
+                                    <Tag rounded severity="info" icon="fa-solid fa-layer-group">
+                                        {{ filteredOrganizations.length }}
+                                    </Tag>
+                                </div>
+                                <p class="org-description mt-1 mb-0">{{ description }}</p>
+                            </div>
                         </div>
                     </div>
-                </div>
-                <div v-if="canCreate" class="org-actions">
-                    <Button severity="primary" size="small" icon="fa-solid fa-plus" aria-label="Create organization" class="d-inline-flex d-sm-none"
-                            :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
-                    <Button severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization" class="d-none d-sm-inline-flex"
-                            :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
+                    <div v-if="canCreate" class="org-actions">
+                        <Button severity="primary" size="small" icon="fa-solid fa-plus" aria-label="Create organization" class="d-inline-flex d-sm-none"
+                                :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
+                        <Button severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization" class="d-none d-sm-inline-flex"
+                                :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
+                    </div>
                 </div>
             </div>
-        </div>
 
-        <!-- Which organizations, and how they are shown: the search and the switch filter the list and the map -->
-        <ListToolbar v-if="!loadKind" ref="searchField" v-model:search="searchQuery" search-label="Search organizations">
-            <template #start>
-                <div class="d-flex align-items-center gap-2">
-                    <ToggleSwitch v-model="showAll" input-id="organizations-show-all" />
-                    <label for="organizations-show-all" class="show-all-label">{{ showAllLabel }}</label>
+            <!-- Which organizations, and how they are shown: the search and the switch filter the list and the map -->
+            <ListToolbar v-if="!loadKind" ref="searchField" v-model:search="searchQuery" search-label="Search organizations">
+                <template v-if="!site" #start>
+                    <div class="d-flex align-items-center gap-2">
+                        <ToggleSwitch v-model="showAll" input-id="organizations-show-all" />
+                        <label for="organizations-show-all" class="show-all-label">{{ showAllLabel }}</label>
+                    </div>
+                </template>
+                <template #end>
+                    <UnlocatedDatasetsButton v-if="view === 'map'" :groups="locationGroups" show-organization />
+                    <SortSelect v-if="view === 'list'" v-model:column="sortColumn" v-model:direction="sortDirection" :options="ORG_SORT_OPTIONS"
+                                label="Sort organizations by" />
+                    <ViewSelect v-model="view" label="Show the organizations as" />
+                </template>
+            </ListToolbar>
+
+            <!-- The list did not load: sign in (a visitor without a session), or no access; no header, rows or actions -->
+            <ResourceState v-if="loadKind" :kind="loadKind" resource="page" />
+
+            <!-- Placeholder rows while the list loads -->
+            <div v-else-if="showSkeleton" ref="listArea" class="org-list org-list-skeleton" aria-busy="true">
+                <div v-for="i in 4" :key="i" class="org-skeleton-row">
+                    <Skeleton shape="circle" size="1.75rem" />
+                    <Skeleton width="14rem" height="1.25rem" />
+                    <Skeleton width="5rem" height="1.5rem" border-radius="1rem" class="ms-auto" />
                 </div>
-            </template>
-            <template #end>
-                <UnlocatedDatasetsButton v-if="view === 'map'" :groups="locationGroups" show-organization />
-                <SortSelect v-if="view === 'list'" v-model:column="sortColumn" v-model:direction="sortDirection" :options="ORG_SORT_OPTIONS"
-                            label="Sort organizations by" />
-                <ViewSelect v-model="view" label="Show the organizations as" />
-            </template>
-        </ListToolbar>
-
-        <!-- The list did not load: sign in (a visitor without a session), or no access; no header, rows or actions -->
-        <ResourceState v-if="loadKind" :kind="loadKind" resource="page" />
-
-        <!-- Placeholder rows while the list loads -->
-        <div v-else-if="showSkeleton" ref="listArea" class="org-list org-list-skeleton" aria-busy="true">
-            <div v-for="i in 4" :key="i" class="org-skeleton-row">
-                <Skeleton shape="circle" size="1.75rem" />
-                <Skeleton width="14rem" height="1.25rem" />
-                <Skeleton width="5rem" height="1.5rem" border-radius="1rem" class="ms-auto" />
             </div>
-        </div>
 
-        <!-- The datasets of the filtered organizations on a map -->
-        <div v-else-if="view === 'map'" class="org-map-area fill-rest">
-            <!-- A reload of the list keeps the map, its zoom and its colours, and shows as loading -->
-            <!-- The colours follow all the organizations listed, so a search or the order of the answers does not change them -->
-            <DatasetLocationsMap :groups="locationGroups" :organizations="organizationSlugs" :loading="locationsLoading || loading" />
-        </div>
+            <!-- The datasets of the filtered organizations on a map -->
+            <div v-else-if="view === 'map'" class="org-map-area fill-rest">
+                <!-- A reload of the list keeps the map, its zoom and its colours, and shows as loading -->
+                <!-- The colours follow all the organizations listed, so a search or the order of the answers does not change them -->
+                <DatasetLocationsMap :groups="locationGroups" :organizations="organizationSlugs" :loading="locationsLoading || loading" />
+            </div>
 
-        <!-- Data loaded: a table, as the datasets of an organization. The columns take the width of their content and the
-             free width goes to the name, so a row reads in one look on a wide screen; on a phone each row is a card.
-             The table and its pager take the rest of the page (fill-rest); on a phone the cards scroll with the page -->
-        <div v-else class="org-list-area fill-rest">
-            <div ref="listArea" class="org-list">
-                <EmptyState v-if="paginatedOrganizations.length === 0" title="No organizations found" items="organizations" :query="searchQuery"
-                            @clear="searchQuery = ''; $refs.searchField?.focus()">
-                    <!-- The default list holds the organizations the user owns or belongs to -->
-                    <p v-if="!showAll" data-org-empty-hint>You don't own or belong to any organization yet. Turn on {{ showAllLabel }} to see {{ isAdmin ? 'every organization' : 'the public ones' }}.</p>
-                    <p v-else data-org-empty-hint>No organizations yet.</p>
-                    <Button v-if="canCreate" severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization"
-                            data-org-empty-create :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
-                </EmptyState>
-                <!-- lazy: the list is sorted by sortOrganizations before it is paged; a header only chooses the sort -->
-                <DataTable v-else :value="paginatedOrganizations" data-key="slug" lazy striped-rows row-hover
-                           :class="['org-table', STACKED_TABLE_CLASS]" :row-class="() => 'org-row'"
-                           :sort-field="sortColumn" :sort-order="sortDirection === 'desc' ? -1 : 1"
-                           @sort="onSort" @row-click="onRowClick">
-                    <Column field="name" sortable v-bind="stackedColumn(undefined, undefined, { class: 'org-name-cell' }, sortableHeaderPt(stacked))">
-                        <template #header>
-                            <i class="fa-solid fa-sitemap" aria-hidden="true" /> Organization
-                        </template>
-                        <template #body="{ data: org }">
-                            <div class="org-name-block">
-                                <!-- The name beside it says it: the logo is for the eye -->
-                                <OrgLogo :org="org" decorative />
-                                <div class="org-name-text">
-                                    <!-- The whole cell opens the organization (stretched link), and so does a click on the row -->
-                                    <router-link :to="{ name: 'Datasets', params: { org: org.slug } }" class="org-name stretched-link" :title="org.name ? org.name : org.slug">
-                                        {{ org.name ? org.name : org.slug }}
-                                    </router-link>
-                                    <div v-if="org.description" class="org-description-line" :title="org.description">{{ org.description }}</div>
+            <!-- Data loaded: a table, as the datasets of an organization. The columns take the width of their content and the
+                 free width goes to the name, so a row reads in one look on a wide screen; on a phone each row is a card.
+                 The table and its pager take the rest of the page (fill-rest); on a phone the cards scroll with the page -->
+            <div v-else class="org-list-area fill-rest">
+                <div ref="listArea" class="org-list">
+                    <EmptyState v-if="paginatedOrganizations.length === 0" title="No organizations found" items="organizations" :query="searchQuery"
+                                @clear="searchQuery = ''; $refs.searchField?.focus()">
+                        <!-- The default list holds the organizations the user owns or belongs to -->
+                        <p v-if="!showAll && !site" data-org-empty-hint>You don't own or belong to any organization yet. Turn on {{ showAllLabel }} to see {{ isAdmin ? 'every organization' : 'the public ones' }}.</p>
+                        <p v-else data-org-empty-hint>No organizations yet.</p>
+                        <Button v-if="canCreate" severity="primary" size="small" icon="fa-solid fa-plus" label="Create Organization"
+                                data-org-empty-create :loading="creatingOrganization" :disabled="creatingOrganization" @click.stop="handleNew()" />
+                    </EmptyState>
+                    <!-- lazy: the list is sorted by sortOrganizations before it is paged; a header only chooses the sort -->
+                    <DataTable v-else :value="paginatedOrganizations" data-key="slug" lazy striped-rows row-hover
+                               :class="['org-table', STACKED_TABLE_CLASS]" :row-class="() => 'org-row'"
+                               :sort-field="sortColumn" :sort-order="sortDirection === 'desc' ? -1 : 1"
+                               @sort="onSort" @row-click="onRowClick">
+                        <Column field="name" sortable v-bind="stackedColumn(undefined, undefined, { class: 'org-name-cell' }, sortableHeaderPt(stacked))">
+                            <template #header>
+                                <i class="fa-solid fa-sitemap" aria-hidden="true" /> Organization
+                            </template>
+                            <template #body="{ data: org }">
+                                <div class="org-name-block">
+                                    <!-- The name beside it says it: the logo is for the eye -->
+                                    <OrgLogo :org="org" decorative />
+                                    <div class="org-name-text">
+                                        <!-- The whole cell opens the organization (stretched link), and so does a click on the row -->
+                                        <router-link :to="{ name: 'Datasets', params: { org: org.slug } }" class="org-name stretched-link" :title="org.name ? org.name : org.slug">
+                                            {{ org.name ? org.name : org.slug }}
+                                        </router-link>
+                                        <div v-if="org.description" class="org-description-line" :title="org.description">{{ org.description }}</div>
+                                    </div>
                                 </div>
-                            </div>
-                        </template>
-                    </Column>
-                    <Column v-if="!guest" header="Owner" class="col-fit" v-bind="stackedColumn('Owner', 'md', { class: 'org-col-owner' })">
-                        <template #body="{ data: org }">{{ org.owner }}</template>
-                    </Column>
-                    <Column header="Visibility" class="col-fit" v-bind="stackedColumn('Visibility', undefined, { class: 'org-col-visibility' })">
-                        <template #body="{ data: org }">
-                            <VisibilityTag rounded :visibility="org.isPublic ? Visibility.PUBLIC : Visibility.PRIVATE" />
-                        </template>
-                    </Column>
-                    <!-- Nothing for an organization the server tells no count or date of (the user is not a member) -->
-                    <Column field="datasetCount" header="Datasets" sortable class="col-fit"
-                            v-bind="stackedColumn('Datasets', undefined, { class: 'org-col-datasets' }, { ...sortableHeaderPt(stacked), ...ALIGN_END })" />
-                    <Column field="lastModified" header="Modified" sortable class="col-fit"
-                            v-bind="stackedColumn('Modified', 'lg', { class: 'org-col-modified' }, { ...sortableHeaderPt(stacked), ...ALIGN_END })">
-                        <template #body="{ data: org }">
-                            <span v-if="org.lastModified != null" :title="formatDateTime(org.lastModified)">{{ formatTimeAgo(org.lastModified) }}</span>
-                        </template>
-                    </Column>
-                    <Column field="creationDate" header="Created" sortable class="col-fit"
-                            v-bind="stackedColumn('Created', 'xxl', { class: 'org-col-created' }, { ...sortableHeaderPt(stacked), ...ALIGN_END })">
-                        <template #body="{ data: org }">
-                            <span v-if="org.creationDate != null" :title="formatDateTime(org.creationDate)">{{ formatTimeAgo(org.creationDate) }}</span>
-                        </template>
-                    </Column>
-                    <Column header="Actions" class="col-fit"
-                            v-bind="stackedColumn(undefined, undefined, { class: 'org-row-actions' }, { columnHeaderContent: { style: 'display: flex; justify-content: center' } })">
-                        <template #body="{ data: org }">
-                            <!-- Each action keeps its place on every row, empty where it does not apply, so the buttons line up -->
-                            <div class="org-row-buttons">
-                                <RowActionSlot v-if="actionColumns.members" :shown="rowActions.members(org)">
-                                    <Button severity="secondary" outlined size="small" icon="fa-solid fa-users"
-                                            title="Manage Members" aria-label="Manage members" @click.stop="openMembersDialog(org)" />
-                                </RowActionSlot>
-                                <!-- Every member can look at the report settings; only an administrator edits them (the dialog says which) -->
-                                <RowActionSlot v-if="actionColumns.report" :shown="rowActions.report(org)">
-                                    <Button severity="secondary" outlined size="small" icon="fa-solid fa-file-lines"
-                                            title="Report settings" aria-label="Report settings" @click.stop="openReportSettings(org)" />
-                                </RowActionSlot>
-                                <!-- The nodes of the organization: its administrators, while the Registry offers stored nodes to them -->
-                                <RowActionSlot v-if="actionColumns.nodes" :shown="rowActions.nodes(org)">
-                                    <Button severity="secondary" outlined size="small" icon="fa-solid fa-server"
-                                            title="Processing nodes" aria-label="Processing nodes" @click.stop="processingNodesOrg = org" />
-                                </RowActionSlot>
-                                <RowActionSlot v-if="actionColumns.edit" :shown="rowActions.edit(org)">
-                                    <Button severity="secondary" outlined size="small" :loading="org.editing"
-                                            :disabled="org.editing || org.deleting" icon="fa-solid fa-pencil"
-                                            title="Edit" aria-label="Edit organization" @click.stop="handleEdit(org)" />
-                                </RowActionSlot>
-                                <!-- Not solid: the delete of every row would dominate the list -->
-                                <RowActionSlot v-if="actionColumns.delete" :shown="rowActions.delete(org)">
-                                    <Button severity="danger" text size="small" :loading="org.deleting"
-                                            :disabled="org.deleting || org.editing" icon="fa-solid fa-trash"
-                                            title="Delete" aria-label="Delete organization" @click.stop="handleDelete(org)" />
-                                </RowActionSlot>
-                            </div>
-                        </template>
-                    </Column>
-                </DataTable>
-            </div>
+                            </template>
+                        </Column>
+                        <Column v-if="!guest && !site" header="Owner" class="col-fit" v-bind="stackedColumn('Owner', 'md', { class: 'org-col-owner' })">
+                            <template #body="{ data: org }">{{ org.owner }}</template>
+                        </Column>
+                        <Column header="Visibility" class="col-fit" v-bind="stackedColumn('Visibility', undefined, { class: 'org-col-visibility' })">
+                            <template #body="{ data: org }">
+                                <VisibilityTag rounded :visibility="org.isPublic ? Visibility.PUBLIC : Visibility.PRIVATE" />
+                            </template>
+                        </Column>
+                        <!-- Nothing for an organization the server tells no count or date of (the user is not a member) -->
+                        <Column field="datasetCount" header="Datasets" sortable class="col-fit"
+                                v-bind="stackedColumn('Datasets', undefined, { class: 'org-col-datasets' }, { ...sortableHeaderPt(stacked), ...ALIGN_END })" />
+                        <Column field="lastModified" header="Modified" sortable class="col-fit"
+                                v-bind="stackedColumn('Modified', 'lg', { class: 'org-col-modified' }, { ...sortableHeaderPt(stacked), ...ALIGN_END })">
+                            <template #body="{ data: org }">
+                                <span v-if="org.lastModified != null" :title="formatDateTime(org.lastModified)">{{ formatTimeAgo(org.lastModified) }}</span>
+                            </template>
+                        </Column>
+                        <Column field="creationDate" header="Created" sortable class="col-fit"
+                                v-bind="stackedColumn('Created', 'xxl', { class: 'org-col-created' }, { ...sortableHeaderPt(stacked), ...ALIGN_END })">
+                            <template #body="{ data: org }">
+                                <span v-if="org.creationDate != null" :title="formatDateTime(org.creationDate)">{{ formatTimeAgo(org.creationDate) }}</span>
+                            </template>
+                        </Column>
+                        <Column header="Actions" class="col-fit"
+                                v-bind="stackedColumn(undefined, undefined, { class: 'org-row-actions' }, { columnHeaderContent: { style: 'display: flex; justify-content: center' } })">
+                            <template #body="{ data: org }">
+                                <!-- Each action keeps its place on every row, empty where it does not apply, so the buttons line up -->
+                                <div class="org-row-buttons">
+                                    <RowActionSlot v-if="actionColumns.members" :shown="rowActions.members(org)">
+                                        <Button severity="secondary" outlined size="small" icon="fa-solid fa-users"
+                                                title="Manage Members" aria-label="Manage members" @click.stop="openMembersDialog(org)" />
+                                    </RowActionSlot>
+                                    <!-- Every member can look at the report settings; only an administrator edits them (the dialog says which) -->
+                                    <RowActionSlot v-if="actionColumns.report" :shown="rowActions.report(org)">
+                                        <Button severity="secondary" outlined size="small" icon="fa-solid fa-file-lines"
+                                                title="Report settings" aria-label="Report settings" @click.stop="openReportSettings(org)" />
+                                    </RowActionSlot>
+                                    <!-- The nodes of the organization: its administrators, while the Registry offers stored nodes to them -->
+                                    <RowActionSlot v-if="actionColumns.nodes" :shown="rowActions.nodes(org)">
+                                        <Button severity="secondary" outlined size="small" icon="fa-solid fa-server"
+                                                title="Processing nodes" aria-label="Processing nodes" @click.stop="processingNodesOrg = org" />
+                                    </RowActionSlot>
+                                    <RowActionSlot v-if="actionColumns.edit" :shown="rowActions.edit(org)">
+                                        <Button severity="secondary" outlined size="small" :loading="org.editing"
+                                                :disabled="org.editing || org.deleting" icon="fa-solid fa-pencil"
+                                                title="Edit" aria-label="Edit organization" @click.stop="handleEdit(org)" />
+                                    </RowActionSlot>
+                                    <!-- Not solid: the delete of every row would dominate the list -->
+                                    <RowActionSlot v-if="actionColumns.delete" :shown="rowActions.delete(org)">
+                                        <Button severity="danger" text size="small" :loading="org.deleting"
+                                                :disabled="org.deleting || org.editing" icon="fa-solid fa-trash"
+                                                title="Delete" aria-label="Delete organization" @click.stop="handleDelete(org)" />
+                                    </RowActionSlot>
+                                </div>
+                            </template>
+                        </Column>
+                    </DataTable>
+                </div>
 
-            <!-- The paginator stays at the bottom of the screen; on a phone it follows the last card (it would cover the cards) -->
-            <div v-if="filteredOrganizations.length > 0" class="org-pagination">
-                <!-- On a phone the previous and next links and three page links, so that they stay on one line -->
-                <Paginator :rows="Number(itemsPerPage)" :total-records="filteredOrganizations.length" :page-link-size="stacked ? 3 : 5"
-                           :template="stacked ? 'PrevPageLink PageLinks NextPageLink' : undefined"
-                           :first="(currentPage - 1) * itemsPerPage" @page="onPageChange">
-                    <!-- The size that fits reads "N (fit)": picking it stores no size -->
-                    <template #end>
-                        <Select :model-value="itemsPerPage" :options="pageSizeChoices" option-label="label" option-value="value"
-                                aria-label="Organizations per page" class="page-size-select"
-                                @update:model-value="size => onPageChange({ page: currentPage - 1, rows: size })" />
-                    </template>
-                </Paginator>
+                <!-- The paginator stays at the bottom of the screen; on a phone it follows the last card (it would cover the cards) -->
+                <div v-if="filteredOrganizations.length > 0" class="org-pagination">
+                    <!-- On a phone the previous and next links and three page links, so that they stay on one line -->
+                    <Paginator :rows="Number(itemsPerPage)" :total-records="filteredOrganizations.length" :page-link-size="stacked ? 3 : 5"
+                               :template="stacked ? 'PrevPageLink PageLinks NextPageLink' : undefined"
+                               :first="(currentPage - 1) * itemsPerPage" @page="onPageChange">
+                        <!-- The size that fits reads "N (fit)": picking it stores no size -->
+                        <template #end>
+                            <Select :model-value="itemsPerPage" :options="pageSizeChoices" option-label="label" option-value="value"
+                                    aria-label="Organizations per page" class="page-size-select"
+                                    @update:model-value="size => onPageChange({ page: currentPage - 1, rows: size })" />
+                        </template>
+                    </Paginator>
+                </div>
             </div>
-        </div>
+        </template>
 
         <DialogHost :dialogs="dialogs" />
         <MessageDialog v-if="messageDialogOpen" :message="currentMessage" @close="handleMessageClose" />
@@ -225,6 +235,8 @@ import { setTitle } from '@/libs/utils';
 import { countOf, formatDateTime, formatTimeAgo } from '@/libs/format';
 import { actionsOfAnyRow } from '@/libs/rowActions';
 import { ADMIN_PERMISSIONS } from '@/libs/datasetPermissions';
+import { currentSite, hostOf, mainAddress } from '@/libs/branding/site';
+import SiteMessage from '@/components/SiteMessage.vue';
 import { ORG_SORT_OPTIONS, mayDeleteOrganization, mayEditOrganization, mayManageMembers, mayManageProcessingNodes, mayOpenReportSettings, organizationRow, sortOrganizations } from '@/libs/organizationList';
 import { usePageSize, visibleListHeight, heightOfFirst, averageRowHeight } from '@/composables/usePageSize';
 import { useStackedLayout } from '@/composables/useStackedLayout';
@@ -261,6 +273,7 @@ const ALIGN_END = Object.freeze({ columnHeaderContent: { style: 'display: flex; 
 export default {
     name: 'OrganizationsPage',
     components: {
+        SiteMessage,
         EmptyState,
         ResourceState,
         SortSelect,
@@ -361,9 +374,28 @@ export default {
         loadKind: function () {
             return loadErrorKind(this.loadError);
         },
-        // The Create action: not on a server with read-only organizations, nor for an account without a plan
+        // The Create action: not on a server with read-only organizations, nor for an account without a plan. On a
+        // customer's site it is the customer's: another account would make an organization the site does not have
         canCreate: function () {
+            if (this.site && !this.organizations.some(org => org.owner === reg.getUsername())) return false;
             return !HubOptions.readOnlyOrgs && !this.guest;
+        },
+        // The brand of the customer whose site this is, null on the main address
+        site: function () {
+            return currentSite();
+        },
+        siteEmpty: function () {
+            return !!this.site && this.loaded && !this.loadKind && this.organizations.length === 0 && reg.isLoggedIn();
+        },
+        mainHref: function () {
+            return mainAddress();
+        },
+        mainHost: function () {
+            return this.mainHref ? hostOf(this.mainHref) : '';
+        },
+        description: function () {
+            if (this.site) return `The organizations of ${this.site.name} that you can open.`;
+            return this.guest ? 'These organizations are shared with you.' : 'Organize your datasets into groups and manage team access.';
         },
         // An account without a plan: it owns no organization that is open, it works on those of others
         guest: function () {
@@ -523,7 +555,8 @@ export default {
             try {
                 this.isAdmin = reg.isAdmin();
 
-                const tmp = await reg.orgs.getOrganizations(!this.showAll);
+                // A customer's site lists all of the customer's that the user may open (reg.orgs keeps to the site)
+                const tmp = await reg.orgs.getOrganizations(!this.showAll && !this.site);
 
                 if (isLatest()) {
                     this.organizations = tmp.map(item => organizationRow(item.org));
@@ -959,5 +992,8 @@ export default {
         justify-content: center;
         gap: var(--ddb-spacing-xs);
     }
+}
+.site-action {
+    text-decoration: none;
 }
 </style>

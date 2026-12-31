@@ -13,6 +13,7 @@
  * of a report that has too many are made smaller or refused (pdfBudget), and the characters no font of the PDF can draw
  * are listed for the user to accept (pdfText).
  */
+import { sharedOrigin } from '@/libs/branding/sharedOrigin';
 import { buildPdfDocument } from '@/libs/reports/pdf/pdfDocument';
 import { loadPdfMake } from '@/libs/reports/pdf/pdfLibrary';
 import { WORKER_UNAVAILABLE, canLayOutInWorker, layoutInWorker } from '@/libs/reports/pdf/pdfWorkerLayout';
@@ -68,7 +69,8 @@ function nextPaint() {
  * @param {AbortSignal} [options.signal]  aborting it stops the work: the promise rejects with an AbortError
  * @param {(progress: import('./pdfAssets').Progress) => void} [options.onProgress]
  * @param {PdfDependencies} [options.dependencies]  the libraries; loaded when none are given
- * @param {string} [options.origin]  the origin of the Hub, the only one a QR code is made for
+ * @param {string} [options.origin]  the origin of the report's addresses (the site of the dataset, else the page's), the
+ *   only one a QR code is made for
  * @param {(message: string) => void} [options.onNotice]  what the user should know before the work starts (the photos are made smaller)
  * @param {(characters: string[]) => boolean | Promise<boolean>} [options.confirmUnsupported]  asked with the characters of
  *   the report that the font cannot draw; `false` stops the PDF (the promise rejects with an AbortError). None given: it goes on.
@@ -76,7 +78,7 @@ function nextPaint() {
  *   out: in a worker, which a cancel stops (`cancellable`), or on the page, which nothing interrupts
  * @returns {Promise<Blob>}
  */
-export async function generateReportPdf(model, { dataset, signal, onProgress, dependencies, origin = window.location.origin, onNotice, confirmUnsupported, onLayout }) {
+export async function generateReportPdf(model, { dataset, signal, onProgress, dependencies, origin = sharedOrigin(dataset), onNotice, confirmUnsupported, onLayout }) {
     signal?.throwIfAborted();
     // Decided from the model, before any image is made
     const photos = planPhotos(model);

@@ -3,6 +3,7 @@
  * The Hub's PrimeVue theme: Lara with the DroneDB blue, in a light and a dark scheme.
  * Every colour block has both (`colorScheme.light` and `colorScheme.dark`, theme.spec.js holds it):
  * the dark one applies under the class that libs/colorScheme.js puts on <html>.
+ * A page with a brand takes its accent colour in place of the blue at run time (libs/branding/brandTheme.js).
  */
 import Lara from '@primevue/themes/lara';
 import { definePreset } from '@primevue/themes';
@@ -131,7 +132,7 @@ const toast = scheme => ({
     ...otherCloseButtons
 });
 
-const DdbPreset = definePreset(Lara, {
+export const DdbPreset = definePreset(Lara, {
     components: {
         dataview: {
             root: {

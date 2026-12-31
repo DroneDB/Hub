@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { STOCK_LOGO, STOCK_LOGO_DARK, headerLogos, instanceLogoUrl } from './hubBranding';
+import { STOCK_LOGO, STOCK_LOGO_DARK, applyPageIcon, headerLogos, instanceLogoUrl } from './hubBranding';
 
 const saved = globalThis.HubOptions;
 afterEach(() => { globalThis.HubOptions = saved; });
@@ -55,6 +55,29 @@ describe('instanceLogoUrl: the logo for paper and e-mail, which are light', () =
         expect(instanceLogoUrl({ appLogo: '/branding/acme.svg', appLogoDark: '/branding/acme-dark.svg' })).toBe('/branding/acme.svg');
         expect(instanceLogoUrl({ appLogoDark: '/branding/acme-dark.svg' })).toBeNull();
         expect(instanceLogoUrl({ appLogo: '' })).toBeNull();
+    });
+});
+
+describe('applyPageIcon: the icon of a page with a brand of its own', () => {
+    const icons = () => [...document.head.querySelectorAll('link[rel="icon"]')].map(link => link.getAttribute('href'));
+    afterEach(() => document.head.querySelectorAll('link[rel="icon"]').forEach(link => link.remove()));
+
+    it('is the only icon while it is there, and then the installation\'s are back', () => {
+        document.head.insertAdjacentHTML('beforeend', '<link rel="icon" href="/favicon.ico">');
+        applyPageIcon('/brands/1/icon');
+        applyPageIcon('/brands/2/icon');
+        expect(icons()).toEqual(['/brands/2/icon']);
+        applyPageIcon(null);
+        applyPageIcon(null);
+        expect(icons()).toEqual(['/favicon.ico']);
+    });
+
+    it('leaves a blank one on an installation without an icon, as a tab keeps the last one it was given', () => {
+        applyPageIcon(null);
+        expect(icons()).toEqual([]);
+        applyPageIcon('/brands/1/icon');
+        applyPageIcon(null);
+        expect(icons()).toEqual(['data:,']);
     });
 });
 

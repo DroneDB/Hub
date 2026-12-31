@@ -6,7 +6,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
-    LOGO_MAX_INPUT_BYTES, LOGO_QUALITIES, LogoProblem, describeLogo, edgeLadder, minifySvg, prepareLogo, svgSize
+    LOGO_MAX_INPUT_BYTES, LOGO_QUALITIES, LogoProblem, describeLogo, edgeLadder, minifySvg, prepareLogo, prepareMailLogo, svgSize
 } from './logoImage';
 
 const MAX = 256 * 1024;
@@ -245,5 +245,24 @@ describe('describeLogo', () => {
         expect(describeLogo({ type: 'image/webp', width: 512, height: 160, bytes: 18 * 1024 })).toBe('WebP, 512 × 160, 18 KB');
         expect(describeLogo({ type: 'image/png', width: 10, height: 10, bytes: 10 })).toBe('PNG, 10 × 10, 1 KB');
         expect(describeLogo({ type: 'image/svg+xml', width: null, height: null, bytes: 2048 })).toBe('SVG, 2 KB');
+    });
+});
+
+describe('prepareMailLogo: the PNG of the e-mails', () => {
+    it('is a PNG of at most 600 pixels, of a raster and of a vector, smaller only while it is over the limit', async () => {
+        const raster = fakePorts({ width: 2000, height: 1000 });
+        const file = await prepareMailLogo(fileOf('photo.jpg', 'image/jpeg', 3_000_000), { maxBytes: MAX, ports: raster.ports });
+        expect([file.name, file.type]).toEqual(['logo-mail.png', 'image/png']);
+        expect(raster.ports.render.mock.calls.map(([, w, h, type]) => [w, h, type])).toEqual([[600, 300, 'image/png']]);
+        expect(raster.release).toHaveBeenCalledTimes(1);
+
+        const small = fakePorts({ width: 200, height: 100 });
+        await prepareMailLogo(fileOf('small.png', 'image/png', 900), { maxBytes: MAX, ports: small.ports });
+        expect(renderedAt(small.ports).map(([w, h]) => [w, h])).toEqual([[200, 100]]);
+
+        const vector = fakePorts({ bytes: ({ width }) => (width > 500 ? MAX + 1 : 1000) });
+        const svg = new File(['<svg viewBox="0 0 24 12"></svg>'], 'mark.svg', { type: 'image/svg+xml' });
+        await prepareMailLogo(svg, { maxBytes: MAX, ports: vector.ports });
+        expect(renderedAt(vector.ports).map(([w, h]) => [w, h])).toEqual([[600, 300], [450, 225]]);
     });
 });

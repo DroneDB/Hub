@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setActivePinia, createPinia } from 'pinia';
 import { createAppRouter, isEmbeddable, isChunkLoadError, recoverFromChunkError, forgetChunkReload } from '@/router';
 import { notify } from '@/libs/notify';
+import reg from '@/libs/api/sharedRegistry';
 import { currentPath } from '@/libs/routeQuery';
 import { folderOfRoute } from '@/libs/dataset/datasetLinks';
 
@@ -40,6 +41,25 @@ describe('createAppRouter: the old address of the task list', () => {
         await router.push('/admin/tasks?state=Failed&userId=u1#top');
         expect(router.currentRoute.value.name).toBe('Login');
         expect(router.currentRoute.value.query.redirect).toBe('/admin/jobs/tasks?state=Failed&userId=u1#top');
+    });
+});
+
+describe('createAppRouter: a customer\'s site', () => {
+    beforeEach(() => setActivePinia(createPinia()));
+    afterEach(() => {
+        reg.features.values = {};
+        vi.restoreAllMocks();
+    });
+
+    it('shows "not found" at the address of another organization, and the page of one of the customer', async () => {
+        globalThis.HubOptions = {};
+        reg.features.values = { site: { id: 'a', name: 'Acme' } };
+        vi.spyOn(reg, 'Organization').mockImplementation(org => /** @type {any} */ ({ info: async () => ({ brandId: org === 'north' ? 'a' : 'b' }) }));
+        const router = createAppRouter();
+        await router.push('/r/yard');
+        expect([router.currentRoute.value.name, router.currentRoute.value.path]).toEqual(['NotFound', '/r/yard']);
+        await router.push('/r/north');
+        expect(router.currentRoute.value.name).toBe('Datasets');
     });
 });
 

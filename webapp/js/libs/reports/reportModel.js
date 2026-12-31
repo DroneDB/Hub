@@ -24,6 +24,7 @@ import { buildSections, COVER_DELETED } from '@/libs/reports/reportSections';
  * @property {Partial<import('./reportSettings').ReportSettings>} [settings]
  * @property {{ state?: import('@/libs/views/viewState').ViewState | null, deleted?: boolean } | null} [coverView]  the cover
  *   view as it is now: its state, or `deleted` when the saved view the definition names is gone
+ * @property {string | null} [customerLogoUrl]  the logo of the active brand of the owner of the dataset (the root entry)
  * @property {string | null} [brandingLogoUrl]  the logo of the instance, for a template with none in an organization with none
  * @property {'metric' | 'imperial'} [units]  the reader's (PREF.MEASURE_UNIT); the definition's own wins
  * @property {string} [currency]  the reader's (PREF.CURRENCY): the currency of a stockpile that names none
@@ -55,16 +56,17 @@ export function resolveTemplate(templates, id) {
 }
 
 /**
- * The logo of a report: the custom one of its template, else the one of the organization, else the one of the
- * instance, else none.
+ * The logo of a report: the custom one of its template, else the one of the organization, else the one of the brand of
+ * its owner (the customer), else the one of the instance, else none.
  * @param {import('./reportSettings').ReportTemplate} template
- * @param {{ organizationLogoUrl?: string | null, brandingLogoUrl?: string | null }} fallbacks
+ * @param {{ organizationLogoUrl?: string | null, customerLogoUrl?: string | null, brandingLogoUrl?: string | null }} fallbacks
  * @param {ReportInput['links']} links
  * @returns {import('./reportSections').ReportLogo | null}
  */
-export function resolveLogo(template, { organizationLogoUrl, brandingLogoUrl }, links) {
+export function resolveLogo(template, { organizationLogoUrl, customerLogoUrl, brandingLogoUrl }, links) {
     if (template.logo && links?.templateLogoUrl) return { source: 'template', url: links.templateLogoUrl(template) };
     if (organizationLogoUrl) return { source: 'organization', url: organizationLogoUrl };
+    if (customerLogoUrl) return { source: 'customer', url: customerLogoUrl };
     return brandingLogoUrl ? { source: 'instance', url: brandingLogoUrl } : null;
 }
 
@@ -110,7 +112,9 @@ export function buildReportModel(input) {
     const totals = computeTotals(items, units, currency);
     const cover = resolveCover(input.coverView, layerInfo);
     const text = { units, schema, currency, projection: input.projection ?? null };
-    const logo = resolveLogo(template, { organizationLogoUrl: input.settings?.organizationLogoUrl, brandingLogoUrl: input.brandingLogoUrl }, links);
+    const logo = resolveLogo(template, {
+        organizationLogoUrl: input.settings?.organizationLogoUrl, customerLogoUrl: input.customerLogoUrl, brandingLogoUrl: input.brandingLogoUrl
+    }, links);
 
     const sections = buildSections({
         definition, template, logo, text, items, totals, cover, failed, duplicates, links, layerInfo,

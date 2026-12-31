@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { userMenuItems, primaryNavItems, storageEntry, themeEntry, versionsLine } from './userMenuItems';
 
 const run = () => ({
-    myDatasets: vi.fn(), upload: vi.fn(), people: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), jobs: vi.fn(), config: vi.fn(), logout: vi.fn()
+    myDatasets: vi.fn(), upload: vi.fn(), people: vi.fn(), branding: vi.fn(), storage: vi.fn(), account: vi.fn(), preferences: vi.fn(), users: vi.fn(), jobs: vi.fn(), sites: vi.fn(), config: vi.fn(), logout: vi.fn()
 });
 const state = (over = {}) => ({
     loggedIn: true, username: 'maria', isAdmin: false, accountManagement: true, usersManagement: true, fileUploads: true, storage: null, run: run(), ...over
@@ -45,6 +45,10 @@ describe('userMenuItems', () => {
         expect(admin.find(i => i.label === 'System health')).toMatchObject({ url: '/health', target: '_blank', rel: 'noopener' });
     });
 
+    it('has Sites for an administrator of a server with custom subdomains', () => {
+        expect(labels(group(userMenuItems(state({ isAdmin: true, sites: true })), 'Administration').items)).toContain('Sites');
+    });
+
     it('has no Administration group for a user who is not an administrator', () => {
         expect(userMenuItems(state()).map(i => i.label)).not.toContain('Administration');
     });
@@ -79,9 +83,11 @@ describe('userMenuItems of a team', () => {
     const storage = { total: 1000, used: 100, usedPercentage: 0.1 };
     const account = over => labels(group(userMenuItems(state({ storage, ...over })), 'Account').items);
 
-    it('has People for who has the page, and no storage for a guest', () => {
+    it('has People and Branding for who has the pages, and no storage for a guest', () => {
         expect(account({ people: true })).toContain('People');
+        expect(account({ branding: true })).toContain('Branding');
         expect(account({})).not.toContain('People');
+        expect(account({})).not.toContain('Branding');
         expect(account({ guest: true }).some(label => label.startsWith('Storage'))).toBe(false);
     });
 });

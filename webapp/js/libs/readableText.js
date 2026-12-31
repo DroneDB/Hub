@@ -9,15 +9,23 @@
 export const DARK_TEXT = '#111827';
 
 /**
+ * The relative luminance of a colour, as WCAG defines it.
  * @param {readonly number[]} channels  red, green and blue, 0-255
- * @returns {'#ffffff' | '#111827'}
+ * @returns {number}  0 (black) to 1 (white)
  */
-export function readableTextOnChannels(channels) {
+export function relativeLuminance(channels) {
     const [r, g, b] = channels.map(value => {
         const c = value / 255;
         return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
     });
-    const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * @param {readonly number[]} channels  red, green and blue, 0-255
+ * @returns {'#ffffff' | '#111827'}
+ */
+export function readableTextOnChannels(channels) {
     // The crossover where white and the dark text have the same contrast
-    return luminance > 0.179 ? DARK_TEXT : '#ffffff';
+    return relativeLuminance(channels) > 0.179 ? DARK_TEXT : '#ffffff';
 }

@@ -5,7 +5,7 @@
             <li v-for="point in points" :key="point"><i class="fa-solid fa-check" aria-hidden="true" />{{ point }}</li>
         </ul>
         <slot />
-        <p class="plan-feature-note">Your plan does not include this.</p>
+        <p class="plan-feature-note">{{ detail ? `Your plan does not include this. ${detail}` : 'Your plan does not include this.' }}</p>
         <PlansLink button />
     </section>
 </template>
@@ -23,7 +23,9 @@ defineProps({
     /** What the feature lets the user do */
     title: { type: String, required: true },
     /** The same, point by point */
-    points: { type: /** @type {import('vue').PropType<string[]>} */ (Array), default: () => [] }
+    points: { type: /** @type {import('vue').PropType<string[]>} */ (Array), default: () => [] },
+    /** A sentence after "Your plan does not include this." */
+    detail: { type: String, default: '' }
 });
 </script>
 

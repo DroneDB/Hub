@@ -56,7 +56,7 @@ const writable = () => !!current.value && mayEdit.value;
 // A report of a later version is not edited or copied here: what this version does not know of it would be lost
 const editable = () => writable() && has() && !current.value.newerVersion;
 
-const copyLink = r => copyLinkWithNotice(absoluteUrl(reportUrl(props.dataset, r.uid)), notify, r.name);
+const copyLink = r => copyLinkWithNotice(absoluteUrl(reportUrl(props.dataset, r.uid), props.dataset), notify, r.name);
 
 // Who came by a share link shares nothing and gives no link to a page of the dataset
 const copiable = () => has() && !session.sharedLink;

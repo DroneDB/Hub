@@ -52,6 +52,7 @@
  *
  * It closes with its close button, with Esc, and with a press anywhere outside it.
  */
+import { sharedOrigin } from '@/libs/branding/sharedOrigin';
 import { ref, computed, onMounted, onBeforeUnmount, useId, useTemplateRef } from 'vue';
 import AnalysisPanel from './AnalysisPanel.vue';
 import Keyboard from '@/libs/keyboard';
@@ -91,7 +92,7 @@ const isPrivate = ref(false);
 const canManage = ref(false);
 
 const url = computed(() => {
-    const options = { baseUrl: window.location.origin, viewerOnly: viewerOnly.value };
+    const options = { baseUrl: sharedOrigin(props.dataset), viewerOnly: viewerOnly.value };
     const { org, ds } = props.dataset;
     return props.linkTarget.uid
         ? savedViewUrl({ org, ds }, props.linkTarget.uid, options)

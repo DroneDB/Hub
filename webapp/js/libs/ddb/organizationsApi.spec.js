@@ -39,6 +39,16 @@ describe('OrganizationsApi.uploadLogo', () => {
     });
 });
 
+describe('OrganizationsApi.getOrganizations', () => {
+    const list = [{ slug: 'north', brandId: 'a' }, { slug: 'yard', brandId: 'b' }, { slug: 'public', brandId: null }];
+    const slugsOn = async site => (await api({ getRequest: vi.fn(async () => list), features: { value: () => site } }).getOrganizations()).map(o => o.org.slug);
+
+    it('lists every organization on the main address, and the ones of the customer on a customer\'s site', async () => {
+        expect(await slugsOn(null)).toEqual(['north', 'yard', 'public']);
+        expect(await slugsOn({ id: 'a' })).toEqual(['north']);
+    });
+});
+
 describe('OrganizationsApi.deleteLogo', () => {
     it('deletes the logo of the organization', async () => {
         const deleteRequest = vi.fn(async () => undefined);

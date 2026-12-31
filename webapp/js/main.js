@@ -127,7 +127,7 @@ window.addEventListener('load', function () {
         // The stores that watch their state, made outside any component: the account sync of the preferences, started
         // once the boot token refresh has settled (a refresh that cleared the credentials has left the user logged out,
         // so nothing loads), and the clipboard (stores/appStores.js)
-        startAppStores(pinia, { embed });
+        startAppStores(pinia, { embed, router });
 
         app.mount("#app");
 

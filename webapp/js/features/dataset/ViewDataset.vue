@@ -664,6 +664,8 @@ async function reloadRoot() {
         if (isAbort(e)) return;
         const busy = datasetBusyOf(e);
         if (busy) datasetBusy.enter(busy);
+        // The page never had the dataset (its first read failed), so there is nothing to keep
+        else if (!rootEntry.value && loadErrorKind(e)) showUnavailable(e);
         else console.warn('Could not read the dataset again:', e);
     }
 }
@@ -690,6 +692,12 @@ async function openReadme(path) {
     }
 }
 
+/** The page state in place of the panels, and nothing on the dataset in the header. @param {unknown} e */
+function showUnavailable(e) {
+    loadError.value = e;
+    session.setUnavailable(true);
+}
+
 // The dataset's root entries (and its permissions and title) for the tree
 async function rootNodes() {
     try {
@@ -714,8 +722,7 @@ async function rootNodes() {
         // Not there, not for this user, or sign in (with a session, a 401 has already sent the user
         // to Login): the page state, and the header offers nothing on the dataset
         if (loadErrorKind(e)) {
-            loadError.value = e;
-            session.setUnavailable(true);
+            showUnavailable(e);
         } else {
             actions.showError(e, 'Dataset');
         }

@@ -9,6 +9,14 @@ export const Features = {
     EMAIL_SIGN_IN: 'emailSignIn',
     // Whether people can be invited by e-mail address: the People page, and Invite in the Members window
     INVITATIONS: 'invitations',
+    // Whether an owner can set a brand of their own (the Branding page)
+    BRANDING: 'branding',
+    // On a custom subdomain of a customer: the brand of the customer, else null
+    SITE: 'site',
+    // On a custom subdomain: the origin of the main address of the installation
+    MAIN_ADDRESS: 'mainAddress',
+    // The domain of the custom subdomains, such as 'dronedb.app'; null without them
+    SITE_DOMAIN: 'siteDomain',
     // Who may add a member by user name: 'managers' (whoever manages the members) or 'administrators' (of the server)
     ADD_MEMBER_BY_NAME: 'addMemberByName',
     // Whether the server sends e-mail: hide or disable what needs it when false

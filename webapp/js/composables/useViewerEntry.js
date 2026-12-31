@@ -42,6 +42,7 @@ import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 import { cannotOpenAs } from '@/libs/openItemDefaults';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { usePageRoot } from '@/composables/usePageRoot';
+import { currentSite } from '@/libs/branding/site';
 import { tokenFor } from '@/libs/shareLinks/tokenMemory';
 
 /**
@@ -87,7 +88,7 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
     const { org, ds: slug } = route.params;
     const ds = reg.Organization(String(org)).Dataset(String(slug));
     // The header's breadcrumb names the dataset from its root entry, as on the dataset page
-    const { readRoot } = usePageRoot(ds);
+    const { readRoot, settleRoot } = usePageRoot(ds);
     const linked = !!tokenFor({ org: String(org), ds: String(slug) });
     // The root entry read ahead of everything else, for a dataset with a remembered link
     /** @type {any[]|null} */
@@ -104,10 +105,16 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         }
     }
 
-    /** @returns {Promise<boolean>} whether there was a file to load */
+    /** @returns {Promise<boolean|null>} whether there was a file to load; null: the page is leaving for the link */
     async function load() {
         const path = await filePath();
         if (path === null) return false;
+        if (currentSite()) {
+            // Only the root entry says whose the dataset is: on the site of a customer nothing opens without it
+            rootAhead ??= await readRoot();
+            // The page is leaving for the link
+            if (!rootAhead) return null;
+        }
         ddbURI.value = ds.remoteUri(path);
         // The root is no entry of a listing: the dataset itself says whether it is there
         const atRoot = path === '';
@@ -154,7 +161,10 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         return false;
     }).then(loaded => {
         // Null: the page is leaving, and keeps its loading indicator
-        if (loaded !== null) loading.value = false;
+        if (loaded !== null) {
+            loading.value = false;
+            settleRoot();
+        }
         return !!loaded;
     });
 

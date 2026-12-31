@@ -47,9 +47,9 @@ export function planAssetWork(model) {
 }
 
 /**
- * The logo of the report, as the model resolved it: the custom one of its template or the one of its organization (the
- * Registry's endpoints, with the session), else the instance's own, which is a file of the site; none when the model
- * has none.
+ * The logo of the report, as the model resolved it: the custom one of its template, the one of its organization or of
+ * the brand of its owner (the Registry's endpoints, with the session), else the instance's own, which is a file of the
+ * site; none when the model has none.
  * @param {any} model
  * @returns {{ url: string, api: boolean } | null}
  */

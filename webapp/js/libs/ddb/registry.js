@@ -18,6 +18,7 @@ import AuthSession from './authSession';
 import FeaturesService from './featuresService';
 import AccountService from './accountService';
 import TeamApi from './teamApi';
+import BrandApi from './brandApi';
 import AdminApi from './adminApi';
 import OrganizationsApi from './organizationsApi';
 import ProcessingNodesApi from './processingNodesApi';
@@ -64,6 +65,7 @@ export default class Registry {
         this.features = new FeaturesService(this);
         this.account = new AccountService(this);
         this.team = new TeamApi(this);
+        this.brand = new BrandApi(this);
         this.admin = new AdminApi(this);
         this.orgs = new OrganizationsApi(this);
     }

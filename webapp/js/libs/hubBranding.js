@@ -8,7 +8,10 @@
  * This module also injects favicon / manifest / theme-color tags
  * into <head> based on the optional `Favicon` block, so neither
  * `index.html` nor user-customized files need to hold any branding state.
+ * The icon of a page with a brand of its own takes the place of these for
+ * as long as the page is shown (applyPageIcon).
  */
+import { ref } from 'vue';
 
 const FAVICON_LINK_REL_DATA_KEY = 'hubBrandingInjected';
 
@@ -18,6 +21,9 @@ const FAVICON_LINK_REL_DATA_KEY = 'hubBrandingInjected';
  * we don't have.
  */
 const EMPTY_OPTIONS = Object.freeze({});
+
+/** Raised each time window.HubOptions is replaced: what reads it reactively reads it again (stores/brand.js). */
+export const installationVersion = ref(0);
 
 /**
  * Installs `window.HubOptions` from the features payload returned by
@@ -44,6 +50,7 @@ function applyHubBranding(hubOptions) {
 
     applyDocumentTitle(opts.appName);
     applyFavicon(opts.favicon);
+    installationVersion.value++;
 }
 
 function applyDocumentTitle(appName) {
@@ -57,6 +64,8 @@ function applyFavicon(favicon) {
     document
         .querySelectorAll(`[data-${FAVICON_LINK_REL_DATA_KEY}="1"]`)
         .forEach(node => node.parentNode && node.parentNode.removeChild(node));
+    // The ones set aside for the icon of a page go too: these take their place
+    setAside = setAside.filter(node => node.dataset[FAVICON_LINK_REL_DATA_KEY] !== '1');
 
     if (!favicon) return;
 
@@ -90,6 +99,38 @@ function applyFavicon(favicon) {
     }
 }
 
+/** An icon with nothing in it. */
+export const BLANK_ICON = 'data:,';
+
+/** The icon links that wait while a page shows its own icon. @type {HTMLLinkElement[]} */
+let setAside = [];
+/** @type {HTMLLinkElement | null} */
+let pageIcon = null;
+
+/**
+ * Shows `url` as the icon of the tab in place of the installation's, or gives the installation's back (null). Browsers
+ * choose among all the icon links of a page, so the others leave the document meanwhile.
+ * @param {string|null} url
+ */
+export function applyPageIcon(url) {
+    if (!url && !pageIcon) return;
+    pageIcon?.remove();
+    pageIcon = null;
+    const head = document.head;
+    const link = /** @param {string} href */ href => Object.assign(document.createElement('link'), { rel: 'icon', href });
+    if (url) {
+        const others = /** @type {HTMLLinkElement[]} */ ([...head.querySelectorAll('link[rel="icon"]')]);
+        others.forEach(node => node.remove());
+        setAside.push(...others);
+        pageIcon = head.appendChild(link(url));
+        return;
+    }
+    // A tab keeps the last icon it was given until it gets another: without one of the installation, a blank one
+    if (setAside.length === 0 && !head.querySelector('link[rel="icon"]')) setAside = [link(BLANK_ICON)];
+    setAside.forEach(node => head.appendChild(node));
+    setAside = [];
+}
+
 /** The banner the application ships, and the one it shows on the dark scheme (the same drawing with a light wordmark). */
 export const STOCK_LOGO = '/images/logo-banner.svg';
 export const STOCK_LOGO_DARK = '/images/logo-banner-dark.svg';
@@ -112,6 +153,16 @@ export function headerLogos(hubOptions = /** @type {any} */ (globalThis).HubOpti
     const light = unbranded ? STOCK_LOGO : url(options.appLogo);
     if (!light) return null;
     return { light, dark: url(options.appLogoDark) ?? (light === STOCK_LOGO ? STOCK_LOGO_DARK : light) };
+}
+
+/**
+ * The logos of the header for a customer's brand, or null without a logo: the name alone then.
+ * @param {{ logoUrl?: string|null, logoDarkUrl?: string|null }} brand
+ * @returns {{ light: string, dark: string } | null}
+ */
+export function brandLogos(brand) {
+    const light = url(brand.logoUrl);
+    return light ? { light, dark: url(brand.logoDarkUrl) ?? light } : null;
 }
 
 /**

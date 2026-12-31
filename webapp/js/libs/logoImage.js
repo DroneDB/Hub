@@ -154,13 +154,14 @@ function prepared(blob, type, size, kept, name) {
  * @param {number} startEdge  the longest side to try first
  * @param {number} maxBytes
  * @param {LogoPorts} ports
+ * @param {string} [type]  the type asked of the encoder
  * @returns {Promise<{ blob: Blob, type: string, width: number, height: number }>}
  */
-async function encodeWithinLimit(image, aspect, startEdge, maxBytes, ports) {
+async function encodeWithinLimit(image, aspect, startEdge, maxBytes, ports, type = WEBP) {
     for (const edge of edgeLadder(startEdge)) {
         const target = fitWithin(aspect.width, aspect.height, edge);
         for (const quality of LOGO_QUALITIES) {
-            const blob = await ports.render(image, target.width, target.height, WEBP, quality);
+            const blob = await ports.render(image, target.width, target.height, type, quality);
             if (!blob) throw new LogoProblem('The image could not be converted for the logo');
             if (blob.size <= maxBytes) return { blob, type: blob.type || PNG, ...target };
             // A PNG (the browser cannot make WebP) has no quality: the next try is a smaller size
@@ -168,6 +169,20 @@ async function encodeWithinLimit(image, aspect, startEdge, maxBytes, ports) {
         }
     }
     throw new LogoProblem(`The image does not fit in ${Math.round(maxBytes / 1024)} KB, even much smaller: choose a simpler image`);
+}
+
+/**
+ * The size a vector is drawn at: the full `maxEdge`, not its own size (a viewBox of 24 units would give a blur of 24
+ * pixels).
+ * @param {LogoImage} image  the decoded SVG
+ * @param {{ width: number, height: number } | null} size  what the SVG says for itself
+ * @param {number} maxEdge
+ */
+function vectorAspect(image, size, maxEdge) {
+    const known = image.width > 0 && image.height > 0 ? { width: image.width, height: image.height } : null;
+    const proportions = size ?? known ?? { width: 1, height: 1 };
+    const longest = Math.max(proportions.width, proportions.height);
+    return { width: proportions.width * maxEdge / longest, height: proportions.height * maxEdge / longest };
 }
 
 /**
@@ -189,12 +204,7 @@ async function prepareSvg(file, maxBytes, maxEdge, ports) {
         throw new LogoProblem(`The SVG is over ${Math.round(maxBytes / 1024)} KB and could not be converted to an image`);
     }
     try {
-        const known = image.width > 0 && image.height > 0 ? { width: image.width, height: image.height } : null;
-        const proportions = size ?? known ?? { width: 1, height: 1 };
-        // A vector is drawn at the full size, not at its own (a viewBox of 24 units would give a blur of 24 pixels)
-        const longest = Math.max(proportions.width, proportions.height);
-        const aspect = { width: proportions.width * maxEdge / longest, height: proportions.height * maxEdge / longest };
-        const result = await encodeWithinLimit(image, aspect, maxEdge, maxBytes, ports);
+        const result = await encodeWithinLimit(image, vectorAspect(image, size, maxEdge), maxEdge, maxBytes, ports);
         return prepared(result.blob, result.type, result, false);
     } finally {
         image.release?.();
@@ -259,6 +269,35 @@ export async function prepareLogoFor(file, { maxBytes, maxEdge, problemOf }) {
     const problem = problemOf(logo.file);
     if (problem) throw new LogoProblem(problem);
     return logo;
+}
+
+/** The longest side of the logo of an e-mail. */
+export const MAIL_LOGO_EDGE = 600;
+
+/**
+ * A logo as a PNG of at most `maxEdge`, for e-mails: mail programs draw no SVG and not all draw WebP.
+ * @param {File} file  what the user chose
+ * @param {{ maxBytes: number, maxEdge?: number, ports?: LogoPorts }} options
+ * @returns {Promise<File>}
+ * @throws {LogoProblem} no PNG within the limit can be made of it
+ */
+export async function prepareMailLogo(file, { maxBytes, maxEdge = MAIL_LOGO_EDGE, ports = browserPorts }) {
+    const svg = isSvg(file);
+    /** @type {LogoImage} */
+    let image;
+    try {
+        image = svg ? await ports.decodeSvg(new Blob([await file.text()], { type: SVG })) : await ports.decode(file);
+    } catch {
+        throw new LogoProblem('The file is not an image Hub can read');
+    }
+    try {
+        const aspect = svg ? vectorAspect(image, svgSize(await file.text()), maxEdge) : image;
+        const first = fitWithin(aspect.width, aspect.height, maxEdge);
+        const result = await encodeWithinLimit(image, aspect, Math.max(first.width, first.height), maxBytes, ports, PNG);
+        return new File([result.blob], 'logo-mail.png', { type: PNG });
+    } finally {
+        image.release?.();
+    }
 }
 
 /** @param {HTMLImageElement} img @param {string} url @returns {Promise<void>} */

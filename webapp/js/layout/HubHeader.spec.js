@@ -61,6 +61,8 @@ const { xAuthAvailable, clearXAuthSignedOut } = await import('@/libs/api/xauth')
 const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 const { explorerTools } = await import('@/libs/dataset/explorerTools');
 const { actionMenuItem } = await import('@/libs/dataset/explorerActions');
+const { useBrandStore } = await import('@/stores/brand');
+const { failPageBrand, pageAnswer, setPageBrand } = await import('@/libs/branding/pageBrand');
 const { PREF, getPref, removePref } = await import('@/libs/preferences');
 
 const AVAILABLE = { currentVersion: '2.0.0', latestVersion: '2.1.0', isUpdateAvailable: true, isSecurityUpdate: false, releaseNotes: 'Notes' };
@@ -816,6 +818,32 @@ describe('HubHeader organization look-up (breadcrumb)', () => {
         expect(wrapper.findAllComponents(RouterLinkStub).filter(l => l.props('to')?.name === 'Datasets')).toHaveLength(0);
         expect(push).not.toHaveBeenCalled();
         expect(replace).not.toHaveBeenCalled();
+    });
+});
+
+// The scope of the brand is what the router says at boot (libs/branding/startPageBrand.js); here the test says it
+describe('HubHeader for a visitor of a dataset whose brand is not known', () => {
+    const parts = () => ['.logo', '.hub-breadcrumb', '.theme-button', '[aria-label="Sign In"]'].map(part => wrapper.find(part).exists());
+    let value;
+    beforeEach(() => { value = h.reg.features.value; });
+    afterEach(() => { h.reg.features.value = value; pageAnswer.value = null; });
+
+    it.each([
+        ['waits unseen while the first read runs', true, () => {}, true, true],
+        ['names nobody after a failure, and keeps the way to sign in', true, () => failPageBrand('acme/site'), false, false],
+        ['has the logo of the installation once the dataset has no brand', true, () => setPageBrand('acme/site', null), false, true],
+        ['is the usual one on a server without brands', false, () => {}, false, true],
+        ['is the usual one on a server without brands after a failure', false, () => failPageBrand('acme/site'), false, true]
+    ])('%s', async (_label, brands, says, unseen, logo) => {
+        h.auth.isLoggedIn = false;
+        h.auth.isAdmin = false;
+        h.reg.features.value = name => (name === 'branding' ? brands : null);
+        await render();
+        useBrandStore(wrapper.vm.$pinia).setScope('acme/site');
+        says();
+        await flushPromises();
+        expect(wrapper.find('#header').classes('brand-pending')).toBe(unseen);
+        expect(parts()).toEqual([logo, true, true, true]);
     });
 });
 

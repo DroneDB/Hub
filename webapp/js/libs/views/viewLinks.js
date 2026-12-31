@@ -15,6 +15,7 @@
  * to (`from`, see libs/dataset/datasetLinks): the new tab has no earlier address to go back to.
  * Every link can ask for Viewer only (`embed=1`), always as the last query key.
  */
+import { sharedOrigin } from '@/libs/branding/sharedOrigin';
 import ddb from 'ddb';
 import { b64encode, b64urlEncode } from '@/libs/base64';
 import { datasetUrl, pathInViewerAddress, returnFolderQuery } from '@/libs/dataset/datasetLinks';
@@ -131,8 +132,12 @@ export function notGeneratedAlternative(dataset, entry, { viewerOnly = false } =
     };
 }
 
-/** The absolute URL of a link (to copy). @param {string} url */
-export const absoluteUrl = url => new URL(url, window.location.origin).toString();
+/**
+ * The absolute URL of a link to copy or to print: on the site of the dataset when it has one.
+ * @param {string} url  a path of this Hub
+ * @param {{ org?: string, ds?: string }} [dataset]  the dataset of the page it leads to
+ */
+export const absoluteUrl = (url, dataset) => new URL(url, sharedOrigin(dataset)).toString();
 
 /** Opens a link in a new tab. @param {string} url */
 export function openInNewTab(url) {

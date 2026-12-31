@@ -90,7 +90,7 @@ const { links, error, loading, load } = useShareLinks(props.dataset);
 const isPrivate = ref(/** @type {boolean | null} */ (null));
 const notPrivate = computed(() => isPrivate.value === false);
 
-const copy = link => copyShareLink(link, props.item, notify);
+const copy = link => copyShareLink(link, props.item, props.dataset, notify);
 
 /** @param {import('@/libs/shareLinks/linkForm').ShareLink | null} link  the one to change; null for a new one */
 async function openForm(link) {

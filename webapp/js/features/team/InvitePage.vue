@@ -1,12 +1,14 @@
 <template>
     <div class="invite-page page-scroll">
         <header class="invite-bar">
-            <div class="invite-brand">
+            <!-- Unseen until the invitation says whose it is: no other brand shows first -->
+            <div class="invite-brand" :class="{ invisible: state === 'loading' }">
                 <template v-if="logos">
-                    <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="appName || 'DroneDB'">
-                    <img v-if="logos.dark !== logos.light" class="scheme-dark" :src="logos.dark" :alt="appName || 'DroneDB'">
+                    <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="logoAlt">
+                    <img v-if="logos.dark !== logos.light" class="scheme-dark" :src="logos.dark" :alt="logoAlt">
                 </template>
-                <span v-else-if="appName" class="invite-app-name">{{ appName }}</span>
+                <!-- A customer's brand is its logo and its name -->
+                <span v-if="(ownBrand || !logos) && appName" class="invite-app-name">{{ appName }}</span>
             </div>
             <span v-if="auth.isLoggedIn" class="invite-user"><i class="fa-solid fa-user" aria-hidden="true" /> {{ auth.username }}</span>
         </header>
@@ -155,7 +157,8 @@
  * InvitePage - the page a person opens from an invitation link (features/team/useInvitationVisit says what it does). Its
  * bar has the logo only: there is nothing of the Hub to go to before the person joined.
  */
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import Button from 'primevue/button';
 import Card from 'primevue/card';
 import InputText from 'primevue/inputtext';
@@ -170,7 +173,8 @@ import { useInvitationVisit } from './useInvitationVisit';
 import { useAuthStore } from '@/stores/auth';
 import reg from '@/libs/api/sharedRegistry';
 import { Features } from '@/libs/features';
-import { headerLogos } from '@/libs/hubBranding';
+import { inviteScope, setPageBrand } from '@/libs/branding/pageBrand';
+import { brandLogos, headerLogos } from '@/libs/hubBranding';
 import { createResolver } from '@/libs/forms/resolver';
 import { usernameProblem, loginPasswordProblem, newPasswordProblem } from '@/libs/accountProblems';
 import { permissionLevelExplanation, permissionLevelName } from '@/libs/datasetPermissions';
@@ -186,8 +190,15 @@ const {
 
 setTitle('Invitation');
 
-const logos = headerLogos();
-const appName = /** @type {any} */ (globalThis).HubOptions?.appName ?? '';
+// The customer's brand takes the page, also for a person who is signed in: the invitation is the customer's page. The
+// colours, the title and the icon follow it (libs/branding/startPageBrand). An invitation that is over names no customer
+const ownBrand = computed(() => (['gone', 'ended'].includes(state.value) ? null : invitation.value?.brand ?? null));
+const scope = inviteScope(useRoute().params.token);
+watch(ownBrand, brand => setPageBrand(scope, brand, { signedInToo: true }), { immediate: true });
+const logos = computed(() => (ownBrand.value ? brandLogos(ownBrand.value) : headerLogos()));
+const appName = computed(() => (ownBrand.value ? ownBrand.value.name : /** @type {any} */ (globalThis).HubOptions?.appName ?? ''));
+// A customer's logo has its name written beside it
+const logoAlt = computed(() => (ownBrand.value ? '' : appName.value || 'DroneDB'));
 const passwordResetUrl = /** @type {any} */ (globalThis).HubOptions?.passwordResetUrl;
 const passwordPolicy = computed(() => reg.features.value(Features.PASSWORD_POLICY));
 
@@ -258,13 +269,25 @@ function onSubmit({ valid, values }) {
     box-shadow: var(--ddb-shadow-md);
 }
 
+.invite-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--ddb-spacing-sm);
+    min-width: 0;
+}
+
 /* A height, not a largest one: an SVG banner has no size of its own to shrink from */
 .invite-brand img {
     height: 2rem;
     max-width: 100%;
+    object-fit: contain;
 }
 
 .invite-app-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: var(--ddb-font-size-lg);
     font-weight: 700;
 }

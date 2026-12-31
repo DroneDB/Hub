@@ -310,7 +310,8 @@ import { visibilityLabel, visibilityChangeConfirmation } from '@/libs/visibility
 import { formatDateTime, countOf } from '@/libs/format';
 import taskMonitor, { BUSY_TOOLS, BUSY_DELETING, IMPORT_TOOL_ID, datasetKey } from '@/libs/tasks/taskMonitor';
 import { busyLabel, busyBlockReason, busyDeleteWarning } from '@/libs/dataset/busyReason';
-import { isUnauthorized, loadErrorKind } from '@/libs/ddb/apiError';
+import { ApiError, isUnauthorized, loadErrorKind } from '@/libs/ddb/apiError';
+import { belongsHere } from '@/libs/branding/site';
 import { columnFrom } from '@/libs/responsiveColumns';
 import { hasOpenOverlay } from '@/composables/useOverlay';
 
@@ -644,6 +645,9 @@ export default {
         try {
             this.org = reg.Organization(this.$route.params.org);
             const orgInfo = await this.org.info();
+            // The router asks this before the page opens, but lets the page through when the Registry could not say then
+            // whose the organization is
+            if (!belongsHere(orgInfo.brandId)) throw new ApiError('Organization not found', 404);
             this.orgName = orgInfo.name !== "" ? orgInfo.name : this.$route.params.org;
             this.orgInfo = orgInfo;
             setTitle(this.orgName);

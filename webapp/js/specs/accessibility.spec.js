@@ -78,6 +78,7 @@ describe('the landmarks of the app', () => {
         const source = name => templates.find(([f]) => f.endsWith(name))[1];
         expect(source('LoginPage.vue')).toMatch(/<h1>Welcome Back<\/h1>/);
         expect(source('AccountPage.vue')).not.toMatch(/<h3\b/);
-        expect(source('NotFound.vue')).toMatch(/<ResourceState kind="not-found"/);
+        // On a customer's site the page is a SiteMessage, which has its own h1
+        expect(source('NotFound.vue')).toMatch(/<ResourceState[^>]* kind="not-found"/);
     });
 });
