@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import {
-    DATA, HEADLESS, URL_, USER, appReady, chromeExecutable, createRegistryApi, form, signIn
+    DATA, HEADLESS, URL_, USER, appReady, chromeExecutable, createRegistryApi, form, signIn, submitSignIn
 } from './support/hub.mjs';
 
 const DS = `a11y-${Date.now().toString(36)}`;
@@ -66,7 +66,8 @@ test('1. Preferences opened with the keyboard from the user menu takes the focus
     await page.waitForSelector('#user_menu', { state: 'visible' });
     const appearance = () => page.evaluate(() => localStorage.getItem('ddb.appearance'));
     const before = await appearance();
-    for (let i = 0; i < 12; i++) {
+    // An administrator has every entry of the menu: more than a dozen before Preferences
+    for (let i = 0; i < 30; i++) {
         const focused = await page.evaluate(() => document.querySelector('#user_menu [data-p-focused="true"]')?.textContent || '');
         if (/Preferences/.test(focused)) break;
         // On the way, the Theme row: Right moves the theme on, Left back, and the menu stays open with the focus
@@ -348,4 +349,95 @@ test('13. a job opens from its row with the keyboard: the drawer keeps the focus
     await page.waitForSelector('.job-drawer', { state: 'detached', timeout: 10000 });
     assert.ok(await page.evaluate(() => document.activeElement?.matches('#jobs-panel tbody .row-open')), 'focus is back on the row');
     assert.deepEqual(errors, []);
+});
+
+// ---- Branding and sites ---------------------------------------------------------------------------------------------
+
+/** The focusable controls of `scope` that Tab does not reach, and those without a name. */
+async function keyboardFacts(page, scope) {
+    const wanted = await page.evaluate(s => {
+        const shown = e => e.getClientRects().length > 0 && !e.disabled && e.tabIndex >= 0;
+        const controls = [...document.querySelectorAll(`${s} :is(button, a[href], input, [role=combobox])`)].filter(shown);
+        controls.forEach((e, i) => { e.dataset.keyboard = String(i); });
+        const named = e => e.textContent.trim() || e.getAttribute('aria-label') || e.getAttribute('aria-labelledby')
+            || e.getAttribute('title') || (e.id && document.querySelector(`label[for="${e.id}"]`));
+        return { count: controls.length, unnamed: controls.filter(e => !named(e)).map(e => e.outerHTML.slice(0, 160)) };
+    }, scope);
+    await page.evaluate(() => document.activeElement?.blur());
+    const reached = new Set();
+    for (let i = 0; i < wanted.count * 2 + 25; i++) {
+        await page.keyboard.press('Tab');
+        const key = await page.evaluate(() => document.activeElement?.dataset?.keyboard);
+        if (key !== undefined) reached.add(key);
+    }
+    return { unnamed: wanted.unnamed, missed: wanted.count - reached.size };
+}
+
+const noSideScroll = page => page.evaluate(() => [document.scrollingElement, ...document.querySelectorAll('.page-scroll')]
+    .every(e => e.scrollWidth <= e.clientWidth + 1));
+
+/** A user with a brand and, when the server has a domain for them, a custom subdomain; removed at the end. */
+async function withBrand(t, run) {
+    const features = await fetch(`${URL_}/sys/features`).then(r => r.json());
+    if (!features.branding) return t.skip('brands are off on this Registry');
+    const name = `a11yb${Date.now().toString(36)}`;
+    const password = `Pw-${name}`;
+    await registry.call('POST', '/users', { userName: name, password, roles: [] });
+    try {
+        const owner = createRegistryApi();
+        await owner.signIn(name, password);
+        if (!(await owner.call('GET', '/orgs')).some(o => o.slug === name)) await owner.call('POST', '/orgs', form({ slug: name, name }));
+        await owner.call('PUT', '/brand', { name: 'Keyboard Land', accentColor: '#be185d', version: 0 });
+        const logo = fs.readFileSync(path.join(import.meta.dirname, '..', 'webapp', 'public', 'images', 'email-logo.png'));
+        await owner.call('PUT', '/brand/logo', form({ file: new Blob([logo]) }));
+        if (features.siteDomain) await owner.call('PUT', '/brand/subdomain', { name });
+        const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+        contexts.push(context);
+        const page = await context.newPage();
+        await page.goto(`${URL_}/login`);
+        await appReady(page);
+        await submitSignIn(page, name, password);
+        await page.waitForURL(/\/r(\/|$)/);
+        await run({ page, name, features });
+    } finally {
+        await registry.call('DELETE', `/users/${name}`);
+    }
+}
+
+test('14. every control of Branding has a name and is reached with Tab, a file is chosen with Enter, and 320 px do not scroll sideways', async t => {
+    await withBrand(t, async ({ page }) => {
+        await page.goto(`${URL_}/branding`);
+        await appReady(page);
+        await page.waitForSelector('#brand-name');
+        assert.deepEqual(await keyboardFacts(page, '.branding-page'), { unnamed: [], missed: 0 });
+        await page.getByRole('button', { name: /Replace logo|Upload logo/ }).first().focus();
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser', { timeout: 5000 }), page.keyboard.press('Enter')]);
+        assert.ok(chooser);
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.waitForTimeout(500);
+        assert.ok(await noSideScroll(page), 'no sideways scroll at 320 px');
+    });
+});
+
+test('15. a site is stopped with the keyboard: the question keeps the focus, Escape gives it back; 320 px do not scroll sideways', async t => {
+    await withBrand(t, async ({ name, features }) => {
+        if (!features.siteDomain) return;
+        const { page } = await reportPage();
+        await page.goto(`${URL_}/admin/sites`);
+        await appReady(page);
+        const stop = page.locator(`tr[data-site="${name}"] button`);
+        await stop.waitFor();
+        assert.deepEqual(await keyboardFacts(page, '.sites-page'), { unnamed: [], missed: 0 });
+        await stop.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('.p-dialog');
+        await page.waitForTimeout(400);
+        await assertTrapped(page, '.p-dialog', 6);
+        await page.keyboard.press('Escape');
+        await page.waitForSelector('.p-dialog', { state: 'detached' });
+        assert.ok(await stop.evaluate(e => e === document.activeElement), 'focus is back on Stop');
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.waitForTimeout(500);
+        assert.ok(await noSideScroll(page), 'no sideways scroll at 320 px');
+    });
 });
