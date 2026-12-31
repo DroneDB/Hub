@@ -33,7 +33,7 @@ async function render() {
     wrapper = mount(OrganizationMembersDialog, {
         props: { orgSlug: 'acme', canManageMembers: true },
         attachTo: document.body,
-        global: { plugins: [PrimeVue] }
+        global: { plugins: [PrimeVue], mocks: { $notify: { success: vi.fn() } } }
     });
     await flushPromises();
 }
@@ -81,7 +81,20 @@ describe('OrganizationMembersDialog with invitations', () => {
         await render();
         const select = wrapper.findAllComponents(Select).find(s => s.props('ariaLabel') === 'Permissions of bob');
         expect(select.props('options').filter(o => o.disabled).map(o => o.value)).toEqual([1, 2, 3]);
-        expect($('[data-full]').textContent).toContain('All 1 editor places are used.');
+        expect($('[data-full]').textContent).toContain('The plan has one editor, the owner.');
+    });
+
+    it('reads the members and the places again after a level changed', async () => {
+        await render();
+        h.reg.orgs.updateMemberPermissions = vi.fn(async () => {});
+        h.reg.orgs.getOrganizationMembers = vi.fn(async () => [{ userName: 'bob', permissions: 1, isEditor: true }]);
+        h.reg.team.getInvitations = vi.fn(async () => ({
+            limits: { maxEditors: 5, maxViewers: 20, editors: 2, viewers: 1 }, invitations: []
+        }));
+        wrapper.findAllComponents(Select).find(s => s.props('ariaLabel') === 'Permissions of bob').vm.$emit('update:modelValue', 1);
+        await flushPromises();
+        expect($('[data-usage]').textContent).toBe('2 of 5 editors, 1 of 20 viewers in the whole account');
+        expect(wrapper.vm.members[0].isEditor).toBe(true);
     });
 
     it('leaves the editor levels of a person who is an editor in another organization', async () => {

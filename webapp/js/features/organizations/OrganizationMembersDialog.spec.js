@@ -15,6 +15,7 @@ const reg = vi.hoisted(() => ({
     features: { get: name => name !== 'invitations', value: () => null },
     admin: { users: null },
     getUsername: () => 'me',
+    isAdmin: () => false,
     orgs: { getOrganizationMembers: null, addOrganizationMember: null, updateMemberPermissions: null, removeOrganizationMember: null }
 }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: reg }));
@@ -170,6 +171,8 @@ describe('OrganizationMembersDialog', () => {
         await flushPromises();
         expect(reg.orgs.updateMemberPermissions).toHaveBeenCalledWith('acme', 'me', READ_ONLY);
         expect(wrapper.emitted('permissions-changed')).toHaveLength(1);
+        // The list may no longer be yours to read
+        expect(reg.orgs.getOrganizationMembers).toHaveBeenCalledTimes(1);
     });
 
     it("changes another member's permissions without asking, and does not tell the parent", async () => {

@@ -157,3 +157,10 @@ export const breakAfterPathSeparators = path => breakAfter(path, '/\\');
  * @returns {string[]} 'Missing: dsm_aligned.tif' gives ['Missing: dsm_', 'aligned.', 'tif']
  */
 export const breakInFileName = name => breakAfter(name, '_.-/\\');
+
+/**
+ * An e-mail address as the pieces it may wrap between: after the @ and each dot.
+ * @param {string} address
+ * @returns {string[]} 'kim@mail.example.com' gives ['kim@', 'mail.', 'example.', 'com']
+ */
+export const breakInAddress = address => breakAfter(address, '@.');

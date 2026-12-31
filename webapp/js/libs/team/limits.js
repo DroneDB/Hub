@@ -70,8 +70,13 @@ export function placesNotice(limits, plans) {
     const [max, other, otherMax, otherCount] = missing === 'editor'
         ? [limits.maxEditors, 'viewer', limits.maxViewers, limits.viewers]
         : [limits.maxViewers, 'editor', limits.maxEditors, limits.editors];
-    const used = max === 0 ? `The plan has no ${missing} places.` : `All ${max} ${missing} places are used.`;
     const left = otherMax == null ? `${other}s` : countOf(otherMax - otherCount, other);
+    // The owner is always an editor: with one editor there is nobody to remove, only another plan helps
+    if (missing === 'editor' && max === 1) {
+        return `The plan has one editor, the owner. You can still invite ${left}.${plans ? ' To add an editor,' : ''}`;
+    }
+    const used = max === 0 ? `The plan has no ${missing} places.`
+        : max === 1 ? `The only ${missing} place is used.` : `All ${max} ${missing} places are used.`;
     const remedy = missing === 'editor' ? `To add an editor, remove one, lower a level${or}` : `To add a viewer, remove one${or}`;
     return `${used} You can still invite ${left}. ${remedy}`;
 }

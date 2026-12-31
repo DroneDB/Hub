@@ -54,6 +54,8 @@ describe('placesNotice', () => {
         [limits(1, 5, 50, 50), 'All 50 viewer places are used. You can still invite 4 editors. To add a viewer, remove one or'],
         [FULL, 'The plan has no free place. Remove a person or'],
         [limits(1, 5, 0, 0), 'The plan has no viewer places. You can still invite 4 editors. To add a viewer, remove one or'],
+        [limits(1, 1, 1, 20), 'The plan has one editor, the owner. You can still invite 19 viewers. To add an editor,'],
+        [limits(1, 5, 1, 1), 'The only viewer place is used. You can still invite 4 editors. To add a viewer, remove one or'],
         [UNLIMITED, '']
     ])('%o', (plan, text) => {
         expect(placesNotice(plan, true)).toBe(text);
@@ -61,6 +63,7 @@ describe('placesNotice', () => {
 
     it('ends the sentence without a plans page', () => {
         expect(placesNotice(NO_EDITOR, false)).toMatch(/lower a level\.$/);
+        expect(placesNotice(limits(1, 1, 1, 20), false)).toMatch(/invite 19 viewers\.$/);
     });
 });
 

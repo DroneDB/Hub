@@ -135,7 +135,7 @@ describe('InviteDialog', () => {
         await render({ limits: { maxEditors: 1, maxViewers: 20, editors: 1, viewers: 0 } });
         expect(disabledLevels()).toEqual([1, 2, 3]);
         expect($('#invite-level-0').checked).toBe(true);
-        expect($('[data-full]').textContent).toContain('All 1 editor places are used. You can still invite 20 viewers.');
+        expect($('[data-full]').textContent).toContain('The plan has one editor, the owner. You can still invite 20 viewers.');
         await type('bob@example.com');
         expect(disabledLevels()).toEqual([]);
     });
