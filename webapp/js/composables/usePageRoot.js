@@ -65,7 +65,7 @@ export function usePageRoot(dataset) {
         const root = entries?.[0];
         // The router asks this before the page opens (router.js), but lets the page through when the Registry could not
         // say then whose the dataset is
-        if (root && !belongsHere(root.properties?.brand?.id)) throw new ApiError('Dataset not found', 404);
+        if (entries && !belongsHere(root?.properties?.brand?.id)) throw new ApiError('Dataset not found', 404);
         // An answer that comes after the page went stays out of the session: nothing would take it out, and the
         // breadcrumb of the next page would name this dataset
         if (root && !gone) {

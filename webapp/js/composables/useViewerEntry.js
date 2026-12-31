@@ -42,6 +42,7 @@ import { permissionsOf, NO_PERMISSIONS } from '@/libs/datasetPermissions';
 import { cannotOpenAs } from '@/libs/openItemDefaults';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
 import { usePageRoot } from '@/composables/usePageRoot';
+import { currentSite } from '@/libs/branding/site';
 import { tokenFor } from '@/libs/shareLinks/tokenMemory';
 
 /**
@@ -104,10 +105,16 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
         }
     }
 
-    /** @returns {Promise<boolean>} whether there was a file to load */
+    /** @returns {Promise<boolean|null>} whether there was a file to load; null: the page is leaving for the link */
     async function load() {
         const path = await filePath();
         if (path === null) return false;
+        if (currentSite()) {
+            // Only the root entry says whose the dataset is: on the site of a customer nothing opens without it
+            rootAhead ??= await readRoot();
+            // The page is leaving for the link
+            if (!rootAhead) return null;
+        }
         ddbURI.value = ds.remoteUri(path);
         // The root is no entry of a listing: the dataset itself says whether it is there
         const atRoot = path === '';
@@ -132,8 +139,7 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
             granted = permissionsOf(root);
             if (atRoot) e = { path, type: ddb.entry.type.DIRECTORY, label: (root && ddb.utils.entryLabel(root)) || String(slug) };
         } catch (permError) {
-            // Not there: nothing of the dataset shows, the file neither
-            if (atRoot || isNotFound(permError)) throw permError;
+            if (atRoot) throw permError;
             console.warn('Could not load dataset permissions:', permError);
         }
         permissions.value = granted;

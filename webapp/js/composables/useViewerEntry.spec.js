@@ -140,6 +140,15 @@ describe('useViewerEntry from the route', () => {
         expect(loadErrorKind(v.loadError.value)).toBe(opens ? null : LoadErrorKind.NOT_FOUND);
     });
 
+    it.each([409, 500, 0])('on the site of a customer, opens no file when the root entry fails with %i', async status => {
+        site = { id: 'a' };
+        dataset.info.mockRejectedValue(new ApiError('Not now', status));
+        const v = useViewerEntry({ title: 'Map' });
+        expect(await v.entryLoaded).toBe(false);
+        expect([v.entry.value, v.loading.value, v.error.value]).toEqual([null, false, 'Not now']);
+        expect(dataset.listOne).not.toHaveBeenCalled();
+    });
+
     it('does not put a root entry in the session when the dataset answers after the viewer went', async () => {
         let answer;
         dataset.info.mockImplementation(() => new Promise(resolve => { answer = resolve; }));

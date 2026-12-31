@@ -77,7 +77,12 @@ const props = defineProps({
     /** Asks about the changes of the page that are not saved; resolves to whether the page may go */
     confirmLeave: { type: Function, required: true }
 });
-const emit = defineEmits({ changed: null, moved: origin => typeof origin === 'string' });
+const emit = defineEmits({
+    changed: null,
+    moved: origin => typeof origin === 'string',
+    /** Whether a change runs, or has the page on its way to another address */
+    busy: value => typeof value === 'boolean'
+});
 
 const dialogs = useDialogs();
 const confirm = useConfirm(dialogs);
@@ -91,6 +96,8 @@ const busy = ref(/** @type {''|'set'|'remove'} */ (''));
 
 watch(() => current.value?.name, saved => { name.value = saved ?? ''; }, { immediate: true });
 watch(name, () => { error.value = ''; });
+// At once: what the page takes meanwhile would be lost with it
+watch(busy, kind => emit('busy', !!kind), { flush: 'sync' });
 
 /** Why no name can be set or changed now; '' when it can. */
 const blocked = computed(() => {

@@ -83,6 +83,14 @@ async function choose(label, file) {
     await input.trigger('change');
     await flushPromises();
 }
+/** Whether the name, the colour (typed, picked) and the files take no change. */
+const locks = () => [
+    find('#brand-name').attributes('readonly'), find('.brand-hex').attributes('readonly'),
+    find('.color-swatch').attributes('disabled'), find('.color-picker-custom').attributes('disabled'),
+    find('button[aria-label="Remove logo"]').attributes('disabled')
+].map(value => value !== undefined);
+const LOCKED = Array(5).fill(true);
+const OPEN = Array(5).fill(false);
 const png = () => new File(['x'], 'logo.png', { type: 'image/png' });
 
 beforeEach(() => {
@@ -172,17 +180,13 @@ describe('Save', () => {
         await render();
         let answer;
         h.reg.brand.save.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
-        const locks = () => [
-            find('#brand-name').attributes('readonly'), find('.brand-hex').attributes('readonly'),
-            find('.color-swatch').attributes('disabled'), find('.color-picker-custom').attributes('disabled')
-        ].map(value => value !== undefined);
         await find('#brand-name').setValue('Mine');
-        expect(locks()).toEqual([false, false, false, false]);
+        expect(locks()).toEqual(OPEN);
         await press(find('[data-save]'));
-        expect(locks()).toEqual([true, true, true, true]);
+        expect(locks()).toEqual(LOCKED);
         answer();
         await flushPromises();
-        expect(locks()).toEqual([false, false, false, false]);
+        expect(locks()).toEqual(OPEN);
     });
 
     it('does not remove the logo while a subdomain is set, and says why at the field', async () => {
@@ -269,14 +273,29 @@ describe('the custom subdomain, changed on the site itself', () => {
         await answer('[data-confirm]');
         expect(calls).toEqual([call]);
         expect(went).toEqual([[`https://${host}/branding`, false]]);
-        // The old address answers nothing any more
+        // The old address answers nothing any more, and nothing typed now would be kept
+        expect(locks()).toEqual(LOCKED);
         expect(h.reg.brand.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes no change of the brand while the request runs', async () => {
+        let done;
+        h.reg.brand.removeSubdomain.mockImplementationOnce(() => new Promise(resolve => { done = resolve; }));
+        await remove();
+        expect(locks()).toEqual(OPEN);
+        await answer('[data-confirm]');
+        expect(locks()).toEqual(LOCKED);
+        expect(went).toEqual([]);
+        done();
+        await flushPromises();
+        expect(went).toHaveLength(1);
     });
 
     it('stays, with the reason, when the change is refused', async () => {
         h.reg.brand.setSubdomain.mockRejectedValueOnce(new ApiError('Refused', 409, { code: 'nameNotAvailable' }));
         await change('hub');
         await answer('[data-confirm]');
+        expect(locks()).toEqual(OPEN);
         expect(find('#brand-subdomain-error').text()).toBe('This name is not available. Try another one.');
         expect(went).toEqual([]);
     });

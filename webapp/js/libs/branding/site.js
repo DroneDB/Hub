@@ -53,8 +53,9 @@ export async function ownsSite() {
 /**
  * Whether an address belongs elsewhere than the site the page is on: a dataset or an organization of another customer,
  * or a page about the account of somebody who is not the customer. False on the main address. When the Registry does
- * not say whose a dataset is (sign in, no access, not there, busy), the page itself says why, and shows nothing of it: a
- * root entry that the page reads later is compared too (composables/usePageRoot.js).
+ * not say whose it is (sign in, no access, not there, busy), the page itself says why, and shows nothing of it: "no
+ * access" reads "not found" there (components/ResourceState.vue), and what the page reads later is compared too
+ * (composables/usePageRoot.js, features/datasets/DatasetsPage.vue).
  * @param {{ name?: unknown, params: Record<string, any> }} route
  */
 export async function outsideSite(route) {

@@ -7,9 +7,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { createRouter, createMemoryHistory } from 'vue-router';
 
-const h = vi.hoisted(() => ({ loggedIn: false, username: 'ann', logout: null, getOrganizations: null }));
+const h = vi.hoisted(() => ({ loggedIn: false, username: 'ann', logout: null, getOrganizations: null, site: null }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
-    default: { isLoggedIn: () => h.loggedIn, getUsername: () => h.username, orgs: { getOrganizations: (...args) => h.getOrganizations(...args) } }
+    default: { isLoggedIn: () => h.loggedIn, getUsername: () => h.username, orgs: { getOrganizations: (...args) => h.getOrganizations(...args) }, features: { value: name => (name === 'site' ? h.site : null) } }
 }));
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ logout: h.logout }) }));
 
@@ -42,6 +42,7 @@ const buttons = () => wrapper.findAll('button').map(b => b.text());
 beforeEach(() => {
     globalThis.HubOptions = {};
     h.loggedIn = false;
+    h.site = null;
     h.logout = vi.fn();
     h.getOrganizations = vi.fn(() => Promise.resolve([]));
 });
@@ -69,6 +70,23 @@ describe('ResourceState', () => {
         await render({ kind: 'sign-in', resource: 'page' }, '/r');
         expect(links()).toEqual([['Sign in', '/login?redirect=/r']]);
         expect(heading()).toBe('Sign in to open this page');
+    });
+
+    it('on the site of a customer, what the user may not read looks the same as what is not there; a visitor can sign in', async () => {
+        h.site = { id: 'a' };
+        h.loggedIn = true;
+        const page = [];
+        for (const kind of ['no-access', 'not-found']) {
+            await render({ kind, resource: 'organization', name: 'other' }, '/r/other');
+            page.push(wrapper.element.outerHTML.replace(/v-\d+(-\d+)*/g, ''), document.title);
+            wrapper.unmount();
+        }
+        expect(page.slice(0, 2)).toEqual(page.slice(2));
+        expect(page[0]).toContain('Organization not found');
+
+        h.loggedIn = false;
+        await render({ kind: 'sign-in', resource: 'organization', name: 'other' }, '/r/other');
+        expect(heading()).toBe('Sign in to open this organization');
     });
 
     it('embedded: opens its links in a new tab and leaves out what would act in the frame', async () => {

@@ -8,8 +8,8 @@
             <PageHeading title="Branding" description="Your name, logo and colour on the pages that you share." icon="fa-solid fa-palette"
                          class="mb-3">
                 <div v-if="editing" class="d-flex gap-2">
-                    <ActionButton severity="secondary" label="Discard" show-label data-discard :disabled="!dirty || saving"
-                                  disabled-reason="There are no changes" @click="form.reset()" />
+                    <ActionButton severity="secondary" label="Discard" show-label data-discard :disabled="!dirty || held"
+                                  :disabled-reason="dirty ? 'A change is being saved' : 'There are no changes'" @click="form.reset()" />
                     <ActionButton icon="fa-solid fa-check" label="Save" show-label data-save :loading="saving" :disabled="!!saveReason"
                                   :disabled-reason="saveReason" @click="save" />
                 </div>
@@ -41,8 +41,8 @@
                     <form class="branding-form" aria-label="Brand" novalidate @submit.prevent="save">
                         <div>
                             <label for="brand-name" class="d-block mb-1 fw-semibold">Name<span class="branding-required" aria-hidden="true"> *</span></label>
-                            <!-- Read-only, not disabled, while a save runs: the field keeps the focus -->
-                            <InputText id="brand-name" v-model="draft.name" :readonly="saving" class="w-100" :maxlength="NAME_MAX" autocomplete="organization" required
+                            <!-- Read-only, not disabled, while the form is held: the field keeps the focus -->
+                            <InputText id="brand-name" v-model="draft.name" :readonly="held" class="w-100" :maxlength="NAME_MAX" autocomplete="organization" required
                                        :invalid="!!errors.name" :aria-invalid="errors.name ? 'true' : undefined"
                                        :aria-describedby="errors.name ? 'brand-name-error' : 'brand-name-hint'" />
                             <FieldError id="brand-name-error" :message="errors.name" />
@@ -57,7 +57,7 @@
                         <BrandFileField label="Icon" noun="icon" :url="form.shownUrl('icon')" :error="errors.icon" :busy="busy"
                                         :preparing="preparing === 'icon'" hint="A square image for the browser tab."
                                         @choose="file => form.choose('icon', file)" @remove="form.remove('icon')" />
-                        <BrandColorField v-model="draft.accentColor" :error="errors.accentColor" :locked="saving" />
+                        <BrandColorField v-model="draft.accentColor" :error="errors.accentColor" :locked="held" />
                         <!-- Enter in a field saves -->
                         <button type="submit" hidden tabindex="-1" aria-hidden="true" />
                     </form>
@@ -67,7 +67,7 @@
                 </div>
 
                 <SubdomainSection v-if="saved.baseDomain" :brand="saved" :confirm-leave="confirmLeave" @changed="onSubdomainChanged"
-                                  @moved="moveTo" />
+                                  @moved="moveTo" @busy="value => { changingAddress = value; }" />
             </template>
         </template>
 
@@ -119,7 +119,11 @@ const state = computed(() => brandingPageState(!!auth.feature(Features.BRANDING)
 // The plan the brand was read with says no too: the account is read less often
 const locked = computed(() => state.value === 'noBranding' || saved.value?.plan?.branding === false);
 const editing = computed(() => !locked.value && !loading.value && !loadError.value);
-const busy = computed(() => saving.value || preparing.value !== null);
+// The custom subdomain is being changed: on the site itself the page leaves after it
+const changingAddress = ref(false);
+// The form takes no change that the end of a request would drop
+const held = computed(() => saving.value || changingAddress.value);
+const busy = computed(() => held.value || preparing.value !== null);
 const brandingPoints = computed(() => {
     auth.featuresVersion;
     const domain = reg.features?.value(Features.SITE_DOMAIN);
@@ -132,6 +136,7 @@ const brandingPoints = computed(() => {
 const saveReason = computed(() => {
     if (conflict.value) return 'Reload the brand first';
     if (preparing.value) return 'An image is being prepared';
+    if (changingAddress.value) return 'Your custom subdomain is being changed';
     return dirty.value ? '' : 'There are no changes';
 });
 

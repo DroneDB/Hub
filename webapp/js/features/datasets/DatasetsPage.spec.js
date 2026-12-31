@@ -778,11 +778,11 @@ describe('DatasetsPage page states', () => {
         _resetPrefListenersForTests();
     });
 
-    async function renderRefused(status) {
-        const { ApiError } = await import('@/libs/ddb/apiError');
+    const renderRefused = status => renderWith(() => Promise.reject(new ApiError('refused', status)));
+    async function renderWith(info) {
         const { RouterLinkStub } = await import('@vue/test-utils');
         const datasetsPage = vi.fn(() => Promise.resolve({ items: [], total: 0 }));
-        reg.Organization = vi.fn(() => ({ info: () => Promise.reject(new ApiError('refused', status)), datasetsPage }));
+        reg.Organization = vi.fn(() => ({ info, datasetsPage }));
         push = vi.fn(() => Promise.resolve());
         wrapper = mount(DatasetsPage, {
             global: {
@@ -820,6 +820,17 @@ describe('DatasetsPage page states', () => {
         expect(wrapper.findAllComponents({ name: 'RouterLinkStub' }).map(l => l.props('to'))).toContainEqual({ name: 'Organizations' });
         expect(push).not.toHaveBeenCalled();
         expect(shownActions()).toEqual([]);
+    });
+
+    it.each([
+        ['another customer', 'b', 0],
+        ['the customer', 'a', 1]
+    ])('on the site of a customer, lists the datasets of an organization of %s %#', async (_label, brandId, lists) => {
+        const value = vi.spyOn(reg.features, 'value').mockImplementation(name => (name === 'site' ? { id: 'a' } : undefined));
+        const { datasetsPage } = await renderWith(() => Promise.resolve({ name: 'Org', slug: 'admin', permissions: {}, brandId }));
+        expect(datasetsPage).toHaveBeenCalledTimes(lists);
+        expect(wrapper.findAll('.resource-state h1').map(title => title.text())).toEqual(lists ? [] : ['Organization not found']);
+        value.mockRestore();
     });
 
     it('a 401 to a visitor without a session shows the sign-in state', async () => {

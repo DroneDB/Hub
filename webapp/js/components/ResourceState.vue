@@ -1,10 +1,10 @@
 <template>
-    <section class="resource-state" :class="`resource-state-${kind}`" :aria-labelledby="headingId">
+    <section class="resource-state" :class="`resource-state-${shownKind}`" :aria-labelledby="headingId">
         <i class="resource-state-icon" :class="icon" />
         <h1 :id="headingId">{{ heading }}</h1>
         <p class="resource-state-text">{{ text }}</p>
         <!-- A busy dataset: what runs, and how far it is -->
-        <p v-if="kind === LoadErrorKind.BUSY && busy" class="resource-state-progress" role="status">
+        <p v-if="shownKind === LoadErrorKind.BUSY && busy" class="resource-state-progress" role="status">
             <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true" /> {{ busyLabel(busy) }}
         </p>
         <div class="resource-state-actions">
@@ -44,7 +44,7 @@
  *   <ResourceState v-if="loadKind" :kind="loadKind" resource="dataset" :name="$route.params.ds" />
  *
  * The kind comes from loadErrorKind(error) (libs/ddb/apiError.js). The heading is the page's
- * h1 and its title.
+ * h1 and its title. On the site of a customer "no access" reads "not found".
  */
 import { computed, getCurrentInstance, inject, watch, useId } from 'vue';
 import reg from '@/libs/api/sharedRegistry';
@@ -80,6 +80,9 @@ const props = defineProps({
 });
 
 const headingId = useId();
+// On the site of a customer nothing says that something private is there: it may be another customer's, and the Registry
+// does not say whose it is
+const shownKind = computed(() => (props.kind === LoadErrorKind.NO_ACCESS && currentSite() ? LoadErrorKind.NOT_FOUND : props.kind));
 // Provided by the app: the page is embedded in another one
 const embed = inject('embed', false);
 
@@ -88,7 +91,7 @@ const quoted = computed(() => (props.name ? `"${props.name}"` : `This ${props.re
 
 const heading = computed(() => {
     const noun = props.resource;
-    switch (props.kind) {
+    switch (shownKind.value) {
         case LoadErrorKind.NO_ACCESS: return `You do not have access to this ${noun}`;
         case LoadErrorKind.SIGN_IN: return `Sign in to open this ${noun}`;
         case LoadErrorKind.INVALID_LINK: return 'This link is not valid';
@@ -108,7 +111,7 @@ const NOT_FOUND_TEXT = {
 
 const text = computed(() => {
     if (props.message) return props.message;
-    switch (props.kind) {
+    switch (shownKind.value) {
         case LoadErrorKind.NO_ACCESS:
             return `${quoted.value} is private. Ask its owner for access, or sign in as another user.`;
         case LoadErrorKind.SIGN_IN:
@@ -127,7 +130,7 @@ const icon = computed(() => ({
     [LoadErrorKind.SIGN_IN]: 'fa-solid fa-right-to-bracket',
     [LoadErrorKind.INVALID_LINK]: 'fa-solid fa-link-slash',
     [LoadErrorKind.BUSY]: 'fa-solid fa-hourglass-half'
-})[props.kind] ?? 'fa-solid fa-magnifying-glass');
+})[shownKind.value] ?? 'fa-solid fa-magnifying-glass');
 
 // The organization the link to the user's own datasets names (one-organization installs: that one): the user name, as
 // finding the default organization takes a request, which waits for the click (openMyDatasets)
@@ -163,13 +166,13 @@ const links = computed(() => {
     const back = props.backTo ? { to: props.backTo, label: props.backLabel, icon: 'fa-solid fa-arrow-left' } : null;
     if (!signedIn()) {
         // No session: Organizations needs one (the Registry lists them to users only); Sign in instead
-        if (props.kind === LoadErrorKind.SIGN_IN) list.push(signIn);
+        if (shownKind.value === LoadErrorKind.SIGN_IN) list.push(signIn);
         if (back) list.push(back);
-        if (props.kind !== LoadErrorKind.SIGN_IN) list.push(signIn);
+        if (shownKind.value !== LoadErrorKind.SIGN_IN) list.push(signIn);
         return list;
     }
     if (back) list.push(back);
-    const mine = props.kind === LoadErrorKind.NO_ACCESS ? myOrganization() : null;
+    const mine = shownKind.value === LoadErrorKind.NO_ACCESS ? myOrganization() : null;
     // Home: Organizations, or the datasets of a one-organization install (already there as mine)
     const home = homeLocation();
     if (mine) {
@@ -184,7 +187,7 @@ const links = computed(() => {
 });
 
 // No access with a session: another account may have it (not in a frame, which has no session cookie)
-const signedInHere = computed(() => props.kind === LoadErrorKind.NO_ACCESS && signedIn() && !embed);
+const signedInHere = computed(() => shownKind.value === LoadErrorKind.NO_ACCESS && signedIn() && !embed);
 
 // The router keeps the previous address of this tab in the history state
 const canGoBack = computed(() => !embed && !props.backTo && !!window.history.state?.back);
@@ -211,7 +214,7 @@ async function signInAsAnotherUser(router) {
 // (xAuthAvailable is false then). When the cookie does not sign them in, Login stays and asks.
 // (the router when there is one: a page that mounts the state without it only has no sign-in to go to)
 const router = getCurrentInstance()?.appContext.config.globalProperties.$router ?? null;
-watch(() => props.kind === LoadErrorKind.SIGN_IN && !signedIn() && !embed && xAuthAvailable(), signInWithWebsite => {
+watch(() => shownKind.value === LoadErrorKind.SIGN_IN && !signedIn() && !embed && xAuthAvailable(), signInWithWebsite => {
     if (signInWithWebsite) router?.replace(loginLocation(currentPath())).catch(() => { });
 }, { immediate: true });
 

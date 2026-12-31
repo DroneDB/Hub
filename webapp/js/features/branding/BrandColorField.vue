@@ -42,7 +42,7 @@ const USES = { text: 'Links, icons, small text and the focus ring', edge: 'The e
 const model = defineModel({ type: String, required: true });
 defineProps({
     error: { type: String, default: '' },
-    /** The colour cannot change now: a save runs */
+    /** The colour cannot change now: a request runs */
     locked: { type: Boolean, default: false }
 });
 
