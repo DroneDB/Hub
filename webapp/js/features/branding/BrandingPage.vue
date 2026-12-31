@@ -41,7 +41,8 @@
                     <form class="branding-form" aria-label="Brand" novalidate @submit.prevent="save">
                         <div>
                             <label for="brand-name" class="d-block mb-1 fw-semibold">Name<span class="branding-required" aria-hidden="true"> *</span></label>
-                            <InputText id="brand-name" v-model="draft.name" class="w-100" :maxlength="NAME_MAX" autocomplete="organization" required
+                            <!-- Read-only, not disabled, while a save runs: the field keeps the focus -->
+                            <InputText id="brand-name" v-model="draft.name" :readonly="saving" class="w-100" :maxlength="NAME_MAX" autocomplete="organization" required
                                        :invalid="!!errors.name" :aria-invalid="errors.name ? 'true' : undefined"
                                        :aria-describedby="errors.name ? 'brand-name-error' : 'brand-name-hint'" />
                             <FieldError id="brand-name-error" :message="errors.name" />
@@ -56,7 +57,7 @@
                         <BrandFileField label="Icon" noun="icon" :url="form.shownUrl('icon')" :error="errors.icon" :busy="busy"
                                         :preparing="preparing === 'icon'" hint="A square image for the browser tab."
                                         @choose="file => form.choose('icon', file)" @remove="form.remove('icon')" />
-                        <BrandColorField v-model="draft.accentColor" :error="errors.accentColor" />
+                        <BrandColorField v-model="draft.accentColor" :error="errors.accentColor" :locked="saving" />
                         <!-- Enter in a field saves -->
                         <button type="submit" hidden tabindex="-1" aria-hidden="true" />
                     </form>
@@ -65,7 +66,8 @@
                                   :accent-color="draft.accentColor" :powered-by="!!saved.plan?.poweredBy" />
                 </div>
 
-                <SubdomainSection v-if="saved.baseDomain" :brand="saved" @changed="onSubdomainChanged" />
+                <SubdomainSection v-if="saved.baseDomain" :brand="saved" :confirm-leave="confirmLeave" @changed="onSubdomainChanged"
+                                  @moved="moveTo" />
             </template>
         </template>
 
@@ -147,7 +149,15 @@ async function onSubdomainChanged() {
     }
 }
 
-useLeaveGuard({ isDirty: dirty, save: form.save, dialogs });
+// The page is on its way to another address, and the user has answered for the changes that are not saved
+const moving = ref(false);
+const { confirmLeave } = useLeaveGuard({ isDirty: () => dirty.value && !moving.value, save: form.save, dialogs });
+
+/** The site under this page has another address now, or none. @param {string} origin */
+function moveTo(origin) {
+    moving.value = true;
+    window.location.assign(`${origin}/branding`);
+}
 
 watch(state, value => { if (value === 'ready') void form.load(); }, { immediate: true });
 

@@ -1,7 +1,8 @@
 <template>
     <header id="header" :class="{ 'brand-pending': brandPending }">
-        <!-- Home without a reload: the same place as after sign-in -->
-        <RouterLink :to="homeTarget" class="logo" :class="{ 'brand-logo': brand }">
+        <!-- Home without a reload: the same place as after sign-in. Not there when the brand of the page could not be read:
+             any logo could be the wrong one -->
+        <RouterLink v-if="!brandUnnamed" :to="homeTarget" class="logo" :class="{ 'brand-logo': brand }">
             <!-- One banner per colour scheme when they differ: the stylesheet shows the one of the scheme (css/app.scss) -->
             <template v-if="logos">
                 <img :class="{ 'scheme-light': logos.dark !== logos.light }" :src="logos.light" :alt="logoAlt">
@@ -323,7 +324,7 @@ export default {
             return !!(this.featuresVersion, reg.features?.value(Features.SITE_DOMAIN));
         },
         // The customer's brand on the page, null for the installation's (stores/brand.js)
-        ...mapState(useBrandStore, { brand: 'brand', brandPending: 'pending', headerBrand: 'header' }),
+        ...mapState(useBrandStore, { brand: 'brand', brandPending: 'pending', brandUnnamed: 'unnamed', headerBrand: 'header' }),
         people: function () {
             return this.ownAccountHere && maySeePeople(!!useAuthStore().feature(Features.INVITATIONS), this.account);
         },

@@ -12,14 +12,17 @@
  * with the page. A request that fails says nothing about the link: the wait goes on, for a later read to end.
  *
  * The root entry also says the brand of the owner of the dataset (libs/branding/pageBrand.js), which the header of a
- * visitor waits for. A read that fails for a passing reason says nothing: the header keeps waiting, or keeps the brand it
- * had. `settleRoot()` is for a page that gave up before it read the root entry: a visitor's header waits for it.
+ * visitor waits for. A read that fails for a passing reason keeps the brand that was said; without one the header names
+ * nobody, until a later read says whose dataset it is. On the custom subdomain of a customer the root entry of anybody
+ * else's dataset is "not found". `settleRoot()` is for a page that gave up before it read the root entry: a visitor's header waits for it.
  */
 import { onBeforeUnmount } from 'vue';
 import { readPageRoot } from '@/libs/shareLinks/linkSession';
 import { tokenFor } from '@/libs/shareLinks/tokenMemory';
 import { useDatasetSessionStore } from '@/stores/datasetSession';
-import { setPageBrand } from '@/libs/branding/pageBrand';
+import { ApiError } from '@/libs/ddb/apiError';
+import { failPageBrand, setPageBrand } from '@/libs/branding/pageBrand';
+import { belongsHere } from '@/libs/branding/site';
 
 /** @param {any} dataset  the ddb Dataset */
 export function usePageRoot(dataset) {
@@ -53,10 +56,16 @@ export function usePageRoot(dataset) {
             entries = await readPageRoot(dataset, options);
         } catch (e) {
             // A refusal: whoever may not read the dataset sees no brand of it, also one said before
-            if (!gone && [401, 403, 404].includes(/** @type {any} */ (e)?.status)) setPageBrand(scope, null);
+            if (!gone) {
+                if ([401, 403, 404].includes(/** @type {any} */ (e)?.status)) setPageBrand(scope, null);
+                else failPageBrand(scope);
+            }
             throw e;
         }
         const root = entries?.[0];
+        // The router asks this before the page opens (router.js), but lets the page through when the Registry could not
+        // say then whose the dataset is
+        if (root && !belongsHere(root.properties?.brand?.id)) throw new ApiError('Dataset not found', 404);
         // An answer that comes after the page went stays out of the session: nothing would take it out, and the
         // breadcrumb of the next page would name this dataset
         if (root && !gone) {
@@ -64,6 +73,9 @@ export function usePageRoot(dataset) {
             session.setRootEntry(root);
             session.endRootWait(page);
             setPageBrand(scope, root.properties?.brand);
+        } else if (entries && !gone) {
+            // An answer that names no dataset says no brand either
+            failPageBrand(scope);
         }
         return entries;
     }

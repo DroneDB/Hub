@@ -11,7 +11,7 @@ import Observable from 'ol/Observable';
 import { createPinia, setActivePinia } from 'pinia';
 import { permissionsOfLevel } from '@/libs/datasetPermissions';
 
-const h_ = vi.hoisted(() => ({ dataset: null, showError: null, importFromUrl: null, loggedIn: true, gone: null, uploads: null, uploaded: null }));
+const h_ = vi.hoisted(() => ({ dataset: null, showError: null, importFromUrl: null, loggedIn: true, gone: null, uploads: null, uploaded: null, site: null }));
 
 vi.mock('vue-router', async importOriginal => ({ ...(await importOriginal()), useRouter: () => ({ replace: vi.fn() }), useRoute: () => ({ params: { org: 'r3sharing', ds: 'brighton-beach' } }), onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn() }));
 vi.mock('@/libs/api/sharedRegistry', () => ({
@@ -19,7 +19,7 @@ vi.mock('@/libs/api/sharedRegistry', () => ({
         Organization: () => ({ Dataset: () => h_.dataset }),
         isLoggedIn: () => h_.loggedIn,
         getUsername: () => 'r3sharingu2',
-        features: { value: () => null, get: () => false }
+        features: { value: name => (name === 'site' ? h_.site : null), get: () => false }
     }
 }));
 // The shared task poller tells when the dataset is deleted while the page is open
@@ -62,6 +62,7 @@ vi.mock('@/features/viewers/map/DatasetMap.vue', () => ({ default: { render: () 
 vi.mock('./TaskHistory.vue', () => ({ default: { render: () => null } }));
 
 const { default: ViewDataset } = await import('./ViewDataset.vue');
+const { default: emitter } = await import('@/libs/eventBus');
 const { ApiError } = await import('@/libs/ddb/apiError');
 const { useDatasetSessionStore } = await import('@/stores/datasetSession');
 const { useDatasetShortcuts } = await import('@/composables/useDatasetShortcuts');
@@ -100,6 +101,7 @@ beforeEach(() => {
     pinia = createPinia();
     setActivePinia(pinia);
     h_.loggedIn = true;
+    h_.site = null;
     h_.showError = vi.fn();
     h_.importFromUrl = vi.fn();
     h_.uploaded = vi.fn();
@@ -172,6 +174,19 @@ describe('ViewDataset page states', () => {
         expect(wrapper.find('.panel').exists()).toBe(true);
         expect(h_.showError).toHaveBeenCalled();
         expect(useDatasetSessionStore().unavailable).toBe(false);
+    });
+
+    it('on the site of a customer, the dataset of somebody else is not found, also when only a later read says whose it is', async () => {
+        h_.site = { id: 'a' };
+        await open(Promise.reject(new ApiError('Unavailable', 503)));
+        expect(wrapper.find('.panel').exists()).toBe(true);
+
+        h_.dataset.info.mockResolvedValue([{ path: '', type: 1, properties: { brand: { id: 'b' }, permissions: { canRead: true } } }]);
+        emitter.emit('addItems', [{ entry: { path: 'README.md' } }]);
+        await flushPromises();
+        expect(wrapper.find('h1').text()).toBe('Dataset not found');
+        expect(wrapper.find('.panel').exists()).toBe(false);
+        expect(useDatasetSessionStore()).toMatchObject({ unavailable: true, rootEntry: null });
     });
 
     it('a dataset that loads keeps the panels and the header actions, and leaving it clears the flag', async () => {

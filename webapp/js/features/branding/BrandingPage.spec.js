@@ -9,7 +9,7 @@ import { createPinia } from 'pinia';
 import PrimeVue from 'primevue/config';
 import { ApiError } from '@/libs/ddb/apiError';
 
-const h = vi.hoisted(() => ({ auth: null, reg: null, prepared: null }));
+const h = vi.hoisted(() => ({ auth: null, reg: null, prepared: null, features: {} }));
 vi.mock('@/libs/api/sharedRegistry', () => ({ default: new Proxy({}, { get: (_t, key) => h.reg[key] }) }));
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => h.auth }));
 vi.mock('@/libs/logoImage', async importOriginal => ({
@@ -40,16 +40,19 @@ function registry(brand) {
     calls = [];
     const record = (name, change) => vi.fn(async (...args) => {
         calls.push([name, ...args.filter(a => !(a instanceof Blob))]);
-        change?.(...args);
+        return change?.(...args);
     });
     return {
-        features: { value: name => (name === 'siteDomain' ? 'dronedb.app' : null) },
+        features: { value: name => h.features[name] ?? null },
         brand: {
             get: vi.fn(async () => ({ ...stored })),
             save: record('save', ({ name, accentColor }) => { stored = { ...stored, name, accentColor, version: stored.version + 1 }; }),
             uploadFile: record('upload', kind => { if (kind === 'logo') stored = { ...stored, logoUrl: '/brands/a/logo?v=9' }; }),
             deleteFile: record('delete'),
-            setSubdomain: record('subdomain', name => { stored = { ...stored, subdomain: { ...SITE, name } }; }),
+            setSubdomain: record('subdomain', name => {
+                stored = { ...stored, subdomain: { ...SITE, name, address: `https://${name}.dronedb.app` } };
+                return { ...stored };
+            }),
             removeSubdomain: record('removeSubdomain', () => { stored = { ...stored, subdomain: null }; })
         }
     };
@@ -83,12 +86,14 @@ async function choose(label, file) {
 const png = () => new File(['x'], 'logo.png', { type: 'image/png' });
 
 beforeEach(() => {
+    h.features = { siteDomain: 'dronedb.app' };
     URL.createObjectURL = vi.fn(() => 'blob:chosen');
     URL.revokeObjectURL = vi.fn();
 });
 afterEach(() => {
     wrapper?.unmount();
     document.body.innerHTML = '';
+    vi.restoreAllMocks();
 });
 
 describe('what the page shows', () => {
@@ -163,6 +168,23 @@ describe('Save', () => {
         expect(find('[data-conflict]').exists()).toBe(false);
     });
 
+    it('takes no change of the name and the colour while it runs, which its answer would overwrite', async () => {
+        await render();
+        let answer;
+        h.reg.brand.save.mockImplementationOnce(() => new Promise(resolve => { answer = resolve; }));
+        const locks = () => [
+            find('#brand-name').attributes('readonly'), find('.brand-hex').attributes('readonly'),
+            find('.color-swatch').attributes('disabled'), find('.color-picker-custom').attributes('disabled')
+        ].map(value => value !== undefined);
+        await find('#brand-name').setValue('Mine');
+        expect(locks()).toEqual([false, false, false, false]);
+        await press(find('[data-save]'));
+        expect(locks()).toEqual([true, true, true, true]);
+        answer();
+        await flushPromises();
+        expect(locks()).toEqual([false, false, false, false]);
+    });
+
     it('does not remove the logo while a subdomain is set, and says why at the field', async () => {
         await render({ ...BRAND, subdomain: SITE });
         await press(wrapper.find('button[aria-label="Remove logo"]'));
@@ -211,5 +233,69 @@ describe('the custom subdomain', () => {
         dialogButton('[data-confirm]').click();
         await flushPromises();
         expect(calls).toEqual([['subdomain', 'acme-surveys']]);
+    });
+});
+
+describe('the custom subdomain, changed on the site itself', () => {
+    const dialogText = () => document.body.querySelector('[role="dialog"]')?.textContent ?? '';
+    const answer = async selector => {
+        dialogButton(selector).click();
+        await flushPromises();
+    };
+    const change = async name => {
+        await find('#brand-subdomain-name').setValue(name);
+        await find('.brand-subdomain form').trigger('submit');
+        await flushPromises();
+    };
+    const remove = () => press(find('button[aria-label="Remove your custom subdomain"]'));
+    /** Whether the browser would ask before the page goes. */
+    const holdsPage = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+
+    let went;
+    beforeEach(async () => {
+        h.features = { siteDomain: 'dronedb.app', site: { id: 'a', name: 'Acme' }, mainAddress: 'https://hub.dronedb.app' };
+        went = [];
+        vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign: to => went.push([to, holdsPage()]) });
+        await render({ ...BRAND, subdomain: SITE });
+    });
+
+    it.each([
+        ['the new address after a change', () => change('acme-surveys'), 'acme-surveys.dronedb.app', ['subdomain', 'acme-surveys']],
+        ['the main address after a removal', remove, 'hub.dronedb.app', ['removeSubdomain']]
+    ])('goes on at %s, and says before that a new sign-in is needed there', async (_label, act, host, call) => {
+        await act();
+        expect(dialogText()).toContain(`opens at ${host}, where you must sign in again`);
+        expect(went).toEqual([]);
+        await answer('[data-confirm]');
+        expect(calls).toEqual([call]);
+        expect(went).toEqual([[`https://${host}/branding`, false]]);
+        // The old address answers nothing any more
+        expect(h.reg.brand.get).toHaveBeenCalledTimes(1);
+    });
+
+    it('stays, with the reason, when the change is refused', async () => {
+        h.reg.brand.setSubdomain.mockRejectedValueOnce(new ApiError('Refused', 409, { code: 'nameNotAvailable' }));
+        await change('hub');
+        await answer('[data-confirm]');
+        expect(find('#brand-subdomain-error').text()).toBe('This name is not available. Try another one.');
+        expect(went).toEqual([]);
+    });
+
+    it('asks about changes that are not saved first: Cancel stops there, Discard goes on and nothing holds the page', async () => {
+        await find('#brand-name').setValue('Mine');
+        expect(holdsPage()).toBe(true);
+        await remove();
+        expect(dialogText()).toContain('unsaved changes');
+        await answer('[data-cancel]');
+        expect(dialogText()).toBe('');
+        expect(calls).toEqual([]);
+
+        await remove();
+        [...document.body.querySelectorAll('[role="dialog"] button')].find(b => b.textContent.trim() === 'Discard').click();
+        await flushPromises();
+        expect(dialogText()).toContain('Remove acme.dronedb.app?');
+        await answer('[data-confirm]');
+        expect(calls).toEqual([['removeSubdomain']]);
+        expect(went).toEqual([['https://hub.dronedb.app/branding', false]]);
     });
 });

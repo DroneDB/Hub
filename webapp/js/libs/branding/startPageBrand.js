@@ -20,11 +20,11 @@ export function startPageBrand(store, router, { embed }) {
     const stops = [
         watch(() => brandScope(router.currentRoute.value), scope => store.setScope(scope), { immediate: true }),
         // The installation too: its options were read again, and their title and icon are on the page now
-        watch([() => store.brand, () => store.pending, installationVersion], ([brand, pending]) => {
+        watch([() => store.brand, () => store.pending || store.unnamed, installationVersion], ([brand, unknown]) => {
             applyBrandTheme(brand?.accentColor);
             // While the brand is not known, neither the title nor the icon of the tab names anybody
-            setTitleBrand(brand?.name ?? null, pending);
-            applyPageIcon(pending ? BLANK_ICON : brand?.iconUrl ?? null);
+            setTitleBrand(brand?.name ?? null, unknown);
+            applyPageIcon(unknown ? BLANK_ICON : brand?.iconUrl ?? null);
         }, { immediate: true })
     ];
     return () => stops.forEach(stop => stop());

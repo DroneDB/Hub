@@ -132,7 +132,8 @@ export function useViewerEntry({ types, accepts, typeLabel = 'this view', title,
             granted = permissionsOf(root);
             if (atRoot) e = { path, type: ddb.entry.type.DIRECTORY, label: (root && ddb.utils.entryLabel(root)) || String(slug) };
         } catch (permError) {
-            if (atRoot) throw permError;
+            // Not there: nothing of the dataset shows, the file neither
+            if (atRoot || isNotFound(permError)) throw permError;
             console.warn('Could not load dataset permissions:', permError);
         }
         permissions.value = granted;

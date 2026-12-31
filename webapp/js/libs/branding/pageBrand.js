@@ -18,8 +18,11 @@ import { shallowRef } from 'vue';
  * @property {string|null} [address]  the origin of the customer's site
  */
 
-/** The last thing a page said, null before the first. */
-export const pageAnswer = shallowRef(/** @type {{ scope: string, brand: Brand|null, signedInToo: boolean } | null} */ (null));
+/**
+ * The last thing a page said, null before the first. `failed`: whose page this is could not be read, which is not the
+ * same as a page without a brand.
+ */
+export const pageAnswer = shallowRef(/** @type {{ scope: string, brand: Brand|null, signedInToo: boolean, failed?: boolean } | null} */ (null));
 
 /** @param {unknown} token */
 export const inviteScope = token => `invite:${token}`;
@@ -43,4 +46,12 @@ export function brandScope(route) {
  */
 export function setPageBrand(scope, brand, { signedInToo = false } = {}) {
     pageAnswer.value = { scope, brand: brand ?? null, signedInToo };
+}
+
+/**
+ * The brand of the page could not be read, for a passing reason. What the page said before stays.
+ * @param {string} scope  brandScope of the page
+ */
+export function failPageBrand(scope) {
+    if (pageAnswer.value?.scope !== scope) pageAnswer.value = { scope, brand: null, signedInToo: false, failed: true };
 }

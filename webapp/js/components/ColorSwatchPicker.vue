@@ -2,8 +2,8 @@
     <div class="color-palette" role="radiogroup" :aria-label="label">
         <button v-for="color in swatches" :key="color" type="button" role="radio" class="color-swatch"
                 :class="{ selected: model === color }" :aria-checked="model === color" :aria-label="color" :title="color"
-                :style="{ backgroundColor: color }" @click="model = color" />
-        <input :id="inputId" v-model="model" type="color" class="color-picker-custom" title="Custom color"
+                :style="{ backgroundColor: color }" :disabled="disabled" @click="model = color" />
+        <input :id="inputId" v-model="model" type="color" class="color-picker-custom" title="Custom color" :disabled="disabled"
                :aria-label="`${label}: custom`">
     </div>
 </template>
@@ -23,7 +23,8 @@ defineProps({
     label: { type: String, default: 'Color' },
     /** id of the custom colour input, for a <label for> */
     inputId: { type: String, default: undefined },
-    swatches: { type: Array, default: () => MEASUREMENT_SWATCHES }
+    swatches: { type: Array, default: () => MEASUREMENT_SWATCHES },
+    disabled: { type: Boolean, default: false }
 });
 </script>
 
@@ -48,8 +49,14 @@ defineProps({
     transition: border-color 0.2s, transform 0.1s;
 }
 
-.color-swatch:hover {
+.color-swatch:hover:not(:disabled) {
     transform: scale(1.1);
+}
+
+.color-swatch:disabled,
+.color-picker-custom:disabled {
+    cursor: default;
+    opacity: var(--p-disabled-opacity, 0.6);
 }
 
 .color-swatch.selected {

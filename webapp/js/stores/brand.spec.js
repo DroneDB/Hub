@@ -8,14 +8,14 @@ import { nextTick, reactive } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 
-const h = vi.hoisted(() => ({ site: null, auth: null, theme: vi.fn() }));
-vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: name => (name === 'site' ? h.site : null) } } }));
+const h = vi.hoisted(() => ({ site: null, branding: true, auth: null, theme: vi.fn() }));
+vi.mock('@/libs/api/sharedRegistry', () => ({ default: { features: { value: name => ({ site: h.site, branding: h.branding })[name] ?? null } } }));
 vi.mock('./auth', () => ({ useAuthStore: () => h.auth }));
 vi.mock('@/libs/branding/brandTheme', () => ({ applyBrandTheme: h.theme }));
 
 const { useBrandStore } = await import('./brand');
 const { startPageBrand } = await import('@/libs/branding/startPageBrand');
-const { inviteScope, pageAnswer, setPageBrand } = await import('@/libs/branding/pageBrand');
+const { failPageBrand, inviteScope, pageAnswer, setPageBrand } = await import('@/libs/branding/pageBrand');
 const { setTitle } = await import('@/libs/utils');
 
 const ACME = { id: 'a', name: 'Acme', logoUrl: '/brands/a/logo?v=1', logoDarkUrl: null, iconUrl: '/brands/a/icon', accentColor: '#0f766e', poweredBy: true };
@@ -45,6 +45,7 @@ const shown = () => [store.header.name, document.title, h.theme.mock.lastCall?.[
 beforeEach(() => {
     globalThis.HubOptions = { appName: 'Hub' };
     h.site = null;
+    h.branding = true;
     h.auth = reactive({ isLoggedIn: false, featuresVersion: 0 });
     h.theme.mockClear();
     pageAnswer.value = null;
@@ -88,6 +89,36 @@ describe('the brand a visitor sees', () => {
         setTitle('Pit');
         await said('acme/pit', null);
         expect([store.pending, store.brand, document.title]).toEqual([false, null, 'Pit - Hub']);
+    });
+
+    it('is nobody\'s while the brand could not be read, until a read says it; a known one stays', async () => {
+        await start();
+        await go('/r/acme/pit');
+        setTitle('Pit');
+        failPageBrand('acme/pit');
+        await nextTick();
+        expect([store.pending, store.unnamed, store.brand]).toEqual([false, true, null]);
+        expect([document.title, icons()]).toEqual(['Pit', ['data:,']]);
+
+        await said('acme/pit', ACME);
+        failPageBrand('acme/pit');
+        await nextTick();
+        expect([store.pending, store.unnamed, ...shown()]).toEqual([false, false, 'Acme', 'Pit - Acme', '#0f766e']);
+
+        // The next dataset waits for its own answer
+        await go('/r/bolt/yard');
+        expect([store.pending, store.unnamed]).toEqual([true, false]);
+    });
+
+    it('is the installation\'s at once on a server without brands, also when the dataset cannot be read', async () => {
+        h.branding = false;
+        await start();
+        await go('/r/acme/pit');
+        setTitle('Pit');
+        expect([store.pending, store.unnamed, document.title]).toEqual([false, false, 'Pit - Hub']);
+        failPageBrand('acme/pit');
+        await nextTick();
+        expect([store.pending, store.unnamed, store.header.name, document.title]).toEqual([false, false, 'Hub', 'Pit - Hub']);
     });
 });
 

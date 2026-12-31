@@ -2,9 +2,9 @@
     <div role="group" aria-labelledby="brand-colour-label">
         <span id="brand-colour-label" class="d-block mb-1 fw-semibold">Accent colour</span>
         <div class="d-flex flex-wrap align-items-center gap-3">
-            <ColorSwatchPicker v-model="model" label="Accent colour" :swatches="SWATCHES" />
+            <ColorSwatchPicker v-model="model" label="Accent colour" :swatches="SWATCHES" :disabled="locked" />
             <InputText v-model.trim="model" class="brand-hex" aria-label="Accent colour as a hex value" maxlength="7" spellcheck="false"
-                       autocomplete="off" :invalid="!!error" :aria-invalid="error ? 'true' : undefined"
+                       autocomplete="off" :readonly="locked" :invalid="!!error" :aria-invalid="error ? 'true' : undefined"
                        :aria-describedby="error ? 'brand-colour-error' : undefined" />
         </div>
         <FieldError id="brand-colour-error" :message="error" />
@@ -40,7 +40,11 @@ const SWATCHES = ['#0f766e', '#1d4ed8', '#be185d', '#facc15'];
 const USES = { text: 'Links, icons, small text and the focus ring', edge: 'The edge of the buttons' };
 
 const model = defineModel({ type: String, required: true });
-defineProps({ error: { type: String, default: '' } });
+defineProps({
+    error: { type: String, default: '' },
+    /** The colour cannot change now: a save runs */
+    locked: { type: Boolean, default: false }
+});
 
 const corrections = computed(() => (isAccentColor(model.value) ? brandColors(model.value).corrections : []));
 </script>

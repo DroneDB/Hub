@@ -20,7 +20,7 @@
                         <th scope="col">Address</th>
                         <th scope="col">Customer</th>
                         <th scope="col">State</th>
-                        <th scope="col">Name set on</th>
+                        <th scope="col">Last change</th>
                         <th scope="col"><span class="visually-hidden">Actions</span></th>
                     </tr>
                 </thead>
@@ -31,7 +31,7 @@
                         <td data-label="State">
                             <span><Tag :severity="stateOf(site).severity" :icon="stateOf(site).icon" :value="stateOf(site).label" /></span>
                         </td>
-                        <td data-label="Name set on">{{ formatDayMonth(site.changedAt) }}</td>
+                        <td data-label="Last change">{{ formatDayMonth(site.changedAt) }}</td>
                         <td class="sites-actions">
                             <Button v-if="site.state === 'stopped'" severity="secondary" text size="small" icon="fa-solid fa-play" label="Start"
                                     :aria-label="`Start ${hostOf(site.address)}`" :loading="busy === site.id" :disabled="!!busy" @click="setStopped(site, false)" />

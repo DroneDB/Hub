@@ -49,7 +49,8 @@
 /**
  * SubdomainSection - the custom subdomain of the brand: set, change and remove. A change or a removal asks first: every
  * address with the old name stops at once, and there is no redirect. It acts at once, not with Save, and `changed` asks
- * the page to read the brand again.
+ * the page to read the brand again. On the site itself the address of this page stops too: the page is asked first about
+ * changes that are not saved (`confirmLeave`), and `moved` names the origin where it goes on.
  */
 import { computed, ref, watch } from 'vue';
 import Button from 'primevue/button';
@@ -63,7 +64,7 @@ import PlansLink from '@/components/PlansLink.vue';
 import { useConfirm } from '@/composables/useConfirm';
 import { useDialogs } from '@/composables/useDialogs';
 import { subdomainProblem } from '@/libs/branding/subdomain';
-import { hostOf, mainAddress } from '@/libs/branding/site';
+import { currentSite, hostOf, mainAddress } from '@/libs/branding/site';
 import { fieldErrorsOf, formMessageOf } from '@/libs/forms/serverErrors';
 import { escapeHtml } from '@/libs/sanitize';
 import reg from '@/libs/api/sharedRegistry';
@@ -72,9 +73,11 @@ defineOptions({ name: 'SubdomainSection' });
 
 const props = defineProps({
     /** The brand as the Registry has it (GET /brand) */
-    brand: { type: Object, required: true }
+    brand: { type: Object, required: true },
+    /** Asks about the changes of the page that are not saved; resolves to whether the page may go */
+    confirmLeave: { type: Function, required: true }
 });
-const emit = defineEmits({ changed: null });
+const emit = defineEmits({ changed: null, moved: origin => typeof origin === 'string' });
 
 const dialogs = useDialogs();
 const confirm = useConfirm(dialogs);
@@ -106,13 +109,18 @@ const changeReason = computed(() => {
     return typed.value === current.value.name ? 'Type the new name.' : '';
 });
 
-
-/** The question of a change or a removal. @param {string} change  HTML: what changes */
-function question(change) {
+/**
+ * The question of a change or a removal.
+ * @param {string} change  HTML: what changes
+ * @param {string} next  the host where the page goes on when it is on the site now
+ */
+function question(change, next) {
     // The main address keeps working
     const main = mainAddress();
     return {
-        message: `<p><strong>${change}</strong></p>${main ? `<p>Links to ${escapeHtml(hostOf(main))} continue to work.</p>` : ''}`,
+        message: `<p><strong>${change}</strong></p>${main ? `<p>Links to ${escapeHtml(hostOf(main))} continue to work.</p>` : ''}`
+            // A session is for one host
+            + (currentSite() && next ? `<p>This page then opens at ${escapeHtml(next)}, where you must sign in again.</p>` : ''),
         warningTitle: 'All addresses with the old name stop at once:',
         warningMessage: 'share links that you sent, open invitations, and connections from QGIS and other programs.',
         cancelText: `Keep ${current.value.name}`,
@@ -120,19 +128,38 @@ function question(change) {
     };
 }
 
+/** Asks what a change or a removal needs. @param {object} options  of useConfirm @returns {Promise<boolean>} */
+async function agreed(options) {
+    if (currentSite() && !(await props.confirmLeave())) return false;
+    return confirm(options);
+}
+
+/**
+ * Where the page goes on when it is on a site whose name has just changed or gone, '' when it stays.
+ * @param {any} answer  the brand after the change, nothing after a removal
+ */
+function nextOrigin(answer) {
+    if (!currentSite()) return '';
+    const site = answer?.subdomain;
+    return (site?.state === 'active' && site.address) || mainAddress();
+}
+
 /** @param {'set'|'remove'} kind @param {() => Promise<unknown>} request */
 async function write(kind, request) {
     busy.value = kind;
     error.value = '';
+    let origin = '';
     try {
-        await request();
-        emit('changed');
+        origin = nextOrigin(await request());
+        if (origin) emit('moved', origin);
+        else emit('changed');
     } catch (e) {
         if (e.status === 409 && e.code === 'brandIncomplete') error.value = 'Save a name and a logo first.';
         else if (e.status === 409) error.value = 'This name is not available. Try another one.';
         else error.value = fieldErrorsOf(e, {}, ['name']).name ?? formMessageOf(e, 'The name was not saved');
     } finally {
-        busy.value = '';
+        // On its way elsewhere the page takes no other change: this address does not answer any more
+        if (!origin) busy.value = '';
     }
 }
 
@@ -146,8 +173,9 @@ async function submit() {
         return;
     }
     if (current.value) {
-        const confirmed = await confirm({
-            ...question(`${escapeHtml(host.value)} &rarr; ${escapeHtml(`${next}.${baseDomain.value}`)}`),
+        const nextHost = `${next}.${baseDomain.value}`;
+        const confirmed = await agreed({
+            ...question(`${escapeHtml(host.value)} &rarr; ${escapeHtml(nextHost)}`, nextHost),
             title: `Change ${host.value}?`,
             confirmText: 'Change the name'
         });
@@ -157,7 +185,9 @@ async function submit() {
 }
 
 async function removeName() {
-    const confirmed = await confirm({ ...question(escapeHtml(host.value)), title: `Remove ${host.value}?`, confirmText: 'Remove the name' });
+    const confirmed = await agreed({
+        ...question(escapeHtml(host.value), hostOf(mainAddress())), title: `Remove ${host.value}?`, confirmText: 'Remove the name'
+    });
     if (confirmed) await write('remove', () => reg.brand.removeSubdomain());
 }
 </script>

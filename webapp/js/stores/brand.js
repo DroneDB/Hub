@@ -44,11 +44,20 @@ export const useBrandStore = defineStore('brand', () => {
         return page.brand;
     });
 
-    /**
-     * A visitor is on a dataset whose brand is not known yet: a header drawn now could be the wrong one.
-     */
-    const pending = computed(() => !embedded.value && !site.value && !useAuthStore().isLoggedIn
-        && scope.value !== null && !scope.value.startsWith('invite:') && !said.value);
+    /** A visitor is on a dataset that can have the brand of a customer: only its root entry says which brand it is. */
+    const asks = computed(() => {
+        const auth = useAuthStore();
+        auth.featuresVersion;
+        // A server without brands of customers has nothing to wait for
+        return !!reg.features?.value(Features.BRANDING) && !embedded.value && !site.value && !auth.isLoggedIn
+            && scope.value !== null && !scope.value.startsWith('invite:');
+    });
+
+    /** The first read of the brand runs: a header drawn now could be the wrong one. */
+    const pending = computed(() => asks.value && !said.value);
+
+    /** The brand could not be read: the page works, and names nobody until a later read says whose it is. */
+    const unnamed = computed(() => asks.value && !!said.value?.failed);
 
     /** The logos and the name of the header: the customer's, or the installation's. */
     const header = computed(() => {
@@ -68,5 +77,5 @@ export const useBrandStore = defineStore('brand', () => {
         embedded.value = value;
     }
 
-    return { brand, pending, header, setScope, setEmbedded };
+    return { brand, pending, unnamed, header, setScope, setEmbedded };
 });

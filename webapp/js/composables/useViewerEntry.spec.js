@@ -19,10 +19,12 @@ const session = {
     endRootWait: page => { if (session.wait === page) session.wait = null; }
 };
 const setTitle = vi.fn();
+// The brand of the custom subdomain the page is on, null on the main address
+let site = null;
 const organization = vi.fn(() => ({ Dataset: () => dataset }));
 
 vi.mock('vue-router', async importOriginal => ({ ...(await importOriginal()), useRoute: () => route }));
-vi.mock('@/libs/api/sharedRegistry', () => ({ default: { Organization: (...args) => organization(...args) } }));
+vi.mock('@/libs/api/sharedRegistry', () => ({ default: { Organization: (...args) => organization(...args), features: { value: name => (name === 'site' ? site : null) } } }));
 vi.mock('@/libs/utils', () => ({ setTitle: (...args) => setTitle(...args) }));
 vi.mock('@/stores/datasetSession', () => ({ useDatasetSessionStore: () => session }));
 
@@ -39,6 +41,7 @@ beforeEach(() => {
     session.rootEntry = null;
     session.wait = null;
     pageAnswer.value = null;
+    site = null;
     route.params = { org: 'o', ds: 'd', encodedPath: b64encode('f/a.tif') };
     dataset.listOne.mockImplementation(async path => entryOf(path));
     dataset.info.mockResolvedValue(rootWith({ canRead: true, canWrite: true, canDelete: false }));
@@ -90,7 +93,7 @@ describe('useViewerEntry from the route', () => {
         expect(session.rootEntry).toBeNull();
     });
 
-    it('says the brand the root entry carries, reading it also when it gives up before; a passing failure says nothing', async () => {
+    it('says the brand the root entry carries, reading it also when it gives up before; a passing failure keeps what was said', async () => {
         const brand = { id: 'b1', name: 'Acme' };
         const said = () => pageAnswer.value?.brand;
         vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -103,20 +106,38 @@ describe('useViewerEntry from the route', () => {
         await useViewerEntry({ title: 'Map' }).entryLoaded;
         await vi.waitFor(() => expect(pageAnswer.value).toEqual({ scope: 'o/d', brand, signedInToo: false }));
 
-        // A passing failure keeps what was said, and says nothing where nothing was
+        // A passing failure (busy, an error of the server, no network) keeps what was said, and where nothing was it says
+        // that the brand is not known
         dataset.listOne.mockImplementation(async path => entryOf(path));
-        dataset.info.mockRejectedValue(new ApiError('Busy', 409));
-        await useViewerEntry({ title: 'Map' }).entryLoaded;
-        expect(said()).toBe(brand);
-        pageAnswer.value = null;
-        await useViewerEntry({ title: 'Map' }).entryLoaded;
-        expect(pageAnswer.value).toBeNull();
+        for (const status of [409, 500, 0]) {
+            dataset.info.mockRejectedValue(new ApiError('Not now', status));
+            pageAnswer.value = { scope: 'o/d', brand, signedInToo: false };
+            await useViewerEntry({ title: 'Map' }).entryLoaded;
+            expect(said()).toBe(brand);
+            pageAnswer.value = null;
+            await useViewerEntry({ title: 'Map' }).entryLoaded;
+            expect(pageAnswer.value).toEqual({ scope: 'o/d', brand: null, signedInToo: false, failed: true });
+        }
 
         // A refusal takes it away: whoever may not read the dataset sees no brand of it
         pageAnswer.value = { scope: 'o/d', brand, signedInToo: false };
         dataset.info.mockRejectedValue(new ApiError('Forbidden', 403));
         await useViewerEntry({ title: 'Map' }).entryLoaded;
         expect(said()).toBeNull();
+        expect(pageAnswer.value.failed).toBeUndefined();
+    });
+
+    it.each([
+        ['another customer', { id: 'b' }, false],
+        ['no customer', undefined, false],
+        ['the customer', { id: 'a' }, true]
+    ])('on the site of a customer, opens a file of a dataset of %s: the root entry decides', async (_label, brand, opens) => {
+        site = { id: 'a' };
+        dataset.info.mockResolvedValue([{ path: '', properties: { brand, permissions: { canRead: true } } }]);
+        const v = useViewerEntry({ title: 'Map' });
+        expect(await v.entryLoaded).toBe(opens);
+        expect([v.entry.value !== null, session.rootEntry !== null]).toEqual([opens, opens]);
+        expect(loadErrorKind(v.loadError.value)).toBe(opens ? null : LoadErrorKind.NOT_FOUND);
     });
 
     it('does not put a root entry in the session when the dataset answers after the viewer went', async () => {
