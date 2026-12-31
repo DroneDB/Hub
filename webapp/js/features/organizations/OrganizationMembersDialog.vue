@@ -80,8 +80,8 @@
                             <tbody>
                                 <tr v-for="member in members" :key="member.userName">
                                     <td class="member-person">
-                                        <strong>{{ member.userName }}</strong>
-                                        <small v-if="member.email" class="member-detail">{{ member.email }}</small>
+                                        <strong><AddressText :address="member.userName" /></strong>
+                                        <small v-if="member.email" class="member-detail"><AddressText :address="member.email" /></small>
                                     </td>
                                     <td v-bind="stackedCell('Level')" class="level-cell">
                                         <Select v-if="canManageMembers"
@@ -110,7 +110,7 @@
                                 </tr>
                                 <tr v-for="invitation in invited" :key="invitation.id" data-invitation>
                                     <td class="member-person">
-                                        <strong>{{ invitation.email }}</strong>
+                                        <strong><AddressText :address="invitation.email" /></strong>
                                         <small class="member-detail">Invitation, {{ invitationStatus(invitation, now).text.toLowerCase() }}</small>
                                     </td>
                                     <td v-bind="stackedCell('Level')" class="level-cell">
@@ -175,6 +175,7 @@ import Tab from 'primevue/tab';
 import Tabs from 'primevue/tabs';
 import TabList from '@/components/HubTabList.js';
 import ActionButton from '@/components/ActionButton.vue';
+import AddressText from '@/components/AddressText.vue';
 import DialogHost from '@/components/DialogHost.vue';
 import PlansLink from '@/components/PlansLink.vue';
 import ActivityList from '@/features/team/ActivityList.vue';
@@ -205,7 +206,7 @@ const sortByUserName = members => [...members].sort((a, b) => a.userName.localeC
 
 export default {
     components: {
-        Window, ConfirmDialog, Select, InputText, Button, MessageBox, FieldError, Tab, Tabs, TabList, ActionButton, DialogHost,
+        Window, ConfirmDialog, Select, InputText, Button, MessageBox, FieldError, Tab, Tabs, TabList, ActionButton, AddressText, DialogHost,
         PlansLink, PlacesNotice, ActivityList, InvitationButtons, InvitationLevel
     },
 
@@ -440,14 +441,19 @@ export default {
         },
 
         async updatePermission(member) {
+            const level = member.permissions;
             try {
                 await reg.orgs.updateMemberPermissions(
                     this.orgSlug,
                     member.userName,
-                    member.permissions
+                    level
                 );
                 this.$notify.success('Permissions saved successfully', { summary: 'Permissions Updated' });
+                // As after your own removal: who gave up the rights may no longer read the members, the parent says so
+                const lostRights = this.isSelf(member) && level < ADMIN_LEVEL && !reg.isAdmin();
                 if (this.isSelf(member)) this.$emit('permissions-changed');
+                // Who counts as an editor, and the places that are left, can be others now
+                if (!lostRights) await this.loadData();
             } catch (e) {
                 // The server's state first (loadData clears the error), then why it failed
                 await this.loadData();

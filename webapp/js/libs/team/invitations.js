@@ -55,7 +55,7 @@ export function invitationStatus(invitation, now) {
  */
 export function sendAgainBlock(invitation, now) {
     if (invitation.canSendAgainAt === null) {
-        return 'This invitation cannot be sent again. Cancel it and invite the address again.';
+        return 'This invitation cannot be sent again. Cancel it and invite the address again. One address gets at most 6 e-mails in 24 hours.';
     }
     if (!invitation.sentAt) return '';
     const from = parseTimestamp(invitation.canSendAgainAt) ?? 0;

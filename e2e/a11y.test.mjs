@@ -301,6 +301,73 @@ test('11. Report settings opened with the keyboard takes the focus and keeps it,
     await page.waitForSelector('.p-dialog', { state: 'detached' });
 });
 
+// ---- Teams ----------------------------------------------------------------------------------------------------------
+
+/** No sideways scroll, and each field and button of `scope` has a name. */
+async function assertPhonePage(page, scope) {
+    const facts = await page.evaluate(selector => {
+        const shown = e => e.getClientRects().length > 0 && !e.closest('[aria-hidden="true"]');
+        const named = e => e.textContent.trim() || e.getAttribute('aria-label') || e.getAttribute('aria-labelledby')
+            || e.getAttribute('title') || e.closest('label') || (e.id && document.querySelector(`label[for="${e.id}"]`));
+        return {
+            overflow: document.documentElement.scrollWidth - window.innerWidth,
+            h1: document.querySelectorAll('h1').length,
+            unnamed: [...document.querySelectorAll(`${selector} :is(button, a[href], input, [role=combobox])`)]
+                .filter(e => shown(e) && !named(e)).map(e => e.outerHTML.slice(0, 160))
+        };
+    }, scope);
+    assert.ok(facts.overflow <= 0, `no horizontal scroll (${facts.overflow}px)`);
+    assert.equal(facts.h1, 1);
+    assert.deepEqual(facts.unnamed, []);
+}
+
+const invitationsOff = async () => !(await (await fetch(`${URL_}/sys/features`)).json()).invitations;
+
+test('14. People fits 320 px, and Invite opens with the keyboard, keeps the focus and gives it back', async t => {
+    if (await invitationsOff()) return t.skip('invitations are off on this Registry');
+    const { page, errors } = await reportPage({ viewport: { width: 320, height: 640 } });
+    await page.goto(`${URL_}/people`);
+    await appReady(page);
+    await page.waitForSelector('[data-invite]', { timeout: 30000 });
+    await page.waitForTimeout(800);
+    await assertPhonePage(page, '.people-page');
+    const invite = page.locator('button[data-invite]:visible, [data-invite] button:visible').first();
+    await invite.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.p-dialog #invite-emails', { timeout: 15000 });
+    await page.waitForTimeout(400);
+    await assertTrapped(page, '.p-dialog', 20);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the form fits');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.p-dialog', { state: 'detached' });
+    assert.ok(await page.evaluate(() => !!document.activeElement?.closest('[data-invite]')), 'focus is back on Invite');
+    assert.deepEqual(errors, []);
+});
+
+test('15. the invitation page fits 320 px, for a link that is open and for one that is not', async t => {
+    if (await invitationsOff()) return t.skip('invitations are off on this Registry');
+    const links = ['/invite/unknown-link'];
+    const org = `a11yteam-${Date.now().toString(36)}`;
+    await registry.call('POST', '/orgs', form({ slug: org, name: org }));
+    try {
+        const { results } = await registry.call('POST', '/team/invitations',
+            { emails: [`${org}@example.test`], organizations: [{ slug: org, permissions: 0 }] });
+        // Only a server without e-mail gives the link
+        if (results[0].acceptUrl) links.push(new URL(results[0].acceptUrl, URL_).pathname);
+        for (const link of links) {
+            const { page, errors } = await newPage();
+            await page.setViewportSize({ width: 320, height: 640 });
+            await page.goto(`${URL_}${link}`);
+            await appReady(page);
+            await page.waitForSelector('.invite-page h1', { timeout: 30000 });
+            await assertPhonePage(page, '.invite-page');
+            assert.deepEqual(errors, []);
+        }
+    } finally {
+        await registry.call('DELETE', `/orgs/${org}`);
+    }
+});
+
 // ---- Jobs console ---------------------------------------------------------------------------------------------------
 
 test('12. every tab of the Jobs console is a selected tab over a panel, and its controls have a name', async () => {
